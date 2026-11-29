@@ -128,7 +128,7 @@ describe('分集剧本领域', () => {
     const before = [scene()]
     const after = [scene({ goal: '换成公开对峙', blocks: [{ id: 'b1', type: 'action', speaker: '', tone: '', text: '顾沉把信推到桌子中间。' }] })]
     const diff = describeDiff(before, after)
-    expect(diff.some((line) => line.includes('场次目标已调整'))).toBe(true)
+    expect(diff.some((line) => line.includes('场次目标改为'))).toBe(true)
     expect(diff.some((line) => line.includes('1 段文字被改写'))).toBe(true)
     expect(diff.join('')).not.toContain('顾沉把信推到桌子中间')
   })

@@ -1,9 +1,12 @@
 /** 剧本工作台的审核口径：审核覆盖、剧本完成度与问题清单统一从这里计算。 */
 import type { Row } from '../../../mock/db'
+import { docFromShots, readScriptDoc } from './domain/episode-script'
 
 export type IssueLevel = '严重' | '一般' | '建议'
 export type IssueLayer = '故事' | '人物' | '分集' | '场次' | '内容质量'
 export type IssueHandle = '待处理' | '已处理' | '已忽略'
+/** 可自动生成候选的修订类型；为空表示只能人工修改。 */
+export type IssueFix = 'dialogue' | 'sceneGoal' | 'transition' | 'blockText'
 
 export interface ReviewIssue {
   id: string
@@ -14,9 +17,13 @@ export interface ReviewIssue {
   suggestion: string
   episode: number
   scene?: string
+  block?: string
   position: string
   target: string
   handle: IssueHandle
+  /** 需要人工判断，不能一键处理。 */
+  manual?: boolean
+  fix?: IssueFix
 }
 
 export interface ReviewInput {
@@ -218,6 +225,120 @@ export function buildReviewIssues(input: ReviewInput): ReviewIssue[] {
         target: 'script',
       }))
     }
+  }
+
+  // 场次与内容块层面的问题：定位到具体场次与段落，可自动出候选的标记 fix 类型。
+  const castNames = input.characters.map((row) => String(row.name ?? '')).filter(Boolean)
+  for (const episode of episodes) {
+    const no = Number(episode.no)
+    const stored = readScriptDoc(input.content, no)
+    const scenes = stored.scenes.length ? stored.scenes : docFromShots(shotsByEp.get(no) ?? [])
+    scenes.forEach((scene, index) => {
+      const label = `第 ${no} 集 / 第 ${scene.no} 场`
+      if (!present(scene.goal)) {
+        list.push(issue(input, {
+          id: `scene-${no}-${scene.id}-goal`,
+          level: '严重',
+          layer: '场次',
+          title: `第 ${scene.no} 场没有场次目标`,
+          description: `${label}只有动作与台词，没有写明这一场要完成什么，审核无法判断本场是否必要。`,
+          suggestion: `把「${scene.location || '本场'}」的目标写成一句可验证的变化，例如：让谁在这里失去什么。`,
+          episode: no,
+          scene: scene.id,
+          position: label,
+          target: 'script',
+          fix: 'sceneGoal',
+        }))
+      }
+      const firstBlock = scene.blocks.find((block) => present(block.text))
+      if (!firstBlock) {
+        list.push(issue(input, {
+          id: `scene-${no}-${scene.id}-empty`,
+          level: '严重',
+          layer: '内容质量',
+          title: `第 ${scene.no} 场没有可读内容`,
+          description: `${label}是空白场次，进入定稿后会成为无法拍摄的空镜。`,
+          suggestion: '补写动作描述，或删除该场并把必要信息并入相邻场次。',
+          episode: no,
+          scene: scene.id,
+          position: `${label} / 内容`,
+          target: 'script',
+          manual: true,
+        }))
+      } else if (!scene.blocks.some((block) => block.type === 'dialogue' && present(block.text))) {
+        list.push(issue(input, {
+          id: `scene-${no}-${scene.id}-dialogue`,
+          level: '一般',
+          layer: '内容质量',
+          title: `第 ${scene.no} 场缺少对白`,
+          description: `${label}只有动作与说明，冲突没有通过人物说出口。`,
+          suggestion: '补一句带潜台词的对白，让本场的目标由人物自己说出来。',
+          episode: no,
+          scene: scene.id,
+          block: firstBlock.id,
+          position: `${label} / 对白`,
+          target: 'script',
+          fix: 'dialogue',
+        }))
+      }
+      const strangers = scene.chars.filter((name) => castNames.length > 0 && !castNames.includes(name))
+      if (strangers.length) {
+        list.push(issue(input, {
+          id: `scene-${no}-${scene.id}-cast`,
+          level: '一般',
+          layer: '人物',
+          title: `第 ${scene.no} 场出现体系外人物`,
+          description: `${label}的出场人物「${strangers.join('、')}」不在人物体系里，行为与动机无法核对。`,
+          suggestion: '补齐人物档案，或把该人物合并到已有角色。',
+          episode: no,
+          scene: scene.id,
+          position: `${label} / 人物`,
+          target: 'cast',
+          manual: true,
+        }))
+      }
+      const prev = scenes[index - 1]
+      if (prev && present(prev.location) && present(scene.location) && prev.location !== scene.location) {
+        const hasTransition = prev.blocks.some((block) => block.type === 'transition' && present(block.text))
+        if (!hasTransition) {
+          list.push(issue(input, {
+            id: `scene-${no}-${prev.id}-transition`,
+            level: '一般',
+            layer: '场次',
+            title: `第 ${prev.no} 场换场缺少转场`,
+            description: `从「${prev.location}」换到「${scene.location}」没有转场说明，时间与空间关系不明确。`,
+            suggestion: '补一句转场说明，写清切到什么时候、什么地方。',
+            episode: no,
+            scene: prev.id,
+            position: `${label} / 转场`,
+            target: 'script',
+            fix: 'transition',
+          }))
+        }
+      }
+      const prevTime = prev ? present(prev.time) : false
+      if (prev && prevTime && prev.location === scene.location) {
+        const rank: Record<string, number> = { 凌晨: 0, 清晨: 1, 晨: 1, 上午: 2, 日: 2, 白天: 2, 午后: 3, 下午: 3, 黄昏: 4, 傍晚: 4, 夜: 5, 深夜: 5, 晚: 5 }
+        const rankOf = (value: string) => Object.entries(rank).find(([key]) => value.includes(key))?.[1] ?? -1
+        const rankA = rankOf(prev.time)
+        const rankB = rankOf(scene.time)
+        if (rankA >= 0 && rankB >= 0 && rankB < rankA) {
+          list.push(issue(input, {
+            id: `scene-${no}-${scene.id}-timeline`,
+            level: '严重',
+            layer: '场次',
+            title: `第 ${scene.no} 场时间线倒置`,
+            description: `同一地点里，第 ${prev.no} 场是${prev.time}，第 ${scene.no} 场却是${scene.time}，时间线前后矛盾。`,
+            suggestion: '调整其中一场的时间标注，或修改场次顺序。',
+            episode: no,
+            scene: scene.id,
+            position: `${label} / 时间`,
+            target: 'script',
+            manual: true,
+          }))
+        }
+      }
+    })
   }
 
   for (const state of input.states) {

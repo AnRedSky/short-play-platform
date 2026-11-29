@@ -78,6 +78,7 @@
             :audit="flowAudit"
             :versions="versions"
             :episode-plan-locked="episodePlanLocked"
+            :focus="scriptFocus"
             @select="switchStep"
             @entry="openEntry"
             @entry-choice="pickEntryChoice"
@@ -89,6 +90,8 @@
             @cast-create="openCastCreate"
             @cast-delete="deleteCast"
             @review="runReview"
+            @review-round="runReview"
+            @locate="locateReviewIssue"
             @episode="switchEpisode"
             @cast="openCast"
             @select-shot="selectShot"
@@ -321,6 +324,7 @@ import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './revi
 import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
+import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -424,6 +428,16 @@ const episodePlanLocked = computed(() => episodePlanHasBoard.value && !episodePl
 const scriptDraftDirty = ref(false)
 const pendingEpisode = ref<number | null>(null)
 const scriptCanvas = ref<{ flushScript?: () => Promise<boolean> } | null>(null)
+/** 审核问题定位到正文后，把命中的场次与内容块交给编辑器高亮。 */
+const scriptFocus = ref<{ ep: number; scene?: string; block?: string; at: number } | null>(null)
+
+interface ReviewPayload {
+  scope: '全剧' | '单集'
+  ep: number
+  result: '通过' | '退回'
+  note: string
+  round: ReviewRound
+}
 /** 审核门禁只看内容与结构问题；审核覆盖本身由提交动作建立，不能反过来阻断第一次全剧审核。 */
 const reviewGateIssues = computed(() =>
   buildReviewIssues({
@@ -990,33 +1004,54 @@ async function deleteCast(id: string) {
   }
 }
 
-/** 审核提交先过统一门禁，再让用户确认检查范围；未通过时只提示阻断项，不写审核记录。 */
-async function runReview() {
+/**
+ * 审核提交：顶部按钮走统一门禁与二次确认；审核工作区提交时按工作区自己的门禁结论记录，
+ * 退回不要求问题清零，因此不再用全剧门禁拦截。
+ */
+async function runReview(payload?: ReviewPayload) {
   if (!script.value || saving.value) return
   const gate = reviewGate.value
-  if (!gate.ok) {
+  const scope = payload?.scope ?? '全剧'
+  const reviewEp = payload?.ep ?? ep.value
+  if (!payload && !gate.ok) {
     switchStep('review')
     ui.toast(`审核未发起：${gate.blockers.slice(0, 3).join('；')}`, 'bad')
     return
   }
-  const confirmed = await ui.confirm(
-    '发起全剧审核',
-    `将通过 ${gate.checks.length} 项检查：${gate.checks.map((check) => check.label).join('、')}。审核通过后剧本将锁定为正式版本。`,
-  )
-  if (!confirmed) return
+  if (!payload) {
+    const confirmed = await ui.confirm(
+      '发起全剧审核',
+      `将通过 ${gate.checks.length} 项检查：${gate.checks.map((check) => check.label).join('、')}。审核通过后剧本将锁定为正式版本。`,
+    )
+    if (!confirmed) return
+  }
+  const result = payload?.result ?? '通过'
+  const note = payload?.note || `全剧审核门禁通过：${gate.checks.map((check) => `${check.label}（${check.note}）`).join('；')}`
   saving.value = true
   try {
-    await creationApi.reviewScript(String(script.value.id), {
-      result: '通过',
-      note: `全剧审核门禁通过：${gate.checks.map((check) => `${check.label}（${check.note}）`).join('；')}`,
-    })
+    await creationApi.reviewScript(String(script.value.id), { result, note })
+    if (payload) await appendReviewRound(payload)
     await refreshWorkflow()
-    ui.toast('剧本审核已通过，正式版本已锁定', 'ok')
+    ui.toast(result === '退回' ? `已退回返工：${note}` : `${scope === '全剧' ? '全剧' : `第 ${reviewEp} 集`}审核已通过，正式版本已锁定`, result === '退回' ? 'info' : 'ok')
   } catch (err) {
     ui.toast(err instanceof Error ? err.message : '审核提交失败', 'bad')
   } finally {
     saving.value = false
   }
+}
+
+/** 审核轮次落在本地内容层，用于退回复审与记录追溯。 */
+async function appendReviewRound(payload: ReviewPayload) {
+  const existing = readReviewRounds(content.value)
+  const rows = [payload.round, ...existing].slice(0, 20)
+  await applyContent({ scope: 'review.round', source: 'manual', values: { items: JSON.stringify(rows) } })
+}
+
+/** 审核问题定位：切到分集剧本并选中命中的场次与段落。 */
+function locateReviewIssue(payload: { ep: number; scene?: string; block?: string }) {
+  if (payload.ep) ep.value = payload.ep
+  scriptFocus.value = { ep: payload.ep, scene: payload.scene, block: payload.block, at: Date.now() }
+  switchStep('script')
 }
 
 function recordVersion(name: string, reason: string, source: ContentStore = content.value) {

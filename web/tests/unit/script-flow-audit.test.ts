@@ -32,6 +32,28 @@ const planItems = JSON.stringify([
   },
 ])
 
+/** 一整集正文：单场、有目标、有动作与对白，审核不应再报场次级问题。 */
+function scriptDoc(no: string, time: string, line: string): string {
+  return JSON.stringify({
+    scenes: [
+      {
+        id: `s-${no}`,
+        no,
+        location: '旧邮局 · 柜台',
+        space: '内景',
+        time,
+        chars: ['林夏', '周沉'],
+        goal: '确认退信来源',
+        blocks: [
+          { id: 'b1', type: 'action', speaker: '', tone: '', text: '林夏把信放在柜台上。' },
+          { id: 'b2', type: 'dialogue', speaker: '林夏', tone: '压着火', text: line },
+        ],
+      },
+    ],
+    structureConfirmed: '2026-11-29 10:00',
+  })
+}
+
 const complete = {
   project: {
     name: '测试剧',
@@ -80,6 +102,8 @@ const complete = {
     'episode.2': { goal: '逼周沉说出调包者', hook: '第三封信没有署名' },
     'episode.board': { items: planItems, targetCount: '2', updatedAt: '2026-11-29 10:00' },
     'episode.confirm': { confirmed: 'yes', by: '林知远', total: '2', version: '分集大纲 v1', note: '用户确认分集规划' },
+    'script.1': { doc: scriptDoc('01', '夜', '这封信不是给我的。') },
+    'script.2': { doc: scriptDoc('01', '日', '你早就知道是谁写的。') },
     'final.confirm': { confirmed: 'yes' },
     'final.handoff': { confirmed: 'yes' },
   },

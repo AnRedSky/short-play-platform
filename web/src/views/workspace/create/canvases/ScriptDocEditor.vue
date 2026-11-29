@@ -39,7 +39,7 @@
           :key="scene.id"
           type="button"
           class="sde-scene"
-          :class="{ 'is-on': scene.id === activeId, 'is-drag': dragIndex === index }"
+          :class="{ 'is-on': scene.id === activeId, 'is-drag': dragIndex === index, 'is-focus': scene.id === focusScene }"
           draggable="true"
           @click="activeId = scene.id"
           @dragstart="startDrag(index, $event)"
@@ -83,7 +83,7 @@
           <button type="button" class="sde-delete" @click="removeScene(activeScene.id)">删除本场</button>
         </header>
 
-        <label class="sde-goal">
+        <label class="sde-goal" :class="{ 'is-focus': focusScene && !focusBlock && activeScene.id === focusScene }">
           <span>场次目标</span>
           <input v-model="activeScene.goal" placeholder="本场要完成什么，结束时局面有什么变化" @input="touch" />
         </label>
@@ -107,7 +107,7 @@
         </div>
 
         <div class="sde-blocks">
-          <div v-for="(block, index) in activeScene.blocks" :key="block.id" class="sde-block" :class="`is-${block.type}`">
+          <div v-for="(block, index) in activeScene.blocks" :key="block.id" class="sde-block" :class="[`is-${block.type}`, { 'is-focus': block.id === focusBlock }]">
             <header>
               <select v-model="block.type" aria-label="内容类型" @change="touch">
                 <option v-for="type in SCRIPT_BLOCK_TYPES" :key="type.key" :value="type.key">{{ type.label }}</option>
@@ -227,6 +227,7 @@ import {
   checkEpisodeScriptGate,
   continueSceneBlocks,
   describeDiff,
+  docFromShots,
   expandBlockText,
   generateDialogueBlock,
   generateSceneBlocks,
@@ -266,6 +267,7 @@ const props = defineProps<{
   locations: Row[]
   outline?: ScriptOutline
   persist: (doc: string) => Promise<void>
+  focus?: { ep: number; scene?: string; block?: string; at: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -281,8 +283,11 @@ const checkOpen = ref(false)
 const modal = ref<'' | 'scene' | 'candidate'>('')
 const candidate = ref<Candidate | null>(null)
 const dragIndex = ref(-1)
+const focusBlock = ref('')
+const focusScene = ref('')
 const draft = ref({ location: '', space: '内景', time: '日', goal: '', chars: [] as string[] })
 let timer: ReturnType<typeof setTimeout> | undefined
+let focusTimer: ReturnType<typeof setTimeout> | undefined
 let loadedEp = 0
 
 const scriptDoc = computed<ScriptDoc>(() => ({ scenes: scenes.value, structureConfirmed: structureConfirmed.value }))
@@ -317,35 +322,7 @@ function hintOf(type: ScriptBlockType): string {
 
 /** 没有正文时按已有分镜搭一份可编辑骨架，保证旧项目打开即可继续写。 */
 function fromShots(): ScriptScene[] {
-  const groups = new Map<string, Row[]>()
-  for (const shot of props.shots) {
-    const key = String(shot.scene ?? '01')
-    groups.set(key, [...(groups.get(key) ?? []), shot])
-  }
-  return [...groups.entries()]
-    .sort(([left], [right]) => Number(left) - Number(right))
-    .map(([no, list]) => {
-      const locationId = String(list[0]?.refs ?? '').match(/LC-\d+/)?.[0] ?? ''
-      const location = props.locations.find((row) => String(row.id) === locationId)
-      const time = String(list[0]?.time ?? location?.type ?? '')
-      const space = /内/.test(time) && /外/.test(time) ? '内外景' : /内/.test(time) ? '内景' : /外/.test(time) ? '外景' : ''
-      return {
-        id: `s-${no}-${Math.random().toString(36).slice(2, 7)}`,
-        no,
-        location: String(location?.name ?? list[0]?.location ?? ''),
-        space,
-        time,
-        chars: [...new Set(list.flatMap((shot) => splitNames(String(shot.chars ?? ''))))],
-        goal: String(list[0]?.desc ?? '').slice(0, 40),
-        blocks: list.flatMap((shot) => {
-          const blocks = [blockOf('action', String(shot.desc ?? ''))]
-          if (String(shot.line ?? '').trim()) {
-            blocks.push(blockOf('dialogue', String(shot.line), splitNames(String(shot.chars ?? ''))[0] ?? ''))
-          }
-          return blocks
-        }),
-      }
-    })
+  return docFromShots(props.shots, props.locations)
 }
 
 function load() {
@@ -381,6 +358,48 @@ function touch() {
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => void saveNow(), 900)
 }
+
+/** 审核定位：选中命中场次、滚动到命中段落并短暂高亮。切页时正文尚未装载，先挂起再补一次。 */
+let pendingFocus: { ep: number; scene?: string; block?: string } | null = null
+
+function applyFocus(target: { ep: number; scene?: string; block?: string }) {
+  if (target.scene && scenes.value.some((scene) => scene.id === target.scene)) {
+    activeId.value = target.scene
+    pendingFocus = null
+  } else if (target.scene) {
+    pendingFocus = target
+  }
+  focusScene.value = target.scene ?? ''
+  focusBlock.value = target.block ?? ''
+  void nextTick(() => {
+    const node = focusBlock.value ? document.querySelector('.sde-block.is-focus') : document.querySelector('.sde-goal.is-focus')
+    node?.scrollIntoView({ block: 'center' })
+  })
+  if (focusTimer) clearTimeout(focusTimer)
+  focusTimer = setTimeout(() => {
+    focusBlock.value = ''
+    focusScene.value = ''
+  }, 3600)
+}
+
+watch(
+  () => props.focus?.at,
+  () => {
+    const target = props.focus
+    if (!target || target.ep !== props.ep) return
+    applyFocus(target)
+  },
+  { immediate: true },
+)
+
+/** 正文装载完成后补一次定位，避免切页瞬间找不到命中场次。 */
+watch(
+  () => scenes.value.map((scene) => scene.id).join(','),
+  () => {
+    if (!pendingFocus || pendingFocus.ep !== props.ep) return
+    applyFocus(pendingFocus)
+  },
+)
 
 /** 保存后回读父级正文，确认写入成功才回到“已保存”，否则停在“保存失败”。 */
 async function saveNow(): Promise<boolean> {
@@ -726,6 +745,7 @@ function restoreCandidate() {
 
 onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
+  if (focusTimer) clearTimeout(focusTimer)
 })
 </script>
 
@@ -785,6 +805,9 @@ onBeforeUnmount(() => {
 .sde-cast select, .sde-cast-input { height: 24px; padding: 0 6px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
 .sde-blocks { display: flex; flex-direction: column; gap: 6px; overflow: auto; }
 .sde-block { display: grid; gap: 5px; padding: 7px 8px; background: var(--ds-surface-2); border-left: 2px solid var(--ds-border-strong); border-radius: 5px; }
+.sde-block.is-focus { outline: 2px solid var(--ds-danger); outline-offset: 1px; box-shadow: 0 0 0 4px var(--ds-danger-soft); }
+.sde-scene.is-focus { outline: 2px solid var(--ds-danger); outline-offset: 1px; background: var(--ds-danger-soft); }
+.sde-goal.is-focus { padding: 4px; outline: 2px solid var(--ds-danger); outline-offset: 1px; border-radius: 6px; box-shadow: 0 0 0 4px var(--ds-danger-soft); }
 .sde-block.is-dialogue { border-left-color: var(--ds-interactive); }
 .sde-block.is-behavior { border-left-color: var(--ds-success); }
 .sde-block.is-narration { border-left-color: var(--ds-warning); }

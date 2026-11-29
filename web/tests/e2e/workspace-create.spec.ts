@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const ENTRY = '/workspace/create?project=SP-26031&ep=17&stage=script&step=task'
 
@@ -449,6 +449,101 @@ test.describe('项目工作台制作流程', () => {
     const box = await panel.boundingBox()
     expect(box).not.toBeNull()
     if (box) expect(box.x).toBeLessThan(960)
+  })
+
+  async function seedReviewDraft(page: Page) {
+    await page.goto('/home')
+    await page.evaluate(() => {
+      const scenes = [
+        {
+          id: 'sc-1701',
+          no: '01',
+          location: '旧邮局 · 柜台',
+          space: '内景',
+          time: '夜',
+          chars: ['顾沉', '苏眠'],
+          goal: '',
+          blocks: [
+            { id: 'b-1', type: 'behavior', speaker: '', tone: '', text: '顾沉把灯拨暗，指尖沿着退信条来回摩挲。' },
+            { id: 'b-2', type: 'dialogue', speaker: '苏眠', tone: '压得很低', text: '这封信三年前就该跟着她一起消失了。' },
+          ],
+        },
+      ]
+      const doc = { scenes, structureConfirmed: '2026-11-28 21:40' }
+      const content = {
+        story: {
+          oneLine: '一封退回的匿名信让顾沉确认妹妹还活着。',
+          synopsis: '顾沉接手零城旧邮局第三个月，退信里出现妹妹的笔迹。',
+          theme: '真相需要有人付出代价才成立。',
+          background: '南方旧城的邮局与天台共用一个投递网络。',
+          mainline: '顾沉从追一封退信开始，逐步失去对苏眠的信任。',
+          conflict: '顾沉要找回妹妹，苏眠要保住十年前的秘密。',
+          ending: '顾沉拆开最后一封信，与苏眠决裂。',
+          relations: '顾沉—苏眠：旧日同伴，表面同盟、暗中试探。',
+        },
+        'script.17': { doc: JSON.stringify(doc) },
+      }
+      const store = {
+        'SP-26031': {
+          version: 2,
+          projectId: 'SP-26031',
+          entry: 'idea',
+          choice: 'spark',
+          content,
+          updatedAt: new Date().toISOString(),
+        },
+      }
+      localStorage.setItem('sp_script_workspace_v2', JSON.stringify(store))
+    })
+  }
+
+  test('审核区分全剧与单集，问题定位到场次，采纳建议先出候选再落到正文', async ({ page }) => {
+    await seedReviewDraft(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=review')
+    await expect(page.locator('.rvb')).toBeVisible()
+    await expect(page.locator('.rvb-scope > button')).toHaveCount(6)
+    await expect(page.locator('.rvb-kpis article').first()).toContainText('全 24 集')
+
+    await page.locator('.rvb-modes button', { hasText: '单集审核' }).click()
+    await expect(page.locator('.rvb-modes button.is-on')).toHaveText('单集审核')
+    await expect(page.locator('.rvb-kpis article').first()).toContainText('第 17 集')
+
+    await page.locator('.rvb-issue', { hasText: '没有场次目标' }).first().click()
+    await expect(page.locator('.rvb-detail')).toContainText('场次')
+    await expect(page.locator('.rvb-locate')).toContainText('旧邮局 · 柜台')
+    await expect(page.locator('.rvb-locate')).toContainText('本场还没有场次目标')
+
+    await page.locator('.rvb-btn', { hasText: '采纳建议' }).click()
+    await expect(page.locator('.rvb-candidate')).toContainText('候选，未采用前不改动正文')
+    await expect(page.locator('.rvb-candidate')).toContainText('场次目标改为')
+    await page.locator('.rvb-candidate .rvb-btn', { hasText: '采用并标记已处理' }).click()
+    await expect(page.locator('.rvb-candidate')).toHaveCount(0)
+    await expect(page.locator('.rvb-issue', { hasText: '没有场次目标' })).toHaveCount(0)
+    await expect(page.locator('.rvb-scene-head p')).toContainText('不可撤回')
+  })
+
+  test('单集审核门禁可核对，退回必须写原因并留下轮次记录', async ({ page }) => {
+    await seedReviewDraft(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=review')
+    await page.locator('.rvb-modes button', { hasText: '单集审核' }).click()
+    await page.locator('.rvb-btn', { hasText: '发起单集审核' }).click()
+
+    const modal = page.locator('.rvb-modal')
+    await expect(modal).toBeVisible()
+    await expect(modal.locator('.rvb-gate li')).toHaveCount(6)
+    await expect(modal).toContainText('剧本结构完整')
+
+    await modal.locator('.rvb-field select').selectOption('退回')
+    const submit = modal.locator('.rvb-btn', { hasText: '确认提交' })
+    await expect(submit).toBeDisabled()
+    await modal.locator('.rvb-field textarea').fill('第 01 场缺场次目标，补齐后再提审核。')
+    await expect(submit).toBeEnabled()
+    await submit.click()
+
+    await expect(page.locator('.rvb-rounds')).toContainText('第 1 轮')
+    await expect(page.locator('.rvb-rounds')).toContainText('退回返工')
+    await expect(page.locator('.rvb-rounds')).toContainText('第 01 场缺场次目标')
+    await expect(page.locator('.rvb-rounds .rvb-link')).toHaveText('按本轮意见重新检查')
   })
 })
 

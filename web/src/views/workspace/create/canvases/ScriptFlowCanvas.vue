@@ -831,6 +831,7 @@
           :locations="locations"
           :outline="scriptOutline"
           :persist="persistScriptDoc"
+          :focus="focus"
           @dirty="emit('script-dirty', $event)"
           @structure-confirm="emit('structure-confirm')"
         />
@@ -856,73 +857,24 @@
         <article class="sfc-kpi"><small>正文覆盖</small><b>{{ writtenEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>已写场次与台词</span></article>
       </div>
 
-      <article class="sfc-card is-review">
-        <header class="sfc-card-head">
-          <div><b>审核工作区</b><small>按范围定位问题、查看剧本位置并留下处理记录</small></div>
-          <div class="sfc-actions">
-            <span class="sfc-tag">{{ script?.version || '未建立版本' }}</span>
-            <button type="button" class="sfc-action" @click="emit('demo', '重新检查')">重新检查</button>
-            <button type="button" class="sfc-action is-primary" :disabled="saving || !reviewGate.ok" :title="reviewGate.blockers.join('；')" @click="emit('review')">发起全剧审核</button>
-          </div>
-        </header>
-
-        <div class="sfc-review-layout">
-          <aside class="sfc-review-scope">
-            <b>审核范围</b>
-            <button
-              v-for="layer in issueLayers"
-              :key="layer.key"
-              type="button"
-              :class="{ 'is-on': issueLayer === layer.key }"
-              @click="issueLayer = layer.key"
-            >
-              <span>{{ layer.key }}</span><em>{{ layer.count }}</em>
-            </button>
-            <div class="sfc-scope-checks">
-              <span v-for="check in reviewChecks" :key="check.label" :class="{ 'is-ok': check.ok }">
-                {{ check.label }} · {{ check.note }}
-              </span>
-            </div>
-          </aside>
-
-          <div class="sfc-issue-list">
-            <header>
-              <b>{{ visibleIssues.length }} 条问题</b>
-              <small>严重问题处理完才允许定稿</small>
-            </header>
-            <button
-              v-for="row in visibleIssues"
-              :key="row.id"
-              type="button"
-              class="sfc-issue"
-              :class="{ 'is-on': selectedIssue?.id === row.id, 'is-severe': row.level === '严重', 'is-done': row.handle !== '待处理' }"
-              @click="selectedIssueId = row.id"
-            >
-              <span class="sfc-issue-level">{{ row.level }}</span>
-              <span class="sfc-issue-text">{{ row.title }}</span>
-              <span class="sfc-issue-pos">{{ row.position }}</span>
-              <span class="sfc-issue-handle">{{ row.handle }}</span>
-            </button>
-            <p v-if="!visibleIssues.length" class="sfc-empty">该范围没有待审问题。</p>
-          </div>
-
-          <aside v-if="selectedIssue" class="sfc-issue-detail">
-            <header>
-              <span class="sfc-issue-level">{{ selectedIssue.level }}</span>
-              <small>{{ selectedIssue.layer }} · {{ selectedIssue.handle }}</small>
-            </header>
-            <b>{{ selectedIssue.title }}</b>
-            <p>{{ selectedIssue.description }}</p>
-            <div class="sfc-issue-tip"><span>建议</span>{{ selectedIssue.suggestion }}</div>
-            <div class="sfc-issue-actions">
-              <button type="button" class="sfc-mini is-primary" @click="handleIssue(selectedIssue, 'fixed')">采纳并标记已处理</button>
-              <button type="button" class="sfc-mini" @click="locateIssue(selectedIssue)">定位并修改</button>
-              <button type="button" class="sfc-mini" @click="handleIssue(selectedIssue, 'ignored')">忽略</button>
-              <button v-if="selectedIssue.handle !== '待处理'" type="button" class="sfc-link" @click="handleIssue(selectedIssue, 'open')">恢复待处理</button>
-            </div>
-          </aside>
-        </div>
-      </article>
+      <ReviewBoard
+        :content="content"
+        :ep="ep"
+        :total-episodes="totalEpisodes"
+        :characters="characters"
+        :locations="locations"
+        :shots="allShots"
+        :episodes="episodeRows"
+        :states="states"
+        :reviews="reviews"
+        :script-version="script?.version"
+        :saving="saving"
+        :operator="session.shortName"
+        @apply="emit('apply', $event)"
+        @locate="emit('locate', $event)"
+        @episode="emit('episode', $event)"
+        @review="emit('review-round', $event)"
+      />
     </div>
 
     <!-- 10 剧本定稿 -->
@@ -1030,12 +982,15 @@ import ScriptCanvas from './ScriptCanvas.vue'
 import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import EpisodePlanBoard from '../components/EpisodePlanBoard.vue'
+import ReviewBoard from '../components/ReviewBoard.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
-import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
+import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
 import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../domain/gates'
+import type { ReviewRound } from '../domain/review-center'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import type { ScriptOutline } from '../domain/episode-script'
+import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
 import {
   analyzeImport,
@@ -1082,6 +1037,7 @@ const props = defineProps<{
   audit?: FlowAudit
   versions: ScriptVersionRecord[]
   episodePlanLocked?: boolean
+  focus?: { ep: number; scene?: string; block?: string; at: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -1096,6 +1052,8 @@ const emit = defineEmits<{
   (event: 'cast-create'): void
   (event: 'cast-delete', id: string): void
   (event: 'review'): void
+  (event: 'review-round', payload: ReviewRoundPayload): void
+  (event: 'locate', payload: { ep: number; scene?: string; block?: string }): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void
@@ -1108,8 +1066,23 @@ const emit = defineEmits<{
 }>()
 
 const scriptTab = ref<'doc' | 'scenes' | 'lines' | 'version'>('doc')
+const session = useSessionStore()
 
-const VIEWS: Record<string, { title: string; desc: string }> = {
+/** 审核定位到正文时，强制回到结构化正文页签，否则高亮落在看不见的页签里。 */
+watch(
+  () => props.focus?.at,
+  () => {
+    if (props.focus) scriptTab.value = 'doc'
+  },
+)
+
+interface ReviewRoundPayload {
+  scope: '全剧' | '单集'
+  ep: number
+  result: '通过' | '退回'
+  note: string
+  round: ReviewRound
+}const VIEWS: Record<string, { title: string; desc: string }> = {
   task: { title: '剧本创作 · 创作首页', desc: '查看作品概览、六区进度、待处理任务与下一步，再进入对应工作区。' },
   idea: { title: '剧本创作 · 故事概述', desc: '用一句话、梗概、主题与背景确定故事要讲什么。' },
   story: { title: '剧本创作 · 故事主线', desc: '把主线、支线、冲突、转折与结局写成可分集的完整结构。' },
@@ -1628,22 +1601,6 @@ const allOpen = computed(() => openIssueCount(reviewIssues.value))
 const passedReviews = computed(() =>
   props.reviews.filter((row) => /通过|交付/.test(String(row.result ?? '')) && !/退回|不通过|返工/.test(String(row.result ?? ''))).length,
 )
-const issueLayer = ref<'全部' | IssueLayer>('全部')
-const selectedIssueId = ref('')
-const visibleIssues = computed(() =>
-  reviewIssues.value.filter((row) => issueLayer.value === '全部' || row.layer === issueLayer.value),
-)
-const selectedIssue = computed<ReviewIssue | undefined>(() =>
-  visibleIssues.value.find((row) => row.id === selectedIssueId.value) ?? visibleIssues.value[0],
-)
-const issueLayers = computed<Array<{ key: '全部' | IssueLayer; count: number }>>(() => {
-  const layers: IssueLayer[] = ['故事', '人物', '分集', '场次', '内容质量']
-  return [
-    { key: '全部', count: reviewIssues.value.length },
-    ...layers.map((layer) => ({ key: layer, count: reviewIssues.value.filter((row) => row.layer === layer).length })),
-  ]
-})
-
 const reviewGate = computed(() =>
   checkReviewGate({
     story: readStoryPlan(props.content),
@@ -1653,7 +1610,6 @@ const reviewGate = computed(() =>
     issues: reviewIssues.value.filter((row) => row.id !== 'review-coverage'),
   }),
 )
-const reviewChecks = computed(() => reviewGate.value.checks)
 
 const finalGate = computed(() =>
   checkFinalGate({
@@ -1706,24 +1662,6 @@ const handoffGate = computed(() =>
     requiredKeys: ['人物', '场景', '声音', '视觉'],
   }),
 )
-
-function locateIssue(row: ReviewIssue) {
-  if (row.episode) emit('episode', row.episode)
-  emit('select', row.target)
-}
-
-function handleIssue(row: ReviewIssue, status: 'fixed' | 'ignored' | 'open') {
-  emit('apply', {
-    scope: 'review.issue',
-    id: row.id,
-    source: 'manual',
-    values: {
-      status,
-      note: status === 'fixed' ? '已按建议处理并标记完成' : status === 'ignored' ? '用户确认本剧可忽略' : '重新进入待处理',
-      at: new Date().toLocaleString('zh-CN', { hour12: false }),
-    },
-  })
-}
 
 function saveRelations(rows: StoryRelation[]) {
   const summary = relationSummary(rows)

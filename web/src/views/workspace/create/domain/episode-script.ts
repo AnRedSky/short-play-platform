@@ -4,6 +4,7 @@
  */
 import type { ContentStore } from '../model'
 import type { GateCheck, GateResult } from './gates'
+import type { Row } from '../../../../mock/db'
 
 export type ScriptBlockType = 'action' | 'dialogue' | 'behavior' | 'narration' | 'context' | 'transition'
 
@@ -90,6 +91,39 @@ function uid(prefix: string): string {
 
 function splitNames(value: unknown): string[] {
   return [...new Set(text(value).split(/[、,，;；/]/).map((row) => row.trim()).filter(Boolean))]
+}
+
+/** 没有正文时按已有分镜搭一份可编辑骨架，编辑与审核都从这里取同一份场次。 */
+export function docFromShots(shots: Row[], locations: Row[] = []): ScriptScene[] {
+  const groups = new Map<string, Row[]>()
+  for (const shot of shots) {
+    const key = text(shot.scene) || '01'
+    groups.set(key, [...(groups.get(key) ?? []), shot])
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => Number(left) - Number(right))
+    .map(([no, list]) => {
+      const locationId = String(list[0]?.refs ?? '').match(/LC-\d+/)?.[0] ?? ''
+      const location = locations.find((row) => text(row.id) === locationId)
+      const time = text(list[0]?.time) || text(location?.type)
+      const space = /内/.test(time) && /外/.test(time) ? '内外景' : /内/.test(time) ? '内景' : /外/.test(time) ? '外景' : ''
+      return {
+        id: `s-${no}`,
+        no,
+        location: text(location?.name) || text(list[0]?.location),
+        space,
+        time,
+        chars: [...new Set(list.flatMap((shot) => splitNames(shot.chars)))],
+        goal: text(list[0]?.desc).slice(0, 40),
+        blocks: list.flatMap((shot) => {
+          const blocks: ScriptBlock[] = [blockOf('action', text(shot.desc))]
+          if (text(shot.line)) {
+            blocks.push(blockOf('dialogue', text(shot.line), splitNames(shot.chars)[0] ?? ''))
+          }
+          return blocks
+        }),
+      }
+    })
 }
 
 function blockOf(type: ScriptBlockType, value: string, speaker = '', tone = ''): ScriptBlock {
@@ -361,7 +395,7 @@ export function describeDiff(before: ScriptScene[], after: ScriptScene[]): strin
     if (small.location !== next.location) change.push(`地点 ${small.location || '空'} → ${next.location || '空'}`)
     if (small.time !== next.time) change.push(`时间 ${small.time || '空'} → ${next.time || '空'}`)
     if (small.space !== next.space) change.push(`内外景 ${small.space || '空'} → ${next.space || '空'}`)
-    if (small.goal !== next.goal) change.push(`场次目标已调整`)
+    if (small.goal !== next.goal) change.push(`场次目标改为「${clip(next.goal, 32)}」`)
     if (small.chars.join('、') !== next.chars.join('、')) change.push(`出场人物 ${small.chars.join('、') || '空'} → ${next.chars.join('、') || '空'}`)
     if (small.blocks.length !== next.blocks.length) change.push(`段落 ${small.blocks.length} → ${next.blocks.length}`)
     const edited = small.blocks.filter((block, at) => next.blocks[at] && next.blocks[at].text !== block.text).length
