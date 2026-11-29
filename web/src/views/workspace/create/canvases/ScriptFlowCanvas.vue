@@ -19,7 +19,7 @@
           <span class="sfc-hint">在下方分场正文中直接编辑台词，改完点顶部保存</span>
         </div>
         <div v-else-if="step === 'review' && script && !script.locked" class="sfc-actions">
-          <button type="button" class="sfc-action is-primary" @click="emit('review')">发起审核</button>
+          <button type="button" class="sfc-action is-primary" :disabled="!reviewGate.ok" :title="reviewGate.blockers.join('；')" @click="emit('review')">发起审核</button>
         </div>
       </div>
     </header>
@@ -792,7 +792,7 @@
           <div class="sfc-actions">
             <span class="sfc-tag">{{ script?.version || '未建立版本' }}</span>
             <button type="button" class="sfc-action" @click="emit('demo', '重新检查')">重新检查</button>
-            <button type="button" class="sfc-action is-primary" :disabled="saving" @click="emit('review')">发起全剧审核</button>
+            <button type="button" class="sfc-action is-primary" :disabled="saving || !reviewGate.ok" :title="reviewGate.blockers.join('；')" @click="emit('review')">发起全剧审核</button>
           </div>
         </header>
 
@@ -876,7 +876,7 @@
           <span>定稿后剧本只读；修改必须形成新版本，不允许静默覆盖。</span>
           <div class="sfc-actions">
             <button type="button" class="sfc-link" @click="emit('version-save', { name: '手动版本', reason: '定稿页主动保存' })">保存当前版本</button>
-            <button type="button" class="sfc-action is-primary" :disabled="!finalGates.find((gate) => gate.label === '全剧审核覆盖')?.ok || severeOpen > 0" @click="confirmFinal">确认定稿</button>
+            <button type="button" class="sfc-action is-primary" :disabled="!finalGate.ok" :title="finalGate.blockers.join('；')" @click="confirmFinal">确认定稿</button>
           </div>
         </footer>
       </article>
@@ -915,7 +915,7 @@
       <article class="sfc-card">
         <header class="sfc-card-head">
           <div><b>生产需求交接</b><small>从锁定剧本提取，下游四个阶段直接引用</small></div>
-          <button type="button" class="sfc-mini is-primary" @click="confirmHandoff">确认交接</button>
+          <button type="button" class="sfc-mini is-primary" :disabled="!handoffGate.ok" :title="handoffGate.blockers.join('；')" @click="confirmHandoff">确认交接</button>
         </header>
         <div class="sfc-needs">
           <section v-for="need in productionNeeds" :key="need.key">
@@ -961,6 +961,8 @@ import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
+import { readStoryPlan } from '../domain/contracts'
+import { checkFinalGate, checkHandoffGate, checkReviewGate } from '../domain/gates'
 import type { ScriptVersionRecord } from '../versions'
 import {
   analyzeImport,
@@ -1529,19 +1531,29 @@ const issueLayers = computed<Array<{ key: '全部' | IssueLayer; count: number }
   ]
 })
 
-const reviewChecks = computed(() => [
-  { label: '全剧审核覆盖', ok: reviewedEpisodes.value >= totalEpisodes.value, note: `${reviewedEpisodes.value}/${totalEpisodes.value} 集` },
-  { label: '严重问题处理', ok: severeOpen.value === 0, note: `待处理 ${severeOpen.value} 条` },
-  { label: '人物档案完整', ok: props.characters.length >= 2, note: `当前 ${props.characters.length} 人已建档` },
-  { label: '本集场次与台词齐备', ok: epScenes.value.length > 0 && lineCount.value > 0, note: `${epScenes.value.length} 场 · ${lineCount.value} 句台词` },
-])
+const reviewGate = computed(() =>
+  checkReviewGate({
+    story: readStoryPlan(props.content),
+    characterCount: props.characters.length,
+    totalEpisodes: totalEpisodes.value,
+    writtenCount: writtenEpisodes.value,
+    issues: reviewIssues.value.filter((row) => row.id !== 'review-coverage'),
+  }),
+)
+const reviewChecks = computed(() => reviewGate.value.checks)
 
+const finalGate = computed(() =>
+  checkFinalGate({
+    hasScript: Boolean(props.script),
+    totalEpisodes: totalEpisodes.value,
+    writtenCount: writtenEpisodes.value,
+    reviewedCount: reviewedEpisodes.value,
+    severeOpen: severeOpen.value,
+    locked: props.script?.locked === true,
+  }),
+)
 const finalGates = computed(() => [
-  { label: '正式剧本版本', ok: Boolean(props.script), note: props.script?.id ?? '未建立' },
-  { label: '全剧正文覆盖', ok: writtenEpisodes.value >= totalEpisodes.value, note: `${writtenEpisodes.value}/${totalEpisodes.value} 集已写正文` },
-  { label: '全剧审核覆盖', ok: reviewedEpisodes.value >= totalEpisodes.value, note: `${reviewedEpisodes.value}/${totalEpisodes.value} 集有效审核` },
-  { label: '严重问题处理', ok: severeOpen.value === 0, note: severeOpen.value ? `待处理 ${severeOpen.value} 条` : '全部严重问题已处理' },
-  { label: '锁定为下游基准', ok: props.script?.locked === true, note: props.script?.locked ? '已锁定' : '未锁定' },
+  ...finalGate.value.checks.map((check) => ({ label: check.label, ok: check.ok, note: check.note })),
   { label: '用户确认定稿', ok: Boolean(props.content['final.confirm']?.confirmed), note: props.content['final.confirm']?.confirmed ?? '待确认' },
   { label: '生产需求交接', ok: Boolean(props.content['final.handoff']?.confirmed), note: props.content['final.handoff']?.confirmed ?? '待交接' },
 ])
@@ -1573,6 +1585,15 @@ const productionNeeds = computed<Array<{ key: string; note: string; items: strin
   },
 ])
 
+const handoffGate = computed(() =>
+  checkHandoffGate({
+    hasScript: Boolean(props.script),
+    finalConfirmed: String(props.content['final.confirm']?.confirmed ?? ''),
+    needs: productionNeeds.value,
+    requiredKeys: ['人物', '场景', '声音', '视觉'],
+  }),
+)
+
 function locateIssue(row: ReviewIssue) {
   if (row.episode) emit('episode', row.episode)
   emit('select', row.target)
@@ -1600,6 +1621,7 @@ function confirmStory() {
 }
 
 function confirmFinal() {
+  if (!finalGate.value.ok) return
   emit('apply', {
     scope: 'final.confirm',
     source: 'manual',
@@ -1609,6 +1631,7 @@ function confirmFinal() {
 }
 
 function confirmHandoff() {
+  if (!handoffGate.value.ok) return
   emit('apply', {
     scope: 'final.handoff',
     source: 'manual',

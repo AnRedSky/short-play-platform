@@ -289,7 +289,9 @@ import {
 } from './helpers'
 import type { EntrySubmitPayload } from './entry'
 import { auditScriptFlow } from './audit'
-import { reviewedEpisodeSet, writtenEpisodeSet } from './review'
+import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
+import { readStoryPlan } from './domain/contracts'
+import { checkReviewGate } from './domain/gates'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -379,6 +381,29 @@ const flowAudit = computed(() =>
 )
 
 const allShots = computed<Row[]>(() => workflow.value?.shots ?? [])
+const totalEpisodes = computed(() => Math.max(1, Number(project.value?.episodes ?? episodeRows.value.length ?? 1)))
+/** 审核门禁只看内容与结构问题；审核覆盖本身由提交动作建立，不能反过来阻断第一次全剧审核。 */
+const reviewGateIssues = computed(() =>
+  buildReviewIssues({
+    project: project.value,
+    content: content.value,
+    episodes: episodeRows.value,
+    shots: allShots.value,
+    states: episodeStates.value,
+    reviews: reviews.value,
+    characters: characters.value,
+    totalEpisodes: totalEpisodes.value,
+  }).filter((issue) => issue.id !== 'review-coverage'),
+)
+const reviewGate = computed(() =>
+  checkReviewGate({
+    story: readStoryPlan(content.value),
+    characterCount: characters.value.length,
+    totalEpisodes: totalEpisodes.value,
+    writtenCount: writtenEpisodeSet({ episodes: episodeRows.value, shots: allShots.value, content: content.value }).length,
+    issues: reviewGateIssues.value,
+  }),
+)
 const baseShots = computed(() => allShots.value.filter((shot) => Number(shot.ep) === ep.value))
 
 /** 本地草稿叠加在服务端数据之上，保存前的勾子只影响这一层。 */
@@ -739,12 +764,26 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
 }
 
-/** 审核按钮走真实审核接口，通过后同步锁定正式版本。 */
+/** 审核提交先过统一门禁，再让用户确认检查范围；未通过时只提示阻断项，不写审核记录。 */
 async function runReview() {
-  if (!script.value) return
+  if (!script.value || saving.value) return
+  const gate = reviewGate.value
+  if (!gate.ok) {
+    switchStep('review')
+    ui.toast(`审核未发起：${gate.blockers.slice(0, 3).join('；')}`, 'bad')
+    return
+  }
+  const confirmed = await ui.confirm(
+    '发起全剧审核',
+    `将通过 ${gate.checks.length} 项检查：${gate.checks.map((check) => check.label).join('、')}。审核通过后剧本将锁定为正式版本。`,
+  )
+  if (!confirmed) return
   saving.value = true
   try {
-    await creationApi.reviewScript(String(script.value.id), { result: '通过', note: '项目负责人确认：结构、台词与分集连续性通过。' })
+    await creationApi.reviewScript(String(script.value.id), {
+      result: '通过',
+      note: `全剧审核门禁通过：${gate.checks.map((check) => `${check.label}（${check.note}）`).join('；')}`,
+    })
     await refreshWorkflow()
     ui.toast('剧本审核已通过，正式版本已锁定', 'ok')
   } catch (err) {
