@@ -358,7 +358,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'episode', label: '分集规划', hint: '16 集目标', icon: 'episodes', group: '剧本写作' },
   { key: 'script', label: '分集剧本', hint: '场次与对白', icon: 'script', group: '剧本写作' },
   { key: 'review', label: '剧本审核', hint: '八维检查', icon: 'review', group: '审核交付' },
-  { key: 'deliver', label: '定稿交付', hint: '版本与交接', icon: 'deliver', group: '审核交付' },
+  { key: 'deliver', label: '剧本定稿', hint: '版本与交接', icon: 'deliver', group: '审核交付' },
   { key: 'manage', label: '创作管理', hint: '版本与轨迹', icon: 'history', group: '记录' },
 ]
 
@@ -371,7 +371,7 @@ export const STAGES: StageDef[] = [
   { key: 'episode', label: '分集规划', module: 'episode', desc: '每集目标与悬念' },
   { key: 'script', label: '分集剧本', module: 'script', desc: '场次、动作与对白' },
   { key: 'review', label: '剧本审核', module: 'review', desc: '单集与全剧检查' },
-  { key: 'deliver', label: '定稿交付', module: 'deliver', desc: '正式版本与交接' },
+  { key: 'deliver', label: '剧本定稿', module: 'deliver', desc: '正式版本与交接' },
 ]
 
 export const ENTRIES: EntryDef[] = [

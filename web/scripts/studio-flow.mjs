@@ -28,13 +28,13 @@ await page.reload()
 await page.waitForSelector('.ss-page')
 
 // 1. 清掉天台铁门的高危冲突
-await page.locator('.ss-nav-item', { hasText: '剧情状态' }).click()
+await page.locator('.ss-flow-main', { hasText: '剧情状态' }).click()
 await page.locator('.st-alert .ss-mini-btn', { hasText: '标记已解决' }).click()
 await page.waitForTimeout(250)
 mark('标记高危状态已解决', (await page.locator('.st-alert').count()) === 0)
 
 // 2. 补审第 3 集
-await page.locator('.ss-nav-item', { hasText: '剧本审核' }).click()
+await page.locator('.ss-flow-main', { hasText: '剧本审核' }).click()
 await page.waitForTimeout(250)
 await page.locator('.rv-cell').nth(2).click()
 await page.waitForTimeout(300)
@@ -52,7 +52,7 @@ const seriesText = await page.locator('.rv-kpis').innerText().catch(() => '')
 mark('全剧审核返回通过', seriesText.includes('通过'), seriesText.split('\n')[1] ?? '')
 
 // 4. 定稿门禁应就绪并锁定
-await page.locator('.ss-nav-item', { hasText: '定稿交付' }).click()
+await page.locator('.ss-flow-main', { hasText: '剧本定稿' }).click()
 await page.waitForTimeout(300)
 const gateTag = await page.locator('.fd-hero').innerText()
 mark('门禁四项前置已通过', gateTag.includes('4/4'), gateTag.match(/\d+\/4/)?.[0] ?? '')
@@ -80,7 +80,7 @@ const persisted = await page.evaluate(() => document.body.innerText.includes('�
 mark('刷新后正式版本保持', persisted)
 
 // 7. 定稿后创作区冻结
-await page.locator('.ss-nav-item', { hasText: '分集剧本' }).click()
+await page.locator('.ss-flow-main', { hasText: '分集剧本' }).click()
 await page.waitForTimeout(350)
 const frozen = await page.evaluate(() => {
   const content = document.querySelector('.ss-content')

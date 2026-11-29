@@ -26,7 +26,12 @@ async function shot(page, name) {
 }
 
 async function gotoNav(page, label) {
-  await page.locator('.ss-nav-item', { hasText: label }).click()
+  await page.locator('.ss-flow-main', { hasText: label }).click()
+  await page.waitForTimeout(350)
+}
+
+async function gotoManage(page, label = '创作记录') {
+  await page.locator('.ss-manage-row', { hasText: label }).click()
   await page.waitForTimeout(350)
 }
 
@@ -70,10 +75,10 @@ await shot(page, '36-剧本创作-分集规划.png')
 await gotoNav(page, '剧本审核')
 await shot(page, '37-剧本创作-审核.png')
 
-await gotoNav(page, '定稿交付')
+await gotoNav(page, '剧本定稿')
 await shot(page, '38-剧本创作-定稿交付.png')
 
-await gotoNav(page, '创作管理')
+await gotoManage(page)
 await shot(page, '39-剧本创作-创作管理.png')
 
 // 智能助手：生成一条候选并采纳第一条

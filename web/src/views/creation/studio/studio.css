@@ -237,7 +237,7 @@
 }
 
 .ss-nav {
-  width: 224px;
+  width: 264px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -1218,7 +1218,7 @@
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1500px) {
-  .ss-nav { width: 208px; }
+  .ss-nav { width: 240px; }
   .ss-ai { width: 320px; }
   .ss-segbar { width: 104px; }
   .ss-current-stage { display: none; }
@@ -1251,7 +1251,7 @@
 }
 
 @media (max-width: 1100px) {
-  .ss-nav { width: 188px; }
+  .ss-nav { width: 216px; }
   .ss-progress-widget { padding: 0 8px; }
   .ss-work-title { width: 132px; font-size: 16px; }
   .ss-work-code { display: none; }

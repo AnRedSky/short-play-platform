@@ -14,11 +14,11 @@ test.describe('剧本创作工作台模块切换', () => {
   test('左侧导航与地址深链都真实替换中央工作区', async ({ page }) => {
     await expect(page.locator('.ss-module-title')).toContainText('创作任务')
 
-    await page.locator('.ss-nav-item', { hasText: '分集剧本' }).click()
+    await page.locator('.ss-flow-main', { hasText: '分集剧本' }).click()
     await expect(page.locator('.ss-module-title')).toContainText('分集剧本')
-    await expect(page.locator('.ss-nav-item[aria-current="page"]')).toContainText('分集剧本')
+    await expect(page.locator('.ss-flow-main[aria-current="page"]')).toContainText('分集剧本')
 
-    await page.locator('.ss-nav-item', { hasText: '剧本审核' }).click()
+    await page.locator('.ss-flow-main', { hasText: '剧本审核' }).click()
     await expect(page.locator('.ss-module-title')).toContainText('剧本审核')
     await expect(page.locator('.ss-content')).toContainText('全剧综合')
 
@@ -40,7 +40,7 @@ test.describe('剧本创作工作台模块切换', () => {
     const cases = [
       { button: '版本', module: '创作管理', drawer: '版本管理' },
       { button: '审核', module: '剧本审核', drawer: '剧本审核' },
-      { button: '定稿', module: '定稿交付', drawer: '定稿交付' },
+      { button: '定稿', module: '剧本定稿', drawer: '定稿交付' },
     ]
     for (const item of cases) {
       await page.locator('.ss-top-actions button', { hasText: item.button }).click()
@@ -59,13 +59,26 @@ test.describe('剧本创作工作台模块切换', () => {
     await expect(page.locator('.drawer')).toHaveCount(0)
   })
 
+  test('左侧导航按十步主线组织并可直接进入单集', async ({ page }) => {
+    await expect(page.locator('.ss-flow-main')).toHaveCount(10)
+    await expect(page.locator('.ss-flow-main').nth(0)).toContainText('创作任务')
+    await expect(page.locator('.ss-flow-main').nth(9)).toContainText('剧本定稿')
+    await expect(page.locator('.ss-entry-mini-item')).toHaveCount(6)
+
+    await page.locator('.ss-flow-main', { hasText: '分集剧本' }).click()
+    await expect(page.locator('.ss-ep-item')).toHaveCount(16)
+    await page.locator('.ss-ep-item', { hasText: '03' }).click()
+    await expect(page.locator('.ss-module-title')).toContainText('分集剧本')
+    await expect(page.locator('.ss-ep-item.is-active')).toContainText('03')
+  })
+
   test('切换模块后中央工作区回到顶部', async ({ page }) => {
-    await page.locator('.ss-nav-item', { hasText: '创作管理' }).click()
+    await page.locator('.ss-manage-row', { hasText: '创作记录' }).click()
     await expect(page.locator('.ss-module-title')).toContainText('创作管理')
     await page.locator('.ss-content').evaluate((el) => { el.scrollTop = el.scrollHeight })
     expect(await page.locator('.ss-content').evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
 
-    await page.locator('.ss-nav-item', { hasText: '分集规划' }).click()
+    await page.locator('.ss-flow-main', { hasText: '分集规划' }).click()
     await expect(page.locator('.ss-module-title')).toContainText('分集规划')
     await expect.poll(() => page.locator('.ss-content').evaluate((el) => el.scrollTop)).toBe(0)
   })
