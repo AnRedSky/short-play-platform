@@ -1359,9 +1359,20 @@
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr);
   gap: 8px;
-  padding: 7px 0;
+  width: 100%;
+  padding: 7px 4px;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
   border-bottom: 1px solid var(--ds-border);
+  border-radius: var(--radius-s);
+  cursor: pointer;
 }
+
+.ss-stage-row:hover { background: var(--ds-surface-2); }
+
+.ss-stage-row:focus-visible { outline: 1px solid var(--ds-interactive); outline-offset: 1px; }
 
 .ss-stage-row:last-child { border-bottom: 0; }
 

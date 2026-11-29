@@ -45,14 +45,14 @@
       <AppButton size="sm" variant="secondary" icon="save" :loading="store.saving" :disabled="!store.dirty" @click="store.save('manual')">
         保存
       </AppButton>
-      <AppButton size="sm" variant="secondary" icon="history" @click="store.drawers.version = true">版本</AppButton>
+      <AppButton size="sm" variant="secondary" icon="history" @click="openVersion">版本</AppButton>
       <AppButton size="sm" variant="secondary" icon="review" @click="openReview">审核</AppButton>
       <AppButton
         size="sm"
         :variant="store.gate.ready ? 'primary' : 'secondary'"
         icon="lock"
         :title="store.gate.ready ? '进入定稿交付' : '查看定稿门禁与缺口'"
-        @click="store.drawers.finalize = true"
+        @click="openFinalize"
       >
         定稿
       </AppButton>
@@ -95,9 +95,20 @@ function commitTitle() {
   title.value = store.doc.work.title
 }
 
+function openVersion() {
+  store.selectModule('manage')
+  store.drawers.version = true
+}
+
 function openReview() {
+  store.selectModule('review')
   store.reviewEpisode = store.episodeNo
   store.reviewScope = 'episode'
   store.drawers.review = true
+}
+
+function openFinalize() {
+  store.selectModule('deliver')
+  store.drawers.finalize = true
 }
 </script>

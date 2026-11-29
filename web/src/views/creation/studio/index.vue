@@ -26,11 +26,11 @@
         <div v-if="store.doc.work.locked" class="ss-lock-bar">
           <b>正式剧本已定稿并锁定</b>
           <span>创作区编辑已冻结；如需修改，请从版本管理恢复历史版本后重新走审核。</span>
-          <button type="button" class="ss-mini-btn" @click="store.drawers.version = true">版本管理</button>
+          <button type="button" class="ss-mini-btn" @click="openVersions">版本管理</button>
         </div>
 
-        <section class="ss-content" :class="{ 'is-frozen': frozen }" :inert="frozen || undefined">
-          <component :is="currentView" />
+        <section ref="contentRef" class="ss-content" :class="{ 'is-frozen': frozen }" :inert="frozen || undefined">
+          <component :is="currentView" :key="store.moduleKey" />
         </section>
       </main>
 
@@ -47,7 +47,7 @@
 
 <script setup lang="ts">
 /** 剧本创作工作台外壳：顶栏、左导航、中央模块工作区、右侧智能助手、五个抽屉层。 */
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import StudioTopBar from './components/StudioTopBar.vue'
 import ModuleNav from './components/ModuleNav.vue'
@@ -74,6 +74,7 @@ import './studio.css'
 
 const store = useCreationStudioStore()
 const route = useRoute()
+const contentRef = ref<HTMLElement | null>(null)
 
 const VIEWS = {
   task: TaskModule,
@@ -124,13 +125,39 @@ function step(delta: number) {
   if (next) store.selectModule(next.key)
 }
 
+function openVersions() {
+  store.selectModule('manage')
+  store.drawers.version = true
+}
+
 let timer = 0
 
-onMounted(() => {
+/** 查询参数是模块深链的真实来源：地址变化必须带动中央内容切换，而不只是改导航高亮。 */
+function applyQuery() {
   const moduleQuery = typeof route.query.module === 'string' ? route.query.module : ''
-  if (MODULES.some((item) => item.key === moduleQuery)) store.selectModule(moduleQuery as ModuleKey)
+  store.selectModule(MODULES.some((item) => item.key === moduleQuery) ? (moduleQuery as ModuleKey) : 'task')
   const episodeQuery = Number(route.query.episode)
   if (episodeQuery && store.doc.episodes.some((item) => item.no === episodeQuery)) store.selectEpisode(episodeQuery)
+}
+
+watch(
+  () => route.query.module,
+  () => applyQuery(),
+)
+watch(
+  () => route.query.episode,
+  () => applyQuery(),
+)
+watch(
+  () => store.moduleKey,
+  async () => {
+    await nextTick()
+    contentRef.value?.scrollTo({ top: 0 })
+  },
+)
+
+onMounted(() => {
+  applyQuery()
   if (window.innerWidth <= 1360) store.aiOpen = false
   timer = window.setInterval(() => store.tickAuto(), 1000)
 })

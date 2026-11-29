@@ -2,7 +2,7 @@
   <AppDrawer
     :open="store.drawers.progress"
     title="创作进度"
-    subtitle="九个阶段由已有内容实时推导；阶段百分比不靠勾选，改动内容即变化。"
+    subtitle="九个阶段由已有内容实时推导；点击任一阶段可跳到对应工作模块。"
     @close="store.drawers.progress = false"
   >
     <div class="ss-progress-total">
@@ -14,7 +14,14 @@
     </div>
 
     <div class="ss-stage-list">
-      <div v-for="(stage, index) in store.stages" :key="stage.key" class="ss-stage-row">
+      <button
+        v-for="(stage, index) in store.stages"
+        :key="stage.key"
+        type="button"
+        class="ss-stage-row"
+        :aria-label="`查看${stage.label}对应模块`"
+        @click="jump(stage.module)"
+      >
         <span class="ss-stage-no">{{ String(index + 1).padStart(2, '0') }}</span>
         <div class="ss-stage-main">
           <div class="ss-stage-head">
@@ -24,7 +31,7 @@
           <div class="ss-bar" aria-hidden="true"><i :style="{ width: `${stage.percent}%` }" /></div>
           <small>{{ stage.note }}</small>
         </div>
-      </div>
+      </button>
     </div>
 
     <div class="ss-drawer-links">
