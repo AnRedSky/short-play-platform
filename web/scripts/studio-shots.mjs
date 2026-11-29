@@ -5,7 +5,7 @@
  *   1) npm run dev -- --port 5199 --strictPort
  *   2) node scripts/studio-shots.mjs
  *
- * 输出 docs/rebuild/screenshots/31-… 至 38-…，并报告控制台错误。
+ * 输出 docs/rebuild/screenshots/31-… 至 43-…，并报告控制台错误。
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -21,6 +21,7 @@ async function settle(page, ms = 450) {
 }
 
 async function shot(page, name) {
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()))
   await page.screenshot({ path: path.join(OUT, name) })
   console.log('shot:', name)
 }
@@ -78,7 +79,9 @@ await page.locator('.sfc-entry-item', { hasText: '从创意开始' }).click()
 await page.locator('.sfc-choice-item', { hasText: '我有一个创意' }).click()
 await page.locator('.sfc-entry-textarea').fill('一个总替别人写信的女孩，收到了一封写给自己的旧信。')
 await page.locator('.sfc-entry-actions', { hasText: '生成故事创意方案' }).getByRole('button', { name: '生成故事创意方案' }).click()
-await page.waitForTimeout(400)
+await page.getByRole('button', { name: '生成三套故事方向' }).click()
+await page.locator('.sfc-direction-card').first().waitFor()
+await settle(page, 250)
 await shot(page, '39-项目工作台-创作入口从创意开始.png')
 
 await page.locator('.sfc-entry-item', { hasText: '从已有内容开始' }).click()
@@ -90,7 +93,10 @@ const sample = [
 ].join('\n')
 await page.locator('.sfc-file').setInputFiles({ name: '雾城来信-已有剧本.txt', mimeType: 'text/plain', buffer: Buffer.from(sample) })
 await page.getByRole('button', { name: '分析内容完整度' }).click()
-await page.waitForTimeout(1100)
+await page.locator('.sfc-import-result').waitFor()
+await page.getByRole('button', { name: '确认分析结果' }).click()
+await page.locator('.sfc-plan-preview').waitFor()
+await settle(page, 250)
 await shot(page, '40-项目工作台-创作入口从已有内容开始.png')
 
 await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()

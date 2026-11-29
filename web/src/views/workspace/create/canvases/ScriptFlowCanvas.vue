@@ -168,34 +168,128 @@
               <div><dt>主题</dt><dd>{{ ideaProposal.theme }}</dd></div>
               <div><dt>开场钩子</dt><dd>{{ ideaProposal.hook }}</dd></div>
             </dl>
-            <footer class="sfc-entry-actions">
-              <span>方案已形成，进入故事创作后还能继续改</span>
+
+            <footer v-if="ideaPhase === 'proposal'" class="sfc-entry-actions">
+              <span>创意方案已形成，下一步生成三套可比方向</span>
               <span class="sfc-result-actions">
                 <button type="button" class="sfc-link" @click="editIdea">重新输入</button>
-                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitIdea">进入故事创作</button>
+                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitIdea">生成三套故事方向</button>
               </span>
             </footer>
+
+            <section v-if="ideaPhase === 'directions'" ref="directionRef" class="sfc-direction">
+              <header class="sfc-direction-head">
+                <div><b>故事方向确认</b><small>比较卖点、主题与风险，选定一套再生成故事方案</small></div>
+                <span class="sfc-tag">{{ ideaDirections.length }} 套</span>
+              </header>
+              <div v-if="ideaDirections.length" class="sfc-direction-grid">
+                <button
+                  v-for="plan in ideaDirections"
+                  :key="String(plan.id)"
+                  type="button"
+                  class="sfc-direction-card"
+                  :class="{ 'is-on': Boolean(selectedDirectionId) && String(plan.id) === String(activeDirection?.id) }"
+                  @click="selectDirection(plan)"
+                >
+                  <span class="sfc-direction-top">
+                    <b>{{ plan.title }}</b>
+                    <em>{{ plan.score }} 分</em>
+                  </span>
+                  <small>{{ plan.selling }}</small>
+                  <span class="sfc-direction-meta">主题：{{ plan.theme }}</span>
+                  <span class="sfc-direction-hook">钩子：{{ plan.hook }}</span>
+                  <span class="sfc-direction-risk">风险：{{ plan.risk || '待评估' }}</span>
+                </button>
+              </div>
+              <p v-else class="sfc-empty">正在生成方向，稍等片刻；若接口失败可返回重新输入。</p>
+              <footer class="sfc-entry-actions">
+                <span>已选方向会作为后续故事方案的基准</span>
+                <button type="button" class="sfc-link" @click="editIdea">重新输入</button>
+              </footer>
+            </section>
+
+            <section v-if="ideaPhase === 'plan' && ideaStoryPlan" ref="planRef" class="sfc-plan-preview">
+              <header class="sfc-direction-head">
+                <div><b>故事方案已生成</b><small>按「{{ activeDirection?.title }}」补齐背景、主线、矛盾与结局</small></div>
+                <span class="sfc-tag">待确认</span>
+              </header>
+              <dl class="sfc-plan-fields">
+                <div><dt>世界观与背景</dt><dd>{{ ideaStoryPlan.background }}</dd></div>
+                <div><dt>故事主线</dt><dd>{{ ideaStoryPlan.mainline }}</dd></div>
+                <div><dt>核心矛盾</dt><dd>{{ ideaStoryPlan.conflict }}</dd></div>
+                <div><dt>结局方向</dt><dd>{{ ideaStoryPlan.ending }}</dd></div>
+              </dl>
+              <footer class="sfc-entry-actions">
+                <span>确认后写入故事方案，进入故事创作</span>
+                <span class="sfc-result-actions">
+                  <button type="button" class="sfc-link" @click="ideaPhase = 'directions'">重新选方向</button>
+                  <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="applyIdea">生成故事方案并进入</button>
+                </span>
+              </footer>
+            </section>
           </div>
 
           <div v-if="analysisResult" ref="resultRef" class="sfc-entry-result sfc-import-result">
             <header>
               <span class="sfc-result-badge">完整度 {{ analysisResult.score }}%</span>
-              <b>判定进入「{{ analysisResult.label }}」</b>
+              <b>识别为「{{ importTypeLabel }}」</b>
               <small>{{ analysisResult.summary }}</small>
             </header>
             <p>{{ analysisResult.excerpt }}</p>
             <ul class="sfc-result-evidence">
               <li v-for="item in analysisResult.evidence" :key="item">{{ item }}</li>
             </ul>
-            <div class="sfc-result-route">
-              <span>内容越完整，起点越靠后；后续仍可回到故事创作补齐。</span>
+
+            <div v-if="importPhase === 'confirm'" class="sfc-result-route">
+              <span>原始内容分析已生成，确认后再决定改编方案与工作区。</span>
               <span class="sfc-result-actions">
                 <button type="button" class="sfc-link" @click="editImport">重新上传</button>
-                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitImport">
-                  进入{{ analysisResult.label }}
+                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="confirmImport">
+                  确认分析结果
                 </button>
               </span>
             </div>
+
+            <section v-if="importPhase === 'plan'" ref="planRef" class="sfc-plan-preview">
+              <header class="sfc-direction-head">
+                <div>
+                  <b>{{ analysisResult.target === 'script' ? '剧本续写与优化方案' : '故事改编方案' }}</b>
+                  <small>{{ analysisResult.label }} · 已保留原内容结构，缺口在对应工作区继续补</small>
+                </div>
+                <span class="sfc-tag">待确认</span>
+              </header>
+
+              <div v-if="analysisResult.target === 'script'" class="sfc-structured">
+                <div class="sfc-structured-grid">
+                  <div><b>{{ analysisResult.stats.episodes }}</b><span>集</span></div>
+                  <div><b>{{ analysisResult.stats.scenes }}</b><span>场</span></div>
+                  <div><b>{{ analysisResult.stats.lines }}</b><span>句对白</span></div>
+                  <div><b>{{ analysisResult.stats.characters }}</b><span>个说话人</span></div>
+                </div>
+                <p v-if="analysisResult.drafts[0]">
+                  第 {{ analysisResult.drafts[0].no }} 集「{{ analysisResult.drafts[0].title }}」已整理 {{ analysisResult.drafts[0].scenes.length }} 场；
+                  第一场：{{ analysisResult.drafts[0].scenes[0]?.location }} · {{ analysisResult.drafts[0].scenes[0]?.time }} · {{ analysisResult.drafts[0].scenes[0]?.chars }}。
+                </p>
+                <p class="sfc-structured-note">确认后按以上集、场、对白创建分集稿，直接进入分集剧本续写。</p>
+              </div>
+
+              <dl v-else-if="importStoryPlan" class="sfc-plan-fields">
+                <div><dt>世界观与背景</dt><dd>{{ importStoryPlan.background }}</dd></div>
+                <div><dt>故事主线</dt><dd>{{ importStoryPlan.mainline }}</dd></div>
+                <div><dt>核心矛盾</dt><dd>{{ importStoryPlan.conflict }}</dd></div>
+                <div><dt>结局方向</dt><dd>{{ importStoryPlan.ending }}</dd></div>
+              </dl>
+
+              <footer class="sfc-entry-actions">
+                <span>确认后写入创作简报，并进入{{ analysisResult.label }}</span>
+                <span class="sfc-result-actions">
+                  <button type="button" class="sfc-link" @click="importPhase = 'confirm'">回到分析</button>
+                  <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitImport">
+                    进入{{ analysisResult.label }}
+                  </button>
+                </span>
+              </footer>
+            </section>
           </div>
         </section>
 
@@ -736,8 +830,11 @@ import { auditScriptFlow, type FlowAudit } from '../audit'
 import {
   analyzeImport,
   buildIdeaProposal,
+  buildImportedStoryPlan,
+  buildStoryPlan,
   documentTextFromFile,
   type EntryAnalysis,
+  type EntryStoryPlan,
   type EntrySubmitPayload,
   type IdeaProposal,
 } from '../entry'
@@ -815,6 +912,22 @@ const pageDesc = computed(() =>
 )
 const currentEntry = computed(() => creationEntryOf(props.entry))
 const chosenPlanStrict = computed(() => props.creativePlans.find((row) => row.chosen))
+const ideaDirections = computed(() => props.creativePlans.slice(0, 3))
+const activeDirection = computed(() => {
+  const picked = ideaDirections.value.find((row) => String(row.id) === selectedDirectionId.value)
+  return picked ?? chosenPlanStrict.value ?? ideaDirections.value[0]
+})
+const ideaStoryPlan = computed<EntryStoryPlan | null>(() =>
+  ideaProposal.value ? buildStoryPlan(ideaProposal.value, activeDirection.value) : null,
+)
+const importStoryPlan = computed<EntryStoryPlan | null>(() =>
+  analysisResult.value ? buildImportedStoryPlan(analysisResult.value, fileName.value || '粘贴内容') : null,
+)
+const importTypeLabel = computed(() => {
+  if (!analysisResult.value) return ''
+  if (analysisResult.value.target === 'script') return '结构化剧本'
+  return analysisResult.value.target === 'episode' ? '分集框架' : '故事内容'
+})
 
 /** 入口的二级方式：切换入口或父级记录变化时同步，表单只保留当前方式的内容。 */
 const choiceKey = ref<CreationChoiceKey>(normalizeChoiceKey(creationEntryOf(props.entry).key, props.entryChoice))
@@ -825,9 +938,25 @@ const fileSize = ref(0)
 const busy = ref(false)
 const entryError = ref('')
 const ideaProposal = ref<IdeaProposal | null>(null)
+const ideaPhase = ref<'proposal' | 'directions' | 'plan'>('proposal')
+const selectedDirectionId = ref('')
 const analysisResult = ref<EntryAnalysis | null>(null)
+const importPhase = ref<'analysis' | 'confirm' | 'plan'>('analysis')
+const importPlan = ref<EntryStoryPlan | null>(null)
 const fileInput = ref<HTMLInputElement>()
 const resultRef = ref<HTMLElement>()
+const directionRef = ref<HTMLElement>()
+const planRef = ref<HTMLElement>()
+
+/** 新阶段插在结果下方，滚动到当前阶段，避免用户误以为没有下一步。 */
+function revealStage(kind: 'direction' | 'plan') {
+  void nextTick(() => {
+    window.setTimeout(() => {
+      const target = kind === 'direction' ? directionRef.value : planRef.value
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 80)
+  })
+}
 
 watch(
   () => [props.entry, props.entryChoice] as const,
@@ -844,7 +973,11 @@ watch(
 
 function resetResult() {
   ideaProposal.value = null
+  ideaPhase.value = 'proposal'
+  selectedDirectionId.value = ''
   analysisResult.value = null
+  importPhase.value = 'analysis'
+  importPlan.value = null
   entryError.value = ''
 }
 
@@ -919,25 +1052,68 @@ function makeIdea() {
 function proposeIdea() {
   const preference = choiceKey.value === 'preference'
   ideaProposal.value = buildIdeaProposal(textInput.value, preference)
+  ideaPhase.value = 'proposal'
+  selectedDirectionId.value = ''
   analysisResult.value = null
 }
 
 function submitIdea() {
   if (!ideaProposal.value) return
   emit('entry-submit', {
+    action: 'generate-directions',
     entry: 'idea',
     choice: choiceKey.value,
     text: textInput.value.trim(),
     proposal: ideaProposal.value,
   })
+  ideaPhase.value = 'directions'
+  revealStage('direction')
+}
+
+function selectDirection(row: Row) {
+  selectedDirectionId.value = String(row.id)
+  emit('entry-submit', {
+    action: 'select-direction',
+    entry: 'idea',
+    choice: choiceKey.value,
+    text: textInput.value.trim(),
+    proposal: ideaProposal.value ?? undefined,
+    planId: String(row.id),
+  })
+  ideaPhase.value = 'plan'
+  revealStage('plan')
+}
+
+function applyIdea() {
+  if (!ideaProposal.value || !ideaStoryPlan.value) return
+  emit('entry-submit', {
+    action: 'apply-idea',
+    entry: 'idea',
+    choice: choiceKey.value,
+    text: textInput.value.trim(),
+    proposal: ideaProposal.value,
+    planId: String(activeDirection.value?.id ?? ''),
+    storyPlan: ideaStoryPlan.value,
+  })
 }
 
 function editIdea() {
   ideaProposal.value = null
+  ideaPhase.value = 'proposal'
+  selectedDirectionId.value = ''
 }
 
 function editImport() {
   analysisResult.value = null
+  importPhase.value = 'analysis'
+  importPlan.value = null
+}
+
+function confirmImport() {
+  if (!analysisResult.value) return
+  importPlan.value = importStoryPlan.value
+  importPhase.value = 'plan'
+  revealStage('plan')
 }
 
 function analyzeContent() {
@@ -946,6 +1122,8 @@ function analyzeContent() {
   busy.value = true
   entryError.value = ''
   ideaProposal.value = null
+  importPhase.value = 'confirm'
+  importPlan.value = null
   window.setTimeout(() => {
     analysisResult.value = analyzeImport(text, choiceKey.value === 'script' ? 'script' : 'story')
     busy.value = false
@@ -956,12 +1134,14 @@ function analyzeContent() {
 function submitImport() {
   if (!analysisResult.value) return
   emit('entry-submit', {
+    action: 'apply-import',
     entry: 'import',
     choice: choiceKey.value,
     text: textInput.value.trim(),
     fileName: fileName.value,
     fileSize: fileSize.value,
     analysis: analysisResult.value,
+    storyPlan: importPlan.value ?? importStoryPlan.value ?? undefined,
   })
 }
 
@@ -1277,6 +1457,32 @@ function pickEpisode(no: number) {
 .sfc-result-route span { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-disabled); }
 .sfc-result-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .sfc-result-actions .sfc-link { padding: 0; font-size: 10px; }
+.sfc-direction, .sfc-plan-preview { display: grid; gap: 8px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
+.sfc-direction-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sfc-direction-head b { display: block; font-size: 12px; color: var(--ds-text-primary); }
+.sfc-direction-head small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-direction-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sfc-direction-card { display: grid; gap: 4px; min-width: 0; padding: 9px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-direction-card:hover { border-color: var(--ds-border-strong); }
+.sfc-direction-card.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-direction-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.sfc-direction-top b { min-width: 0; overflow: hidden; font-size: 10.5px; color: var(--ds-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.sfc-direction-top em { flex: none; font-size: 9px; font-style: normal; color: var(--ds-interactive); }
+.sfc-direction-card.is-on .sfc-direction-top b { color: var(--ds-text-primary); }
+.sfc-direction-card small { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-direction-meta, .sfc-direction-hook, .sfc-direction-risk { display: -webkit-box; overflow: hidden; font-size: 9px; line-height: 1.5; color: var(--ds-text-disabled); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sfc-direction-risk { color: var(--ds-warning); }
+.sfc-plan-fields { display: grid; gap: 6px; margin: 0; }
+.sfc-plan-fields div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
+.sfc-plan-fields dt { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-plan-fields dd { margin: 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); }
+.sfc-structured { display: grid; gap: 7px; }
+.sfc-structured-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.sfc-structured-grid div { display: flex; align-items: baseline; gap: 3px; padding: 7px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-structured-grid b { font-size: 16px; color: var(--ds-text-primary); }
+.sfc-structured-grid span { font-size: 9px; color: var(--ds-text-disabled); }
+.sfc-structured p { margin: 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); }
+.sfc-structured-note { color: var(--ds-interactive) !important; }
 .sfc-flow { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
 .sfc-flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .sfc-flow-head b { font-size: 12px; color: var(--ds-text-primary); }
@@ -1427,8 +1633,9 @@ function pickEpisode(no: number) {
   .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {
-  .sfc-entry-grid--two, .sfc-choice-grid { grid-template-columns: minmax(0, 1fr); }
+  .sfc-entry-grid--two, .sfc-choice-grid, .sfc-direction-grid { grid-template-columns: minmax(0, 1fr); }
   .sfc-entry-actions, .sfc-result-route { align-items: flex-start; flex-direction: column; }
+  .sfc-structured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>
 

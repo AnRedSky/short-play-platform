@@ -546,7 +546,7 @@ function startEntry(key: string) {
   ui.toast(`已进入「${target.label}」`, 'ok')
 }
 
-/** 入口提交：创意入口写简报与三套方向，导入入口写简报并按完整度落到对应工作区。 */
+/** 入口提交：按阶段执行写简报、生成方向、确认方案与进入工作区，不在生成方向时提前跳页。 */
 async function submitEntry(payload: EntrySubmitPayload) {
   const projectId = String(project.value?.id ?? route.query.project ?? '')
   if (!projectId) return
@@ -567,7 +567,8 @@ async function submitEntry(payload: EntrySubmitPayload) {
   }
 
   try {
-    if (payload.proposal) {
+    if (payload.action === 'generate-directions') {
+      if (!payload.proposal) return
       current.idea = {
         ...(current.idea ?? {}),
         premise: payload.proposal.premise,
@@ -584,14 +585,40 @@ async function submitEntry(payload: EntrySubmitPayload) {
         mode: payload.proposal.source,
         status: '已确认',
       })
-      const plans = await creationApi.generateCreativePlans({ project: projectId, idea: payload.proposal.premise, count: 3 })
-      if (plans[0]) await creationApi.selectCreativePlan(String(plans[0].id), projectId)
+      await creationApi.generateCreativePlans({ project: projectId, idea: payload.proposal.premise, count: 3 })
       await refreshWorkflow()
-      switchStep('story')
-      ui.toast('故事创意方案已形成并写入项目，三套方向可继续比较', 'ok')
+      ui.toast('三套故事方向已生成，请比较卖点与风险后选定一套', 'ok')
       return
     }
 
+    if (payload.action === 'select-direction') {
+      if (payload.planId) await creationApi.selectCreativePlan(payload.planId, projectId)
+      await refreshWorkflow()
+      ui.toast('故事方向已选定，下一步生成故事方案', 'ok')
+      return
+    }
+
+    if (payload.action === 'apply-idea') {
+      if (!payload.proposal || !payload.storyPlan) return
+      if (payload.planId) await creationApi.selectCreativePlan(payload.planId, projectId)
+      current.idea = {
+        ...(current.idea ?? {}),
+        premise: payload.proposal.premise,
+        selling: payload.proposal.selling,
+        theme: payload.proposal.theme,
+        hook: payload.proposal.hook,
+      }
+      current.story = { ...(current.story ?? {}), ...payload.storyPlan }
+      root[projectId] = current
+      localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+      content.value = current
+      await refreshWorkflow()
+      switchStep('story')
+      ui.toast('故事方案已写入，已进入故事创作', 'ok')
+      return
+    }
+
+    if (payload.action !== 'apply-import') return
     const analysis = payload.analysis
     if (!analysis) return
     current.import = {
@@ -604,6 +631,7 @@ async function submitEntry(payload: EntrySubmitPayload) {
       evidence: analysis.evidence.join('；'),
       excerpt: analysis.excerpt,
     }
+    if (payload.storyPlan) current.story = { ...(current.story ?? {}), ...payload.storyPlan }
     root[projectId] = current
     localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
     content.value = current

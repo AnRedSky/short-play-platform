@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeImport, buildIdeaProposal } from '../../src/views/workspace/create/entry'
+import { analyzeImport, buildIdeaProposal, buildImportedStoryPlan, buildStoryPlan } from '../../src/views/workspace/create/entry'
 
 describe('创作入口内容分析', () => {
   it('一句话灵感形成同一套故事创意方案', () => {
@@ -40,5 +40,24 @@ describe('创作入口内容分析', () => {
     expect(result.stats.lines).toBeGreaterThanOrEqual(10)
     expect(result.drafts).toHaveLength(3)
     expect(result.drafts[0].scenes[0].lines[0].char).toBe('林晚')
+  })
+
+  it('选定故事方向后生成四段式故事方案', () => {
+    const proposal = buildIdeaProposal('一个总替别人写信的女孩，收到了一封写给自己的旧信。', true)
+    const plan = buildStoryPlan(proposal, { selling: '双线错认', theme: '被看见', hook: '信里写着明天的日期' })
+    expect(plan.background).toContain(proposal.premise)
+    expect(plan.mainline).toContain('双线错认')
+    expect(plan.conflict).toContain('被看见')
+    expect(plan.ending).toContain('信里写着明天的日期')
+  })
+
+  it('导入内容确认后生成保留原结构的改编方案', () => {
+    const text = ['第1集 开端', '内景 咖啡馆 夜', '林晚：你来了。', '周屿：别回头。', '第2集 追踪', '外景 街道 日'].join('\n')
+    const analysis = analyzeImport(text, 'story')
+    const plan = buildImportedStoryPlan(analysis, '雾城来信-梗概.txt')
+    expect(plan.background).toContain('雾城来信-梗概.txt')
+    expect(plan.background).toContain('2 集')
+    expect(plan.mainline).toContain(analysis.excerpt)
+    expect(plan.ending).toContain('最早出现的异常细节')
   })
 })

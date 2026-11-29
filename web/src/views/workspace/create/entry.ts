@@ -1,4 +1,4 @@
-/** 创作入口：一句话创意成稿、导入内容完整度分析、文档正文提取。 */
+/** 创作入口：一句话创意成稿、故事方向到方案、导入内容完整度分析与文档正文提取。 */
 
 export interface EntryAnalysis {
   level: 'story' | 'episode' | 'script'
@@ -51,8 +51,16 @@ export interface IdeaProposal {
   source: string
 }
 
-/** 入口提交的统一载荷：创意入口交方案，导入入口交分析结果。 */
+export interface EntryStoryPlan {
+  background: string
+  mainline: string
+  conflict: string
+  ending: string
+}
+
+/** 入口提交的统一载荷：按阶段执行写简报、生成方向、确认方案或进入工作区。 */
 export interface EntrySubmitPayload {
+  action: 'generate-directions' | 'select-direction' | 'apply-idea' | 'apply-import'
   entry: 'idea' | 'import'
   choice: 'spark' | 'preference' | 'story' | 'script'
   text: string
@@ -60,6 +68,8 @@ export interface EntrySubmitPayload {
   fileSize?: number
   proposal?: IdeaProposal
   analysis?: EntryAnalysis
+  planId?: string
+  storyPlan?: EntryStoryPlan
 }
 
 const TARGET_LABEL: Record<EntryAnalysis['target'], string> = {
@@ -114,7 +124,28 @@ export function buildIdeaProposal(input: string, preference: boolean): IdeaPropo
   }
 }
 
-/** 把导入文本拆成可入库的分集稿；只有文本足够结构化时才产生多集多场。 */
+/** 方向确认后生成故事方案四字段，可直接写回故事方案视图。 */
+export function buildStoryPlan(proposal: IdeaProposal, direction?: Record<string, unknown>): EntryStoryPlan {
+  const selling = String(direction?.selling ?? proposal.selling)
+  const theme = String(direction?.theme ?? proposal.theme)
+  const hook = String(direction?.hook ?? proposal.hook)
+  return {
+    background: `围绕「${proposal.premise}」展开：故事发生在日常可识别的城市空间，楼道、信件、雨夜等重复意象构成统一影像基调。`,
+    mainline: `主角为了查清「${proposal.title}」背后的真相，先拿到一个阶段答案，再被对手夺走主动权；${selling}贯穿全剧，每两到三集完成一次关系变化。`,
+    conflict: `主角要真相与改变，对手要稳定与掩盖；核心主题是「${theme}」。每次靠近答案，都会伤害一个仍想保护的人。`,
+    ending: `最后一集回扣开场：${hook}主角得到答案却不报复，把选择权交回给对手，关系完成不可逆的收束。`,
+  }
+}
+
+/** 导入故事或剧本时，按已识别内容生成改编方案，保留原有集场结构作为骨架。 */
+export function buildImportedStoryPlan(analysis: EntryAnalysis, fileName = '导入内容'): EntryStoryPlan {
+  return {
+    background: `从「${fileName}」改编：保留 ${analysis.stats.episodes} 集、${analysis.stats.scenes} 个场次与 ${analysis.stats.lines} 条对白形成的原有骨架；未识别部分按短剧节奏补齐。`,
+    mainline: `${analysis.excerpt}主线沿已有事件推进，每集先给一个阶段结果，再留一个未解释动作接下一集。`,
+    conflict: '主角要查清真相并改变现状，对手要维持已有秩序；双方都握有一部分事实，谁先摊牌谁先失去筹码。',
+    ending: '结尾回扣导入内容里最早出现的异常细节，把未回答的问题收束到一个明确选择，同时给下游制作留下可执行的分场。',
+  }
+}
 export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnalysis {
   const body = compact(text)
   const chars = body.replace(/\s/g, '').length
