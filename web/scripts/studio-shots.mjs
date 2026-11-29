@@ -77,6 +77,17 @@ await page.locator('.sfc-entry-item', { hasText: '从已有剧本开始' }).clic
 await page.waitForTimeout(2600)
 await shot(page, '40-项目工作台-创作方式已有剧本.png')
 
+await page.locator('.sf-step-btn', { hasText: '故事构思' }).click()
+await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+await page.waitForTimeout(400)
+await shot(page, '41-项目工作台-剧本手动编辑.png')
+await page.locator('.ce-close').click()
+
+await page.locator('.sfc-action', { hasText: '智能生成' }).click()
+await page.waitForTimeout(500)
+await shot(page, '42-项目工作台-剧本智能生成草稿.png')
+await page.locator('.ce-close').click()
+
 await page.setViewportSize({ width: 960, height: 900 })
 await page.goto(BASE + ENTRY.replace('step=task', 'step=script'))
 await settle(page, 600)

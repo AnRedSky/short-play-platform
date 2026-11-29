@@ -52,6 +52,8 @@
             :step="step"
             :entry="entry"
             :selected-template="selectedTemplate"
+            :content="content"
+            :start-cast-id="selectedCastId"
             :project="project"
             :script="script"
             :shots="visibleShots"
@@ -70,6 +72,8 @@
             @entry="openEntry"
             @start="startEntry"
             @template="pickTemplate"
+            @apply="applyContent"
+            @review="runReview"
             @episode="switchEpisode"
             @cast="openCast"
             @select-shot="selectShot"
@@ -245,6 +249,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Row } from '../../../mock/db'
 import { projectApi } from '../../../services/projects'
+import { creationApi } from '../../../services/creation'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
 import EmptyState from '../../../components/ui/EmptyState.vue'
@@ -285,6 +290,7 @@ const EDIT_KEY = 'sp_create_edits_v1'
 const AI_KEY = 'sp_create_ai_v1'
 const ENTRY_KEY = 'sp_create_entries_v1'
 const TEMPLATE_KEY = 'sp_create_templates_v1'
+const CONTENT_KEY = 'sp_create_content_v1'
 
 const workflow = ref<Row | null>(null)
 const loading = ref(true)
@@ -315,6 +321,8 @@ const ep = ref(1)
 const entry = ref<CreationEntryKey>('idea')
 /** 模板方式下已选的结构模板，按项目记住。 */
 const selectedTemplate = ref('')
+/** 剧本阶段手动编辑/智能草稿的本地内容，按项目持久化。 */
+const content = ref<Record<string, Record<string, string>>>({})
 const selectedShotId = ref('')
 const selectedCastId = ref('')
 const selectedSceneId = ref('')
@@ -510,6 +518,80 @@ function pickTemplate(key: string) {
   ui.toast(`已选择「${label}」模板，下一步可进入故事方案`, 'ok')
 }
 
+/** 保存手动编辑或智能草稿；故事构思同时写入创作简报，智能草稿再生成三套方案。 */
+async function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }) {
+  const projectId = String(project.value?.id ?? route.query.project ?? '')
+  if (!projectId) return
+  const key = payload.id && ['cast', 'plot', 'episode'].includes(payload.scope) ? `${payload.scope}.${payload.id}` : payload.scope
+  const root = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)
+  const current = root[projectId] ?? {}
+  current[key] = { ...(current[key] ?? {}), ...payload.values }
+  root[projectId] = current
+  localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+  content.value = current
+  savedAt.value = '刚刚'
+
+  if (payload.scope === 'idea' && payload.values.premise) {
+    saving.value = true
+    try {
+      await creationApi.createBrief({
+        project: projectId,
+        note: payload.values.premise,
+        mode: payload.source === 'ai' ? '智能构思' : '自由描述',
+        status: payload.source === 'ai' ? '已采用' : '草稿',
+        genre: String(project.value?.genre ?? '都市情感'),
+        audience: String(project.value?.audience ?? '泛人群'),
+        style: String(project.value?.style ?? '写实'),
+        constraints: String(project.value?.constraints ?? '无额外限制'),
+        duration: String(project.value?.duration ?? ''),
+        ratio: String(project.value?.ratio ?? ''),
+        language: String(project.value?.language ?? ''),
+      })
+      if (payload.source === 'ai') {
+        const plans = await creationApi.generateCreativePlans({ project: projectId, idea: payload.values.premise, count: 3 })
+        if (plans[0]) await creationApi.selectCreativePlan(String(plans[0].id), projectId)
+      }
+      await refreshWorkflow()
+      ui.toast(payload.source === 'ai' ? '已生成创作简报与三套创意方向，可直接比较选用' : '创作简报已写入项目', 'ok')
+    } catch (err) {
+      ui.toast(err instanceof Error ? err.message : '创作简报保存失败', 'bad')
+    } finally {
+      saving.value = false
+    }
+    return
+  }
+
+  ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
+}
+
+/** 审核按钮走真实审核接口，通过后同步锁定正式版本。 */
+async function runReview() {
+  if (!script.value) return
+  saving.value = true
+  try {
+    await creationApi.reviewScript(String(script.value.id), { result: '通过', note: '项目负责人确认：结构、台词与分集连续性通过。' })
+    await refreshWorkflow()
+    ui.toast('剧本审核已通过，正式版本已锁定', 'ok')
+  } catch (err) {
+    ui.toast(err instanceof Error ? err.message : '审核提交失败', 'bad')
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 保留当前集与镜头选择地刷新项目数据。 */
+async function refreshWorkflow() {
+  const projectId = String(project.value?.id ?? route.query.project ?? '')
+  if (!projectId) return
+  const keepEp = ep.value
+  const keepShot = selectedShotId.value
+  workflow.value = await projectApi.summary(projectId)
+  const total = Number(workflow.value.project?.episodes ?? keepEp)
+  ep.value = Math.min(Math.max(1, keepEp), total)
+  selectFirstShot()
+  if (keepShot && visibleShots.value.some((row) => String(row.id) === keepShot)) selectedShotId.value = keepShot
+}
+
 function openCast(id: string) {
   selectCast(id)
   panelOpen.value = true
@@ -604,6 +686,7 @@ async function load(id: string) {
     if (creationEntries.some((item) => item.key === savedEntry)) entry.value = savedEntry as CreationEntryKey
     const savedTemplate = loadJson<Record<string, string>>(TEMPLATE_KEY)[id]
     selectedTemplate.value = creationTemplates.some((item) => item.key === savedTemplate) ? savedTemplate : ''
+    content.value = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)[id] ?? {}
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Number(workflow.value.project?.episodes ?? 0)

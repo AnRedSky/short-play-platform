@@ -129,6 +129,41 @@ test.describe('项目工作台制作流程', () => {
     await expect(page).toHaveURL(/step=idea/)
   })
 
+  test('手动编辑立即生效，智能生成先出草稿再应用', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '故事构思' }).click()
+
+    await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+    await expect(page.locator('.ce-panel')).toBeVisible()
+    const premise = `测试创意：${Date.now()} 的一封旧信`
+    await page.locator('.ce-field textarea').first().fill(premise)
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+
+    await expect(page.locator('.sfc-brief.is-local')).toContainText('测试创意')
+    await expect(page.locator('.ce-panel')).toHaveCount(0)
+
+    await page.locator('.sfc-action', { hasText: '智能生成' }).click()
+    await expect(page.locator('.ce-source-badge')).toContainText('智能草稿')
+    await expect(page.locator('.ce-field textarea').first()).not.toHaveValue(premise)
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+    await expect(page.locator('.toast').last()).toContainText('已生成创作简报')
+  })
+
+  test('人物与剧情场次都能手动修改并回写当前视图', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '人物设计' }).click()
+    await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+    await page.locator('.ce-field textarea').nth(2).fill('测试外观：短发、深灰风衣、右手旧疤')
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+    await expect(page.locator('.sfc-cast').first()).toContainText('测试外观')
+
+    await page.locator('.sf-step-btn', { hasText: '剧情设计' }).click()
+    await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+    await page.locator('.ce-field textarea').first().fill('测试场次动作：主角把旧信放回信箱')
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+    await expect(page.locator('.sfc-beats').first()).toContainText('测试场次动作')
+  })
+
   test('改台词进入未保存态，保存后回到已保存', async ({ page }) => {
     await page.goto(ENTRY)
     await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()

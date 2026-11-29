@@ -5,10 +5,22 @@
         <h2 class="sfc-title">{{ view.title }}</h2>
         <p class="sfc-sub">{{ view.desc }}</p>
       </div>
-      <div class="sfc-meta">
-        <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
-        <span class="pill">{{ episodeRows.length }} 集</span>
-        <span class="pill">第 {{ ep }} 集 · {{ epScenes.length }} 场 {{ shots.length }} 镜</span>
+      <div class="sfc-head-tools">
+        <div class="sfc-meta">
+          <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
+          <span class="pill">{{ episodeRows.length }} 集</span>
+          <span class="pill">第 {{ ep }} 集 · {{ epScenes.length }} 场 {{ shots.length }} 镜</span>
+        </div>
+        <div v-if="editableSteps.includes(step)" class="sfc-actions">
+          <button type="button" class="sfc-action" @click="openEditor('manual')">手动编辑</button>
+          <button type="button" class="sfc-action is-primary" @click="openEditor('ai')">智能生成</button>
+        </div>
+        <div v-else-if="step === 'script'" class="sfc-actions">
+          <span class="sfc-hint">在下方分场正文中直接编辑台词，改完点顶部保存</span>
+        </div>
+        <div v-else-if="step === 'review' && script && !script.locked" class="sfc-actions">
+          <button type="button" class="sfc-action is-primary" @click="emit('review')">发起审核</button>
+        </div>
       </div>
     </header>
 
@@ -152,10 +164,19 @@
       <div class="sfc-cols">
         <article class="sfc-card">
           <header class="sfc-card-head">
-            <div><b>创作起点</b><small>立项简报与当前题材定位</small></div>
-            <span class="sfc-tag">{{ briefs.length }} 版简报</span>
+            <div><b>创作起点</b><small>立项简报、本人编辑稿与当前题材定位</small></div>
+            <span class="sfc-tag">{{ briefs.length + (ideaValues.premise ? 1 : 0) }} 版</span>
           </header>
-          <div v-if="briefs.length" class="sfc-briefs">
+          <div v-if="briefs.length || ideaValues.premise" class="sfc-briefs">
+            <div v-if="ideaValues.premise" class="sfc-brief is-local">
+              <div class="sfc-brief-top">
+                <b>{{ ideaValues.selling ? '当前编辑稿 · 核心概念' : '当前编辑稿 · 一句话创意' }}</b>
+                <span class="pill accent">本页立即生效</span>
+              </div>
+              <p>{{ ideaValues.premise }}</p>
+              <small v-if="ideaValues.theme">主题：{{ ideaValues.theme }}</small>
+              <small v-if="ideaValues.hook">开场：{{ ideaValues.hook }}</small>
+            </div>
             <div v-for="brief in briefs" :key="brief.id" class="sfc-brief">
               <div class="sfc-brief-top">
                 <b>{{ brief.version }} · {{ brief.mode }}</b>
@@ -165,7 +186,7 @@
               <small>{{ brief.by }} · {{ brief.at }}</small>
             </div>
           </div>
-          <p v-else class="sfc-empty">还没有创作简报，可在项目立项中补一段文字创意。</p>
+          <p v-else class="sfc-empty">还没有创作简报，点上方「手动编辑」写一段文字创意，或用「智能生成」起草。</p>
         </article>
 
         <article class="sfc-card">
@@ -175,9 +196,9 @@
           <div class="sfc-facts">
             <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
             <div><span>目标受众</span><b>{{ project?.audience || '—' }}</b></div>
-            <div class="is-wide"><span>核心卖点</span><b>{{ chosenPlan?.selling || '—' }}</b></div>
-            <div class="is-wide"><span>主题</span><b>{{ chosenPlan?.theme || '—' }}</b></div>
-            <div class="is-wide"><span>开场钩子</span><b>{{ chosenPlan?.hook || '—' }}</b></div>
+            <div class="is-wide"><span>核心卖点</span><b>{{ ideaValues.selling || chosenPlan?.selling || '—' }}</b></div>
+            <div class="is-wide"><span>主题</span><b>{{ ideaValues.theme || chosenPlan?.theme || '—' }}</b></div>
+            <div class="is-wide"><span>开场钩子</span><b>{{ ideaValues.hook || chosenPlan?.hook || '—' }}</b></div>
           </div>
         </article>
       </div>
@@ -211,9 +232,9 @@
           <span class="sfc-badge">正式方向</span>
         </header>
         <div class="sfc-facts">
-          <div class="is-wide"><span>一句话故事</span><b>{{ chosenPlan.selling }}</b></div>
-          <div class="is-wide"><span>主题</span><b>{{ chosenPlan.theme }}</b></div>
-          <div class="is-wide"><span>开场钩子</span><b>{{ chosenPlan.hook }}</b></div>
+          <div class="is-wide"><span>一句话故事</span><b>{{ ideaValues.selling || chosenPlan.selling }}</b></div>
+          <div class="is-wide"><span>主题</span><b>{{ ideaValues.theme || chosenPlan.theme }}</b></div>
+          <div class="is-wide"><span>开场钩子</span><b>{{ ideaValues.hook || chosenPlan.hook }}</b></div>
         </div>
       </article>
 
@@ -223,7 +244,7 @@
           <div class="sfc-facts">
             <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
             <div><span>语言</span><b>{{ project?.language || '—' }}</b></div>
-            <div class="is-wide"><span>背景设定</span><b>{{ briefs[0]?.note || '尚未写定故事背景。' }}</b></div>
+            <div class="is-wide"><span>背景设定</span><b>{{ storyBackground }}</b></div>
             <div class="is-wide"><span>影像风格</span><b>{{ project?.style || '—' }}</b></div>
             <div class="is-wide"><span>创作限制</span><b>{{ project?.constraints || '—' }}</b></div>
           </div>
@@ -232,7 +253,7 @@
         <article class="sfc-card">
           <header class="sfc-card-head"><div><b>主线与结局</b><small>用同一套设定指导后续分集与剧本</small></div></header>
           <div class="sfc-facts">
-            <div class="is-wide"><span>核心矛盾</span><b>{{ chosenPlan?.risk || '待补充核心矛盾。' }}</b></div>
+            <div class="is-wide"><span>核心矛盾</span><b>{{ storyConflict }}</b></div>
             <div class="is-wide"><span>故事主线</span><b>{{ storyMainline }}</b></div>
             <div class="is-wide"><span>结局方向</span><b>{{ storyEnding }}</b></div>
             <div><span>集数</span><b>{{ episodeRows.length }} 集</b></div>
@@ -248,11 +269,11 @@
         <article class="sfc-card">
           <header class="sfc-card-head">
             <div><b>人物档案</b><small>外观、服装与一致性约束</small></div>
-            <span class="sfc-tag">{{ characters.length }} 人</span>
+            <span class="sfc-tag">{{ displayCharacters.length }} 人</span>
           </header>
           <div class="sfc-cast-grid">
             <button
-              v-for="person in characters"
+              v-for="person in displayCharacters"
               :key="person.id"
               type="button"
               class="sfc-cast"
@@ -264,13 +285,13 @@
               <footer><span>{{ person.reuse }}</span><span>{{ person.refs }} 张参考</span></footer>
             </button>
           </div>
-          <p v-if="!characters.length" class="sfc-empty">还没有人物档案，先在素材设定中建立角色。</p>
+          <p v-if="!displayCharacters.length" class="sfc-empty">还没有人物档案，先在素材设定中建立角色。</p>
         </article>
 
         <article class="sfc-card">
           <header class="sfc-card-head"><div><b>人物关系与动机</b><small>从本集台词与出场推断</small></div></header>
           <div class="sfc-cast-notes">
-            <div v-for="person in characters.slice(0, 4)" :key="person.id">
+            <div v-for="person in displayCharacters.slice(0, 4)" :key="person.id">
               <b>{{ person.name }}</b>
               <p>外观约束：{{ person.forbid }}</p>
               <small>出现在 {{ person.reuse || '待排期' }}</small>
@@ -305,6 +326,7 @@
               <div>
                 <b>第 {{ scene.no }} 场 · {{ scene.slug }}</b>
                 <p>{{ scene.keyAction }}</p>
+                <p v-if="scene.turn" class="sfc-turn">转折：{{ scene.turn }}</p>
                 <small>{{ scene.shots.length }} 镜 · {{ scene.seconds }} 秒</small>
               </div>
             </li>
@@ -365,11 +387,11 @@
       <article class="sfc-card">
         <header class="sfc-card-head">
           <div><b>全剧分集规划</b><small>点任意一集切换当前集，并直接进入该集剧本</small></div>
-          <span class="sfc-tag">{{ episodeRows.length }} 集</span>
+          <span class="sfc-tag">{{ displayEpisodes.length }} 集</span>
         </header>
         <div class="sfc-ep-grid">
           <button
-            v-for="row in episodeRows"
+            v-for="row in displayEpisodes"
             :key="row.no"
             type="button"
             class="sfc-ep-card"
@@ -392,6 +414,8 @@
             <div><span>场次</span><b>{{ activeEpisode?.scenes ?? epScenes.length }} 场</b></div>
             <div><span>镜头</span><b>{{ activeEpisode?.shots ?? shots.length }} 镜</b></div>
             <div><span>时长</span><b>{{ activeEpisode?.duration || `${episodeSeconds} 秒` }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.goal" class="is-wide"><span>本集目标</span><b>{{ content[`episode.${ep}`].goal }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.hook" class="is-wide"><span>结尾钩子</span><b>{{ content[`episode.${ep}`].hook }}</b></div>
           </div>
         </article>
         <article class="sfc-card">
@@ -515,6 +539,25 @@
         </article>
       </div>
     </div>
+
+    <CreationEditor
+      :open="editorOpen"
+      :mode="editorMode"
+      :step="step"
+      :project="project"
+      :briefs="briefs"
+      :chosen-plan="chosenPlan"
+      :characters="characters"
+      :scenes="epScenes"
+      :active-episode="activeEpisode"
+      :ep="ep"
+      :content="content"
+      :story-mainline="storyMainline"
+      :story-ending="storyEnding"
+      :start-cast-id="startCastId"
+      @close="editorOpen = false"
+      @apply="applyContent"
+    />
   </section>
 </template>
 
@@ -524,6 +567,7 @@ import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
+import CreationEditor from '../components/CreationEditor.vue'
 import { creationEntries, creationEntryOf, creationTemplates, secondsOf } from '../helpers'
 
 const props = defineProps<{
@@ -531,6 +575,8 @@ const props = defineProps<{
   entry: string
   selectedTemplate: string
   project?: Row
+  content: Record<string, Record<string, string>>
+  startCastId?: string
   script?: Row
   shots: Row[]
   ep: number
@@ -551,6 +597,8 @@ const emit = defineEmits<{
   (event: 'entry', key: string): void
   (event: 'start', key: string): void
   (event: 'template', key: string): void
+  (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }): void
+  (event: 'review'): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void
@@ -619,9 +667,34 @@ function startEntryFlow() {
   if (target) emit('start', target.target)
 }
 
-const activeEpisode = computed(() => props.episodeRows.find((row) => Number(row.no) === props.ep))
+/** 手动编辑与智能生成共用同一个右侧面板。 */
+const editorOpen = ref(false)
+const editorMode = ref<'manual' | 'ai'>('manual')
+const editableSteps = ['idea', 'story', 'cast', 'plot', 'episode']
+
+function openEditor(mode: 'manual' | 'ai') {
+  editorMode.value = mode
+  editorOpen.value = true
+}
+
+function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }) {
+  editorOpen.value = false
+  emit('apply', payload)
+}
+
+const activeEpisode = computed(() => displayEpisodes.value.find((row) => Number(row.no) === props.ep))
 const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
 const chosenPlan = computed(() => props.creativePlans.find((row) => row.chosen) ?? props.creativePlans[0])
+const ideaValues = computed(() => props.content.idea ?? {})
+const storyValues = computed(() => props.content.story ?? {})
+const displayCharacters = computed(() =>
+  props.characters.map((row) => ({ ...row, ...(props.content[`cast.${row.id}`] ?? {}) })),
+)
+const displayEpisodes = computed(() =>
+  props.episodeRows.map((row) => ({ ...row, ...(props.content[`episode.${row.no}`] ?? {}) })),
+)
+const storyBackground = computed(() => storyValues.value.background || String(props.briefs[0]?.note ?? '尚未写定故事背景。'))
+const storyConflict = computed(() => storyValues.value.conflict || String(chosenPlan.value?.risk ?? '待补充核心矛盾。'))
 
 const epScenes = computed(() => {
   const groups = new Map<string, Row[]>()
@@ -631,15 +704,19 @@ const epScenes = computed(() => {
   }
   return [...groups.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([no, list]) => ({
-      no,
-      shots: list,
-      slug: list[0]?.desc ? String(list[0].desc).split('，')[0] : `第 ${no} 场`,
-      keyAction: String(list[0]?.desc ?? '—'),
-      ending: String(list.at(-1)?.line ?? ''),
-      chars: [...new Set(list.map((shot) => String(shot.chars ?? '')).filter(Boolean))],
-      seconds: list.reduce((total, shot) => total + secondsOf(shot.duration), 0),
-    }))
+    .map(([no, list]) => {
+      const patch = props.content[`plot.${no}`] ?? {}
+      return {
+        no,
+        shots: list,
+        slug: list[0]?.desc ? String(list[0].desc).split('，')[0] : `第 ${no} 场`,
+        keyAction: patch.keyAction || String(list[0]?.desc ?? '—'),
+        turn: patch.turn || '',
+        ending: patch.ending || String(list.at(-1)?.line ?? ''),
+        chars: [...new Set(list.map((shot) => String(shot.chars ?? '')).filter(Boolean))],
+        seconds: list.reduce((total, shot) => total + secondsOf(shot.duration), 0),
+      }
+    })
 })
 
 const lineCount = computed(() => props.shots.filter((shot) => String(shot.line ?? '').trim()).length)
@@ -663,12 +740,14 @@ const pending = computed(() => {
 })
 
 const storyMainline = computed(() => {
-  const groups = new Set(props.episodeRows.slice(0, 8).map((row) => String(row.title ?? '')).filter(Boolean))
+  if (storyValues.value.mainline) return storyValues.value.mainline
+  const groups = new Set(displayEpisodes.value.slice(0, 8).map((row) => String(row.title ?? '')).filter(Boolean))
   return groups.size ? `前八集依次铺开：${[...groups].join('、')}；后续按分集规划推进。` : '尚未建立分集主线。'
 })
 
 const storyEnding = computed(() => {
-  const last = props.episodeRows.at(-1)
+  if (storyValues.value.ending) return storyValues.value.ending
+  const last = displayEpisodes.value.at(-1)
   return last ? `第 ${last.no} 集《${last.title}》收束全剧，回扣开场钩子。` : '尚未确定结局集。'
 })
 
@@ -710,6 +789,12 @@ function pickEpisode(no: number) {
 .sfc-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
 .sfc-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
 .sfc-meta { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.sfc-head-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.sfc-actions { display: flex; align-items: center; gap: 6px; }
+.sfc-action { height: 28px; padding: 0 10px; font-size: 11px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-action:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sfc-action.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sfc-hint { font-size: 10px; color: var(--ds-text-disabled); }
 .sfc-board { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-height: 0; }
 .sfc-board.is-script { gap: 8px; }
 .sfc-entry-panel { gap: 9px; background: linear-gradient(180deg, var(--ds-surface-1), var(--ds-surface-2)); }
@@ -788,6 +873,9 @@ function pickEpisode(no: number) {
 .sfc-pending small { font-size: 10.5px; line-height: 1.45; color: var(--ds-text-muted); }
 .sfc-briefs { display: flex; flex-direction: column; gap: 8px; }
 .sfc-brief { display: grid; gap: 5px; padding: 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-brief.is-local { background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); }
+.sfc-brief.is-local .pill { color: var(--ds-interactive); }
+.sfc-turn { font-size: 10px; color: var(--ds-warning); }
 .sfc-brief-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sfc-brief-top b { font-size: 12px; color: var(--ds-text-primary); }
 .sfc-brief p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--ds-text-secondary); }
