@@ -1,6 +1,37 @@
 import { describe, expect, it } from 'vitest'
 import { auditScriptFlow } from '../../src/views/workspace/create/audit'
 
+const planItems = JSON.stringify([
+  {
+    no: 1,
+    sourceNos: [1],
+    stage: '故事开端',
+    title: '退回的信',
+    goal: '确认退信来源',
+    conflict: '林夏要真相，周沉要维持秩序',
+    events: '退信出现\n第二封信被调包',
+    characters: '林夏、周沉',
+    development: '林夏从追问转为自证',
+    result: '第一封信来源确认一半',
+    hook: '信封上是林夏的字',
+    status: '已确认',
+  },
+  {
+    no: 2,
+    sourceNos: [2],
+    stage: '最终结局',
+    title: '第二封',
+    goal: '逼周沉说出调包者',
+    conflict: '真相与关系的取舍',
+    events: '两人对质\n第三封信出现',
+    characters: '林夏、周沉',
+    development: '周沉承担隐瞒后果',
+    result: '两人承认彼此都在说谎',
+    hook: '第三封信没有署名',
+    status: '已确认',
+  },
+])
+
 const complete = {
   project: {
     name: '测试剧',
@@ -47,6 +78,8 @@ const complete = {
     'cast.C2': { motivation: '维持旧城区的平静', growth: '从替人遮掩转为承担后果' },
     'episode.1': { goal: '确认退信来源', hook: '信封上是林夏的字' },
     'episode.2': { goal: '逼周沉说出调包者', hook: '第三封信没有署名' },
+    'episode.board': { items: planItems, targetCount: '2', updatedAt: '2026-11-29 10:00' },
+    'episode.confirm': { confirmed: 'yes', by: '林知远', total: '2', version: '分集大纲 v1', note: '用户确认分集规划' },
     'final.confirm': { confirmed: 'yes' },
     'final.handoff': { confirmed: 'yes' },
   },
@@ -60,6 +93,22 @@ describe('剧本创作六区审计', () => {
     expect(audit.next).toBeUndefined()
     expect(audit.items).toHaveLength(6)
     expect(audit.items.every((row) => row.state === 'done')).toBe(true)
+  })
+
+  it('分集规划未确认时，分集区与分集剧本同时阻塞', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'episode.confirm': {},
+      },
+    })
+    const episode = audit.items.find((row) => row.key === 'episode')
+    const script = audit.items.find((row) => row.key === 'script')
+    expect(episode?.state).toBe('partial')
+    expect(episode?.missing).toContain('分集大纲已由用户确认')
+    expect(script?.state).toBe('partial')
+    expect(script?.missing).toContain('分集规划已确认')
   })
 
   it('空项目从创作首页开始，而不是直接指向定稿', () => {

@@ -788,89 +788,59 @@
     </div>
 
     <!-- 07 分集规划 -->
-    <div v-else-if="step === 'episode'" class="sfc-board">
-      <article class="sfc-card">
-        <header class="sfc-card-head">
-          <div><b>全剧分集规划</b><small>点任意一集切换当前集；顺序调整会写入创作规划并同步到审核范围</small></div>
-          <div class="sfc-actions">
-            <button type="button" class="sfc-mini" @click="moveEpisode(-1)">上移当前集</button>
-            <button type="button" class="sfc-mini" @click="moveEpisode(1)">下移当前集</button>
-            <span class="sfc-tag">{{ displayEpisodes.length }} 集</span>
-          </div>
-        </header>
-        <div class="sfc-ep-grid">
-          <button
-            v-for="row in displayEpisodes"
-            :key="row.no"
-            type="button"
-            class="sfc-ep-card"
-            :class="{ 'is-on': Number(row.no) === ep }"
-            @click="pickEpisode(Number(row.no))"
-          >
-            <span class="sfc-ep-no">{{ String(row.no).padStart(2, '0') }}</span>
-            <b>{{ row.title || '未命名' }}</b>
-            <small>{{ row.scenes }} 场 · {{ row.shots }} 镜</small>
-            <span class="sfc-ep-status">{{ row.status || '待规划' }}</span>
-          </button>
-        </div>
-      </article>
-
-      <div class="sfc-cols">
-        <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>第 {{ ep }} 集目标</b><small>本集标题、场次与镜头体量</small></div></header>
-          <div class="sfc-facts">
-            <div><span>标题</span><b>{{ activeEpisode?.title || '未命名' }}</b></div>
-            <div><span>场次</span><b>{{ activeEpisode?.scenes ?? epScenes.length }} 场</b></div>
-            <div><span>镜头</span><b>{{ activeEpisode?.shots ?? shots.length }} 镜</b></div>
-            <div><span>时长</span><b>{{ activeEpisode?.duration || `${episodeSeconds} 秒` }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.goal" class="is-wide"><span>剧情目标</span><b>{{ content[`episode.${ep}`].goal }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.conflict" class="is-wide"><span>核心冲突</span><b>{{ content[`episode.${ep}`].conflict }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.events" class="is-wide"><span>关键事件</span><b>{{ content[`episode.${ep}`].events }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.characters" class="is-wide"><span>主要人物</span><b>{{ content[`episode.${ep}`].characters }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.development" class="is-wide"><span>人物发展</span><b>{{ content[`episode.${ep}`].development }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.outcome" class="is-wide"><span>剧情推进结果</span><b>{{ content[`episode.${ep}`].outcome }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.hook" class="is-wide"><span>结尾悬念</span><b>{{ content[`episode.${ep}`].hook }}</b></div>
-          </div>
-        </article>
-        <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>本集落点</b><small>场次收尾与当前状态</small></div></header>
-          <div class="sfc-facts">
-            <div class="is-wide"><span>场次收尾</span><b>{{ epScenes.at(-1)?.ending || '待补充' }}</b></div>
-            <div><span>生产节点</span><b>{{ episodeState?.currentStep || '—' }}</b></div>
-            <div><span>状态</span><b>{{ episodeState?.status || activeEpisode?.status || '—' }}</b></div>
-          </div>
-        </article>
-      </div>
+    <div v-else-if="step === 'episode'" class="sfc-board is-episode">
+      <EpisodePlanBoard
+        :content="content"
+        :project="project"
+        :episode-rows="episodeRows"
+        :characters="characters"
+        :ep="ep"
+        :saving="Boolean(saving)"
+        @select="emit('select', $event)"
+        @episode="emit('episode', $event)"
+        @apply="emit('apply', $event)"
+        @confirm-plan="emit('episode-confirm')"
+        @enter-script="emit('select', 'script')"
+      />
     </div>
 
     <!-- 08 分集剧本 -->
     <div v-else-if="step === 'script'" class="sfc-board is-script">
-      <div class="sfc-tabs" role="tablist" aria-label="剧本编辑视图">
-        <button :class="{ 'is-on': scriptTab === 'doc' }" type="button" @click="scriptTab = 'doc'">结构化正文</button>
-        <button :class="{ 'is-on': scriptTab === 'scenes' }" type="button" @click="scriptTab = 'scenes'">分场正文</button>
-        <button :class="{ 'is-on': scriptTab === 'lines' }" type="button" @click="scriptTab = 'lines'">台词校对</button>
-        <button :class="{ 'is-on': scriptTab === 'version' }" type="button" @click="scriptTab = 'version'">版本与锁稿</button>
-      </div>
+      <article v-if="episodePlanLocked" class="sfc-plan-lock">
+        <div>
+          <b>分集规划尚未确认</b>
+          <p>分集大纲有修改但还没有重新确认。确认前不进入分集剧本，避免按旧集序写作造成场次与审核范围错位。</p>
+        </div>
+        <button type="button" class="sfc-action is-primary" @click="emit('select', 'episode')">去确认分集规划</button>
+      </article>
+      <template v-else>
+        <div class="sfc-tabs" role="tablist" aria-label="剧本编辑视图">
+          <button :class="{ 'is-on': scriptTab === 'doc' }" type="button" @click="scriptTab = 'doc'">结构化正文</button>
+          <button :class="{ 'is-on': scriptTab === 'scenes' }" type="button" @click="scriptTab = 'scenes'">分场正文</button>
+          <button :class="{ 'is-on': scriptTab === 'lines' }" type="button" @click="scriptTab = 'lines'">台词校对</button>
+          <button :class="{ 'is-on': scriptTab === 'version' }" type="button" @click="scriptTab = 'version'">版本与锁稿</button>
+        </div>
 
-      <ScriptDocEditor
-        v-if="scriptTab === 'doc'"
-        :ep="ep"
-        :doc="content[`script.${ep}`]?.doc"
-        :shots="shots"
-        :characters="characters"
-        :locations="locations"
-        @save="saveScriptDoc"
-      />
-      <ScriptCanvas
-        v-else
-        :shots="shots"
-        :script="script"
-        :ep="ep"
-        :selected-id="selectedId"
-        :step="scriptTab"
-        @select="emit('select-shot', $event)"
-        @update="emit('update', $event)"
-      />
+        <ScriptDocEditor
+          v-if="scriptTab === 'doc'"
+          :ep="ep"
+          :doc="content[`script.${ep}`]?.doc"
+          :shots="shots"
+          :characters="characters"
+          :locations="locations"
+          @save="saveScriptDoc"
+        />
+        <ScriptCanvas
+          v-else
+          :shots="shots"
+          :script="script"
+          :ep="ep"
+          :selected-id="selectedId"
+          :step="scriptTab"
+          @select="emit('select-shot', $event)"
+          @update="emit('update', $event)"
+        />
+      </template>
     </div>
 
     <!-- 09 剧本审核 -->
@@ -1055,10 +1025,12 @@ import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
+import EpisodePlanBoard from '../components/EpisodePlanBoard.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
 import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../domain/gates'
+import { readEpisodeBoard } from '../domain/episode-plan'
 import type { ScriptVersionRecord } from '../versions'
 import {
   analyzeImport,
@@ -1104,6 +1076,7 @@ const props = defineProps<{
   timeline?: Row
   audit?: FlowAudit
   versions: ScriptVersionRecord[]
+  episodePlanLocked?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -1114,6 +1087,7 @@ const emit = defineEmits<{
   (event: 'start', key: string): void
   (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }): void
   (event: 'story-confirm'): void
+  (event: 'episode-confirm'): void
   (event: 'cast-create'): void
   (event: 'cast-delete', id: string): void
   (event: 'review'): void
@@ -1481,7 +1455,6 @@ function saveScriptDoc(payload: { doc: string }) {
   emit('apply', { scope: `script.${props.ep}`, source: 'auto', values: { doc: payload.doc } })
 }
 
-const activeEpisode = computed(() => displayEpisodes.value.find((row) => Number(row.no) === props.ep))
 const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
 const chosenPlan = computed(() => props.creativePlans.find((row) => row.chosen) ?? props.creativePlans[0])
 const ideaValues = computed(() => props.content.idea ?? {})
@@ -1489,19 +1462,13 @@ const storyValues = computed(() => props.content.story ?? {})
 const displayCharacters = computed(() =>
   props.characters.map((row) => ({ ...row, ...(props.content[`cast.${row.id}`] ?? {}) })),
 )
-const planOrder = computed<number[]>(() => {
-  try {
-    const parsed = JSON.parse(String(storyValues.value.planOrder ?? '[]'))
-    return Array.isArray(parsed) ? parsed.map(Number).filter((no) => no > 0) : []
-  } catch {
-    return []
-  }
-})
-const displayEpisodes = computed(() => {
-  const rows = props.episodeRows.map((row) => ({ ...row, ...(props.content[`episode.${row.no}`] ?? {}) }))
-  if (!planOrder.value.length) return rows
-  const index = new Map(planOrder.value.map((no, at) => [no, at]))
-  return [...rows].sort((left, right) => (index.get(Number(left.no)) ?? 999) - (index.get(Number(right.no)) ?? 999))
+const displayEpisodes = computed(() => readEpisodeBoard(props.content, props.episodeRows, Number(props.project?.episodes ?? 0)))
+const activeEpisode = computed(() => {
+  const plan = displayEpisodes.value.find((row) => row.no === props.ep)
+  if (!plan) return undefined
+  const sourceNo = plan.sourceNos[0] ?? plan.no
+  const row = props.episodeRows.find((item) => Number(item.no) === sourceNo)
+  return { ...(row ?? {}), ...plan, scenes: row?.scenes, shots: row?.shots, duration: row?.duration, timeline: row?.timeline, status: row?.status || plan.status }
 })
 const storyBackground = computed(() => storyValues.value.background || String(props.briefs[0]?.note ?? '尚未写定故事背景。'))
 const storyConflict = computed(() => storyValues.value.conflict || String(chosenPlan.value?.risk ?? '待补充核心矛盾。'))
@@ -1769,22 +1736,6 @@ function confirmHandoff() {
     values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }), note: '人物、场景、声音与视觉需求已交接' },
   })
 }
-
-function pickEpisode(no: number) {
-  emit('episode', no)
-  emit('select', 'script')
-}
-
-/** 规划顺序只重排展示与审核导航，不改动集号本身，避免正文引用错位。 */
-function moveEpisode(delta: number) {
-  const list = displayEpisodes.value.map((row) => Number(row.no))
-  const at = list.indexOf(props.ep)
-  const next = at + delta
-  if (at < 0 || next < 0 || next >= list.length) return
-  const [row] = list.splice(at, 1)
-  list.splice(next, 0, row)
-  emit('apply', { scope: 'story', source: 'manual', values: { planOrder: JSON.stringify(list) } })
-}
 </script>
 
 <style scoped>
@@ -1793,6 +1744,9 @@ function moveEpisode(delta: number) {
 .sfc-head-main { min-width: 0; }
 .sfc-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
 .sfc-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
+.sfc-plan-lock { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 14px; background: var(--ds-warning-soft); border: 1px solid var(--ds-warning-line, var(--ds-border)); border-radius: var(--radius-m); }
+.sfc-plan-lock b { font-size: 13px; color: var(--ds-text-primary); }
+.sfc-plan-lock p { margin: 6px 0 0; font-size: 11px; line-height: 1.65; color: var(--ds-text-muted); max-width: 620px; }
 /* 故事创作：左侧编号目录 + 中央编辑区，右侧助手由外层工作区提供，形成三栏。 */
 .script-flow-canvas.is-story-mode { display: grid; grid-template-columns: 186px minmax(0, 1fr); gap: var(--space-2) 14px; align-items: start; }
 .script-flow-canvas.is-story-mode > .sfc-head { grid-column: 1 / -1; }

@@ -76,6 +76,7 @@
             :timeline="timeline"
             :audit="flowAudit"
             :versions="versions"
+            :episode-plan-locked="episodePlanLocked"
             @select="switchStep"
             @entry="openEntry"
             @entry-choice="pickEntryChoice"
@@ -83,6 +84,7 @@
             @start="startEntry"
             @apply="applyContent"
             @story-confirm="confirmStory"
+            @episode-confirm="confirmEpisodePlan"
             @cast-create="openCastCreate"
             @cast-delete="deleteCast"
             @review="runReview"
@@ -303,6 +305,7 @@ import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
+import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -362,13 +365,14 @@ const ai = ref<AiParams>({
 })
 
 const project = computed<Row | undefined>(() => workflow.value?.project)
-const episodes = computed<number[]>(() => Array.from({ length: Number(project.value?.episodes ?? 0) }, (_, index) => index + 1))
+const episodeRows = computed<Row[]>(() => (workflow.value?.episodes ?? []) as Row[])
+const plannedEpisodes = computed(() => readEpisodeBoard(content.value, episodeRows.value, Number(project.value?.episodes ?? 0)))
+const episodes = computed<number[]>(() => plannedEpisodes.value.map((row) => row.no))
 const script = computed<Row | undefined>(() => (workflow.value?.scripts ?? [])[0])
 const characters = computed<Row[]>(() => workflow.value?.characters ?? [])
 const locations = computed<Row[]>(() => workflow.value?.locations ?? [])
 const projectProps = computed<Row[]>(() => (workflow.value?.props ?? []) as Row[])
 const projectAssets = computed<Row[]>(() => workflow.value?.assets ?? [])
-const episodeRows = computed<Row[]>(() => (workflow.value?.episodes ?? []) as Row[])
 const episodeStates = computed<Row[]>(() => (workflow.value?.episodeStates ?? []) as Row[])
 const reviews = computed<Row[]>(() => (workflow.value?.reviews ?? []) as Row[])
 const creativePlans = computed<Row[]>(() => (workflow.value?.creativePlans ?? []) as Row[])
@@ -392,7 +396,15 @@ const flowAudit = computed(() =>
 )
 
 const allShots = computed<Row[]>(() => workflow.value?.shots ?? [])
-const totalEpisodes = computed(() => Math.max(1, Number(project.value?.episodes ?? episodeRows.value.length ?? 1)))
+const totalEpisodes = computed(() => Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 1)))
+const activePlanEpisode = computed(() => plannedEpisodes.value.find((row) => row.no === ep.value))
+const activeSourceNos = computed(() => {
+  const list = activePlanEpisode.value?.sourceNos ?? []
+  return list.length ? list : [ep.value]
+})
+const episodePlanHasBoard = computed(() => Boolean(content.value['episode.board']?.items))
+const episodePlanConfirmed = computed(() => Boolean(content.value['episode.confirm']?.confirmed))
+const episodePlanLocked = computed(() => episodePlanHasBoard.value && !episodePlanConfirmed.value)
 /** 审核门禁只看内容与结构问题；审核覆盖本身由提交动作建立，不能反过来阻断第一次全剧审核。 */
 const reviewGateIssues = computed(() =>
   buildReviewIssues({
@@ -444,7 +456,14 @@ const storyGate = computed(() =>
       .filter(Boolean).length,
   }),
 )
-const baseShots = computed(() => allShots.value.filter((shot) => Number(shot.ep) === ep.value))
+const episodeGate = computed(() =>
+  checkEpisodePlanGate({
+    items: plannedEpisodes.value,
+    targetCount: Number(content.value['episode.board']?.targetCount ?? plannedEpisodes.value.length),
+    story: readStoryPlan(content.value, storyPlanFallback.value),
+  }),
+)
+const baseShots = computed(() => allShots.value.filter((shot) => activeSourceNos.value.includes(Number(shot.ep))))
 
 /** 本地草稿叠加在服务端数据之上，保存前的勾子只影响这一层。 */
 const visibleShots = computed<Row[]>(() =>
@@ -471,16 +490,16 @@ const allDialogues = computed<Row[]>(() => (workflow.value?.dialogues ?? []) as 
 const allSubtitles = computed<Row[]>(() => (workflow.value?.subtitles ?? []) as Row[])
 const allAudio = computed<Row[]>(() => (workflow.value?.audioAssets ?? []) as Row[])
 
-const epTasks = computed<Row[]>(() => allTasks.value.filter((task) => Number(task.ep) === ep.value))
-const epDialogues = computed<Row[]>(() => allDialogues.value.filter((row) => Number(row.ep) === ep.value))
+const epTasks = computed<Row[]>(() => allTasks.value.filter((task) => activeSourceNos.value.includes(Number(task.ep))))
+const epDialogues = computed<Row[]>(() => allDialogues.value.filter((row) => activeSourceNos.value.includes(Number(row.ep))))
 const voiceProfiles = computed<Row[]>(() => (workflow.value?.voiceProfiles ?? []) as Row[])
-const epSubtitles = computed<Row[]>(() => allSubtitles.value.filter((row) => Number(row.ep) === ep.value).slice(0, 4))
+const epSubtitles = computed<Row[]>(() => allSubtitles.value.filter((row) => activeSourceNos.value.includes(Number(row.ep))).slice(0, 4))
 const subtitle = computed<Row | undefined>(() => epSubtitles.value[0])
 const epAudio = computed<Row[]>(() => allAudio.value.filter((row) => /配乐|音效/.test(String(row.type ?? ''))))
 const timelines = computed<Row[]>(() => (workflow.value?.timelines ?? []) as Row[])
-const timeline = computed<Row | undefined>(() => timelines.value.find((row) => Number(row.ep) === ep.value))
+const timeline = computed<Row | undefined>(() => timelines.value.find((row) => activeSourceNos.value.includes(Number(row.ep))))
 const shotClips = computed(() => buildShotClips(visibleShots.value))
-const exportCount = computed(() => Number(project.value?.episodes ?? 1))
+const exportCount = computed(() => Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 1)))
 
 const models = computed(() => {
   const list = new Set<string>()
@@ -591,6 +610,13 @@ function switchStage(key: StageKey) {
 
 function switchStep(key: string) {
   if (!activeStage.value.steps.some((item) => item.key === key)) return
+  if (stage.value === 'script' && key === 'script' && episodePlanLocked.value) {
+    step.value = 'episode'
+    lastSteps.value[stage.value] = 'episode'
+    void router.replace({ query: { ...route.query, stage: stage.value, step: 'episode' } })
+    ui.toast('分集规划尚未确认，先完成确认再进入分集剧本', 'bad')
+    return
+  }
   step.value = key
   lastSteps.value[stage.value] = key
   void router.replace({ query: { ...route.query, stage: stage.value, step: key } })
@@ -768,6 +794,22 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
     ...content.value,
     [key]: { ...(content.value[key] ?? {}), ...payload.values },
   }
+  /** 分集规划或单集大纲一旦改动，旧的确认立即失效；必须带新集序重新确认后才能写作。 */
+  if ((payload.scope === 'episode.board' || payload.scope === 'episode') && current['episode.confirm']) {
+    delete current['episode.confirm']
+  }
+  /** 单集编辑同时回写规划条目，避免列表与编辑区出现两套字段。 */
+  if (payload.scope === 'episode' && payload.id && current['episode.board']?.items) {
+    try {
+      const rows = JSON.parse(String(current['episode.board'].items)) as Record<string, unknown>[]
+      const patch = { ...payload.values }
+      if (patch.outcome && !patch.result) patch.result = patch.outcome
+      const next = rows.map((row) => (Number(row.no) === Number(payload.id) ? { ...row, ...patch, no: Number(row.no) } : row))
+      current['episode.board'] = { ...current['episode.board'], items: JSON.stringify(next) }
+    } catch {
+      // 规划数据损坏时保留原值，等待重新生成。
+    }
+  }
   /** 手动改写纯文本关系时，清掉结构化副本，避免两套关系数据各说各话。 */
   if (payload.source !== 'auto' && payload.scope === 'story' && 'relations' in payload.values) {
     delete current['story.relationships']
@@ -835,6 +877,39 @@ async function confirmStory() {
   persistWorkspace()
   recordVersion('故事方案正式版本', '用户确认故事方案，生成可追溯的正式版本')
   ui.toast('故事方案已确认，并生成正式版本', 'ok')
+}
+
+/** 分集规划确认：先过门禁，再记确认前快照与正式分集大纲版本，并解除分集剧本锁。 */
+async function confirmEpisodePlan() {
+  const projectId = currentProjectId()
+  if (!projectId || saving.value) return
+  const gate = episodeGate.value
+  const items = plannedEpisodes.value
+  if (!gate.ok) {
+    ui.toast(`分集规划未确认：${gate.blockers.slice(0, 3).join('；')}`, 'bad')
+    return
+  }
+  const confirmedAt = new Date().toLocaleString('zh-CN', { hour12: false })
+  recordVersion('分集大纲确认前快照', '确认分集规划前自动保存')
+  content.value = {
+    ...content.value,
+    'episode.board': {
+      ...(content.value['episode.board'] ?? {}),
+      items: JSON.stringify(items),
+      targetCount: String(items.length),
+      updatedAt: confirmedAt,
+    },
+    'episode.confirm': {
+      confirmed: confirmedAt,
+      by: String(project.value?.owner ?? '当前用户'),
+      total: String(items.length),
+      version: `分集大纲 · ${items.length} 集 · ${confirmedAt}`,
+      note: gate.checks.map((check) => `${check.label}（${check.note}）`).join('；'),
+    },
+  }
+  persistWorkspace()
+  recordVersion('分集大纲正式版本', '用户确认分集规划，生成可追溯的正式大纲')
+  ui.toast(`分集规划已确认，共 ${items.length} 集，可以进入分集剧本`, 'ok')
 }
 
 /** 新增人物走正式角色接口，创建后刷新工作区；身份、外观与服装字段同时写入人物档案。 */
@@ -928,7 +1003,7 @@ async function runReview() {
 function recordVersion(name: string, reason: string, source: ContentStore = content.value) {
   const projectId = currentProjectId()
   if (!projectId) return
-  const total = Number(project.value?.episodes ?? episodeRows.value.length ?? 0)
+  const total = Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 0))
   const record = createVersion({
     projectId,
     name,
@@ -963,7 +1038,7 @@ async function refreshWorkflow() {
   const keepEp = ep.value
   const keepShot = selectedShotId.value
   workflow.value = await projectApi.summary(projectId)
-  const total = Number(workflow.value.project?.episodes ?? keepEp)
+  const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
   if (keepShot && visibleShots.value.some((row) => String(row.id) === keepShot)) selectedShotId.value = keepShot
@@ -1067,7 +1142,7 @@ async function load(id: string) {
     clearLegacyKeys()
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
-    const total = Number(workflow.value.project?.episodes ?? 0)
+    const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? 0))
     const fromQuery = Number(route.query.ep)
     ep.value = fromQuery && fromQuery <= total ? fromQuery : Number(focus?.ep ?? 1)
     selectFirstShot()

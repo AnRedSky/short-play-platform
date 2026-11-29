@@ -1,4 +1,5 @@
 import type { Row } from '../../../mock/db'
+import { readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 
 export type AuditState = 'done' | 'partial' | 'empty'
@@ -86,11 +87,15 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
   })
   const openIssues = openIssueCount(issues)
   const severeOpen = openIssueCount(issues, '严重')
-  const titleCount = episodes.filter((row) => present(row.title)).length
-  const planned = episodes.filter((row) => {
-    const patch = input.content[`episode.${row.no}`] ?? {}
-    return present(patch.goal) && (present(patch.hook) || present(patch.outcome))
-  }).length
+  const board = readEpisodeBoard(input.content, episodes, episodes.length || Number(input.project?.episodes ?? 0))
+  const boardTarget = Math.max(board.length, Number(input.content['episode.board']?.targetCount ?? totalEpisodes))
+  const boardFields = board.filter((row) =>
+    [row.title, row.goal, row.conflict, row.events, row.characters, row.development, row.result, row.hook].every(present),
+  ).length
+  const boardStages = new Set(board.map((row) => row.stage).filter(Boolean))
+  const stageGoal = Math.min(5, board.length)
+  const boardConflicts = timelineConflicts(board)
+  const episodeConfirmed = present(input.content['episode.confirm']?.confirmed)
   const cast = input.characters.slice(0, 3)
   const relations = lines(story.relations)
 
@@ -143,8 +148,11 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
       '分集规划',
       'episode',
       [
-        { label: `集名完整（${titleCount}/${total}）`, done: titleCount >= total },
-        { label: `剧情目标与结尾悬念完整（${planned}/${total}）`, done: planned >= total },
+        { label: `目标集数明确（${board.length}/${boardTarget}）`, done: board.length > 0 && board.length === boardTarget },
+        { label: `单集八项字段完整（${boardFields}/${board.length}）`, done: board.length > 0 && boardFields === board.length },
+        { label: `全剧结构覆盖（${boardStages.size} 阶段）`, done: board.length > 0 && boardStages.size >= stageGoal && board.some((row) => /结局/.test(row.stage)) },
+        { label: `时间线无冲突（${boardConflicts.length} 条）`, done: board.length > 0 && boardConflicts.length === 0 },
+        { label: '分集大纲已由用户确认', done: episodeConfirmed },
       ],
       '智能生成',
     ),
@@ -153,6 +161,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
       '分集剧本',
       'script',
       [
+        { label: '分集规划已确认', done: episodeConfirmed },
         { label: `已写正文集数（${written.length}/${total}）`, done: written.length >= total },
         { label: '已有正式剧本版本', done: Boolean(input.script) },
         { label: '台词与场次非空', done: Number(input.script?.scenes ?? 0) > 0 && Number(input.script?.lines ?? 0) > 0 },

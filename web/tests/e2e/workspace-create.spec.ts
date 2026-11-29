@@ -320,6 +320,54 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.ce-source-badge')).toContainText('智能草稿')
   })
 
+  test('分集规划可生成候选、拆成 25 集再并回 24 集，确认后才开放分集剧本', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '分集规划' }).click()
+    await expect(page.locator('.epb')).toBeVisible()
+    await expect(page.locator('.epb-structure-item')).toHaveCount(7)
+    await expect(page.locator('.epb-episode')).toHaveCount(24)
+
+    await page.locator('.epb-btn', { hasText: 'AI 生成全剧分集规划' }).click()
+    await expect(page.locator('.epb-modal')).toContainText('全剧分集规划候选')
+    await expect(page.locator('.epb-modal')).toContainText('24 集')
+    await page.locator('.epb-modal .epb-btn', { hasText: '应用候选' }).click()
+    await expect(page.locator('.epb-episode')).toHaveCount(24)
+
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    await expect(page.locator('.toast').last()).toContainText('分集规划尚未确认')
+    await expect(page.locator('.sfc-title')).toContainText('分集规划')
+
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=script')
+    await expect(page.locator('.sfc-plan-lock')).toContainText('分集规划尚未确认')
+    await page.locator('.sfc-plan-lock .sfc-action').click()
+    await expect(page.locator('.sfc-title')).toContainText('分集规划')
+
+    await page.locator('.epb-btn', { hasText: '拆分本集' }).click()
+    await expect(page.locator('.epb-modal')).toContainText('拆分第 17 集：24 → 25 集')
+    await expect(page.locator('.epb-modal')).toContainText('对前后集的影响')
+    await page.locator('.epb-modal .epb-btn', { hasText: '确认调整' }).click()
+    await expect(page.locator('.epb-episode')).toHaveCount(25)
+    await expect(page.locator('.epb-title-row .pill', { hasText: '25 集' })).toBeVisible()
+
+    await page.locator('.epb-btn', { hasText: '合并当前集与下一集' }).click()
+    await expect(page.locator('.epb-modal')).toContainText('合并第 17、18 集：25 → 24 集')
+    await page.locator('.epb-modal .epb-btn', { hasText: '确认调整' }).click()
+    await expect(page.locator('.epb-episode')).toHaveCount(24)
+
+    await page.locator('.epb-btn', { hasText: '确认分集规划' }).click()
+    const confirmModal = page.locator('.epb-modal', { hasText: '确认分集规划' })
+    await expect(confirmModal).toContainText('总集数')
+    await expect(confirmModal).toContainText('剧情节奏')
+    await expect(confirmModal).toContainText('结局安排')
+    await confirmModal.locator('.epb-btn', { hasText: '确认全部分集' }).click()
+    await expect(page.locator('.toast').last()).toContainText('分集规划已确认，共 24 集')
+    await expect(page.locator('.epb-state')).toContainText('分集大纲已确认')
+
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    await expect(page.locator('.sde')).toBeVisible()
+    await expect(page.locator('.sfc-title')).toContainText('分集剧本')
+  })
+
   test('窄屏下资源面板转为抽屉', async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 900 })
     await page.goto(ENTRY)
