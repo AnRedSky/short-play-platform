@@ -1,0 +1,179 @@
+<template>
+  <section class="canvas">
+    <header class="canvas-head">
+      <div>
+        <h2 class="canvas-title">{{ title }}</h2>
+        <p class="canvas-sub">{{ subtitle }}</p>
+      </div>
+      <span class="pill">{{ metaText }}</span>
+    </header>
+
+    <!-- 角色档案 -->
+    <div v-if="step === 'cast'" class="cast-grid">
+      <article
+        v-for="row in characters"
+        :key="row.id"
+        class="cast-card"
+        :class="{ 'is-selected': String(row.id) === selectedId }"
+      >
+        <header>
+          <div>
+            <h3>{{ row.name }}</h3>
+            <p class="cast-sub">{{ row.id }} · {{ row.age }} 岁 · {{ row.build }}</p>
+          </div>
+          <span class="pill" :class="statusTone(row.status)">{{ row.status }}</span>
+        </header>
+        <dl>
+          <dt>外观</dt><dd>{{ row.look }}</dd>
+          <dt>服装</dt><dd>{{ row.costume }}</dd>
+          <dt>禁用</dt><dd class="warn-text">{{ row.forbid }}</dd>
+        </dl>
+        <footer>
+          <span class="tag">{{ row.version }}</span>
+          <span class="tag">{{ row.refs }} 张参考</span>
+          <button type="button" class="open-btn" @click="emit('select', String(row.id))">设为当前角色</button>
+        </footer>
+      </article>
+      <p v-if="!characters.length" class="empty">尚未建立角色档案，先在剧本里确定出场人物。</p>
+    </div>
+
+    <!-- 场景与道具 -->
+    <div v-else-if="step === 'scene'" class="scene-board">
+      <section class="board-col">
+        <h3 class="board-title">场景 <small>{{ locations.length }} 处</small></h3>
+        <article v-for="row in locations" :key="row.id" class="mini-card">
+          <header>
+            <b>{{ row.name }}</b>
+            <span class="tag">{{ row.type }}</span>
+          </header>
+          <p class="mini-line">布局：{{ row.layout }}</p>
+          <p class="mini-line">光线：{{ row.light }}</p>
+          <p class="mini-line">色彩：{{ row.color }}</p>
+          <p class="mini-line">陈设：{{ row.props }}</p>
+          <footer>
+            <span class="tag">{{ row.version }}</span>
+            <span class="tag">{{ row.refs }} 张参考</span>
+            <span class="pill" :class="statusTone(row.status)">{{ row.status }}</span>
+          </footer>
+        </article>
+        <p v-if="!locations.length" class="empty">还没有场景档案。</p>
+      </section>
+
+      <section class="board-col">
+        <h3 class="board-title">道具 <small>{{ propsList.length }} 件</small></h3>
+        <article v-for="row in propsList" :key="row.id" class="mini-card">
+          <header>
+            <b>{{ row.name }}</b>
+            <span class="tag">{{ row.type }}</span>
+          </header>
+          <p class="mini-line">外观：{{ row.look }}</p>
+          <p class="mini-line">状态：{{ row.state }}</p>
+          <p class="mini-line">归属：{{ row.owner }}</p>
+          <footer>
+            <span class="tag">{{ row.version }}</span>
+            <span class="tag">{{ row.refs }} 张参考</span>
+          </footer>
+        </article>
+        <p v-if="!propsList.length" class="empty">还没有道具台账。</p>
+      </section>
+    </div>
+
+    <!-- 参考素材 -->
+    <div v-else class="asset-list">
+      <div class="asset-head">
+        <span>素材名称</span><span>类别</span><span>规格</span><span>版本</span><span>质检</span><span>状态</span>
+      </div>
+      <article v-for="row in assets" :key="row.id" class="asset-row">
+        <span class="asset-name">{{ row.name }}<small>{{ row.origin }}</small></span>
+        <span>{{ row.cat }}</span>
+        <span>{{ row.size }}</span>
+        <span class="mono">{{ row.version }}</span>
+        <span class="pill" :class="statusTone(row.qc)">{{ row.qc }}</span>
+        <span class="pill" :class="statusTone(row.status)">{{ row.status }}</span>
+      </article>
+      <p v-if="!assets.length" class="empty">本集还没有引用素材。</p>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+/** 素材设定画布：角色档案、场景与道具、参考素材三个步骤。 */
+import { computed } from 'vue'
+import type { Row } from '../../../../mock/db'
+import { statusTone } from '../helpers'
+
+const props = defineProps<{
+  step: string
+  characters: Row[]
+  locations: Row[]
+  propsList: Row[]
+  assets: Row[]
+  selectedId: string
+}>()
+const emit = defineEmits<{ (event: 'select', id: string): void }>()
+
+const confirmed = computed(() => props.characters.filter((row) => /已确认/.test(String(row.status))).length)
+
+const title = computed(() => ({
+  cast: '素材设定 · 角色档案',
+  scene: '素材设定 · 场景与道具',
+  ref: '素材设定 · 参考素材',
+}[props.step] ?? '素材设定'))
+
+const subtitle = computed(() => ({
+  cast: '角色卡是分镜与视频生成的唯一基准；改动外观需回滚已生成镜头。',
+  scene: '场景确定空间、光线与陈设，道具单独记状态与归属，避免跨集穿帮。',
+  ref: '参考素材登记规格、版本、质检与授权，只有正式素材能进入生成。',
+}[props.step] ?? ''))
+
+const metaText = computed(() => ({
+  cast: `${props.characters.length} 位角色 · ${confirmed.value} 位已确认`,
+  scene: `${props.locations.length} 处场景 · ${props.propsList.length} 件道具`,
+  ref: `${props.assets.length} 份素材`,
+}[props.step] ?? ''))
+</script>
+
+<style scoped>
+.canvas { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.canvas-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.canvas-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
+.canvas-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
+.cast-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
+.cast-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-width: 0; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.cast-card.is-selected { border-color: var(--ds-interactive-line); background: var(--ds-surface-2); }
+.cast-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.cast-card h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ds-text-primary); }
+.cast-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--ds-text-muted); }
+.cast-card dl { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 8px; margin: 0; font-size: 12px; }
+.cast-card dt { color: var(--ds-text-disabled); }
+.cast-card dd { margin: 0; color: var(--ds-text-secondary); line-height: 1.55; }
+.warn-text { color: var(--ds-warn); }
+.cast-card footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.open-btn { margin-left: auto; padding: 4px 8px; font-size: 11.5px; cursor: pointer; color: var(--ds-interactive); background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: var(--radius-s); }
+.open-btn:hover { background: var(--ds-interactive-soft); }
+.scene-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
+.board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }
+.board-title small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.mini-card { display: grid; gap: 4px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.mini-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mini-card header b { font-size: 12.5px; color: var(--ds-text-primary); }
+.mini-line { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.mini-card footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.asset-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
+.asset-head, .asset-row { display: grid; grid-template-columns: minmax(0, 2.2fr) 72px 108px 48px 72px 52px; gap: 8px; align-items: center; padding: 8px 10px; font-size: 11.5px; }
+.asset-head { color: var(--ds-text-disabled); border-bottom: 1px solid var(--ds-border); font-size: 10.5px; }
+.asset-row { color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.asset-name { display: grid; gap: 1px; min-width: 0; color: var(--ds-text-primary); }
+.asset-name small { font-size: 10px; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-row .pill { justify-self: start; }
+.mono { font-family: var(--mono); }
+.empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }
+
+@media (max-width: 720px) {
+  .scene-board { grid-template-columns: minmax(0, 1fr); }
+  .asset-head { display: none; }
+  .asset-row { grid-template-columns: minmax(0, 1fr) 64px 72px; }
+  .asset-row > span:nth-child(3), .asset-row > span:nth-child(4), .asset-row > span:nth-child(6) { display: none; }
+}
+</style>

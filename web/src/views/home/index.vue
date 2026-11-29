@@ -151,7 +151,7 @@ function progressOf(project: Row) {
 
 function openProject(id: string) {
   project.select(id)
-  router.push('/projects/workflow')
+  router.push({ path: '/workspace/create', query: { project: id } })
 }
 
 async function load() {

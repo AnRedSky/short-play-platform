@@ -14,7 +14,6 @@ export interface SpecGroup {
 /** 同构规格页按业务域合并：同一域下共用一套页头/工具栏/表格骨架，以标签切换。 */
 export const SPEC_GROUPS: SpecGroup[] = [
   { key: 'audio', label: '音频制作', tabs: [{ path: '/audio/dialogue', label: '对白配音' }, { path: '/audio/voice', label: '声音档案' }, { path: '/audio/bgm', label: '背景音乐' }, { path: '/audio/subtitle', label: '字幕' }] },
-  { key: 'creation-extra', label: '创意补充', tabs: [{ path: '/creation/plan', label: '创意方案' }, { path: '/creation/breakdown', label: '剧本拆解' }] },
   { key: 'director-extra', label: '导演档案', tabs: [{ path: '/director/plan', label: '镜头计划' }, { path: '/director/cast', label: '人物档案' }, { path: '/director/world', label: '场景道具' }] },
   { key: 'models', label: '模型与路由', tabs: [{ path: '/models/config', label: '模型档案' }, { path: '/models/providers', label: '供应商' }, { path: '/models/routing', label: '能力路由' }] },
   { key: 'compliance', label: '合规', tabs: [{ path: '/compliance/rights', label: '版权与授权' }, { path: '/compliance/risks', label: '风险评估' }, { path: '/compliance/audit', label: '审计留痕' }] },

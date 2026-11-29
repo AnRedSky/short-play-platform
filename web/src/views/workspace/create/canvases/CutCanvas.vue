@@ -1,0 +1,217 @@
+<template>
+  <section class="canvas">
+    <header class="canvas-head">
+      <div>
+        <h2 class="canvas-title">{{ title }}</h2>
+        <p class="canvas-sub">{{ stageHint }}</p>
+      </div>
+      <div class="canvas-meta">
+        <span v-if="timeline" class="pill accent">{{ timeline.version }}</span>
+        <span v-if="timeline" class="pill" :class="statusTone(timeline.status)">{{ timeline.status }}</span>
+        <span v-if="timeline" class="pill">{{ timeline.duration }}</span>
+      </div>
+    </header>
+
+    <div class="cut-summary">
+      <div><em>轨道</em>{{ timeline?.tracks ?? '—' }}</div>
+      <div><em>片段</em>{{ clips.length }}</div>
+      <div><em>时基</em>{{ timebaseLabel }}</div>
+      <div><em>待重建</em>{{ timeline?.stale ?? 0 }}</div>
+    </div>
+
+    <!-- 片段顺序 -->
+    <div v-if="step === 'clips'" class="cut-main">
+      <div class="cut-toolbar">
+        <span>按镜头顺序铺排，改动镜头时长会让时间线标记为待重建</span>
+        <span class="cut-total">合计 {{ totalSeconds }} 秒</span>
+      </div>
+      <ol class="clip-list">
+        <li v-for="(clip, index) in clips" :key="clip.id" :class="{ 'is-selected': clip.id === selectedId }">
+          <span class="clip-index">{{ String(index + 1).padStart(2, '0') }}</span>
+          <span class="clip-in">{{ timecode(clip.start) }}</span>
+          <span class="clip-range">{{ timecode(clip.start) }} → {{ timecode(clip.end) }}</span>
+          <b>{{ clip.label }}</b>
+          <span class="clip-scene">{{ clip.shot.scene }} 场</span>
+          <span class="clip-desc">{{ clip.shot.desc || clip.shot.line }}</span>
+          <span class="clip-dur">{{ clip.duration }} 秒</span>
+        </li>
+      </ol>
+      <p v-if="!clips.length" class="empty">本集还没有可编排的镜头。</p>
+    </div>
+
+    <!-- 轨道与混音 -->
+    <div v-else-if="step === 'tracks'" class="track-board">
+      <div class="track-head">
+        <span>轨道</span><span>内容</span><span>数量</span><span>状态</span>
+      </div>
+      <article v-for="track in trackRows" :key="track.key" class="track-row">
+        <span class="track-name">{{ track.label }}</span>
+        <span class="track-src">{{ track.source }}</span>
+        <span class="mono">{{ track.count }}</span>
+        <span class="pill" :class="statusTone(track.status)">{{ track.status }}</span>
+      </article>
+      <p class="track-note">时间线按视频、对白、音乐、字幕四条轨道对齐；对白与音乐时长按占整集比例估算，真实起止点来自剪辑数据。</p>
+      <div class="track-actions">
+        <button type="button" class="cut-action primary" @click="emit('demo', '重建时间线')">重建时间线</button>
+        <button type="button" class="cut-action" @click="emit('demo', '对齐混音')">对齐混音</button>
+      </div>
+    </div>
+
+    <!-- 字幕与质检 -->
+    <div v-else-if="step === 'subtitle'" class="qc-board">
+      <article class="qc-card">
+        <h3>字幕</h3>
+        <dl>
+          <div><dt>版本</dt><dd>{{ subtitle?.version || '未生成' }}</dd></div>
+          <div><dt>行数</dt><dd>{{ subtitle?.lines ?? '—' }}</dd></div>
+          <div><dt>时间轴</dt><dd>{{ subtitle?.timeline || '—' }}</dd></div>
+          <div><dt>识别</dt><dd>{{ subtitle?.asr || '—' }}</dd></div>
+          <div><dt>样式</dt><dd>{{ subtitle?.style || '—' }}</dd></div>
+          <div><dt>状态</dt><dd>{{ subtitle?.status || '—' }}</dd></div>
+        </dl>
+      </article>
+      <article class="qc-card">
+        <h3>质检</h3>
+        <dl>
+          <div><dt>项目质检</dt><dd>{{ qcLabel }}</dd></div>
+          <div><dt>字幕校验</dt><dd>{{ subtitle ? '已挂时间轴' : '缺失' }}</dd></div>
+          <div><dt>混音</dt><dd>{{ timeline?.status || '—' }}</dd></div>
+          <div><dt>交付门禁</dt><dd>{{ deliveryReady ? '已满足' : '未满足' }}</dd></div>
+          <div><dt>待重建</dt><dd>{{ timeline?.stale ?? 0 }} 处</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <!-- 输出交付 -->
+    <div v-else class="output-board">
+      <article class="output-card">
+        <h3>输出规格</h3>
+        <dl>
+          <div><dt>画幅</dt><dd>九比十六 · 一千零八十乘一千九百二十</dd></div>
+          <div><dt>时长</dt><dd>{{ timeline?.duration || `${totalSeconds} 秒` }}</dd></div>
+          <div><dt>时基</dt><dd>{{ timebaseLabel }}</dd></div>
+          <div><dt>字幕</dt><dd>{{ subtitle?.version || '未挂载' }}</dd></div>
+          <div><dt>音轨</dt><dd>对白 + 音乐 + 音效</dd></div>
+          <div><dt>命名</dt><dd>项目编号-集号-版本</dd></div>
+        </dl>
+      </article>
+      <article class="output-card">
+        <h3>交付门禁</h3>
+        <ul class="gate-list">
+          <li :class="deliveryReady ? 'is-ok' : 'is-warn'">质检结论：{{ qcLabel }}</li>
+          <li :class="timeline?.stale ? 'is-warn' : 'is-ok'">时间线重建：{{ timeline?.stale ? `${timeline.stale} 处待补` : '已对齐' }}</li>
+          <li :class="subtitle ? 'is-ok' : 'is-warn'">字幕版本：{{ subtitle?.version || '缺失' }}</li>
+        </ul>
+        <div class="track-actions">
+          <button type="button" class="cut-action primary" @click="emit('demo', '导出剪辑版')">导出剪辑版</button>
+          <button type="button" class="cut-action" @click="emit('demo', '重建时间线')">重建时间线</button>
+        </div>
+      </article>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+/** 剪辑与合成画布：片段顺序、轨道与混音、字幕与质检、输出交付四个步骤。 */
+import { computed } from 'vue'
+import type { Row } from '../../../../mock/db'
+import { statusTone, timecode, type ShotClip } from '../helpers'
+
+const props = defineProps<{
+  timeline?: Row
+  clips: ShotClip[]
+  subtitle?: Row
+  quality?: string
+  deliveryReady?: boolean
+  step: string
+  selectedId: string
+  dialogueCount: number
+  audioCount: number
+  subtitleCount: number
+}>()
+const emit = defineEmits<{ (event: 'demo', label: string): void }>()
+
+const qcLabel = computed(() => props.quality || '未检测')
+const totalSeconds = computed(() => props.clips.at(-1)?.end ?? 0)
+const timebaseLabel = computed(() => String(props.timeline?.timebase ?? '—').replace(/\s*时[码基]$/, ''))
+
+const trackRows = computed(() => [
+  { key: 'video', label: '视频轨', source: '分镜片段', count: props.clips.length, status: props.timeline?.status ?? '—' },
+  { key: 'dialogue', label: '对白轨', source: '配音对白', count: props.dialogueCount, status: props.dialogueCount ? '已对齐' : '待补' },
+  { key: 'music', label: '音乐轨', source: '配乐与音效', count: props.audioCount, status: props.audioCount ? '已对齐' : '待补' },
+  { key: 'subtitle', label: '字幕轨', source: '字幕版本', count: props.subtitleCount, status: props.subtitle ? '已对齐' : '待补' },
+])
+
+const title = computed(() => ({
+  clips: '剪辑与合成 · 片段顺序',
+  tracks: '剪辑与合成 · 轨道与混音',
+  subtitle: '剪辑与合成 · 字幕与质检',
+  output: '剪辑与合成 · 输出交付',
+}[props.step] ?? '剪辑与合成'))
+
+const stageHint = computed(() => ({
+  clips: '片段顺序由分镜表推得；改动镜头时长会让时间线标记为待重建。',
+  tracks: '四条轨道的对齐情况一眼可见，缺音频或字幕会标为待补。',
+  subtitle: '字幕、混音与质检项逐条核对，任何一项不通过都不能进入交付。',
+  output: '确认画幅、时长、时基与命名后导出剪辑版，进入终审与交付包。',
+}[props.step] ?? ''))
+</script>
+
+<style scoped>
+.canvas { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.canvas-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.canvas-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
+.canvas-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
+.canvas-meta { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.cut-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.cut-summary div { display: grid; gap: 2px; min-width: 0; font-size: 12.5px; color: var(--ds-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cut-summary em { font-style: normal; font-size: 11px; color: var(--ds-text-disabled); }
+.cut-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.cut-toolbar { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ds-text-disabled); }
+.cut-total { color: var(--ds-text-muted); }
+.clip-list { list-style: none; margin: 0; padding: 0 4px 0 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+.clip-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); font-size: 11.5px; color: var(--ds-text-muted); }
+.clip-list li.is-selected { border-color: var(--ds-interactive-line); background: var(--ds-surface-2); }
+.clip-index { font-family: var(--mono); color: var(--ds-text-disabled); }
+.clip-in, .clip-range { font-family: var(--mono); color: var(--ds-text-secondary); }
+.clip-range { color: var(--ds-text-disabled); }
+.clip-list b { font-family: var(--mono); font-size: 11.5px; color: var(--ds-interactive); }
+.clip-scene { color: var(--ds-text-muted); }
+.clip-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
+.clip-dur { font-family: var(--mono); color: var(--ds-text-disabled); }
+.track-board, .qc-board, .output-board { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+.track-head, .track-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) 56px 72px; gap: 8px; align-items: center; padding: 8px 10px; font-size: 11.5px; }
+.track-head { color: var(--ds-text-disabled); font-size: 10.5px; border-bottom: 1px solid var(--ds-border); }
+.track-row { color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.track-name { color: var(--ds-text-primary); }
+.track-src { color: var(--ds-text-muted); }
+.track-note { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-disabled); }
+.track-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.cut-action { padding: 6px 10px; font-size: 12px; cursor: pointer; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.cut-action:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.cut-action.primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; font-weight: 600; }
+.cut-action.primary:hover { background: var(--ds-interactive-hover); }
+.qc-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.qc-card, .output-card { display: grid; gap: 10px; align-content: start; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.qc-card h3, .output-card h3 { margin: 0; font-size: 12.5px; font-weight: 640; color: var(--ds-text-secondary); }
+.qc-card dl, .output-card dl { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 8px; margin: 0; font-size: 11.5px; }
+.qc-card dt, .output-card dt { color: var(--ds-text-disabled); }
+.qc-card dd, .output-card dd { margin: 0; color: var(--ds-text-secondary); line-height: 1.5; }
+.output-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.gate-list { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; font-size: 11.5px; }
+.gate-list li { padding: 6px 8px; border-radius: var(--radius-s); border: 1px solid var(--ds-border); color: var(--ds-text-muted); }
+.gate-list li.is-ok { border-color: var(--ds-interactive-line); color: var(--ds-text-secondary); }
+.gate-list li.is-warn { border-color: var(--ds-warn); color: var(--ds-warn); }
+.empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }
+.mono { font-family: var(--mono); }
+
+@media (max-width: 900px) {
+  .qc-board, .output-board { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .cut-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clip-list li { flex-wrap: wrap; }
+  .track-head { display: none; }
+  .track-row { grid-template-columns: 72px minmax(0, 1fr) 56px; }
+}
+</style>

@@ -3,7 +3,7 @@ import { useSessionStore } from '../stores/session'
 import routeMeta from '../mock/routes.json'
 
 /**
- * 页面按需加载：52 条业务路由与原型 routes.json 一一对应；合并/弹窗化后的旧地址保留重定向。
+ * 页面按需加载：48 条业务路由与原型 routes.json 一一对应；合并/弹窗化后的旧地址保留重定向。
  * 约定：每个业务页是独立目录，主入口统一为 views/<domain>/<page>/index.vue；
  * 规格驱动的页面共用 views/SpecPage.vue。
  */
@@ -24,24 +24,28 @@ const routes: RouteRecordRaw[] = [
   { path: '/plugins', name: 'shell-plugins', component: view('plugins') },
   { path: '/settings', name: 'shell-settings', component: view('settings') },
 
-  // 旧入口兼容：工作台与项目列表已合并，待办与通知、新建项目改为居中弹窗；项目详情已并入项目工作台。
+  // 旧入口兼容：工作台与项目列表已合并，待办与通知、新建项目改为居中弹窗；
+  // 旧项目驾驶舱已下线，详情与流水线地址统一转到创作工作台，并保留原有查询参数。
   { path: '/projects/list', redirect: '/workspace/home' },
   { path: '/notify/inbox', redirect: '/workspace/home' },
   { path: '/projects/new', redirect: '/workspace/home' },
-  { path: '/projects/detail', redirect: (to) => ({ path: '/projects/workflow', query: to.query }) },
+  { path: '/projects/detail', redirect: (to) => ({ path: '/workspace/create', query: to.query }) },
 
   { path: '/workspace/home', name: 'workspace-home', component: view('workspace') },
+  { path: '/workspace/create', name: 'workspace-create', component: view('workspace/create') },
   { path: '/workspace/assistant', name: 'workspace-assistant', component: view('workspace/assistant') },
 
-  { path: '/projects/workflow', name: 'projects-workflow', component: view('projects/workflow') },
+  { path: '/projects/workflow', redirect: (to) => ({ path: '/workspace/create', query: to.query }) },
   { path: '/projects/lifecycle', name: 'projects-lifecycle', component: view('projects/lifecycle') },
   { path: '/studio/projects', name: 'studio-projects', component: () => import('../presentation/pages/project-overview/ProjectOverviewPage.vue') },
 
-  { path: '/creation/brief', name: 'creation-brief', component: view('creation') },
-  { path: '/creation/plan', name: 'creation-plan', component: view('SpecPage') },
-  { path: '/creation/script', name: 'creation-script', component: view('creation/script') },
-  { path: '/creation/review', name: 'creation-review', component: view('creation/review') },
-  { path: '/creation/breakdown', name: 'creation-breakdown', component: view('SpecPage') },
+  // 旧创作页面已并入剧本创作工作台：创意、方案、版本、审核、拆解统一转为模块深链。
+  { path: '/creation/brief', redirect: { path: '/creation/studio', query: { module: 'idea' } } },
+  { path: '/creation/studio', name: 'creation-studio', component: view('creation/studio') },
+  { path: '/creation/plan', redirect: { path: '/creation/studio', query: { module: 'story' } } },
+  { path: '/creation/script', redirect: { path: '/creation/studio', query: { module: 'manage' } } },
+  { path: '/creation/review', redirect: { path: '/creation/studio', query: { module: 'review' } } },
+  { path: '/creation/breakdown', redirect: { path: '/creation/studio', query: { module: 'deliver' } } },
 
   { path: '/director/plan', name: 'director-plan', component: view('SpecPage') },
   { path: '/director/cast', name: 'director-cast', component: view('SpecPage') },

@@ -1,7 +1,7 @@
 <template>
   <section class="page">
     <PageHeader kicker="PROJECTS / LIFECYCLE" title="生命周期与状态机" desc="15 个状态的进入条件与出口动作；当前项目高亮，可执行动作由服务端返回。">
-      <HeadActions><button class="btn" @click="$router.push('/projects/workflow')">去流水线执行</button></HeadActions>
+      <HeadActions><button class="btn" @click="$router.push('/workspace/create')">进入创作工作台</button></HeadActions>
     </PageHeader>
 
     <div class="card" style="margin-bottom: 16px">

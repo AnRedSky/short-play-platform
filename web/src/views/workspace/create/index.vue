@@ -1,0 +1,531 @@
+<template>
+  <div class="create-page">
+    <ProjectBar
+      :project="project"
+      :ep="ep"
+      :episodes="episodes"
+      :script="script"
+      :timeline="timeline"
+      :dirty="dirty"
+      :saving="saving"
+      :saved-at="savedAt"
+      @update:ep="switchEpisode"
+      @save="save"
+      @preview="previewOpen = true"
+      @export="exportEpisode"
+      @toggle-panel="panelOpen = !panelOpen"
+    />
+
+    <StageTabs :items="navItems" :active="stage" @select="switchStage" />
+
+    <div class="create-body" :class="{ 'is-panel-open': panelOpen }">
+      <WorkNav :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
+
+      <div class="canvas-area" :class="{ 'is-loading': loading }">
+        <div class="canvas-scroll">
+          <p v-if="loading" class="canvas-loading">正在读取 {{ project?.name || '项目' }} 的创作数据…</p>
+          <EmptyState v-else-if="error" title="工作台数据没能加载" :desc="error" compact />
+
+          <ScriptCanvas
+            v-else-if="stage === 'script'"
+            :shots="visibleShots"
+            :script="script"
+            :ep="ep"
+            :selected-id="selectedShotId"
+            :step="step"
+            @select="selectShot"
+            @update="updateField"
+          />
+          <AssetsCanvas
+            v-else-if="stage === 'assets'"
+            :step="step"
+            :characters="characters"
+            :locations="locations"
+            :props-list="projectProps"
+            :assets="projectAssets"
+            :selected-id="selectedCastId || selectedSceneId"
+            @select="selectCast"
+          />
+          <StoryboardCanvas
+            v-else-if="stage === 'storyboard'"
+            :shots="visibleShots"
+            :ep="ep"
+            :selected-id="selectedShotId"
+            :step="step"
+            @select="selectShot"
+          />
+          <VideoCanvas
+            v-else-if="stage === 'video'"
+            :tasks="epTasks"
+            :shots="visibleShots"
+            :selected-id="selectedShotId"
+            :step="step"
+            @select="selectShot"
+            @demo="demo"
+          />
+          <VoiceCanvas
+            v-else-if="stage === 'voice'"
+            :step="step"
+            :dialogues="epDialogues"
+            :profiles="voiceProfiles"
+            :audio="epAudio"
+            :subtitles="epSubtitles"
+            @demo="demo"
+          />
+          <CutCanvas
+            v-else-if="stage === 'cut'"
+            :step="step"
+            :timeline="timeline"
+            :clips="shotClips"
+            :subtitle="subtitle"
+            :quality="qualityText"
+            :delivery-ready="deliveryReady"
+            :selected-id="selectedShotId"
+            :dialogue-count="epDialogues.length"
+            :audio-count="epAudio.length"
+            :subtitle-count="epSubtitles.length"
+            @demo="demo"
+          />
+          <DeliveryCanvas
+            v-else
+            :step="step"
+            :project="project"
+            :ep="ep"
+            :shots="visibleShots"
+            :clips="shotClips"
+            :timeline="timeline"
+            :subtitle="subtitle"
+            :quality="qualityText"
+            :delivery-ready="deliveryReady"
+            :selected-id="selectedShotId"
+            :export-count="exportCount"
+            :dialogue-count="epDialogues.length"
+            @select="selectShot"
+            @demo="demo"
+            @export="exportEpisode"
+          />
+        </div>
+
+        <EditTimeline
+          v-if="timelineVisible"
+          class="canvas-timeline"
+          :shots="visibleShots"
+          :dialogues="epDialogues"
+          :audio="epAudio"
+          :subtitles="epSubtitles"
+          :ep="ep"
+          :timeline="timeline"
+          :selected-id="selectedShotId"
+          :collapsed="timelineCollapsed"
+          @select="selectShot"
+          @toggle="timelineCollapsed = !timelineCollapsed"
+          @demo="demo"
+        />
+      </div>
+
+      <ResourcePanel
+        :active-tab="resourceTab"
+        :visible="panelOpen"
+        :characters="characters"
+        :locations="locations"
+        :assets="projectAssets"
+        :models="models"
+        :ai="ai"
+        :shot="selectedShot"
+        :cast="selectedCastRow"
+        :scene="selectedSceneRow"
+        :selected-cast-id="selectedCastId"
+        @update:tab="resourceTab = $event"
+        @toggle="panelOpen = false"
+        @select="selectResource"
+        @update:ai="updateAi"
+        @update:shot="updateField"
+        @demo="demo"
+      />
+
+      <div v-if="panelOpen" class="panel-backdrop" @click="panelOpen = false" />
+    </div>
+
+    <Transition name="preview-fade">
+      <div v-if="previewOpen" class="preview-mask" @click.self="previewOpen = false">
+        <figure class="preview-frame">
+          <header>
+            <span>{{ project?.name }} · 第 {{ ep }} 集</span>
+            <button type="button" aria-label="关闭预览" @click="previewOpen = false">×</button>
+          </header>
+          <div class="preview-stage" :style="{ aspectRatio: '9 / 16' }">
+            <p class="preview-line">{{ selectedShot?.line || selectedShot?.desc || '本集尚未选出镜头' }}</p>
+            <span class="preview-tag">{{ selectedShot ? `${selectedShot.scene}-${selectedShot.no} · ${selectedShot.frame}` : '预览' }}</span>
+          </div>
+          <footer>
+            <span>{{ timeline?.duration || totalDurationText }}</span>
+            <span>{{ selectedShot?.status || '—' }}</span>
+          </footer>
+        </figure>
+      </div>
+    </Transition>
+  </div>
+</template>
+
+<script setup lang="ts">
+/** 创作工作台：顶部项目栏 / 顶部阶段导航 / 左侧流程工作导航 / 中央画布（内嵌时间线）/ 右侧资源面板。 */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { Row } from '../../../mock/db'
+import { projectApi } from '../../../services/projects'
+import { useProjectStore } from '../../../stores/project'
+import { useUiStore } from '../../../stores/ui'
+import EmptyState from '../../../components/ui/EmptyState.vue'
+import ProjectBar from './components/ProjectBar.vue'
+import StageTabs from './components/StageTabs.vue'
+import WorkNav from './components/WorkNav.vue'
+import ResourcePanel from './components/ResourcePanel.vue'
+import EditTimeline from './components/EditTimeline.vue'
+import ScriptCanvas from './canvases/ScriptCanvas.vue'
+import AssetsCanvas from './canvases/AssetsCanvas.vue'
+import StoryboardCanvas from './canvases/StoryboardCanvas.vue'
+import VideoCanvas from './canvases/VideoCanvas.vue'
+import VoiceCanvas from './canvases/VoiceCanvas.vue'
+import CutCanvas from './canvases/CutCanvas.vue'
+import DeliveryCanvas from './canvases/DeliveryCanvas.vue'
+import {
+  buildShotClips,
+  stageOf,
+  stages,
+  statusTone,
+  type AiParams,
+  type ResourceTab,
+  type StageKey,
+} from './helpers'
+
+const route = useRoute()
+const router = useRouter()
+const projectStore = useProjectStore()
+const ui = useUiStore()
+
+const EDIT_KEY = 'sp_create_edits_v1'
+const AI_KEY = 'sp_create_ai_v1'
+
+const workflow = ref<Row | null>(null)
+const loading = ref(true)
+const error = ref('')
+
+const stage = ref<StageKey>('script')
+const step = ref(stageOf('script').steps[0].key)
+const resourceTab = ref<ResourceTab>('prop')
+const panelOpen = ref(false)
+const timelineCollapsed = ref(false)
+const previewOpen = ref(false)
+
+const ep = ref(1)
+const selectedShotId = ref('')
+const selectedCastId = ref('')
+const selectedSceneId = ref('')
+
+const saving = ref(false)
+const savedAt = ref('刚刚')
+const savedEdits = ref<Record<string, Record<string, string>>>(loadJson(EDIT_KEY))
+const draftEdits = ref<Record<string, Record<string, string>>>({})
+const storedAi = loadJson<Partial<AiParams>>(AI_KEY)
+const ai = ref<AiParams>({
+  model: storedAi.model || '视频模型 A',
+  ratio: storedAi.ratio || '1080×1920 · 竖屏',
+  maxDuration: storedAi.maxDuration ?? 6,
+  consistency: storedAi.consistency ?? 65,
+})
+
+const project = computed<Row | undefined>(() => workflow.value?.project)
+const episodes = computed<number[]>(() => Array.from({ length: Number(project.value?.episodes ?? 0) }, (_, index) => index + 1))
+const script = computed<Row | undefined>(() => (workflow.value?.scripts ?? [])[0])
+const characters = computed<Row[]>(() => workflow.value?.characters ?? [])
+const locations = computed<Row[]>(() => workflow.value?.locations ?? [])
+const projectProps = computed<Row[]>(() => (workflow.value?.props ?? []) as Row[])
+const projectAssets = computed<Row[]>(() => workflow.value?.assets ?? [])
+
+const allShots = computed<Row[]>(() => workflow.value?.shots ?? [])
+const baseShots = computed(() => allShots.value.filter((shot) => Number(shot.ep) === ep.value))
+
+/** 本地草稿叠加在服务端数据之上，保存前的勾子只影响这一层。 */
+const visibleShots = computed<Row[]>(() =>
+  baseShots.value.map((shot) => {
+    const pending = draftEdits.value[String(shot.id)]
+    const stored = savedEdits.value[String(shot.id)]
+    const patch = { ...(stored ?? {}), ...(pending ?? {}) }
+    return Object.keys(patch).length ? { ...shot, ...patch } : shot
+  }),
+)
+
+const selectedShot = computed<Row | undefined>(() => visibleShots.value.find((shot) => String(shot.id) === selectedShotId.value))
+const selectedCastRow = computed<Row | undefined>(() => characters.value.find((row) => String(row.id) === selectedCastId.value))
+const selectedSceneRow = computed<Row | undefined>(() => locations.value.find((row) => String(row.id) === selectedSceneId.value))
+
+const allTasks = computed<Row[]>(() => (workflow.value?.tasks ?? []) as Row[])
+const allDialogues = computed<Row[]>(() => (workflow.value?.dialogues ?? []) as Row[])
+const allSubtitles = computed<Row[]>(() => (workflow.value?.subtitles ?? []) as Row[])
+const allAudio = computed<Row[]>(() => (workflow.value?.audioAssets ?? []) as Row[])
+
+const epTasks = computed<Row[]>(() => allTasks.value.filter((task) => Number(task.ep) === ep.value))
+const epDialogues = computed<Row[]>(() => allDialogues.value.filter((row) => Number(row.ep) === ep.value))
+const voiceProfiles = computed<Row[]>(() => (workflow.value?.voiceProfiles ?? []) as Row[])
+const epSubtitles = computed<Row[]>(() => allSubtitles.value.filter((row) => Number(row.ep) === ep.value).slice(0, 4))
+const subtitle = computed<Row | undefined>(() => epSubtitles.value[0])
+const epAudio = computed<Row[]>(() => allAudio.value.filter((row) => /配乐|音效/.test(String(row.type ?? ''))))
+const timelines = computed<Row[]>(() => (workflow.value?.timelines ?? []) as Row[])
+const timeline = computed<Row | undefined>(() => timelines.value.find((row) => Number(row.ep) === ep.value))
+const shotClips = computed(() => buildShotClips(visibleShots.value))
+const exportCount = computed(() => Number(project.value?.episodes ?? 1))
+
+const models = computed(() => {
+  const list = new Set<string>()
+  for (const task of allTasks.value) if (task.model) list.add(String(task.model))
+  for (const shot of baseShots.value) if (shot.model) list.add(String(shot.model))
+  return [...list].sort()
+})
+
+const dirty = computed(() => Object.keys(draftEdits.value).length > 0)
+const totalSeconds = computed(() => shotClips.value.at(-1)?.end ?? 0)
+const totalDurationText = computed(() => `${totalSeconds.value} 秒`)
+const deliveryReady = computed(() => /已通过|通过|已交付/.test(String(subtitle.value?.status ?? '')))
+const qualityText = computed(() => String(project.value?.quality ?? ''))
+
+const sceneCount = computed(() => new Set(baseShots.value.map((shot) => String(shot.scene ?? ''))).size)
+const activeStage = computed(() => stageOf(stage.value))
+const timelineVisible = computed(() => stage.value === 'cut' || stage.value === 'delivery')
+
+const navItems = computed(() => {
+  const counts: Record<StageKey, number | string> = {
+    script: `${sceneCount.value} 场`,
+    assets: characters.value.length + locations.value.length,
+    storyboard: visibleShots.value.length,
+    video: epTasks.value.length,
+    voice: epDialogues.value.length,
+    cut: shotClips.value.length,
+    delivery: deliveryReady.value ? '可交付' : '待校验',
+  }
+  return stages.map((item) => ({ ...item, count: counts[item.key] }))
+})
+
+/** 各阶段完成度按本阶段真实数据估算，左侧进度条只反映当前阶段。 */
+const stagePercent = computed(() => {
+  const total = visibleShots.value.length
+  const passed = visibleShots.value.filter((shot) => statusTone(shot.status) === 'ok').length
+  switch (stage.value) {
+    case 'script':
+      return statusTone(script.value?.status) === 'ok' ? 100 : 60
+    case 'assets': {
+      const cast = characters.value.filter((row) => statusTone(row.status) === 'ok').length
+      return characters.value.length ? Math.round((cast / characters.value.length) * 100) : 0
+    }
+    case 'storyboard':
+    case 'video':
+      return total ? Math.round((passed / total) * 100) : 0
+    case 'voice': {
+      const done = epDialogues.value.filter((row) => statusTone(row.status) === 'ok').length
+      return epDialogues.value.length ? Math.round((done / epDialogues.value.length) * 100) : 0
+    }
+    case 'cut':
+      return timeline.value ? (Number(timeline.value.stale) ? 70 : 100) : 0
+    default:
+      return deliveryReady.value ? 100 : 40
+  }
+})
+
+function loadJson<T>(key: string): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as T
+  } catch {
+    return {} as T
+  }
+}
+
+function switchStage(key: StageKey) {
+  stage.value = key
+  step.value = stageOf(key).steps[0].key
+  // 素材阶段看角色/场景档案，清掉镜头选择；其余阶段回到镜头上下文。
+  if (key === 'assets') selectedShotId.value = ''
+  else if (!selectedShotId.value) selectFirstShot()
+}
+
+function switchStep(key: string) {
+  step.value = key
+}
+
+function selectShot(id: string) {
+  selectedShotId.value = id
+  resourceTab.value = 'prop'
+}
+
+function selectCast(id: string) {
+  selectedCastId.value = id
+  selectedSceneId.value = ''
+  resourceTab.value = 'prop'
+}
+
+function selectResource(payload: { kind: 'cast' | 'scene' | 'shot'; id: string }) {
+  if (payload.kind === 'cast') {
+    selectedCastId.value = payload.id
+    selectedSceneId.value = ''
+  } else if (payload.kind === 'scene') {
+    selectedSceneId.value = payload.id
+    selectedCastId.value = ''
+  } else {
+    selectedShotId.value = payload.id
+  }
+  resourceTab.value = 'prop'
+}
+
+function updateField(payload: { id: string; field: string; value: string }) {
+  const current = { ...(draftEdits.value[payload.id] ?? {}) }
+  current[payload.field] = payload.value
+  draftEdits.value = { ...draftEdits.value, [payload.id]: current }
+}
+
+function updateAi(patch: Partial<AiParams>) {
+  ai.value = { ...ai.value, ...patch }
+  localStorage.setItem(AI_KEY, JSON.stringify(ai.value))
+}
+
+async function save() {
+  if (!dirty.value) return
+  saving.value = true
+  await new Promise((resolve) => window.setTimeout(resolve, 260))
+  savedEdits.value = { ...savedEdits.value, ...draftEdits.value }
+  localStorage.setItem(EDIT_KEY, JSON.stringify(savedEdits.value))
+  draftEdits.value = {}
+  saving.value = false
+  const now = new Date()
+  savedAt.value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+  ui.toast('改动已保存到本地草稿', 'ok')
+}
+
+function demo(label: string) {
+  ui.toast(`${label}：布局演示，尚未接入后端裁决`, 'info')
+}
+
+async function exportEpisode() {
+  const ok = await ui.confirm('导出本集', `按当前时间线导出第 ${ep.value} 集，导出范围与画幅取右侧 AI 参数。`)
+  if (!ok) return
+  ui.toast(`第 ${ep.value} 集已加入导出队列（模拟环境）`, 'ok')
+}
+
+function switchEpisode(value: number) {
+  ep.value = value
+  selectFirstShot()
+}
+
+function selectFirstShot() {
+  const first = baseShots.value[0]
+  selectedShotId.value = first ? String(first.id) : ''
+}
+
+function closePanelOnEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (previewOpen.value) previewOpen.value = false
+  else if (panelOpen.value) panelOpen.value = false
+}
+
+async function load(id: string) {
+  loading.value = true
+  error.value = ''
+  try {
+    // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走项目汇总接口。
+    workflow.value = await projectApi.summary(id)
+    const states = (workflow.value.episodeStates ?? []) as Row[]
+    const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
+    const total = Number(workflow.value.project?.episodes ?? 0)
+    const fromQuery = Number(route.query.ep)
+    ep.value = fromQuery && fromQuery <= total ? fromQuery : Number(focus?.ep ?? 1)
+    selectFirstShot()
+    const firstCast = characters.value[0]
+    selectedCastId.value = firstCast ? String(firstCast.id) : ''
+    const firstScene = locations.value[0]
+    selectedSceneId.value = firstScene ? String(firstScene.id) : ''
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '未知错误'
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(
+  () => route.query.project,
+  () => {
+    const id = String(route.query.project ?? projectStore.currentId)
+    if (id) void load(id)
+  },
+)
+watch(ep, () => {
+  selectFirstShot()
+  void router.replace({ query: { ...route.query, ep: String(ep.value) } })
+})
+
+onMounted(() => {
+  window.addEventListener('keydown', closePanelOnEscape)
+  const id = String(route.query.project ?? projectStore.currentId)
+  if (!projectStore.projects.length) void projectStore.load()
+  void load(id)
+})
+
+onBeforeUnmount(() => window.removeEventListener('keydown', closePanelOnEscape))
+</script>
+
+<style scoped>
+.create-page {
+  display: flex; flex-direction: column; height: calc(100vh - var(--topbar-h));
+  min-height: 0; overflow: hidden; background: var(--ds-bg);
+}
+.create-body {
+  position: relative; flex: 1; min-height: 0;
+  display: grid; grid-template-columns: 200px minmax(0, 1fr) 320px;
+}
+.canvas-area {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--ds-bg);
+}
+.canvas-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-2) var(--space-3); }
+.canvas-loading { margin: var(--space-3) 0; font-size: 12.5px; color: var(--ds-text-muted); }
+.canvas-area :deep(.edit-timeline) { height: 176px; border-top: 1px solid var(--ds-border); }
+.canvas-area :deep(.edit-timeline.is-collapsed) { height: 44px; }
+.panel-backdrop { display: none; }
+
+.preview-mask {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  padding: var(--space-3); background: var(--ds-overlay); backdrop-filter: blur(3px);
+}
+.preview-frame {
+  display: flex; flex-direction: column; gap: 8px; width: min(340px, 86vw); margin: 0;
+  padding: var(--space-2); background: var(--ds-surface-1);
+  border: 1px solid var(--ds-border); border-radius: var(--radius-l); box-shadow: var(--shadow-3);
+}
+.preview-frame header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
+.preview-frame header button {
+  width: 22px; height: 22px; cursor: pointer; color: var(--ds-text-muted);
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s);
+}
+.preview-stage {
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+  padding: 14px; border-radius: var(--radius-m); border: 1px solid var(--ds-border);
+  background: linear-gradient(160deg, #1a2029, #0d1016);
+}
+.preview-line { margin: 0; font-size: 14px; line-height: 1.7; color: var(--ds-text-primary); }
+.preview-tag { font-family: var(--mono); font-size: 10.5px; color: var(--ds-interactive); }
+.preview-frame footer { display: flex; justify-content: space-between; font-size: 11px; color: var(--ds-text-muted); }
+
+.preview-fade-enter-active, .preview-fade-leave-active { transition: opacity var(--motion-fast) var(--ease-out); }
+.preview-fade-enter-from, .preview-fade-leave-to { opacity: 0; }
+
+@media (max-width: 1100px) {
+  .create-body { grid-template-columns: 176px minmax(0, 1fr); }
+  .panel-backdrop { display: block; position: absolute; inset: 0; z-index: 19; background: var(--ds-overlay); }
+}
+
+@media (max-width: 860px) {
+  .create-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .canvas-area :deep(.edit-timeline) { height: 156px; }
+}
+
+@media (max-width: 720px) {
+  .canvas-scroll { padding: var(--space-1) var(--space-1) var(--space-2); }
+  .canvas-area :deep(.edit-timeline) { height: 148px; }
+}
+</style>

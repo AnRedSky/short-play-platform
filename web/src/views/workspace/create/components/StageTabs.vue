@@ -1,0 +1,63 @@
+<template>
+  <nav class="stage-tabs" aria-label="制作阶段">
+    <button
+      v-for="(item, index) in items"
+      :key="item.key"
+      type="button"
+      class="stage-tab"
+      :class="{ 'is-active': item.key === active }"
+      @click="emit('select', item.key)"
+    >
+      <AppIcon :name="item.icon" :size="16" />
+      <span class="st-label">{{ item.label }}</span>
+      <span class="st-count">{{ item.count }}</span>
+      <span v-if="index < items.length - 1" class="st-flow" aria-hidden="true">›</span>
+    </button>
+  </nav>
+</template>
+
+<script setup lang="ts">
+/** 顶部下方制作导航：七个阶段横排，箭头表示生产顺序。 */
+import AppIcon from '../../../../components/ds/AppIcon.vue'
+import type { StageIcon, StageKey } from '../helpers'
+
+defineProps<{
+  items: Array<{ key: StageKey; label: string; icon: StageIcon; count: number | string }>
+  active: StageKey
+}>()
+const emit = defineEmits<{ (event: 'select', key: StageKey): void }>()
+</script>
+
+<style scoped>
+.stage-tabs {
+  display: flex; align-items: stretch; gap: 2px; flex: none;
+  height: 52px; padding: 0 var(--space-2);
+  overflow-x: auto; overflow-y: hidden;
+  background: var(--ds-surface-1);
+  border-bottom: 1px solid var(--ds-border);
+}
+.stage-tab {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  flex: none; padding: 0 12px; cursor: pointer;
+  color: var(--ds-text-muted); background: none; border: 0;
+  font-size: 12.5px; white-space: nowrap;
+  transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
+}
+.stage-tab:hover { color: var(--ds-text-secondary); background: var(--ds-surface-2); }
+.stage-tab.is-active { color: var(--ds-text-primary); background: var(--ds-interactive-soft); }
+.stage-tab.is-active::after {
+  content: ''; position: absolute; inset: auto 10px 0 10px; height: 2px;
+  background: var(--ds-interactive); border-radius: 2px;
+}
+.stage-tab.is-active :deep(.ds-icon) { color: var(--ds-interactive); }
+.st-label { font-weight: 560; }
+.st-count { font-family: var(--mono); font-size: 10.5px; color: var(--ds-text-disabled); }
+.stage-tab.is-active .st-count { color: var(--ds-interactive); }
+.st-flow { margin-left: 4px; color: var(--ds-text-disabled); font-size: 11px; }
+
+@media (max-width: 860px) {
+  .stage-tabs { height: 47px; padding: 0 6px; }
+  .stage-tab { padding: 0 9px; font-size: 12px; gap: 4px; }
+  .st-count, .st-flow { display: none; }
+}
+</style>

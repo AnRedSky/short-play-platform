@@ -19,7 +19,7 @@
         id="app-main"
         tabindex="-1"
         class="app-content"
-        :class="{ 'content-cockpit': isCockpit }"
+        :class="{ 'content-studio': isStudio }"
       >
         <RouterView />
       </main>
@@ -60,7 +60,9 @@ const drawerOpen = ref(false)
 const indexOpen = ref(false)
 const compact = ref(false)
 const collapsed = computed(() => prefs.navCollapsed && !compact.value)
-const isCockpit = computed(() => route.path === '/projects/workflow')
+
+/** 创作工作台要独占整屏，去掉外壳给普通页面的外边距。 */
+const isStudio = computed(() => route.path === '/workspace/create' || route.path === '/creation/studio')
 
 const mediaQuery = window.matchMedia('(max-width: 1024px)')
 
@@ -164,11 +166,18 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.app-content:not(.content-cockpit) {
+.app-content {
   width: 100%;
   max-width: var(--content-max);
   margin: 0 auto;
   padding: var(--space-3) var(--page-gutter) var(--space-6);
+}
+
+/* 五区工作台：全宽、无内外边距，滚动交给内部区域。 */
+.app-content.content-studio {
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
 }
 
 .app-content:focus {
@@ -218,7 +227,7 @@ onUnmounted(() => {
     margin-left: 0;
   }
 
-  .app-content:not(.content-cockpit) {
+  .app-content {
     padding: var(--space-2) var(--space-2) var(--space-5);
   }
 }

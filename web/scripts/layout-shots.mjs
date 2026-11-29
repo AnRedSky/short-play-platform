@@ -99,5 +99,117 @@ await mp.goto(BASE + '/plugins')
 await settle(mp)
 await mp.screenshot({ path: path.join(OUT, '10-插件市场-移动端.png') })
 
+// ---- 创作工作台五区：截图 11–20 与几何/交互度量 ----
+const studioUrl = `${BASE}/workspace/create?project=SP-26031&ep=17`
+const studio = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+const sp = await studio.newPage()
+sp.on('console', (m) => {
+  if (m.type() === 'error') errors.push(m.text())
+})
+sp.on('pageerror', (e) => errors.push(String(e)))
+
+await sp.goto(studioUrl)
+await settle(sp)
+
+const rectOf = (target, selector) =>
+  target.evaluate((sel) => {
+    const el = document.querySelector(sel)
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }
+  }, selector)
+
+const studioGeo = {
+  page: await rectOf(sp, '.create-page'),
+  bar: await rectOf(sp, '.project-bar'),
+  tabs: await rectOf(sp, '.stage-tabs'),
+  worknav: await rectOf(sp, '.work-nav'),
+  canvas: await rectOf(sp, '.canvas-area'),
+  panel: await rectOf(sp, '.resource-panel'),
+  timeline: await rectOf(sp, '.edit-timeline'),
+}
+console.log('studio-geo:', JSON.stringify(studioGeo))
+await sp.screenshot({ path: path.join(OUT, '11-创作工作台-剧本.png') })
+
+const stageTabs = sp.locator('.stage-tab')
+const stages = [
+  ['素材设定', '12-创作工作台-素材设定.png'],
+  ['分镜设计', '13-创作工作台-分镜设计.png'],
+  ['视频生成', '14-创作工作台-视频生成.png'],
+  ['配音与音效', '15-创作工作台-配音与音效.png'],
+  ['剪辑与合成', '16-创作工作台-剪辑与合成.png'],
+  ['预览与导出', '17-创作工作台-预览与导出.png'],
+]
+for (const [label, name] of stages) {
+  await stageTabs.filter({ hasText: label }).click()
+  await settle(sp)
+  await sp.screenshot({ path: path.join(OUT, name) })
+}
+
+await stageTabs.filter({ hasText: '剪辑与合成' }).click()
+await settle(sp)
+const cutGeo = {
+  worknav: await rectOf(sp, '.work-nav'),
+  steps: await sp.locator('.wn-item').count(),
+  canvas: await rectOf(sp, '.canvas-area'),
+  timeline: await rectOf(sp, '.edit-timeline'),
+}
+console.log('studio-cut:', JSON.stringify(cutGeo))
+
+await stageTabs.filter({ hasText: '分镜设计' }).click()
+await settle(sp)
+await sp.locator('.rp-tab', { hasText: 'AI 参数' }).click()
+await settle(sp)
+await sp.screenshot({ path: path.join(OUT, '18-创作工作台-AI参数.png') })
+await sp.locator('.rp-tab', { hasText: '属性' }).click()
+await settle(sp)
+
+await stageTabs.filter({ hasText: '剪辑与合成' }).click()
+await settle(sp)
+await sp.locator('.tl-play').click()
+await sp.waitForTimeout(1200)
+await sp.locator('.tl-play').click()
+await sp.locator('.tl-zoom input').fill('18')
+await settle(sp)
+await sp.screenshot({ path: path.join(OUT, '19-创作工作台-时间线.png') })
+
+// 保存链路：改台词 → 未保存 → 保存 → 已保存
+await stageTabs.filter({ hasText: '剧本创作' }).click()
+await sp.waitForTimeout(600)
+const dirtyBefore = await sp.locator('.pb-save').innerText()
+await sp.locator('.line-block .line-summary').first().click()
+await sp.locator('.line-edit textarea').nth(1).fill('「这封信不该在你手上。」（改动测试）')
+await sp.waitForTimeout(300)
+const dirtyAfter = await sp.locator('.pb-save').innerText()
+await sp.locator('.pb-right button', { hasText: '保存' }).click()
+await sp.waitForTimeout(600)
+const savedText = await sp.locator('.pb-save').innerText()
+console.log('studio-save:', JSON.stringify({ dirtyBefore, dirtyAfter, savedText }))
+
+// 窄屏：资源面板转为右侧抽屉
+await sp.waitForTimeout(1400)
+await sp.setViewportSize({ width: 960, height: 900 })
+await settle(sp)
+const panelHiddenX = await rectOf(sp, '.resource-panel').then((r) => (r ? r.x : null))
+await sp.locator('.pb-panel').click()
+await sp.waitForTimeout(500)
+await sp.screenshot({ path: path.join(OUT, '20-创作工作台-窄屏抽屉.png') })
+const panelOpenX = await rectOf(sp, '.resource-panel').then((r) => (r ? r.x : null))
+console.log('studio-panel:', JSON.stringify({ hiddenX: panelHiddenX, openX: panelOpenX }))
+
+await mp.goto(studioUrl)
+await settle(mp)
+await mp.screenshot({ path: path.join(OUT, '21-创作工作台-移动端.png') })
+console.log(
+  'studio-mobile:',
+  JSON.stringify({
+    tabs: await rectOf(mp, '.stage-tabs'),
+    worknav: await rectOf(mp, '.work-nav'),
+    canvas: await rectOf(mp, '.canvas-area'),
+    timeline: await rectOf(mp, '.edit-timeline'),
+  }),
+)
+
+
 console.log('console-errors:', JSON.stringify(errors))
 await browser.close()

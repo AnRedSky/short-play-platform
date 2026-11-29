@@ -367,7 +367,7 @@ async function submit() {
     await projectStore.load()
     ui.toast(`项目《${created.name}》已创建（${created.id}）`)
     emit('close')
-    router.push('/projects/workflow')
+    router.push({ path: '/workspace/create', query: { project: String(created.id) } })
   } catch (err) {
     error.value = (err as Error).message || '创建失败，请稍后重试'
   } finally {

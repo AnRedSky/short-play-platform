@@ -1617,9 +1617,9 @@ function transition(id: string, body: Row): Envelope {
     reason: body.reason ? String(body.reason) : `${from} → ${next}`,
     impact: '下游节点按新状态继续',
     state: '待处理',
-    action: '查看流水线',
+    action: '打开创作工作台',
     owner: project.owner,
-    link: 'projects/workflow',
+    link: 'workspace/create',
     unread: true,
     at: now(),
   })

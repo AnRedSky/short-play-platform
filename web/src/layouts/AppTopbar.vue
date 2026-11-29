@@ -79,17 +79,8 @@ const shellTitles: Record<string, string> = {
   '/settings': '设置',
 }
 
-const workflowViewTitle = computed(() => {
-  if (route.path !== '/projects/workflow') return ''
-  const view = String(route.query.view ?? '')
-  if (view === 'batch') return '批次看板'
-  if (view === 'episode') return '单集工作区'
-  return '项目详情'
-})
-
 const pageTitle = computed(
   () =>
-    workflowViewTitle.value ||
     shellTitles[route.path] ||
     (meta.find((item) => `/${item.path}` === route.path)?.title ?? '短剧智能生产').split(' · ')[0],
 )

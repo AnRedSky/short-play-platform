@@ -1,7 +1,7 @@
 <template>
   <section class="page">
-    <PageHeader kicker="WORKSPACE / ASSISTANT" title="指令式生产助手" desc="把一句话变成受控的流水线动作：助手只调用受权限约束的接口，不直接改数据。">
-      <HeadActions><button class="btn" @click="$router.push('/projects/workflow')">去流水线</button></HeadActions>
+    <PageHeader kicker="WORKSPACE / ASSISTANT" title="指令式生产助手" desc="把一句话变成受控的制作动作：助手只调用受权限约束的接口，不直接改数据。">
+      <HeadActions><button class="btn" @click="$router.push('/workspace/create')">进入创作工作台</button></HeadActions>
     </PageHeader>
 
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr)">
@@ -105,7 +105,7 @@ async function run() {
       const notifications = await workspaceApi.notifications()
       const pending = notifications.rows.filter((row) => String(row.type).includes('审核'))
       result = pending.length ? `有 ${pending.length} 条待审核：${pending.map((row) => row.title).join('；')}` : '当前没有待审核剧本'
-      if (pending.length) router.push('/creation/review')
+      if (pending.length) router.push({ path: '/creation/studio', query: { module: 'review' } })
     } else if (/导出/.test(text)) {
       result = session.can('cost.export') ? '已生成成本 CSV（mock 直达下载占位）' : '当前身份缺少 cost.export 权限'
       status = session.can('cost.export') ? '成功' : '被拒绝'

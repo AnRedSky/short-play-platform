@@ -3,7 +3,7 @@
  * 核心闭环页面（项目/剧本/镜头/生产/后期/质检/交付）另有专用组件，见 views/core。
  */
 import { http } from '../api/client'
-import { findBreakdownIssues, findShotContractIssues, formatBreakdownIssue, formatShotContractIssue } from '../composables/breakdownGate'
+import { findShotContractIssues, formatShotContractIssue } from '../composables/breakdownGate'
 import { budgetText, budgetUsedUp, findActiveTask } from '../composables/videoGate'
 import {
   taskCancelBlockReason,
@@ -1255,106 +1255,6 @@ export const SPECS: Record<string, PageSpec> = {
         toast: '预算已调整',
       },
     ],
-  },
-
-  /* ---------------- 创意补充 ---------------- */
-  '/creation/plan': {
-    kicker: 'CREATION / PLAN',
-    title: '创意方案',
-    desc: '多方案对比：卖点、主题、钩子与风险；确认后进入剧本创作。',
-    scoped: true,
-    table: {
-      endpoint: '/creative-plans',
-      columns: [
-        col('id', '方案', { mono: true }),
-        col('title', '标题'),
-        col('selling', '卖点'),
-        col('theme', '主题'),
-        col('hook', '开场钩子'),
-        col('score', '评分'),
-        col('chosen', '已选', { format: (row: Row) => (row.chosen ? '是' : '—') }),
-      ],
-    },
-    rowPanel: {
-      title: '创意方案详情',
-      hint: '多方案对比保留在本页；详情只读单个方案，确认动作在创意设定页完成。',
-      fields: [
-        { key: 'id', label: '方案 ID' },
-        { key: 'title', label: '标题' },
-        { key: 'selling', label: '卖点' },
-        { key: 'theme', label: '主题' },
-        { key: 'hook', label: '开场钩子' },
-        { key: 'score', label: '评分' },
-        { key: 'chosen', label: '选择状态' },
-        { key: 'risk', label: '已知风险' },
-      ],
-    },
-    side: () => [{ title: '确认口径', type: 'kv', items: [{ label: '可确认方案数', value: '1' }, { label: '确认后状态', value: '剧本创作中' }, { label: '重生成', value: '保留历史方案' }] }],
-  },
-
-  '/creation/breakdown': {
-    kicker: 'CREATION / BREAKDOWN',
-    title: '剧本拆解',
-    desc: '由锁定剧本拆出场景、镜头与要素；拆解结果直接决定镜头契约与成本估算。',
-    scoped: true,
-    stats: (rows) => [
-      { label: '镜头数', value: rows.length },
-      { label: '已进入生产', value: countOf(rows, 'status', '执行中') },
-      { label: '待生成', value: countOf(rows, 'status', '待生成') },
-      { label: '本页阻断项', value: findBreakdownIssues(rows).length },
-    ],
-    table: {
-      endpoint: '/shots',
-      search: true,
-      limit: 60,
-      columns: [
-        col('ep', '集'),
-        col('scene', '场'),
-        col('no', '镜号', { mono: true }),
-        col('desc', '画面描述'),
-        col('chars', '人物'),
-        col('duration', '时长'),
-        col('status', '状态', { pill: true }),
-      ],
-    },
-    actions: [
-      {
-        label: '校验拆解',
-        permission: 'creation.write',
-        run: (ctx) => {
-          void (async () => {
-            try {
-              const all = await http.list<Row>('/shots', { project: ctx.project.currentId, limit: 999 })
-              const issues = findBreakdownIssues(all.rows)
-              if (!issues.length) {
-                ctx.ui.toast(`拆解校验通过：${all.rows.length} 个镜头字段完整`)
-                return
-              }
-              ctx.ui.toast(`${formatBreakdownIssue(issues[0])}；全量共 ${issues.length} 条阻断`, 'bad')
-              ctx.locate?.(issues[0].rowId)
-            } catch {
-              ctx.ui.toast('拆解校验失败，请稍后重试', 'bad')
-            }
-          })()
-        },
-      },
-    ],
-    side: (rows) => {
-      const issues = findBreakdownIssues(rows)
-      return [
-        { title: '拆解质量', type: 'kv', items: [{ label: '场景覆盖', value: `${new Set(rows.map((row) => row.scene)).size} 场` }, { label: '人物覆盖', value: `${new Set(rows.map((row) => row.chars)).size} 组` }, { label: '口径', value: '以锁定剧本为唯一基准' }] },
-        {
-          title: '本页准入',
-          type: 'list',
-          items: issues.length
-            ? [
-                ...issues.slice(0, 6).map((issue) => ({ label: `${issue.no || issue.rowId} · 缺${issue.label}`, value: `第 ${issue.ep || '—'} 集 / 场 ${issue.scene || '—'}` })),
-                ...(issues.length > 6 ? [{ label: '其余阻断', value: `${issues.length - 6} 条，校验时会定位首个` }] : []),
-              ]
-            : [{ label: '本页无阻断', value: '校验时按全量镜头执行' }],
-        },
-      ]
-    },
   },
 
   /* ---------------- 导演 ---------------- */

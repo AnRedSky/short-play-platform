@@ -2,7 +2,7 @@
   <section class="page">
     <PageHeader
       title="工作台"
-      desc="先看项目状态，再处理待办与运行任务；项目行可直接打开详情。"
+      desc="先看项目状态，再处理待办与运行任务；项目行可直接进入创作工作台。"
     >
       <HeadActions>
         <button class="btn" @click="inbox.openInbox()">
@@ -20,7 +20,7 @@
         <div class="card-head">
           <div>
             <h3 class="card-title">项目</h3>
-            <p class="card-sub">按关联关系、状态与部门筛选；点击行查看详情，右侧动作直接进入制作流水线。</p>
+            <p class="card-sub">按关联关系、状态与部门筛选；点击行查看详情，右侧动作直接进入创作工作台。</p>
           </div>
           <span class="filter-count">{{ visible.length }} / {{ projects.length }} 个</span>
         </div>
@@ -50,12 +50,16 @@
         <div class="card ws-modules">
           <div class="card-head">
             <h3 class="card-title">工作台模块</h3>
-            <span class="card-sub">三个核心入口</span>
+            <span class="card-sub">四个核心入口</span>
           </div>
           <div class="module-list">
-            <button class="module-item" @click="go('projects/workflow')">
-              <b>项目管理</b>
-              <small>项目详情与流水线推进</small>
+            <button class="module-item" @click="openCreate">
+              <b>创作工作台</b>
+              <small>五区制作台：剧本到剪辑</small>
+            </button>
+            <button class="module-item" @click="go('projects/lifecycle')">
+              <b>项目生命周期</b>
+              <small>阶段、状态与交付门禁</small>
             </button>
             <button class="module-item" @click="go('post/delivery')">
               <b>项目文件管理</b>
@@ -70,14 +74,14 @@
 
         <div class="card">
           <div class="card-head">
-            <h3 class="card-title">当前项目流水线</h3>
-            <button class="btn ghost" @click="go('projects/workflow')">进入</button>
+            <h3 class="card-title">当前项目进度</h3>
+            <button class="btn ghost" @click="openCreate">进入</button>
           </div>
           <div v-if="project.current" style="display: grid; gap: 8px">
             <div class="card-sub">{{ project.current.name }} · {{ project.current.status }}</div>
             <StageRail :stages="home.pipeline || []" />
           </div>
-          <EmptyState v-else title="尚未选择项目" desc="在左侧列表选择项目后查看流水线。" compact />
+          <EmptyState v-else title="尚未选择项目" desc="在左侧列表选择项目后查看进度。" compact />
         </div>
 
         <div class="card">
@@ -116,9 +120,9 @@
     >
       <div v-if="selected">
         <div class="act-bar">
-          <button class="btn primary" @click="go('projects/workflow', selected.id)">进入制作流水线</button>
-          <button class="btn" @click="go('projects/workflow', selected.id)">项目详情</button>
-          <button class="btn" @click="go('creation/script', selected.id)">剧本版本</button>
+          <button class="btn primary" @click="openCreate(selected.id)">进入创作工作台</button>
+          <button class="btn" @click="go('projects/lifecycle', selected.id)">项目生命周期</button>
+          <button class="btn" @click="goStudio('manage')">剧本版本</button>
         </div>
         <dl class="kv-lite">
           <dt>题材</dt><dd>{{ selected.genre }}</dd>
@@ -247,6 +251,16 @@ function money(value: unknown) {
 function go(path: string, id?: unknown) {
   if (id) project.select(String(id))
   router.push(`/${path}`)
+}
+
+function goStudio(module: string) {
+  router.push({ path: '/creation/studio', query: { module } })
+}
+
+/** 创作工作台按当前项目进入；分集参数由工作台自己决定。 */
+function openCreate(id?: unknown) {
+  if (id) project.select(String(id))
+  router.push({ path: '/workspace/create', query: { project: project.currentId } })
 }
 
 function openRow(row: Row) {
