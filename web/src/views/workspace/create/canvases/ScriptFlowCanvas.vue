@@ -879,76 +879,29 @@
 
     <!-- 10 剧本定稿 -->
     <div v-else class="sfc-board">
-      <article class="sfc-card is-focus">
-        <header class="sfc-card-head">
-          <div><b>{{ script?.version || '未建立版本' }} · {{ script?.status || '草稿' }}</b><small>{{ script?.note || '当前还没有正式剧本版本。' }}</small></div>
-          <span class="sfc-badge">{{ script?.locked ? '已锁定' : '未锁定' }}</span>
-        </header>
-        <div class="sfc-facts is-four">
-          <div><span>集数</span><b>{{ script?.episodes ?? episodeRows.length }} 集</b></div>
-          <div><span>正文覆盖</span><b>{{ writtenEpisodes }}/{{ totalEpisodes }} 集</b></div>
-          <div><span>审核覆盖</span><b>{{ reviewedEpisodes }}/{{ totalEpisodes }} 集</b></div>
-          <div><span>待处理严重问题</span><b>{{ severeOpen }} 条</b></div>
-          <div><span>定稿人</span><b>{{ script?.by || '—' }}</b></div>
-          <div><span>定稿时间</span><b>{{ content['final.confirm']?.confirmed || '—' }}</b></div>
-          <div><span>下游基准</span><b>{{ script?.locked ? '已作为唯一基准' : '尚未锁定' }}</b></div>
-          <div><span>交接状态</span><b>{{ content['final.handoff']?.confirmed ? '已交接' : '待交接' }}</b></div>
-        </div>
-        <footer class="sfc-card-foot">
-          <span>定稿后剧本只读；修改必须形成新版本，不允许静默覆盖。</span>
-          <div class="sfc-actions">
-            <button type="button" class="sfc-link" @click="emit('version-save', { name: '手动版本', reason: '定稿页主动保存' })">保存当前版本</button>
-            <button type="button" class="sfc-action is-primary" :disabled="!finalGate.ok" :title="finalGate.blockers.join('；')" @click="confirmFinal">确认定稿</button>
-          </div>
-        </footer>
-      </article>
-
-      <div class="sfc-cols">
-        <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>定稿门禁</b><small>全剧正文、审核、问题与用户确认缺一不可</small></div></header>
-          <ul class="sfc-checks">
-            <li v-for="gate in finalGates" :key="gate.label" :class="{ 'is-ok': gate.ok }">
-              <span class="sfc-check-dot" aria-hidden="true" />
-              <b>{{ gate.label }}</b>
-              <small>{{ gate.note }}</small>
-            </li>
-          </ul>
-        </article>
-
-        <article class="sfc-card">
-          <header class="sfc-card-head">
-            <div><b>版本记录</b><small>保存、确认与恢复都形成可追溯快照</small></div>
-            <span class="sfc-tag">{{ versions.length }} 个</span>
-          </header>
-          <div v-if="versions.length" class="sfc-version-list">
-            <div v-for="row in versions.slice(0, 4)" :key="row.id" class="sfc-version">
-              <div>
-                <b>{{ row.name }}</b>
-                <small>{{ row.at }} · {{ row.by }} · {{ row.note }}</small>
-                <p>{{ row.reason }}</p>
-              </div>
-              <button type="button" class="sfc-link" @click="emit('version-restore', row.id)">恢复</button>
-            </div>
-          </div>
-          <p v-else class="sfc-empty">还没有版本快照，定稿或主动保存后在这里追溯。</p>
-        </article>
-      </div>
-
-      <article class="sfc-card">
-        <header class="sfc-card-head">
-          <div><b>生产需求交接</b><small>从锁定剧本提取，下游四个阶段直接引用</small></div>
-          <button type="button" class="sfc-mini is-primary" :disabled="!handoffGate.ok" :title="handoffGate.blockers.join('；')" @click="confirmHandoff">确认交接</button>
-        </header>
-        <div class="sfc-needs">
-          <section v-for="need in productionNeeds" :key="need.key">
-            <header><b>{{ need.key }}</b><small>{{ need.note }}</small></header>
-            <ul>
-              <li v-for="line in need.items" :key="line">{{ line }}</li>
-              <li v-if="!need.items.length" class="is-empty">暂无数据，先补齐剧本与人物设定。</li>
-            </ul>
-          </section>
-        </div>
-      </article>
+      <FinalBoard
+        :content="content"
+        :ep="ep"
+        :total-episodes="totalEpisodes"
+        :characters="characters"
+        :locations="locations"
+        :property-rows="projectProps"
+        :shots="allShots"
+        :episodes="episodeRows"
+        :states="states"
+        :reviews="reviews"
+        :script="script"
+        :versions="versions"
+        :saving="saving"
+        :operator="session.shortName"
+        :dirty="scriptDirty"
+        @apply="emit('apply', $event)"
+        @version-save="emit('version-save', $event)"
+        @version-restore="emit('version-restore', $event)"
+        @need-save="saveNeedNote"
+        @final-confirm="onFinalConfirm"
+        @handoff-confirm="onHandoffConfirm"
+      />
     </div>
 
 
@@ -983,6 +936,7 @@ import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import EpisodePlanBoard from '../components/EpisodePlanBoard.vue'
 import ReviewBoard from '../components/ReviewBoard.vue'
+import FinalBoard from '../components/FinalBoard.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
@@ -990,6 +944,7 @@ import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } fro
 import type { ReviewRound } from '../domain/review-center'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import type { ScriptOutline } from '../domain/episode-script'
+import type { FinalRecord } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
 import {
@@ -1037,6 +992,8 @@ const props = defineProps<{
   audit?: FlowAudit
   versions: ScriptVersionRecord[]
   episodePlanLocked?: boolean
+  projectProps?: Row[]
+  scriptDirty?: boolean
   focus?: { ep: number; scene?: string; block?: string; at: number } | null
 }>()
 
@@ -1061,6 +1018,8 @@ const emit = defineEmits<{
   (event: 'demo', label: string): void
   (event: 'version-save', payload: { name: string; reason: string }): void
   (event: 'version-restore', id: string): void
+  (event: 'final-confirm', payload: { at: string; record: FinalRecord }): void
+  (event: 'handoff-confirm', payload: { at: string; note: string }): void
   (event: 'script-dirty', value: boolean): void
   (event: 'structure-confirm'): void
 }>()
@@ -1611,57 +1570,18 @@ const reviewGate = computed(() =>
   }),
 )
 
-const finalGate = computed(() =>
-  checkFinalGate({
-    hasScript: Boolean(props.script),
-    totalEpisodes: totalEpisodes.value,
-    writtenCount: writtenEpisodes.value,
-    reviewedCount: reviewedEpisodes.value,
-    severeOpen: severeOpen.value,
-    locked: props.script?.locked === true,
-  }),
-)
-const finalGates = computed(() => [
-  ...finalGate.value.checks.map((check) => ({ label: check.label, ok: check.ok, note: check.note })),
-  { label: '用户确认定稿', ok: Boolean(props.content['final.confirm']?.confirmed), note: props.content['final.confirm']?.confirmed ?? '待确认' },
-  { label: '生产需求交接', ok: Boolean(props.content['final.handoff']?.confirmed), note: props.content['final.handoff']?.confirmed ?? '待交接' },
-])
+/** 定稿页需求描述与补充说明：落在 final.need.<id>，不改动剧本正文。 */
+function saveNeedNote(payload: { id: string; values: Record<string, string> }) {
+  emit('apply', { scope: `final.need.${payload.id}`, source: 'manual', values: payload.values })
+}
 
-const productionNeeds = computed<Array<{ key: string; note: string; items: string[] }>>(() => [
-  {
-    key: '人物',
-    note: '按锁定剧本提取，含出场范围与剧情变化',
-    items: props.characters.map((person) => {
-      const patch = props.content[`cast.${person.id}`] ?? {}
-      const eps = props.allShots.filter((shot) => String(shot.chars ?? '').includes(String(person.name))).map((shot) => Number(shot.ep))
-      return `${String(person.name)}：${String(patch.identity ?? person.role ?? '角色')}；出场 ${eps.length ? `${Math.min(...eps)}–${Math.max(...eps)} 集` : '待定'}；${String(patch.costume ?? person.costume ?? '服装待定')}`
-    }),
-  },
-  {
-    key: '场景',
-    note: '按场次去重，保留空间、光线与陈设',
-    items: props.locations.slice(0, 6).map((row) => `${String(row.name)}：${String(row.layout ?? '空间待补')}；${String(row.light ?? '光线待补')}`),
-  },
-  {
-    key: '声音',
-    note: '对白、环境声与特殊音效',
-    items: [...new Set(props.allShots.map((shot) => String(shot.voice ?? '')).filter(Boolean))].slice(0, 6),
-  },
-  {
-    key: '视觉',
-    note: '特殊画面与一致性要求',
-    items: [...new Set(props.allShots.map((shot) => String(shot.quality ?? '')).filter(Boolean))].slice(0, 6),
-  },
-])
+function onFinalConfirm(payload: { at: string; record: FinalRecord }) {
+  emit('final-confirm', payload)
+}
 
-const handoffGate = computed(() =>
-  checkHandoffGate({
-    hasScript: Boolean(props.script),
-    finalConfirmed: String(props.content['final.confirm']?.confirmed ?? ''),
-    needs: productionNeeds.value,
-    requiredKeys: ['人物', '场景', '声音', '视觉'],
-  }),
-)
+function onHandoffConfirm(payload: { at: string; note: string }) {
+  emit('handoff-confirm', payload)
+}
 
 function saveRelations(rows: StoryRelation[]) {
   const summary = relationSummary(rows)
@@ -1684,25 +1604,6 @@ function onRelationInput(index: number, key: keyof StoryRelation, event: Event) 
 
 function removeRelation(index: number) {
   saveRelations(storyRelations.value.filter((_, at) => at !== index))
-}
-
-function confirmFinal() {
-  if (!finalGate.value.ok) return
-  emit('apply', {
-    scope: 'final.confirm',
-    source: 'manual',
-    values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }) },
-  })
-  emit('version-save', { name: '剧本定稿版本', reason: '用户确认定稿，锁定为下游基准' })
-}
-
-function confirmHandoff() {
-  if (!handoffGate.value.ok) return
-  emit('apply', {
-    scope: 'final.handoff',
-    source: 'manual',
-    values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }), note: '人物、场景、声音与视觉需求已交接' },
-  })
 }
 </script>
 

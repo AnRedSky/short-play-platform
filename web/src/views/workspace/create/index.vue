@@ -79,6 +79,8 @@
             :versions="versions"
             :episode-plan-locked="episodePlanLocked"
             :focus="scriptFocus"
+            :project-props="projectProps"
+            :script-dirty="scriptDraftDirty"
             @select="switchStep"
             @entry="openEntry"
             @entry-choice="pickEntryChoice"
@@ -99,6 +101,8 @@
             @demo="demo"
             @version-save="saveVersion"
             @version-restore="restoreVersion"
+            @final-confirm="confirmFinal"
+            @handoff-confirm="confirmHandoff"
             @script-dirty="scriptDraftDirty = $event"
             @structure-confirm="recordScriptStructure"
           />
@@ -325,6 +329,7 @@ import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/cont
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
+import { readFinalRecords, type FinalRecord } from './domain/final-cut'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -847,6 +852,13 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   if (payload.source !== 'auto' && payload.scope === 'story' && 'relations' in payload.values) {
     delete current['story.relationships']
   }
+  /** 定稿后再改正文：登记漂移，提示必须生成新版本并重新审核，不做静默覆盖。 */
+  if (payload.scope.startsWith('script.') && payload.values.doc && current['final.confirm']?.confirmed) {
+    current['final.drift'] = {
+      at: new Date().toLocaleString('zh-CN', { hour12: false }),
+      ep: payload.scope.split('.')[1] ?? '',
+    }
+  }
   content.value = current
   persistWorkspace()
   savedAt.value = '刚刚'
@@ -1075,8 +1087,38 @@ function saveVersion(payload: { name: string; reason: string }) {
   recordVersion(payload.name || '手动版本', payload.reason || '用户主动保存')
 }
 
-/** 恢复历史版本前先给当前内容留一份快照，恢复动作也生成新版本。 */
-function restoreVersion(id: string) {
+/** 定稿确认：留定稿记录、写确认、清掉漂移标记，再生成正式版本快照（锁定为下游基准）。 */
+function confirmFinal(payload: { at: string; record: FinalRecord }) {
+  const record = payload.record
+  const records = [record, ...readFinalRecords(content.value)].slice(0, 20)
+  const next: ContentStore = {
+    ...content.value,
+    'final.record': { items: JSON.stringify(records) },
+    'final.confirm': { confirmed: payload.at, version: record.version, by: record.by },
+  }
+  delete next['final.drift']
+  content.value = next
+  persistWorkspace()
+  savedAt.value = '刚刚'
+  recordVersion(
+    `${record.version} 定稿版本`,
+    `用户确认定稿：${record.episodes} 集、${record.scenes} 场，审核 ${record.reviewed} 集通过`,
+  )
+  ui.toast(`剧本已定稿：${record.version} 已锁定为下游基准，定稿记录已留档`, 'ok')
+}
+
+/** 生产交接：把六类需求的交接时间与数量写入工作区，供下游按需求排期。 */
+function confirmHandoff(payload: { at: string; note: string }) {
+  content.value = {
+    ...content.value,
+    'final.handoff': { confirmed: payload.at, note: payload.note, by: String(project.value?.owner ?? '当前用户') },
+  }
+  persistWorkspace()
+  savedAt.value = '刚刚'
+  ui.toast('生产需求已交接，下游可按六类需求排期', 'ok')
+}
+
+/** 恢复历史版本前先给当前内容留一份快照，恢复动作也生成新版本。 */function restoreVersion(id: string) {
   const record = versions.value.find((row) => row.id === id)
   if (!record) return
   recordVersion(`恢复前快照 · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`, `恢复「${record.name}」前自动保存`)

@@ -1,0 +1,394 @@
+/**
+ * 剧本定稿与生产交接：定稿前检查、定稿记录、六类生产需求提取。
+ * 全部按锁定剧本与场次正文计算，页面只负责展示与人工补充，不再各自算一套。
+ */
+import type { Row } from '../../../../mock/db'
+import type { ContentStore } from '../model'
+import { docFromShots, readScriptDoc, type ScriptScene } from './episode-script'
+
+export type NeedKey = '人物' | '场景' | '道具' | '服装' | '声音' | '视觉'
+
+export interface FinalCheck {
+  key: string
+  label: string
+  ok: boolean
+  note: string
+}
+
+export interface FinalSummary {
+  episodes: number
+  scenes: number
+  blocks: number
+  written: number
+  reviewed: number
+  severe: number
+  open: number
+  lines: number
+}
+
+export interface NeedField {
+  key: string
+  label: string
+  value: string
+}
+
+export interface NeedItem {
+  id: string
+  name: string
+  subtitle: string
+  /** 人工改写的需求描述，写在 final.need.<id>.desc；为空时用 subtitle。 */
+  desc: string
+  fields: NeedField[]
+  /** 人工补充说明，写在 final.need.<id>.note。 */
+  note: string
+}
+
+export interface NeedGroup {
+  key: NeedKey
+  note: string
+  items: NeedItem[]
+}
+
+export interface FinalRecord {
+  id: string
+  at: string
+  by: string
+  version: string
+  episodes: number
+  scenes: number
+  reviewed: number
+  severe: number
+  note: string
+}
+
+function text(value: unknown): string {
+  return String(value ?? '').trim()
+}
+
+function ids(...values: Array<unknown>): string {
+  return values.map(text).find(Boolean) ?? ''
+}
+
+function clip(value: string, size = 48): string {
+  return value.length > size ? `${value.slice(0, size)}…` : value
+}
+
+/** 按集读取正文：优先结构化正文，没有正文时按已有分镜搭骨架，和审核、编辑器同一口径。 */
+export function readEpisodeScenes(content: ContentStore, ep: number, shots: Row[]): ScriptScene[] {
+  const stored = readScriptDoc(content, ep)
+  if (stored.scenes.length) return stored.scenes
+  return docFromShots(shots.filter((row) => Number(row.ep) === ep))
+}
+
+export function missingLabel(list: number[], total: number): string {
+  const missing: number[] = []
+  for (let no = 1; no <= total; no += 1) if (!list.includes(no)) missing.push(no)
+  if (!missing.length) return ''
+  return missing.length > 4 ? `缺 E${String(missing[0]).padStart(2, '0')} 等 ${missing.length} 集` : `缺 ${missing.map((no) => `E${String(no).padStart(2, '0')}`).join('、')}`
+}
+
+export interface FinalCheckInput {
+  written: number[]
+  total: number
+  scenes: Array<{ ep: number; scene: ScriptScene }>
+  severeOpen: number
+  storyConfirmed: boolean
+  planConfirmed: boolean
+  dirty: boolean
+}
+
+/** 定稿前六项检查：未完成剧集、空白场次、缺内容场次、严重问题、上游待确认、未保存内容。 */
+export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
+  const total = Math.max(1, input.total)
+  const empty = input.scenes.filter((row) => row.scene.blocks.length === 0)
+  const blank = input.scenes.filter((row) => row.scene.blocks.length > 0 && !row.scene.blocks.some((block) => text(block.text)))
+  const label = (rows: Array<{ ep: number; scene: ScriptScene }>) =>
+    rows
+      .slice(0, 3)
+      .map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`)
+      .join('、')
+  const upstream = [
+    input.storyConfirmed ? '' : '故事方案',
+    input.planConfirmed ? '' : '分集规划',
+  ].filter(Boolean)
+  return [
+    {
+      key: 'episodes',
+      label: '剧集已完成',
+      ok: input.written.length >= total,
+      note: input.written.length >= total ? `${total}/${total} 集有正文` : `${input.written.length}/${total} 集有正文，${missingLabel(input.written, total)}`,
+    },
+    {
+      key: 'empty-scene',
+      label: '没有空白场次',
+      ok: empty.length === 0,
+      note: empty.length ? `${empty.length} 个场次没有任何内容块：${label(empty)}` : '全部场次都有内容块',
+    },
+    {
+      key: 'blank-block',
+      label: '没有缺内容场次',
+      ok: blank.length === 0,
+      note: blank.length ? `${blank.length} 个场次内容块为空：${label(blank)}` : '每个内容块都写了内容',
+    },
+    {
+      key: 'severe',
+      label: '严重问题已处理',
+      ok: input.severeOpen === 0,
+      note: input.severeOpen ? `待处理 ${input.severeOpen} 条` : '审核严重问题已清零',
+    },
+    {
+      key: 'upstream',
+      label: '上游修改已确认',
+      ok: upstream.length === 0,
+      note: upstream.length ? `${upstream.join('、')}还有未确认修改` : '故事方案与分集规划均已确认',
+    },
+    {
+      key: 'saved',
+      label: '内容已保存',
+      ok: !input.dirty,
+      note: input.dirty ? '还有正文未保存，保存后再定稿' : '工作区内容均已保存',
+    },
+  ]
+}
+
+/** 全剧概览：集数、场次、内容块、台词与覆盖数，定稿弹窗与页面共用。 */
+export function buildFinalSummary(input: {
+  episodes: number
+  scenes: Array<{ ep: number; scene: ScriptScene }>
+  written: number
+  reviewed: number
+  severe: number
+  open: number
+}): FinalSummary {
+  return {
+    episodes: input.episodes,
+    scenes: input.scenes.length,
+    blocks: input.scenes.reduce((sum, row) => sum + row.scene.blocks.length, 0),
+    written: input.written,
+    reviewed: input.reviewed,
+    severe: input.severe,
+    open: input.open,
+    lines: input.scenes.reduce((sum, row) => sum + row.scene.blocks.filter((block) => block.type === 'dialogue' && text(block.text)).length, 0),
+  }
+}
+
+function scenesOf(name: string, scenes: Array<{ ep: number; scene: ScriptScene }>): Array<{ ep: number; scene: ScriptScene }> {
+  return scenes.filter((row) => row.scene.chars.some((char) => char === name))
+}
+
+function episodeSpan(rows: Array<{ ep: number }>): string {
+  if (!rows.length) return '待补'
+  const eps = [...new Set(rows.map((row) => row.ep))].sort((left, right) => left - right)
+  return eps.length === 1 ? `第 ${eps[0]} 集` : `第 ${eps[0]}–${eps[eps.length - 1]} 集`
+}
+
+function needDesc(content: ContentStore, id: string): string {
+  return text(content[`final.need.${id}`]?.desc)
+}
+
+function needNote(content: ContentStore, id: string): string {
+  return text(content[`final.need.${id}`]?.note)
+}
+
+function field(key: string, label: string, value: string): NeedField {
+  return { key, label, value: text(value) || '待补' }
+}
+
+/** 六类生产需求：人物、场景、道具、服装按锁定正文与档案提取，声音与视觉按场次与镜头提取。 */
+export function extractNeedGroups(input: {
+  content: ContentStore
+  characters: Row[]
+  locations: Row[]
+  props: Row[]
+  shots: Row[]
+  scenes: Array<{ ep: number; scene: ScriptScene }>
+}): NeedGroup[] {
+  const people: NeedItem[] = input.characters.map((person, index) => {
+    const name = text(person.name)
+    const patch = input.content[`cast.${text(person.id)}`] ?? {}
+    const rows = scenesOf(name, input.scenes)
+    const id = ids(person.id, `cast-${index + 1}`)
+    return {
+      id: `人物-${id}`,
+      name: name || `人物 ${index + 1}`,
+      subtitle: ids(patch.identity, patch.role, '身份待补'),
+      fields: [
+        field('identity', '人物身份', text(patch.identity) || text(patch.role)),
+        field('setting', '基础设定', [person.age && `${person.age} 岁`, person.build].filter(Boolean).join(' · ')),
+        field('look', '外形描述', text(person.look)),
+        field('personality', '性格特征', text(patch.personality)),
+        field('episodes', '出场剧集', episodeSpan(rows)),
+        field('scenes', '出场场次', rows.length ? `${rows.length} 场（${rows.slice(0, 3).map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`).join('、')}）` : '待补'),
+        field('arc', '剧情变化', text(patch.arc)),
+        field('costume', '服装变化', text(person.costume) || text(patch.costume)),
+        field('state', '状态变化', text(patch.state)),
+      ],
+      desc: needDesc(input.content, `人物-${id}`),
+      note: needNote(input.content, `人物-${id}`),
+    }
+  })
+
+  const locationNames = [...new Set(input.scenes.flatMap((row) => (row.scene.location ? [row.scene.location] : [])))]
+  const scenesNeeds: NeedItem[] = locationNames.map((name, index) => {
+    const rows = input.scenes.filter((row) => row.scene.location === name)
+    const row = input.locations.find((item) => text(item.name) === name) ?? {}
+    const id = ids(row.id, `location-${index + 1}`)
+    const times = [...new Set(rows.map((item) => text(item.scene.time)).filter(Boolean))]
+    const spaces = [...new Set(rows.map((item) => text(item.scene.space)).filter(Boolean))]
+    return {
+      id: `场景-${id}`,
+      name,
+      subtitle: [spaces.join(' / '), times.join(' / ')].filter(Boolean).join(' · ') || '类型待补',
+      fields: [
+        field('desc', '场景描述', text(row.layout) || text(row.desc)),
+        field('type', '场景类型', spaces.join(' / ')),
+        field('positions', '出现位置', rows.length ? `${rows.length} 场（${rows.slice(0, 3).map((item) => `E${String(item.ep).padStart(2, '0')} 第 ${item.scene.no} 场`).join('、')}）` : '待补'),
+        field('time', '时间条件', times.join(' / ')),
+        field('state', '状态变化', text(row.light) || text(row.state)),
+      ],
+      desc: needDesc(input.content, `场景-${id}`),
+      note: needNote(input.content, `场景-${id}`),
+    }
+  })
+
+  const propNeeds: NeedItem[] = []
+  const costumeNeeds: NeedItem[] = []
+  input.props.forEach((prop, index) => {
+    const name = text(prop.name) || `道具 ${index + 1}`
+    const id = ids(prop.id, `prop-${index + 1}`)
+    const kind = text(prop.type)
+    const item: NeedItem = {
+      id: `${/服装/.test(kind) ? '服装' : '道具'}-${id}`,
+      name,
+      subtitle: [kind, text(prop.owner)].filter(Boolean).join(' · ') || '属性待补',
+      fields: [
+        field('look', '属性描述', text(prop.look)),
+        field('user', '使用人物', text(prop.owner)),
+        field('scenes', '使用场次', typeof prop.refs === 'number' ? `${prop.refs} 处出场` : text(prop.refs)),
+        field('purpose', '使用目的', text(prop.purpose) || (/服装/.test(kind) ? '人物服装，保证同场次内一致' : '推动剧情的关键物件，需保证外观连续')),
+        field('state', '状态变化', text(prop.state)),
+        field('importance', '剧情重要性', text(prop.consistency) || (kind === '关键道具' ? '关键道具，需保证外观一致' : '待补')),
+      ],
+      desc: needDesc(input.content, `${/服装/.test(kind) ? '服装' : '道具'}-${id}`),
+      note: needNote(input.content, `${/服装/.test(kind) ? '服装' : '道具'}-${id}`),
+    }
+    if (/服装/.test(kind)) costumeNeeds.push(item)
+    else propNeeds.push(item)
+  })
+
+  const voices: NeedItem[] = []
+  const speakerLines = new Map<string, number>()
+  for (const row of input.scenes) {
+    for (const block of row.scene.blocks) {
+      if (block.type !== 'dialogue' || !text(block.text)) continue
+      const speaker = text(block.speaker) || '未标注说话人'
+      speakerLines.set(speaker, (speakerLines.get(speaker) ?? 0) + 1)
+    }
+  }
+  for (const [speaker, count] of speakerLines) {
+    voices.push({
+      id: `声音-${speaker}`,
+      name: `${speaker} 对白`,
+      subtitle: `${count} 段台词`,
+      fields: [
+        field('kind', '声音类型', '人物对白'),
+        field('scene', '出现场次', `${count} 段`),
+        field('purpose', '使用目的', '交代剧情与人物关系'),
+        field('state', '状态变化', '待补'),
+      ],
+      desc: needDesc(input.content, `声音-${speaker}`),
+      note: needNote(input.content, `声音-${speaker}`),
+    })
+  }
+  const ambience = [...new Set(input.shots.map((shot) => text(shot.voice)).filter(Boolean))]
+  ambience.slice(0, 6).forEach((line, index) => {
+    voices.push({
+      id: `声音-环境-${index + 1}`,
+      name: clip(line, 24),
+      subtitle: '环境声 / 音效',
+      fields: [
+        field('kind', '声音类型', '环境声'),
+        field('scene', '出现场次', '按分镜落点'),
+        field('purpose', '使用目的', '建立空间与情绪'),
+        field('state', '状态变化', '待补'),
+      ],
+      desc: needDesc(input.content, `声音-环境-${index + 1}`),
+      note: needNote(input.content, `声音-环境-${index + 1}`),
+    })
+  })
+
+  const visuals: NeedItem[] = [...new Set(input.shots.map((shot) => text(shot.quality)).filter(Boolean))]
+    .slice(0, 6)
+    .map((line, index) => ({
+      id: `视觉-${index + 1}`,
+      name: clip(line, 24),
+      subtitle: '特殊视觉效果',
+      fields: [
+        field('kind', '视觉类型', '特殊效果'),
+        field('scene', '出现场次', '按分镜落点'),
+        field('purpose', '使用目的', '强化关键动作或氛围'),
+        field('state', '状态变化', '待补'),
+      ],
+      desc: needDesc(input.content, `视觉-${index + 1}`),
+      note: needNote(input.content, `视觉-${index + 1}`),
+    }))
+
+  return [
+    { key: '人物', note: '身份、外形、性格与出场变化，逐人可编辑补充', items: people },
+    { key: '场景', note: '按锁定正文去重，含类型、位置与时间条件', items: scenesNeeds },
+    { key: '道具', note: '按道具档案提取，标明使用人物与状态变化', items: propNeeds },
+    { key: '服装', note: '服装类道具单列，保证同一场次内一致', items: costumeNeeds },
+    { key: '声音', note: '对白与音效分开列，便于配音排期', items: voices },
+    { key: '视觉', note: '特殊画面与一致性要求', items: visuals },
+  ]
+}
+
+/** 需求缺口：字段仍是“待补”或整类为空都算缺，交接前必须补齐。 */
+export function needGaps(groups: NeedGroup[]): Array<{ key: NeedKey; empty: boolean; missing: number }> {
+  return groups.map((group) => ({
+    key: group.key,
+    empty: group.items.length === 0,
+    missing: group.items.reduce((sum, item) => sum + item.fields.filter((row) => row.value === '待补' || !row.value).length, 0),
+  }))
+}
+
+export function readFinalRecords(content: ContentStore): FinalRecord[] {
+  const raw = text(content['final.record']?.items)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return (parsed as FinalRecord[])
+      .filter((row) => row && typeof row === 'object' && text(row.at))
+      .sort((left, right) => String(right.at).localeCompare(String(left.at)))
+  } catch {
+    return []
+  }
+}
+
+export function buildFinalRecord(input: {
+  version: string
+  by: string
+  at: string
+  summary: FinalSummary
+  note: string
+}): FinalRecord {
+  return {
+    id: `FD-${Date.now().toString(36)}`,
+    at: input.at,
+    by: input.by,
+    version: input.version || '未建立版本',
+    episodes: input.summary.episodes,
+    scenes: input.summary.scenes,
+    reviewed: input.summary.reviewed,
+    severe: input.summary.severe,
+    note: input.note,
+  }
+}
+
+/** 定稿后的改动登记：有记录就说明当前正文已经不是定稿版本，需要重新定稿并生成新版本。 */
+export function readFinalDrift(content: ContentStore): { at: string; ep: string } {
+  const row = content['final.drift'] ?? {}
+  return { at: text(row.at), ep: text(row.ep) }
+}
+

@@ -553,6 +553,151 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.rvb-rounds')).toContainText('第 01 场缺场次目标')
     await expect(page.locator('.rvb-rounds .rvb-link')).toHaveText('按本轮意见重新检查')
   })
+
+  async function seedFinalReady(page: Page) {
+    await page.goto('/home')
+    await page.evaluate(() => {
+      const docFor = (ep: number) => ({
+        scenes: [1, 2].map((no) => ({
+          id: `sc-${ep}-${no}`,
+          no: String(no).padStart(2, '0'),
+          location: ep % 2 === 1 ? '旧邮局 · 柜台' : '旧城区 · 天台',
+          space: ep % 2 === 1 ? '内景' : '外景',
+          time: '夜',
+          chars: ['顾沉', '苏眠'],
+          goal: `第 ${ep} 集第 ${no} 场：把顾沉与苏眠的分歧推到台面`,
+          blocks: [
+            { id: `b-${ep}-${no}-1`, type: 'action', speaker: '', tone: '', text: `顾沉把第 ${ep} 封退信放到柜台上。` },
+            { id: `b-${ep}-${no}-2`, type: 'dialogue', speaker: '苏眠', tone: '压低', text: '这封信你打算留到什么时候。' },
+          ],
+        })),
+        structureConfirmed: '2026-11-29 20:10',
+      })
+      const eps = Array.from({ length: 24 }, (_, index) => index + 1)
+      const content: Record<string, Record<string, string>> = {
+        story: {
+          oneLine: '一封退回的匿名信让顾沉确认妹妹还活着。',
+          synopsis: '顾沉接手零城旧邮局第三个月，退信里出现妹妹的笔迹。',
+          theme: '真相需要有人付出代价才成立。',
+          background: '南方旧城的邮局与天台共用一个投递网络。',
+          mainline: '顾沉从追一封退信开始，逐步失去对苏眠的信任。',
+          conflict: '顾沉要找回妹妹，苏眠要保住十年前的秘密。',
+          ending: '顾沉拆开最后一封信，与苏眠决裂。',
+          relations: '顾沉—苏眠：旧日同伴，表面同盟、暗中试探。',
+        },
+        'story.confirm': { confirmed: '2026-11-26 20:10', version: 'v3', by: '林知远' },
+        'episode.confirm': { confirmed: '2026-11-27 21:00', total: '24', by: '林知远' },
+        'review.round': {
+          items: JSON.stringify([
+            {
+              id: 'RV-01-full',
+              round: 1,
+              scope: '全剧',
+              episodes: eps,
+              result: '通过',
+              at: '2026-11-28 22:00',
+              by: '林知远',
+              total: 0,
+              severe: 0,
+              handled: 0,
+              ignored: 0,
+              note: '全剧逐集复核通过',
+              version: 'v4',
+            },
+          ]),
+        },
+      }
+      for (const ep of eps) content[`script.${ep}`] = { doc: JSON.stringify(docFor(ep)) }
+      localStorage.setItem(
+        'sp_script_workspace_v2',
+        JSON.stringify({
+          'SP-26031': { version: 2, projectId: 'SP-26031', entry: 'idea', choice: 'spark', content, updatedAt: new Date().toISOString() },
+        }),
+      )
+    })
+  }
+
+  test('定稿前六项检查拦住未完成剧本，补齐后才允许确认定稿', async ({ page }) => {
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await expect(page.locator('.fin')).toBeVisible()
+    await expect(page.locator('.fin-checks li')).toHaveCount(6)
+    await expect(page.locator('.fin-checks li', { hasText: '剧集已完成' })).toContainText('集有正文')
+    await expect(page.locator('.fin-head .fin-btn.is-primary')).toBeDisabled()
+
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await expect(page.locator('.fin-kpis article').nth(2)).toContainText('24/24')
+    await expect(page.locator('.fin-checks li.is-ok')).toHaveCount(6)
+    await expect(page.locator('.fin-head .fin-btn.is-primary')).toBeEnabled()
+  })
+
+  test('定稿弹窗核对版本与场次，确认后留定稿记录并生成正式版本', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await page.locator('.fin-head .fin-btn.is-primary').click()
+
+    const modal = page.locator('.fin-modal')
+    await expect(modal).toBeVisible()
+    await expect(modal).toContainText('确认剧本定稿')
+    await expect(modal.locator('.fin-facts')).toContainText('v4')
+    await expect(modal.locator('.fin-facts')).toContainText('24 集')
+    await expect(modal.locator('.fin-facts')).toContainText('48 场')
+    await expect(modal.locator('.fin-facts')).toContainText('24/24 集通过')
+    await expect(modal.locator('.fin-next')).toContainText('定稿后再修改剧本，必须生成新版本并重新审核')
+    await modal.locator('.fin-field textarea').fill('全剧 24 集复核通过，确认定稿。')
+    await modal.locator('footer .fin-btn.is-primary').click()
+
+    await expect(page.locator('.fin-records')).toContainText('定稿 · v4')
+    await expect(page.locator('.fin-records')).toContainText('24 集 · 48 场')
+    await expect(page.locator('.fin-head')).toContainText('已定稿')
+    await expect(page.locator('.fin-versions')).toContainText('v4 定稿版本')
+  })
+
+  test('生产需求按六类交接，可改描述补说明并确认交接', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await page.locator('.fin-head .fin-btn.is-primary').click()
+    await page.locator('.fin-modal footer .fin-btn.is-primary').click()
+
+    await expect(page.locator('.fin-tabs button')).toHaveCount(6)
+    await expect(page.locator('.fin-tabs button', { hasText: '道具' })).toContainText('2')
+    await expect(page.locator('.fin-tabs button', { hasText: '服装' })).toContainText('1')
+
+    await page.locator('.fin-tabs button', { hasText: '人物' }).click()
+    const first = page.locator('.fin-need').first()
+    await expect(first.locator('dt')).toHaveCount(9)
+    await first.locator('.fin-desc').fill('顾沉：退休邮差，五十岁上下，旧工装始终同一件。')
+    await first.locator('.fin-note textarea').fill('惯用手为左手，递信动作需要一致。')
+    await expect(page.locator('.fin-tabs button', { hasText: '人物' })).toContainText('3')
+
+    const handoff = page.locator('.fin-card', { hasText: '生产需求交接' }).locator('.fin-btn.is-primary')
+    await expect(handoff).toBeEnabled()
+    await handoff.click()
+    await expect(page.locator('.fin-modal .fin-checks li')).toHaveCount(6)
+    await page.locator('.fin-modal footer .fin-btn.is-primary').click()
+    await expect(page.locator('.fin')).toContainText('已交接')
+  })
+
+  test('定稿后修改正文形成漂移提示，并可生成新版本', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await page.locator('.fin-head .fin-btn.is-primary').click()
+    await page.locator('.fin-modal footer .fin-btn.is-primary').click()
+    await expect(page.locator('.fin-drift')).toHaveCount(0)
+
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=script')
+    const editor = page.locator('.sde').first()
+    await expect(editor).toBeVisible()
+    await editor.locator('.sde-block textarea').first().fill('顾沉把第 17 封退信重新封好，放回柜台底层。')
+    await editor.locator('.sde-block textarea').first().blur()
+    await expect(editor.locator('.sde-save')).toContainText('已保存')
+
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await expect(page.locator('.fin-drift')).toContainText('已不是定稿快照')
+    await expect(page.locator('.fin-drift')).toContainText('第 17 集')
+    await page.locator('.fin-drift .fin-link').click()
+    await expect(page.locator('.fin-versions')).toContainText('定稿后修改版本')
+  })
 })
 
 
