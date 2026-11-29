@@ -105,7 +105,7 @@ async function run() {
       const notifications = await workspaceApi.notifications()
       const pending = notifications.rows.filter((row) => String(row.type).includes('审核'))
       result = pending.length ? `有 ${pending.length} 条待审核：${pending.map((row) => row.title).join('；')}` : '当前没有待审核剧本'
-      if (pending.length) router.push({ path: '/creation/studio', query: { module: 'review' } })
+      if (pending.length) router.push({ path: '/workspace/create', query: { stage: 'script', step: 'review' } })
     } else if (/导出/.test(text)) {
       result = session.can('cost.export') ? '已生成成本 CSV（mock 直达下载占位）' : '当前身份缺少 cost.export 权限'
       status = session.can('cost.export') ? '成功' : '被拒绝'

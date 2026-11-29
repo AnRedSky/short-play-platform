@@ -24,12 +24,19 @@ export const stages: StageDef[] = [
   {
     key: 'script',
     label: '剧本创作',
-    summary: '分场、台词与版本',
+    summary: '十步主线：从任务到定稿',
     icon: 'script',
     steps: [
-      { key: 'scenes', label: '分场目录', hint: '场次、镜头数与时长' },
-      { key: 'lines', label: '台词校对', hint: '逐句改写画面与对白' },
-      { key: 'version', label: '版本与锁稿', hint: '版本状态与锁定范围' },
+      { key: 'task', label: '创作任务', hint: '总览、待办与下一步' },
+      { key: 'idea', label: '故事构思', hint: '灵感、题材与卖点' },
+      { key: 'story', label: '故事方案', hint: '背景、主线与结局' },
+      { key: 'cast', label: '人物设计', hint: '档案、动机与关系' },
+      { key: 'plot', label: '剧情设计', hint: '事件、反转与高潮' },
+      { key: 'state', label: '剧情状态', hint: '集次之间的连续性' },
+      { key: 'episode', label: '分集规划', hint: '每集目标与悬念' },
+      { key: 'script', label: '分集剧本', hint: '场次、动作与对白' },
+      { key: 'review', label: '剧本审核', hint: '单集与全剧检查' },
+      { key: 'deliver', label: '剧本定稿', hint: '正式版本与交接' },
     ],
   },
   {

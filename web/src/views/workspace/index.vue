@@ -254,7 +254,7 @@ function go(path: string, id?: unknown) {
 }
 
 function goStudio(module: string) {
-  router.push({ path: '/creation/studio', query: { module } })
+  router.push({ path: '/workspace/create', query: { project: project.currentId, stage: 'script', step: module === 'manage' ? 'deliver' : module } })
 }
 
 /** 创作工作台按当前项目进入；分集参数由工作台自己决定。 */

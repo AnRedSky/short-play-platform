@@ -15,6 +15,20 @@ function view(path: string) {
   return loader as () => Promise<unknown>
 }
 
+const SCRIPT_STEPS = ['task', 'idea', 'story', 'cast', 'plot', 'state', 'episode', 'script', 'review', 'deliver'] as const
+
+/** 旧剧本工作台地址统一落到项目工作台的剧本阶段，模块名转成十步主线的步骤名。 */
+function studioRedirect(query: Record<string, unknown>, moduleOrStep: string) {
+  const step = moduleOrStep === 'manage' ? 'deliver' : moduleOrStep
+  const next: Record<string, string> = {}
+  for (const [key, value] of Object.entries(query)) {
+    if (typeof value === 'string' && key !== 'module') next[key] = value
+  }
+  next.stage = 'script'
+  next.step = (SCRIPT_STEPS as readonly string[]).includes(step) ? step : 'task'
+  return { path: '/workspace/create', query: next }
+}
+
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/home' },
   { path: '/no-access', name: 'no-access', component: view('no-access') },
@@ -39,13 +53,13 @@ const routes: RouteRecordRaw[] = [
   { path: '/projects/lifecycle', name: 'projects-lifecycle', component: view('projects/lifecycle') },
   { path: '/studio/projects', name: 'studio-projects', component: () => import('../presentation/pages/project-overview/ProjectOverviewPage.vue') },
 
-  // 旧创作页面已并入剧本创作工作台：创意、方案、版本、审核、拆解统一转为模块深链。
-  { path: '/creation/brief', redirect: { path: '/creation/studio', query: { module: 'idea' } } },
-  { path: '/creation/studio', name: 'creation-studio', component: view('creation/studio') },
-  { path: '/creation/plan', redirect: { path: '/creation/studio', query: { module: 'story' } } },
-  { path: '/creation/script', redirect: { path: '/creation/studio', query: { module: 'manage' } } },
-  { path: '/creation/review', redirect: { path: '/creation/studio', query: { module: 'review' } } },
-  { path: '/creation/breakdown', redirect: { path: '/creation/studio', query: { module: 'deliver' } } },
+  // 剧本创作已并入项目工作台：旧创作地址跳到 /workspace/create 的剧本阶段对应步骤，不再单独成页。
+  { path: '/creation/brief', redirect: (to) => studioRedirect(to.query, 'idea') },
+  { path: '/creation/studio', redirect: (to) => studioRedirect(to.query, typeof to.query.module === 'string' ? to.query.module : 'task') },
+  { path: '/creation/plan', redirect: (to) => studioRedirect(to.query, 'story') },
+  { path: '/creation/script', redirect: (to) => studioRedirect(to.query, 'deliver') },
+  { path: '/creation/review', redirect: (to) => studioRedirect(to.query, 'review') },
+  { path: '/creation/breakdown', redirect: (to) => studioRedirect(to.query, 'deliver') },
 
   { path: '/director/plan', name: 'director-plan', component: view('SpecPage') },
   { path: '/director/cast', name: 'director-cast', component: view('SpecPage') },

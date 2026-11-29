@@ -1,0 +1,717 @@
+<template>
+  <section class="script-flow-canvas">
+    <header class="sfc-head">
+      <div class="sfc-head-main">
+        <h2 class="sfc-title">{{ view.title }}</h2>
+        <p class="sfc-sub">{{ view.desc }}</p>
+      </div>
+      <div class="sfc-meta">
+        <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
+        <span class="pill">{{ episodeRows.length }} 集</span>
+        <span class="pill">第 {{ ep }} 集 · {{ epScenes.length }} 场 {{ shots.length }} 镜</span>
+      </div>
+    </header>
+
+    <!-- 01 创作任务 -->
+    <div v-if="step === 'task'" class="sfc-board">
+      <div class="sfc-kpis">
+        <article v-for="item in taskKpis" :key="item.label" class="sfc-kpi">
+          <small>{{ item.label }}</small>
+          <b>{{ item.value }}<em>{{ item.unit }}</em></b>
+          <span>{{ item.note }}</span>
+        </article>
+      </div>
+
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head">
+            <div><b>当前集要做什么</b><small>数据来自第 {{ ep }} 集场次、镜头与状态</small></div>
+            <span class="sfc-tag">第 {{ ep }} 集</span>
+          </header>
+          <div class="sfc-facts">
+            <div><span>本集标题</span><b>{{ activeEpisode?.title || '未命名' }}</b></div>
+            <div><span>场次 / 镜头</span><b>{{ epScenes.length }} 场 · {{ shots.length }} 镜</b></div>
+            <div><span>台词</span><b>{{ lineCount }} 句</b></div>
+            <div><span>时长</span><b>{{ episodeSeconds }} 秒</b></div>
+            <div><span>时间线</span><b>{{ timeline?.version || episodeState?.timeline || activeEpisode?.timeline || '未建立' }}</b></div>
+            <div><span>状态</span><b>{{ episodeState?.status || activeEpisode?.status || '待生产' }}</b></div>
+          </div>
+          <footer class="sfc-card-foot">
+            <span>当前在「创作任务」，可沿主线继续往故事、人物与分集推进。</span>
+            <button type="button" class="sfc-link" @click="emit('select', 'script')">去本集剧本 →</button>
+          </footer>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head">
+            <div><b>需要先处理</b><small>按剧本、审核与分集状态推导</small></div>
+            <span class="sfc-tag">{{ pending.length }} 项</span>
+          </header>
+          <ul v-if="pending.length" class="sfc-pending">
+            <li v-for="item in pending" :key="item.key">
+              <span class="sfc-level" :class="item.level">{{ item.level }}</span>
+              <div><b>{{ item.title }}</b><small>{{ item.note }}</small></div>
+              <button type="button" class="sfc-mini" @click="emit('select', item.step)">去处理</button>
+            </li>
+          </ul>
+          <p v-else class="sfc-empty">当前没有阻断项，可以继续推进分集剧本或发起审核。</p>
+        </article>
+      </div>
+
+      <article class="sfc-card is-quiet">
+        <header class="sfc-card-head">
+          <div><b>项目创作设定</b><small>来自立项信息，后续素材与分镜共用同一口径</small></div>
+          <span class="sfc-tag">{{ project?.status || '—' }}</span>
+        </header>
+        <div class="sfc-facts is-four">
+          <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
+          <div><span>受众</span><b>{{ project?.audience || '—' }}</b></div>
+          <div><span>画幅</span><b>{{ project?.ratio || '—' }}</b></div>
+          <div><span>单集时长</span><b>{{ project?.duration || '—' }}</b></div>
+          <div class="is-wide"><span>影像风格</span><b>{{ project?.style || '—' }}</b></div>
+          <div class="is-wide"><span>创作限制</span><b>{{ project?.constraints || '—' }}</b></div>
+        </div>
+      </article>
+    </div>
+
+    <!-- 02 故事构思 -->
+    <div v-else-if="step === 'idea'" class="sfc-board">
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head">
+            <div><b>创作起点</b><small>立项简报与当前题材定位</small></div>
+            <span class="sfc-tag">{{ briefs.length }} 版简报</span>
+          </header>
+          <div v-if="briefs.length" class="sfc-briefs">
+            <div v-for="brief in briefs" :key="brief.id" class="sfc-brief">
+              <div class="sfc-brief-top">
+                <b>{{ brief.version }} · {{ brief.mode }}</b>
+                <span class="pill">{{ brief.status }}</span>
+              </div>
+              <p>{{ brief.note }}</p>
+              <small>{{ brief.by }} · {{ brief.at }}</small>
+            </div>
+          </div>
+          <p v-else class="sfc-empty">还没有创作简报，可在项目立项中补一段文字创意。</p>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head">
+            <div><b>题材与卖点</b><small>故事构思要锁定的四项基础</small></div>
+          </header>
+          <div class="sfc-facts">
+            <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
+            <div><span>目标受众</span><b>{{ project?.audience || '—' }}</b></div>
+            <div class="is-wide"><span>核心卖点</span><b>{{ chosenPlan?.selling || '—' }}</b></div>
+            <div class="is-wide"><span>主题</span><b>{{ chosenPlan?.theme || '—' }}</b></div>
+            <div class="is-wide"><span>开场钩子</span><b>{{ chosenPlan?.hook || '—' }}</b></div>
+          </div>
+        </article>
+      </div>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>创意方向对比</b><small>选中方案作为故事方案与分集规划的共同基准</small></div>
+          <span class="sfc-tag">{{ creativePlans.length }} 个方向</span>
+        </header>
+        <div v-if="creativePlans.length" class="sfc-plan-grid">
+          <article v-for="plan in creativePlans" :key="plan.id" class="sfc-plan" :class="{ 'is-chosen': plan.chosen }">
+            <header><b>{{ plan.title }}</b><span v-if="plan.chosen" class="sfc-badge">已选</span><span v-else class="sfc-tag">候选</span></header>
+            <p>{{ plan.selling }}</p>
+            <dl>
+              <div><dt>主题</dt><dd>{{ plan.theme }}</dd></div>
+              <div><dt>开场钩子</dt><dd>{{ plan.hook }}</dd></div>
+              <div><dt>风险</dt><dd>{{ plan.risk }}</dd></div>
+            </dl>
+            <footer><span>评分 {{ plan.score }}</span><small>{{ plan.id }}</small></footer>
+          </article>
+        </div>
+        <p v-else class="sfc-empty">还没有创意方向，先由智能助手生成三套差异化提案。</p>
+      </article>
+    </div>
+
+    <!-- 03 故事方案 -->
+    <div v-else-if="step === 'story'" class="sfc-board">
+      <article v-if="chosenPlan" class="sfc-card is-focus">
+        <header class="sfc-card-head">
+          <div><b>{{ chosenPlan.title }}</b><small>当前采用的创意方案 · 评分 {{ chosenPlan.score }}</small></div>
+          <span class="sfc-badge">正式方向</span>
+        </header>
+        <div class="sfc-facts">
+          <div class="is-wide"><span>一句话故事</span><b>{{ chosenPlan.selling }}</b></div>
+          <div class="is-wide"><span>主题</span><b>{{ chosenPlan.theme }}</b></div>
+          <div class="is-wide"><span>开场钩子</span><b>{{ chosenPlan.hook }}</b></div>
+        </div>
+      </article>
+
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>世界观与背景</b><small>故事发生的地域、时代与影像基调</small></div></header>
+          <div class="sfc-facts">
+            <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
+            <div><span>语言</span><b>{{ project?.language || '—' }}</b></div>
+            <div class="is-wide"><span>背景设定</span><b>{{ briefs[0]?.note || '尚未写定故事背景。' }}</b></div>
+            <div class="is-wide"><span>影像风格</span><b>{{ project?.style || '—' }}</b></div>
+            <div class="is-wide"><span>创作限制</span><b>{{ project?.constraints || '—' }}</b></div>
+          </div>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>主线与结局</b><small>用同一套设定指导后续分集与剧本</small></div></header>
+          <div class="sfc-facts">
+            <div class="is-wide"><span>核心矛盾</span><b>{{ chosenPlan?.risk || '待补充核心矛盾。' }}</b></div>
+            <div class="is-wide"><span>故事主线</span><b>{{ storyMainline }}</b></div>
+            <div class="is-wide"><span>结局方向</span><b>{{ storyEnding }}</b></div>
+            <div><span>集数</span><b>{{ episodeRows.length }} 集</b></div>
+            <div><span>单集时长</span><b>{{ project?.duration || '—' }}</b></div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- 04 人物设计 -->
+    <div v-else-if="step === 'cast'" class="sfc-board">
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head">
+            <div><b>人物档案</b><small>外观、服装与一致性约束</small></div>
+            <span class="sfc-tag">{{ characters.length }} 人</span>
+          </header>
+          <div class="sfc-cast-grid">
+            <button
+              v-for="person in characters"
+              :key="person.id"
+              type="button"
+              class="sfc-cast"
+              @click="emit('cast', String(person.id))"
+            >
+              <header><b>{{ person.name }}</b><span class="pill">{{ person.status }}</span></header>
+              <p>{{ person.age }} 岁 · {{ person.look }}</p>
+              <small>{{ person.costume }} · {{ person.version }}</small>
+              <footer><span>{{ person.reuse }}</span><span>{{ person.refs }} 张参考</span></footer>
+            </button>
+          </div>
+          <p v-if="!characters.length" class="sfc-empty">还没有人物档案，先在素材设定中建立角色。</p>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>人物关系与动机</b><small>从本集台词与出场推断</small></div></header>
+          <div class="sfc-cast-notes">
+            <div v-for="person in characters.slice(0, 4)" :key="person.id">
+              <b>{{ person.name }}</b>
+              <p>外观约束：{{ person.forbid }}</p>
+              <small>出现在 {{ person.reuse || '待排期' }}</small>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>本集出场人物</b><small>第 {{ ep }} 集镜头中出现的角色</small></div>
+          <span class="sfc-tag">{{ epCast.length }} 人</span>
+        </header>
+        <div class="sfc-chips">
+          <span v-for="name in epCast" :key="name" class="sfc-chip">{{ name }}</span>
+          <span v-if="!epCast.length" class="sfc-empty">本集镜头还没有标注出场人物。</span>
+        </div>
+      </article>
+    </div>
+
+    <!-- 05 剧情设计 -->
+    <div v-else-if="step === 'plot'" class="sfc-board">
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head">
+            <div><b>第 {{ ep }} 集场次结构</b><small>按场次顺序排布，标出每场的关键动作</small></div>
+            <span class="sfc-tag">{{ epScenes.length }} 场</span>
+          </header>
+          <ol class="sfc-beats">
+            <li v-for="(scene, index) in epScenes" :key="scene.no">
+              <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
+              <div>
+                <b>第 {{ scene.no }} 场 · {{ scene.slug }}</b>
+                <p>{{ scene.keyAction }}</p>
+                <small>{{ scene.shots.length }} 镜 · {{ scene.seconds }} 秒</small>
+              </div>
+            </li>
+          </ol>
+          <p v-if="!epScenes.length" class="sfc-empty">本集还没有场次数据。</p>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>悬念与转折</b><small>从场次收尾和台词里提取</small></div></header>
+          <div class="sfc-turns">
+            <div v-for="(scene, index) in epScenes" :key="scene.no">
+              <span>{{ String(index + 1).padStart(2, '0') }}</span>
+              <div><b>{{ scene.ending || scene.slug }}</b><small>{{ scene.chars.length ? scene.chars.join('、') : '无人物' }}</small></div>
+            </div>
+            <p v-if="!epScenes.length" class="sfc-empty">暂无悬念信息。</p>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- 06 剧情状态 -->
+    <div v-else-if="step === 'state'" class="sfc-board">
+      <div class="sfc-kpis">
+        <article class="sfc-kpi"><small>分集状态</small><b>{{ states.length }}<em>条</em></b><span>覆盖 {{ coveredEpisodes }} 集</span></article>
+        <article class="sfc-kpi"><small>已锁定剧本</small><b>{{ lockedEpisodes }}<em>集</em></b><span>下游可开始生产</span></article>
+        <article class="sfc-kpi"><small>已通过质检</small><b>{{ qcEpisodes }}<em>集</em></b><span>等待终审或交付</span></article>
+        <article class="sfc-kpi"><small>受阻</small><b>{{ blockedEpisodes }}<em>集</em></b><span>需先处理阻断</span></article>
+      </div>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>集次连续性台账</b><small>每条状态对应具体集，剧情节点的前后依赖在这里核对</small></div>
+          <span class="sfc-tag">第 {{ ep }} 集高亮</span>
+        </header>
+        <div class="sfc-table-wrap">
+          <table class="sfc-table">
+            <thead><tr><th>集</th><th>当前节点</th><th>状态</th><th>剧本</th><th>资产</th><th>时间线</th><th>质检</th><th>更新</th></tr></thead>
+            <tbody>
+              <tr v-for="row in states" :key="row.id" :class="{ 'is-on': Number(row.ep) === ep }">
+                <td>{{ row.ep }}</td>
+                <td>{{ row.currentStep || '—' }}</td>
+                <td>{{ row.status || '—' }}</td>
+                <td>{{ row.scriptLocked ? '已锁' : '未锁' }}</td>
+                <td>{{ row.assetsLocked ? '已锁' : '未锁' }}</td>
+                <td>{{ row.timelineLocked ? '已锁' : '未锁' }}</td>
+                <td>{{ row.qcPassed ? '通过' : '未通过' }}</td>
+                <td class="is-muted">{{ row.updated || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="!states.length" class="sfc-empty">还没有分集状态，推进生产后由系统写入。</p>
+        </div>
+      </article>
+    </div>
+
+    <!-- 07 分集规划 -->
+    <div v-else-if="step === 'episode'" class="sfc-board">
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>全剧分集规划</b><small>点任意一集切换当前集，并直接进入该集剧本</small></div>
+          <span class="sfc-tag">{{ episodeRows.length }} 集</span>
+        </header>
+        <div class="sfc-ep-grid">
+          <button
+            v-for="row in episodeRows"
+            :key="row.no"
+            type="button"
+            class="sfc-ep-card"
+            :class="{ 'is-on': Number(row.no) === ep }"
+            @click="pickEpisode(Number(row.no))"
+          >
+            <span class="sfc-ep-no">{{ String(row.no).padStart(2, '0') }}</span>
+            <b>{{ row.title || '未命名' }}</b>
+            <small>{{ row.scenes }} 场 · {{ row.shots }} 镜</small>
+            <span class="sfc-ep-status">{{ row.status || '待规划' }}</span>
+          </button>
+        </div>
+      </article>
+
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>第 {{ ep }} 集目标</b><small>本集标题、场次与镜头体量</small></div></header>
+          <div class="sfc-facts">
+            <div><span>标题</span><b>{{ activeEpisode?.title || '未命名' }}</b></div>
+            <div><span>场次</span><b>{{ activeEpisode?.scenes ?? epScenes.length }} 场</b></div>
+            <div><span>镜头</span><b>{{ activeEpisode?.shots ?? shots.length }} 镜</b></div>
+            <div><span>时长</span><b>{{ activeEpisode?.duration || `${episodeSeconds} 秒` }}</b></div>
+          </div>
+        </article>
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>本集落点</b><small>场次收尾与当前状态</small></div></header>
+          <div class="sfc-facts">
+            <div class="is-wide"><span>场次收尾</span><b>{{ epScenes.at(-1)?.ending || '待补充' }}</b></div>
+            <div><span>生产节点</span><b>{{ episodeState?.currentStep || '—' }}</b></div>
+            <div><span>状态</span><b>{{ episodeState?.status || activeEpisode?.status || '—' }}</b></div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- 08 分集剧本 -->
+    <div v-else-if="step === 'script'" class="sfc-board is-script">
+      <div class="sfc-tabs" role="tablist" aria-label="剧本编辑视图">
+        <button :class="{ 'is-on': scriptTab === 'scenes' }" type="button" @click="scriptTab = 'scenes'">分场正文</button>
+        <button :class="{ 'is-on': scriptTab === 'lines' }" type="button" @click="scriptTab = 'lines'">台词校对</button>
+        <button :class="{ 'is-on': scriptTab === 'version' }" type="button" @click="scriptTab = 'version'">版本与锁稿</button>
+      </div>
+
+      <ScriptCanvas
+        :shots="shots"
+        :script="script"
+        :ep="ep"
+        :selected-id="selectedId"
+        :step="scriptTab"
+        @select="emit('select-shot', $event)"
+        @update="emit('update', $event)"
+      />
+    </div>
+
+    <!-- 09 剧本审核 -->
+    <div v-else-if="step === 'review'" class="sfc-board">
+      <div class="sfc-kpis">
+        <article class="sfc-kpi"><small>审核记录</small><b>{{ reviews.length }}<em>条</em></b><span>剧本与分集节点</span></article>
+        <article class="sfc-kpi"><small>通过</small><b>{{ passedReviews }}<em>条</em></b><span>含正式版本锁定</span></article>
+        <article class="sfc-kpi"><small>单集已审</small><b>{{ reviewedEpisodes }}<em>集</em></b><span>覆盖 {{ episodeRows.length }} 集体量</span></article>
+        <article class="sfc-kpi"><small>待审集</small><b>{{ Math.max(0, episodeRows.length - reviewedEpisodes) }}<em>集</em></b><span>按分集剧本推进</span></article>
+      </div>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>审核结论</b><small>项目内的剧本审核节点与后续动作</small></div>
+          <span class="sfc-tag">{{ script?.version || '—' }}</span>
+        </header>
+        <div v-if="reviews.length" class="sfc-review-list">
+          <div v-for="review in reviews" :key="review.id" class="sfc-review">
+            <div class="sfc-review-main">
+              <b>{{ review.node }}</b>
+              <p>{{ review.note }}</p>
+              <small>{{ review.auditor }} · {{ review.at }} · {{ review.object }}</small>
+            </div>
+            <div class="sfc-review-side">
+              <span class="pill" :class="review.result === '通过' ? 'ok' : 'warn'">{{ review.result }}</span>
+              <span class="sfc-tag">{{ review.version }}</span>
+            </div>
+          </div>
+        </div>
+        <p v-else class="sfc-empty">还没有审核记录，先完成本集剧本再发起审核。</p>
+      </article>
+
+      <article class="sfc-card is-quiet">
+        <header class="sfc-card-head"><div><b>审核前自检</b><small>只列与本项目数据相符的检查项</small></div></header>
+        <ul class="sfc-checks">
+          <li v-for="check in reviewChecks" :key="check.label" :class="{ 'is-ok': check.ok }">
+            <span class="sfc-check-dot" aria-hidden="true" />
+            <b>{{ check.label }}</b>
+            <small>{{ check.note }}</small>
+          </li>
+        </ul>
+      </article>
+    </div>
+
+    <!-- 10 剧本定稿 -->
+    <div v-else class="sfc-board">
+      <article class="sfc-card is-focus">
+        <header class="sfc-card-head">
+          <div><b>{{ script?.version || '未建立版本' }} · {{ script?.status || '草稿' }}</b><small>{{ script?.note || '当前还没有正式剧本版本。' }}</small></div>
+          <span class="sfc-badge">{{ script?.locked ? '已锁定' : '未锁定' }}</span>
+        </header>
+        <div class="sfc-facts is-four">
+          <div><span>集数</span><b>{{ script?.episodes ?? episodeRows.length }} 集</b></div>
+          <div><span>场次</span><b>{{ script?.scenes ?? '—' }} 场</b></div>
+          <div><span>镜头</span><b>{{ script?.shots ?? '—' }} 镜</b></div>
+          <div><span>台词</span><b>{{ script?.lines ?? '—' }} 句</b></div>
+          <div><span>定稿人</span><b>{{ script?.by || '—' }}</b></div>
+          <div><span>定稿时间</span><b>{{ script?.at || '—' }}</b></div>
+          <div><span>下游基准</span><b>{{ script?.locked ? '已作为唯一基准' : '尚未锁定' }}</b></div>
+          <div><span>交接状态</span><b>{{ deliveryCount ? '已有交付记录' : '待交接' }}</b></div>
+        </div>
+        <footer class="sfc-card-foot">
+          <span>定稿后剧本只读；需要改稿先恢复历史版本，再重新走审核。</span>
+          <button type="button" class="sfc-link" @click="emit('demo', '版本管理')">查看版本管理 →</button>
+        </footer>
+      </article>
+
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>定稿门禁</b><small>通过后正式交接给素材、分镜与视频阶段</small></div></header>
+          <ul class="sfc-checks">
+            <li v-for="gate in finalGates" :key="gate.label" :class="{ 'is-ok': gate.ok }">
+              <span class="sfc-check-dot" aria-hidden="true" />
+              <b>{{ gate.label }}</b>
+              <small>{{ gate.note }}</small>
+            </li>
+          </ul>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>下游交接</b><small>下游阶段按锁定版本拆解，不重复录入口径</small></div></header>
+          <div class="sfc-handoff">
+            <div><b>素材设定</b><small>{{ characters.length }} 个人物 · {{ epCast.length }} 人本集出场</small></div>
+            <div><b>分镜设计</b><small>按 {{ script?.scenes ?? epScenes.length }} 场拆解镜头</small></div>
+            <div><b>视频生成</b><small>按锁定剧本与参考图生成</small></div>
+          </div>
+          <footer class="sfc-card-foot">
+            <span>{{ script?.locked ? '正式版本已锁定，下游可直接引用。' : '剧本未锁定，下游不应开工。' }}</span>
+            <button type="button" class="sfc-mini" @click="emit('demo', '交接单')">生成交接单</button>
+          </footer>
+        </article>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+/** 剧本阶段中央工作区：十个步骤共用同一份项目数据，只切换视图，不跳独立页面。 */
+import { computed, ref } from 'vue'
+import type { Row } from '../../../../mock/db'
+import ScriptCanvas from './ScriptCanvas.vue'
+import { secondsOf } from '../helpers'
+
+const props = defineProps<{
+  step: string
+  project?: Row
+  script?: Row
+  shots: Row[]
+  ep: number
+  selectedId: string
+  episodeRows: Row[]
+  states: Row[]
+  reviews: Row[]
+  characters: Row[]
+  locations: Row[]
+  creativePlans: Row[]
+  briefs: Row[]
+  timeline?: Row
+  deliveryCount: number
+}>()
+
+const emit = defineEmits<{
+  (event: 'select', key: string): void
+  (event: 'episode', ep: number): void
+  (event: 'cast', id: string): void
+  (event: 'select-shot', id: string): void
+  (event: 'update', payload: { id: string; field: 'desc' | 'line'; value: string }): void
+  (event: 'demo', label: string): void
+}>()
+
+const scriptTab = ref<'scenes' | 'lines' | 'version'>('scenes')
+
+const VIEWS: Record<string, { title: string; desc: string }> = {
+  task: { title: '剧本创作 · 创作任务', desc: '先看当前进度、本集要做什么和需要先处理的问题，再沿十步主线推进。' },
+  idea: { title: '剧本创作 · 故事构思', desc: '沉淀创作起点、题材定位与创意方向，选中方案后作为故事方案基准。' },
+  story: { title: '剧本创作 · 故事方案', desc: '把背景、主线、核心矛盾与结局写成可指导全剧的标准化方案。' },
+  cast: { title: '剧本创作 · 人物设计', desc: '人物档案、外观约束与出场关系集中管理，保证前后集行为与造型一致。' },
+  plot: { title: '剧本创作 · 剧情设计', desc: '按场次结构梳理事件、悬念与转折，明确每场在整集里的作用。' },
+  state: { title: '剧本创作 · 剧情状态', desc: '按集核对剧本、资产、时间线与质检状态，提前发现连续性断点。' },
+  episode: { title: '剧本创作 · 分集规划', desc: '逐集确认标题、体量与状态，点任意一集可切换当前集并进入剧本。' },
+  script: { title: '剧本创作 · 分集剧本', desc: '按集 → 场次 → 镜头 → 台词组织正文，改动进入保存队列；右侧助手给建议。' },
+  review: { title: '剧本创作 · 剧本审核', desc: '汇总剧本审核节点与单集覆盖，审核前先按项目数据自检。' },
+  deliver: { title: '剧本创作 · 剧本定稿', desc: '锁定正式版本、确认定稿门禁，再把同一口径交接给下游四个阶段。' },
+}
+
+const view = computed(() => VIEWS[props.step] ?? VIEWS.task)
+
+const activeEpisode = computed(() => props.episodeRows.find((row) => Number(row.no) === props.ep))
+const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
+const chosenPlan = computed(() => props.creativePlans.find((row) => row.chosen) ?? props.creativePlans[0])
+
+const epScenes = computed(() => {
+  const groups = new Map<string, Row[]>()
+  for (const shot of props.shots) {
+    const key = String(shot.scene ?? '01')
+    groups.set(key, [...(groups.get(key) ?? []), shot])
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([no, list]) => ({
+      no,
+      shots: list,
+      slug: list[0]?.desc ? String(list[0].desc).split('，')[0] : `第 ${no} 场`,
+      keyAction: String(list[0]?.desc ?? '—'),
+      ending: String(list.at(-1)?.line ?? ''),
+      chars: [...new Set(list.map((shot) => String(shot.chars ?? '')).filter(Boolean))],
+      seconds: list.reduce((total, shot) => total + secondsOf(shot.duration), 0),
+    }))
+})
+
+const lineCount = computed(() => props.shots.filter((shot) => String(shot.line ?? '').trim()).length)
+const episodeSeconds = computed(() => epScenes.value.reduce((total, scene) => total + scene.seconds, 0))
+const epCast = computed(() => [...new Set(props.shots.flatMap((shot) => String(shot.chars ?? '').split('、')).filter(Boolean))])
+
+const taskKpis = computed(() => [
+  { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
+  { label: '本集场次', value: epScenes.value.length, unit: '场', note: `${props.shots.length} 镜 · ${episodeSeconds.value} 秒` },
+  { label: '全剧台词', value: props.script?.lines ?? '—', unit: '句', note: `本集 ${lineCount.value} 句已写` },
+  { label: '审核记录', value: props.reviews.length, unit: '条', note: `${props.script?.version ?? '—'} · ${props.script?.status ?? '草稿'}` },
+])
+
+const pending = computed(() => {
+  const list: Array<{ key: string; title: string; note: string; level: '高' | '中' | '低'; step: string }> = []
+  if (!props.script) list.push({ key: 'script', title: '还没有剧本版本', note: '先在分集剧本建立正文，再进入审核。', level: '高', step: 'script' })
+  if (props.characters.length === 0) list.push({ key: 'cast', title: '人物档案缺失', note: '没有人物档案，后续分镜与生成无法锁定外观。', level: '高', step: 'cast' })
+  if (props.reviews.length === 0) list.push({ key: 'review', title: '尚未发起剧本审核', note: '正式版本需要审核通过后才能作为下游基准。', level: '中', step: 'review' })
+  if (epScenes.value.length === 0) list.push({ key: 'plot', title: `第 ${props.ep} 集没有场次正文`, note: '本集镜头未建立，先补场次与动作。', level: '中', step: 'plot' })
+  return list.slice(0, 3)
+})
+
+const storyMainline = computed(() => {
+  const groups = new Set(props.episodeRows.slice(0, 8).map((row) => String(row.title ?? '')).filter(Boolean))
+  return groups.size ? `前八集依次铺开：${[...groups].join('、')}；后续按分集规划推进。` : '尚未建立分集主线。'
+})
+
+const storyEnding = computed(() => {
+  const last = props.episodeRows.at(-1)
+  return last ? `第 ${last.no} 集《${last.title}》收束全剧，回扣开场钩子。` : '尚未确定结局集。'
+})
+
+const coveredEpisodes = computed(() => new Set(props.states.map((row) => Number(row.ep))).size)
+const lockedEpisodes = computed(() => props.states.filter((row) => row.scriptLocked).length)
+const qcEpisodes = computed(() => props.states.filter((row) => row.qcPassed).length)
+const blockedEpisodes = computed(() => props.states.filter((row) => row.blocked).length)
+
+const passedReviews = computed(() => props.reviews.filter((row) => row.result === '通过').length)
+const reviewedEpisodes = computed(() => new Set(props.reviews.filter((row) => row.positions).flatMap((row) => {
+  const matches = String(row.positions).matchAll(/E(\d{2})/g)
+  return [...matches].map((match) => Number(match[1]))
+})).size)
+
+const reviewChecks = computed(() => [
+  { label: '正式版本已锁定', ok: props.script?.locked === true, note: props.script?.locked ? `${props.script.version} 已作为下游唯一基准` : '未锁定，下游不应开工' },
+  { label: '人物档案完整', ok: props.characters.length >= 2, note: `当前 ${props.characters.length} 人已建档` },
+  { label: '本集场次与台词齐备', ok: epScenes.value.length > 0 && lineCount.value > 0, note: `${epScenes.value.length} 场 · ${lineCount.value} 句台词` },
+  { label: '审核记录可追溯', ok: props.reviews.length > 0, note: `${props.reviews.length} 条审核记录` },
+])
+
+const finalGates = computed(() => [
+  { label: '正式剧本版本', ok: Boolean(props.script), note: props.script?.id ?? '未建立' },
+  { label: '剧本审核通过', ok: String(props.script?.status ?? '').includes('通过'), note: props.script?.status ?? '待审核' },
+  { label: '锁定为下游基准', ok: props.script?.locked === true, note: props.script?.locked ? '已锁定' : '未锁定' },
+  { label: '全剧分集覆盖', ok: props.episodeRows.length >= Number(props.script?.episodes ?? 0), note: `${props.episodeRows.length}/${props.script?.episodes ?? props.episodeRows.length} 集已登记` },
+])
+
+function pickEpisode(no: number) {
+  emit('episode', no)
+  emit('select', 'script')
+}
+</script>
+
+<style scoped>
+.script-flow-canvas { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.sfc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.sfc-head-main { min-width: 0; }
+.sfc-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
+.sfc-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
+.sfc-meta { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.sfc-board { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-height: 0; }
+.sfc-board.is-script { gap: 8px; }
+.sfc-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.sfc-kpi { display: grid; gap: 3px; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-kpi small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.sfc-kpi b { font-size: 22px; font-weight: 620; color: var(--ds-text-primary); }
+.sfc-kpi em { margin-left: 3px; font-size: 10.5px; font-style: normal; font-weight: 400; color: var(--ds-text-muted); }
+.sfc-kpi span { font-size: 10.5px; color: var(--ds-text-muted); }
+.sfc-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.sfc-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-card.is-focus { border-color: var(--ds-interactive-line); }
+.sfc-card.is-quiet { background: var(--ds-surface-2); }
+.sfc-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.sfc-card-head b { font-size: 13px; color: var(--ds-text-primary); }
+.sfc-card-head small { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-tag { flex: none; padding: 2px 7px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-badge { flex: none; padding: 2px 7px; font-size: 10px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
+.sfc-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sfc-facts.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sfc-facts div { display: grid; gap: 2px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-facts .is-wide { grid-column: 1 / -1; }
+.sfc-facts span { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-facts b { font-size: 12px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sfc-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--ds-border); }
+.sfc-card-foot span { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-link { flex: none; padding: 0; font-size: 11px; color: var(--ds-interactive); cursor: pointer; background: none; border: 0; }
+.sfc-link:hover { text-decoration: underline; }
+.sfc-mini { flex: none; padding: 3px 8px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-mini:hover { border-color: var(--ds-border-strong); color: var(--ds-text-primary); }
+.sfc-empty { margin: 0; padding: 12px 0; font-size: 11.5px; color: var(--ds-text-muted); }
+.sfc-pending { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.sfc-pending li { display: flex; align-items: center; gap: 9px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-level { flex: none; width: 20px; height: 20px; display: grid; place-items: center; font-size: 10px; border-radius: 50%; background: var(--ds-surface-3); color: var(--ds-text-muted); }
+.sfc-level.高 { color: var(--ds-danger); background: var(--ds-danger-soft); }
+.sfc-level.中 { color: var(--ds-warning); background: var(--ds-warning-soft); }
+.sfc-pending li > div { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.sfc-pending b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-pending small { font-size: 10.5px; line-height: 1.45; color: var(--ds-text-muted); }
+.sfc-briefs { display: flex; flex-direction: column; gap: 8px; }
+.sfc-brief { display: grid; gap: 5px; padding: 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-brief-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sfc-brief-top b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-brief p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--ds-text-secondary); }
+.sfc-brief small { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.sfc-plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-plan.is-chosen { border-color: var(--ds-interactive-line); background: var(--ds-interactive-soft); }
+.sfc-plan header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sfc-plan header b { font-size: 13px; color: var(--ds-text-primary); }
+.sfc-plan p { margin: 0; font-size: 12px; color: var(--ds-text-secondary); }
+.sfc-plan dl { display: grid; gap: 5px; margin: 0; }
+.sfc-plan dl div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
+.sfc-plan dt { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-plan dd { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-plan footer { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--ds-border); font-size: 10.5px; color: var(--ds-text-muted); }
+.sfc-cast-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sfc-cast { display: flex; flex-direction: column; gap: 5px; padding: 10px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-cast:hover { border-color: var(--ds-border-strong); }
+.sfc-cast header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sfc-cast header b { font-size: 13px; color: var(--ds-text-primary); }
+.sfc-cast p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ds-text-secondary); }
+.sfc-cast small { font-size: 10.5px; color: var(--ds-text-muted); }
+.sfc-cast footer { display: flex; justify-content: space-between; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--ds-border); font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-cast-notes { display: flex; flex-direction: column; gap: 8px; }
+.sfc-cast-notes div { padding: 9px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-cast-notes b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-cast-notes p { margin: 3px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-cast-notes small { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sfc-chip { padding: 3px 9px; font-size: 11px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-beats { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.sfc-beats li { display: flex; gap: 9px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-beat-no { flex: none; font-family: var(--mono); font-size: 10.5px; color: var(--ds-interactive); }
+.sfc-beats div { display: grid; gap: 2px; }
+.sfc-beats b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-beats p { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-beats small { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-turns { display: flex; flex-direction: column; gap: 6px; }
+.sfc-turns div { display: flex; gap: 9px; padding: 7px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-turns span { flex: none; font-family: var(--mono); font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-turns b { font-size: 11.5px; color: var(--ds-text-secondary); }
+.sfc-turns small { display: block; margin-top: 2px; font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-table-wrap { overflow: auto; }
+.sfc-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.sfc-table th { padding: 7px 8px; text-align: left; font-weight: 500; color: var(--ds-text-disabled); border-bottom: 1px solid var(--ds-border); white-space: nowrap; }
+.sfc-table td { padding: 7px 8px; color: var(--ds-text-secondary); border-bottom: 1px solid var(--ds-border); white-space: nowrap; }
+.sfc-table tr.is-on td { background: var(--ds-interactive-soft); color: var(--ds-text-primary); }
+.sfc-table .is-muted { color: var(--ds-text-disabled); }
+.sfc-ep-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.sfc-ep-card { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-ep-card:hover { border-color: var(--ds-border-strong); }
+.sfc-ep-card.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-ep-no { font-family: var(--mono); font-size: 10px; color: var(--ds-interactive); }
+.sfc-ep-card b { font-size: 11.5px; color: var(--ds-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfc-ep-card small { font-size: 10px; color: var(--ds-text-muted); }
+.sfc-ep-status { margin-top: auto; font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); align-self: flex-start; }
+.sfc-tabs button { padding: 4px 11px; font-size: 11px; color: var(--ds-text-muted); cursor: pointer; background: none; border: 0; border-radius: 4px; }
+.sfc-tabs button:hover { color: var(--ds-text-secondary); }
+.sfc-tabs button.is-on { color: var(--ds-text-primary); background: var(--ds-surface-1); box-shadow: var(--shadow-1); }
+.sfc-review-list { display: flex; flex-direction: column; gap: 8px; }
+.sfc-review { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-review-main { min-width: 0; }
+.sfc-review-main b { font-size: 12.5px; color: var(--ds-text-primary); }
+.sfc-review-main p { margin: 3px 0; font-size: 11px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sfc-review-main small { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-review-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sfc-checks { list-style: none; display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; }
+.sfc-checks li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-check-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ds-warning); }
+.sfc-checks li.is-ok .sfc-check-dot { background: var(--ds-success); }
+.sfc-checks b { font-size: 11.5px; color: var(--ds-text-primary); }
+.sfc-checks small { margin-left: auto; font-size: 10px; color: var(--ds-text-muted); text-align: right; }
+.sfc-handoff { display: flex; flex-direction: column; gap: 7px; }
+.sfc-handoff div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-handoff b { font-size: 11.5px; color: var(--ds-text-primary); white-space: nowrap; }
+.sfc-handoff small { font-size: 10px; color: var(--ds-text-muted); text-align: right; }
+
+@media (max-width: 1100px) {
+  .sfc-facts.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sfc-ep-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .sfc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sfc-cols, .sfc-plan-grid, .sfc-cast-grid { grid-template-columns: minmax(0, 1fr); }
+  .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+</style>

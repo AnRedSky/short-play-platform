@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-const ENTRY = '/workspace/create?project=SP-26031&ep=17'
+const ENTRY = '/workspace/create?project=SP-26031&ep=17&stage=script&step=task'
 
-test.describe('创作工作台五区', () => {
+test.describe('项目工作台制作流程', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/home')
     await page.evaluate(() => {
@@ -11,16 +11,17 @@ test.describe('创作工作台五区', () => {
     })
   })
 
-  test('旧驾驶舱地址重定向到创作工作台，五区都在一屏内', async ({ page }) => {
+  test('旧驾驶舱地址重定向到项目工作台，制作区都在一屏内', async ({ page }) => {
     await page.goto('/projects/workflow?project=SP-26031&ep=17')
 
     await expect(page).toHaveURL(/\/workspace\/create/)
     await expect(page.locator('.create-page')).toBeVisible()
-    for (const selector of ['.project-bar', '.stage-tabs', '.work-nav', '.canvas-area', '.stage-assistant', '.stage-status']) {
+    for (const selector of ['.project-bar', '.stage-tabs', '.script-flow-nav', '.canvas-area', '.stage-assistant', '.stage-status']) {
       await expect(page.locator(selector)).toBeVisible()
     }
     await expect(page.locator('.stage-assistant')).toContainText('AI 编剧助手')
     await expect(page.locator('.stage-status')).toContainText('第 17 集')
+    await expect(page.locator('.sfc-title')).toContainText('创作任务')
 
     const box = await page.locator('.create-page').boundingBox()
     const viewport = page.viewportSize()
@@ -31,13 +32,35 @@ test.describe('创作工作台五区', () => {
     }
   })
 
-  test('顶部七个阶段、左侧流程步骤随之切换，剪辑阶段才出现时间线', async ({ page }) => {
+  test('旧的独立剧本工作台地址回到项目工作台剧本阶段，不再单独成页', async ({ page }) => {
+    await page.goto('/creation/studio?project=SP-26031&ep=17&module=review')
+
+    await expect(page).toHaveURL(/\/workspace\/create/)
+    await expect(page).toHaveURL(/stage=script/)
+    await expect(page).toHaveURL(/step=review/)
+    await expect(page.locator('.stage-tabs')).toBeVisible()
+    await expect(page.locator('.script-flow-nav')).toBeVisible()
+    await expect(page.locator('.ss-page')).toHaveCount(0)
+    await expect(page.locator('.sfc-title')).toContainText('剧本审核')
+  })
+
+  test('顶部七个阶段与剧本十步主线都在工作区内切换', async ({ page }) => {
     await page.goto(ENTRY)
 
     const tabs = page.locator('.stage-tab')
     await expect(tabs).toHaveCount(7)
-    await expect(page.locator('.work-nav .wn-item')).toHaveCount(3)
+    await expect(page.locator('.script-flow-nav .sf-step')).toHaveCount(10)
+    await expect(page.locator('.sfc-title')).toContainText('创作任务')
     await expect(page.locator('.edit-timeline')).toHaveCount(0)
+
+    for (const label of ['故事构思', '人物设计', '剧情状态', '分集规划', '分集剧本', '剧本审核', '剧本定稿']) {
+      await page.locator('.sf-step-btn', { hasText: label }).click()
+      await expect(page.locator('.sfc-title')).toContainText(label)
+      await expect(page.locator('.stage-status')).toContainText(label)
+    }
+
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    await expect(page.locator('.script-canvas')).toBeVisible()
 
     await tabs.filter({ hasText: '分镜设计' }).click()
     await expect(page.locator('.canvas-title')).toContainText('分镜设计')
@@ -65,6 +88,7 @@ test.describe('创作工作台五区', () => {
 
   test('改台词进入未保存态，保存后回到已保存', async ({ page }) => {
     await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
     await expect(page.locator('.pb-save')).toContainText('已保存')
 
     await page.locator('.line-block .line-summary').first().click()

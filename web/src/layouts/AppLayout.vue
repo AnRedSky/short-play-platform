@@ -62,7 +62,7 @@ const compact = ref(false)
 const collapsed = computed(() => prefs.navCollapsed && !compact.value)
 
 /** 创作工作台要独占整屏，去掉外壳给普通页面的外边距。 */
-const isStudio = computed(() => route.path === '/workspace/create' || route.path === '/creation/studio')
+const isStudio = computed(() => route.path === '/workspace/create')
 
 const mediaQuery = window.matchMedia('(max-width: 1024px)')
 

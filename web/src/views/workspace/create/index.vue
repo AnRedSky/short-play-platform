@@ -2,7 +2,7 @@
   <div class="create-page">
     <StageTabs :items="navItems" :active="stage" @select="switchStage" />
 
-    <div class="create-body" :class="{ 'is-panel-open': panelOpen }">
+    <div class="create-body" :class="{ 'is-panel-open': panelOpen, 'is-script': stage === 'script' }">
       <ProjectBar
         class="work-topbar"
         :project="project"
@@ -21,22 +21,53 @@
         @toggle-panel="panelOpen = !panelOpen"
       />
 
-      <WorkNav :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
+      <ScriptFlowNav
+        v-if="stage === 'script'"
+        class="work-nav is-script-nav"
+        :stage="activeStage"
+        :active-step="step"
+        :project="project"
+        :script="script"
+        :episode-rows="episodeRows"
+        :creative-plans="creativePlans"
+        :characters="characters"
+        :shots="allShots"
+        :states="episodeStates"
+        :reviews="reviews"
+        :ep="ep"
+        @select="switchStep"
+        @episode="switchEpisode"
+      />
+      <WorkNav v-else :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
 
       <div class="canvas-area" :class="{ 'is-loading': loading }">
         <div class="canvas-scroll">
           <p v-if="loading" class="canvas-loading">正在读取 {{ project?.name || '项目' }} 的创作数据…</p>
           <EmptyState v-else-if="error" title="工作台数据没能加载" :desc="error" compact />
 
-          <ScriptCanvas
+          <ScriptFlowCanvas
             v-else-if="stage === 'script'"
-            :shots="visibleShots"
+            :step="step"
+            :project="project"
             :script="script"
+            :shots="visibleShots"
             :ep="ep"
             :selected-id="selectedShotId"
-            :step="step"
-            @select="selectShot"
+            :episode-rows="episodeRows"
+            :states="episodeStates"
+            :reviews="reviews"
+            :characters="characters"
+            :locations="locations"
+            :creative-plans="creativePlans"
+            :briefs="briefs"
+            :timeline="timeline"
+            :delivery-count="deliveryCount"
+            @select="switchStep"
+            @episode="switchEpisode"
+            @cast="openCast"
+            @select-shot="selectShot"
             @update="updateField"
+            @demo="demo"
           />
           <AssetsCanvas
             v-else-if="stage === 'assets'"
@@ -175,7 +206,7 @@
           {{ assistantName }} · 已连接
         </button>
         <span class="ss-sep" aria-hidden="true">|</span>
-        <span class="ss-muted">{{ project?.code || '—' }}</span>
+        <span class="ss-muted">{{ project?.code || project?.id || '—' }}</span>
         <span class="ss-hint">快捷保存已启用</span>
       </footer>
     </div>
@@ -213,10 +244,11 @@ import EmptyState from '../../../components/ui/EmptyState.vue'
 import ProjectBar from './components/ProjectBar.vue'
 import StageTabs from './components/StageTabs.vue'
 import WorkNav from './components/WorkNav.vue'
+import ScriptFlowNav from './components/ScriptFlowNav.vue'
 import ResourcePanel from './components/ResourcePanel.vue'
 import StageAssistant from './components/StageAssistant.vue'
 import EditTimeline from './components/EditTimeline.vue'
-import ScriptCanvas from './canvases/ScriptCanvas.vue'
+import ScriptFlowCanvas from './canvases/ScriptFlowCanvas.vue'
 import AssetsCanvas from './canvases/AssetsCanvas.vue'
 import StoryboardCanvas from './canvases/StoryboardCanvas.vue'
 import VideoCanvas from './canvases/VideoCanvas.vue'
@@ -245,8 +277,21 @@ const workflow = ref<Row | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-const stage = ref<StageKey>('script')
-const step = ref(stageOf('script').steps[0].key)
+const stageKeys = stages.map((item) => item.key)
+function stageFromQuery(value: unknown): StageKey {
+  return stageKeys.includes(value as StageKey) ? (value as StageKey) : 'script'
+}
+function stepFromQuery(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value ? value : fallback
+}
+
+const stage = ref<StageKey>(stageFromQuery(route.query.stage))
+const step = ref(stepFromQuery(route.query.step, stageOf(stage.value).steps[0].key))
+/** 每个阶段记住上次停留的步骤，切走再切回时回到原来的工作区域。 */
+const lastSteps = ref<Record<StageKey, string>>(
+  Object.fromEntries(stages.map((item) => [item.key, item.steps[0].key])) as Record<StageKey, string>,
+)
+lastSteps.value[stage.value] = step.value
 const resourceTab = ref<ResourceTab>('prop')
 const panelOpen = ref(false)
 const timelineCollapsed = ref(false)
@@ -276,6 +321,12 @@ const characters = computed<Row[]>(() => workflow.value?.characters ?? [])
 const locations = computed<Row[]>(() => workflow.value?.locations ?? [])
 const projectProps = computed<Row[]>(() => (workflow.value?.props ?? []) as Row[])
 const projectAssets = computed<Row[]>(() => workflow.value?.assets ?? [])
+const episodeRows = computed<Row[]>(() => (workflow.value?.episodes ?? []) as Row[])
+const episodeStates = computed<Row[]>(() => (workflow.value?.episodeStates ?? []) as Row[])
+const reviews = computed<Row[]>(() => (workflow.value?.reviews ?? []) as Row[])
+const creativePlans = computed<Row[]>(() => (workflow.value?.creativePlans ?? []) as Row[])
+const briefs = computed<Row[]>(() => (workflow.value?.briefs ?? []) as Row[])
+const deliveryCount = computed(() => ((workflow.value?.deliveries ?? []) as Row[]).length)
 
 const allShots = computed<Row[]>(() => workflow.value?.shots ?? [])
 const baseShots = computed(() => allShots.value.filter((shot) => Number(shot.ep) === ep.value))
@@ -348,7 +399,7 @@ const timelineVisible = computed(() => stage.value === 'cut' || stage.value === 
 
 const navItems = computed(() => {
   const counts: Record<StageKey, number | string> = {
-    script: `${sceneCount.value} 场`,
+    script: `${script.value?.scenes ?? sceneCount.value} 场`,
     assets: characters.value.length + locations.value.length,
     storyboard: visibleShots.value.length,
     video: epTasks.value.length,
@@ -393,15 +444,26 @@ function loadJson<T>(key: string): T {
 }
 
 function switchStage(key: StageKey) {
+  if (stage.value !== key) lastSteps.value[stage.value] = step.value
   stage.value = key
-  step.value = stageOf(key).steps[0].key
+  step.value = lastSteps.value[key] ?? stageOf(key).steps[0].key
+  if (!stageOf(key).steps.some((item) => item.key === step.value)) step.value = stageOf(key).steps[0].key
   // 素材阶段看角色/场景档案，清掉镜头选择；其余阶段回到镜头上下文。
   if (key === 'assets') selectedShotId.value = ''
   else if (!selectedShotId.value) selectFirstShot()
+  void router.replace({ query: { ...route.query, stage: key, step: step.value } })
 }
 
 function switchStep(key: string) {
+  if (!activeStage.value.steps.some((item) => item.key === key)) return
   step.value = key
+  lastSteps.value[stage.value] = key
+  void router.replace({ query: { ...route.query, stage: stage.value, step: key } })
+}
+
+function openCast(id: string) {
+  selectCast(id)
+  panelOpen.value = true
 }
 
 function selectShot(id: string) {
@@ -513,6 +575,23 @@ watch(
     if (id) void load(id)
   },
 )
+watch(
+  () => route.query.stage,
+  (value) => {
+    const next = stageFromQuery(value)
+    if (next === stage.value) return
+    lastSteps.value[stage.value] = step.value
+    stage.value = next
+    step.value = lastSteps.value[next] ?? stageOf(next).steps[0].key
+  },
+)
+watch(
+  () => route.query.step,
+  (value) => {
+    const next = typeof value === 'string' ? value : ''
+    if (next && activeStage.value.steps.some((item) => item.key === next)) step.value = next
+  },
+)
 watch(ep, () => {
   selectFirstShot()
   void router.replace({ query: { ...route.query, ep: String(ep.value) } })
@@ -539,6 +618,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
   grid-template-columns: 200px minmax(0, 1fr) 320px;
   grid-template-rows: auto minmax(0, 1fr) 28px;
 }
+.create-body.is-script { grid-template-columns: 264px minmax(0, 1fr) 320px; }
 .work-topbar { grid-column: 1 / -1; grid-row: 1; }
 .work-nav { grid-column: 1; grid-row: 2; }
 .stage-assistant, .resource-panel { grid-column: 3; grid-row: 2; }
@@ -606,10 +686,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
 .preview-fade-enter-from, .preview-fade-leave-to { opacity: 0; }
 
 @media (max-width: 1100px) {
-  .create-body {
+  .create-body,
+  .create-body.is-script {
     grid-template-columns: 176px minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) 28px;
   }
+  /* 剧本十步在中等宽度改为整行横向，避免 176 像素窄栏把中文竖排。 */
+  .create-body.is-script {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) 28px;
+  }
+  .create-body.is-script .work-nav { grid-column: 1; grid-row: 2; }
+  .create-body.is-script .canvas-area { grid-column: 1; grid-row: 3; }
+  .create-body.is-script .stage-status { grid-column: 1; grid-row: 4; }
   .work-topbar { grid-column: 1 / -1; grid-row: 1; }
   .work-nav { grid-column: 1; grid-row: 2; }
   .canvas-area { grid-column: 2; grid-row: 2; }
@@ -620,7 +709,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
 }
 
 @media (max-width: 860px) {
-  .create-body {
+  .create-body,
+  .create-body.is-script {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr) 28px;
   }
