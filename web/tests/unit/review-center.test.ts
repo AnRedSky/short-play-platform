@@ -4,8 +4,10 @@ import {
   buildRound,
   issueInScope,
   nextRoundNo,
+  passedEpisodeSet,
   readReviewRounds,
   resultLabel,
+  reviewedFromRounds,
   roundScopeLabel,
   scopeEpisodes,
   type ReviewRound,
@@ -60,6 +62,25 @@ function issue(partial: Partial<ReviewIssue> = {}): ReviewIssue {
   }
 }
 
+function round(partial: Partial<ReviewRound> = {}): ReviewRound {
+  return {
+    id: 'r1',
+    round: 1,
+    scope: '单集',
+    episodes: [1],
+    result: '通过',
+    note: '',
+    by: '顾沉',
+    at: '2026-11-29 10:00',
+    total: 0,
+    severe: 0,
+    handled: 0,
+    ignored: 0,
+    version: 'v4',
+    ...partial,
+  }
+}
+
 describe('剧本审核领域', () => {
   it('全剧范围覆盖全部集数，单集范围只取当前集', () => {
     expect(scopeEpisodes('全剧', 3, 24)).toHaveLength(24)
@@ -77,6 +98,18 @@ describe('剧本审核领域', () => {
     expect(issueInScope(coverage, '单集', 3)).toBe(false)
     expect(issueInScope(coverage, '全剧', 3)).toBe(true)
     expect(issueInScope(local, '全剧', 3)).toBe(true)
+  })
+
+  it('通过轮次折算成审核覆盖，退回不计入', () => {
+    const single = round({ round: 1, scope: '单集', episodes: [3], result: '通过' })
+    const back = round({ round: 2, scope: '单集', episodes: [5], result: '退回' })
+    const all = round({ round: 3, scope: '全剧', episodes: [1, 2, 3, 4, 5, 6], result: '通过' })
+    expect(passedEpisodeSet([single], 6)).toEqual([3])
+    expect(passedEpisodeSet([single, back], 6)).toEqual([3])
+    expect(passedEpisodeSet([all], 6)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(passedEpisodeSet([back], 6)).toEqual([])
+    expect(reviewedFromRounds({ 'review.round': { items: JSON.stringify([single, back]) } }, 6)).toEqual([3])
+    expect(reviewedFromRounds({}, 6)).toEqual([])
   })
 
   it('审核轮次按轮次倒序读取，空内容按第一轮起算', () => {

@@ -27,4 +27,18 @@ describe('剧本审核口径', () => {
   it('缺失集按连续区间合并', () => {
     expect(missingRanges([1, 2, 6], 8)).toBe('E03–E05、E07–E08')
   })
+
+  it('本地通过轮次并入审核覆盖，退回轮不会算作已审', () => {
+    const content = {
+      'review.round': {
+        items: JSON.stringify([
+          { round: 2, scope: '单集', episodes: [17], result: '通过', id: 'a' },
+          { round: 1, scope: '单集', episodes: [17], result: '退回', id: 'b' },
+        ]),
+      },
+    }
+    expect(reviewedEpisodeSet([], 24, content)).toEqual([17])
+    expect(reviewedEpisodeSet([{ result: '通过', positions: 'E06–E09' }], 24, content)).toEqual([6, 7, 8, 9, 17])
+    expect(reviewedEpisodeSet([], 24)).toEqual([])
+  })
 })

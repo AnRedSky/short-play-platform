@@ -119,11 +119,22 @@
       <aside class="rvb-issues">
         <header>
           <b>{{ visibleIssues.length }} 条问题</b>
-          <small>严重问题必须先处理</small>
+          <small>{{ listFilter === '全部' ? '严重问题必须先处理' : listFilter === '待处理' ? '只看还没结论的' : '只看严重问题' }}</small>
         </header>
+        <div class="rvb-filters">
+          <button
+            v-for="item in listFilters"
+            :key="item"
+            type="button"
+            :class="{ 'is-on': item === listFilter }"
+            @click="listFilter = item"
+          >
+            {{ item }}
+          </button>
+        </div>
         <div class="rvb-list">
           <button
-            v-for="row in visibleIssues"
+            v-for="row in pagedIssues"
             :key="row.id"
             type="button"
             class="rvb-issue"
@@ -138,6 +149,14 @@
             <span class="rvb-handle">{{ row.handle }}</span>
           </button>
           <p v-if="!visibleIssues.length" class="rvb-empty-text">该范围没有待审问题。</p>
+          <button
+            v-if="visibleIssues.length > pagedIssues.length"
+            type="button"
+            class="rvb-link rvb-more"
+            @click="listLimit += 20"
+          >
+            还有 {{ visibleIssues.length - pagedIssues.length }} 条，展开继续处理
+          </button>
         </div>
 
         <div v-if="selectedIssue" class="rvb-detail">
@@ -268,6 +287,9 @@ const scope = ref<ReviewScope>('全剧')
 const ep = ref(props.ep)
 const activeLayer = ref<LayerKey>('全部')
 const selectedIssueId = ref('')
+const listFilter = ref<'全部' | '待处理' | '仅严重'>('全部')
+const listFilters = ['全部', '待处理', '仅严重'] as const
+const listLimit = ref(12)
 const candidate = ref<FixCandidate | null>(null)
 const submitOpen = ref(false)
 const draft = ref<{ result: ReviewResult; note: string }>({ result: '通过', note: '' })
@@ -278,6 +300,11 @@ watch(() => props.ep, (value) => {
 watch(scope, () => {
   selectedIssueId.value = ''
   candidate.value = null
+  listLimit.value = 12
+})
+watch([activeLayer, listFilter], () => {
+  listLimit.value = 12
+  selectedIssueId.value = ''
 })
 
 const allIssues = computed(() =>
@@ -291,10 +318,18 @@ const allIssues = computed(() =>
     totalEpisodes: props.totalEpisodes,
   }),
 )
-const reviewed = computed(() => reviewedEpisodeSet(props.reviews, props.totalEpisodes))
+const reviewed = computed(() => reviewedEpisodeSet(props.reviews, props.totalEpisodes, props.content))
 const written = computed(() => writtenEpisodeSet({ episodes: props.episodes, shots: props.shots, content: props.content }))
 const scopeIssues = computed(() => allIssues.value.filter((row) => issueInScope(row, scope.value, ep.value)))
-const visibleIssues = computed(() => scopeIssues.value.filter((row) => activeLayer.value === '全部' || row.layer === activeLayer.value))
+const visibleIssues = computed(() =>
+  scopeIssues.value.filter((row) => {
+    if (activeLayer.value !== '全部' && row.layer !== activeLayer.value) return false
+    if (listFilter.value === '待处理') return row.handle === '待处理'
+    if (listFilter.value === '仅严重') return row.level === '严重'
+    return true
+  }),
+)
+const pagedIssues = computed(() => visibleIssues.value.slice(0, listLimit.value))
 const selectedIssue = computed<ReviewIssue | undefined>(() =>
   visibleIssues.value.find((row) => row.id === selectedIssueId.value) ?? visibleIssues.value[0],
 )
@@ -587,6 +622,10 @@ function submitRound() {
 .rvb-issues > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
 .rvb-issues > header b { font-size: 12px; color: var(--ds-text-primary); }
 .rvb-issues > header small { font-size: 9.5px; color: var(--ds-text-muted); }
+.rvb-filters { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 8px 6px; }
+.rvb-filters button { height: 20px; padding: 0 7px; font-size: 9.5px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.rvb-filters button.is-on { color: var(--ds-text-primary); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.rvb-more { align-self: center; margin: 4px 0; font-size: 10px; }
 .rvb-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
 .rvb-issue { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 6px; align-items: start; padding: 6px 7px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid transparent; border-radius: 5px; }
 .rvb-issue:hover { border-color: var(--ds-border-strong); }

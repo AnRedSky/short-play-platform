@@ -508,6 +508,14 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.rvb-modes button.is-on')).toHaveText('单集审核')
     await expect(page.locator('.rvb-kpis article').first()).toContainText('第 17 集')
 
+    await page.locator('.rvb-filters button', { hasText: '仅严重' }).click()
+    await expect(page.locator('.rvb-filters button.is-on')).toHaveText('仅严重')
+    const shown = await page.locator('.rvb-issue').count()
+    const severe = await page.locator('.rvb-issue.is-severe').count()
+    expect(shown).toBeGreaterThan(0)
+    expect(shown).toBe(severe)
+    await page.locator('.rvb-filters button', { hasText: '全部' }).click()
+
     await page.locator('.rvb-issue', { hasText: '没有场次目标' }).first().click()
     await expect(page.locator('.rvb-detail')).toContainText('场次')
     await expect(page.locator('.rvb-locate')).toContainText('旧邮局 · 柜台')

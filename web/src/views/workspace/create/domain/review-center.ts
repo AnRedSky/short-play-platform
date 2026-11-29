@@ -58,6 +58,26 @@ export function nextRoundNo(content: ContentStore): number {
   return rounds.reduce((max, row) => Math.max(max, Number(row.round) || 0), 0) + 1
 }
 
+/** 已通过轮次覆盖的集号：全剧通过覆盖全部，单集通过只覆盖本轮登记集。 */
+export function passedEpisodeSet(rounds: ReviewRound[], total: number): number[] {
+  const limit = Math.max(1, total)
+  const found = new Set<number>()
+  for (const round of rounds) {
+    if (round.result !== '通过') continue
+    if (round.scope === '全剧') {
+      for (let no = 1; no <= limit; no += 1) found.add(no)
+      continue
+    }
+    for (const no of round.episodes) if (no >= 1 && no <= limit) found.add(no)
+  }
+  return [...found].sort((left, right) => left - right)
+}
+
+/** 本地轮次给出的审核覆盖，与后端审核记录合并计算，避免单集通过后仍判为未审。 */
+export function reviewedFromRounds(content: ContentStore, total: number): number[] {
+  return passedEpisodeSet(readReviewRounds(content), total)
+}
+
 export function scopeEpisodes(scope: ReviewScope, ep: number, total: number): number[] {
   if (scope === '单集') return [Math.min(Math.max(1, ep), Math.max(1, total))]
   return Array.from({ length: Math.max(1, total) }, (_, index) => index + 1)

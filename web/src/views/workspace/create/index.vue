@@ -1065,7 +1065,7 @@ function recordVersion(name: string, reason: string, source: ContentStore = cont
     by: String(project.value?.owner ?? '当前用户'),
     content: source,
     episodes: writtenEpisodeSet({ episodes: episodeRows.value, shots: allShots.value, content: source }).length,
-    reviewed: reviewedEpisodeSet(reviews.value, total).length,
+    reviewed: reviewedEpisodeSet(reviews.value, total, source).length,
   })
   versions.value = [record, ...versions.value.filter((row) => row.id !== record.id)]
   ui.toast(`已创建版本「${record.name}」`, 'ok')

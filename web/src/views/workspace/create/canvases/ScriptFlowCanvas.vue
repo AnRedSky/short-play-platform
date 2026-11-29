@@ -1592,7 +1592,7 @@ const reviewIssues = computed(() =>
     totalEpisodes: totalEpisodes.value,
   }),
 )
-const reviewedEpisodes = computed(() => reviewedEpisodeSet(props.reviews, totalEpisodes.value).length)
+const reviewedEpisodes = computed(() => reviewedEpisodeSet(props.reviews, totalEpisodes.value, props.content).length)
 const writtenEpisodes = computed(() =>
   writtenEpisodeSet({ episodes: props.episodeRows, shots: props.allShots, content: props.content }).length,
 )

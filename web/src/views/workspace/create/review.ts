@@ -1,6 +1,7 @@
 /** 剧本工作台的审核口径：审核覆盖、剧本完成度与问题清单统一从这里计算。 */
 import type { Row } from '../../../mock/db'
 import { docFromShots, readScriptDoc } from './domain/episode-script'
+import { reviewedFromRounds } from './domain/review-center'
 
 export type IssueLevel = '严重' | '一般' | '建议'
 export type IssueLayer = '故事' | '人物' | '分集' | '场次' | '内容质量'
@@ -41,9 +42,9 @@ function present(value: unknown): boolean {
   return String(value ?? '').trim().length > 0
 }
 
-/** 审核记录里的“E06–E09 / 全 24 集 / 第 3–5 集”统一展开成集号。 */
-export function reviewedEpisodeSet(reviews: Row[], total: number): number[] {
-  const found = new Set<number>()
+/** 审核覆盖：后端审核记录与本地通过轮次合并，全剧通过覆盖全部，退回不算覆盖。 */
+export function reviewedEpisodeSet(reviews: Row[], total: number, content?: Record<string, Record<string, string>>): number[] {
+  const found = new Set<number>(content ? reviewedFromRounds(content, total) : [])
   for (const review of reviews) {
     if (/退回|不通过|返工/.test(String(review.result ?? ''))) continue
     const text = String(review.positions ?? '')
@@ -357,7 +358,7 @@ export function buildReviewIssues(input: ReviewInput): ReviewIssue[] {
     }))
   }
 
-  const reviewed = reviewedEpisodeSet(input.reviews, total)
+  const reviewed = reviewedEpisodeSet(input.reviews, total, input.content)
   if (reviewed.length < total) {
     list.push(issue(input, {
       id: 'review-coverage',

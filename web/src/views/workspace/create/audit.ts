@@ -74,7 +74,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
   const idea = input.content.idea ?? {}
   const total = totalEpisodes
   const written = writtenEpisodeSet({ episodes, shots: input.shots, content: input.content })
-  const reviewed = reviewedEpisodeSet(input.reviews, total)
+  const reviewed = reviewedEpisodeSet(input.reviews, total, input.content)
   const issues = buildReviewIssues({
     project: input.project,
     content: input.content,
