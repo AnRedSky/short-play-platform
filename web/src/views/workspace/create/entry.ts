@@ -17,6 +17,11 @@ export interface EntryAnalysis {
     chapters: number
   }
   drafts: ImportedDraft[]
+  characters: ImportedCharacter[]
+  events: ImportedEvent[]
+  /** 分析来源：模型适配器或规则兜底。 */
+  source: 'model' | 'rule'
+  sourceNote: string
 }
 
 export interface ImportedLine {
@@ -39,6 +44,20 @@ export interface ImportedDraft {
   logline: string
   hook: string
   scenes: ImportedScene[]
+}
+
+/** 导入分析给出的人物条目：只保留能从正文里读到的信息，识别不到就留空待补。 */
+export interface ImportedCharacter {
+  name: string
+  role: string
+  note: string
+}
+
+/** 导入分析给出的事件条目：按集落点，后续直接进分集大纲。 */
+export interface ImportedEvent {
+  ep: number
+  title: string
+  summary: string
 }
 
 export interface IdeaProposal {
@@ -173,6 +192,8 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
   ]
 
   const drafts = level === 'story' ? [] : parseDrafts(body, episodeMatches, level)
+  const characters = extractCharacters(dialogueMatches)
+  const events = buildEvents(body, drafts)
   const excerpt = body.slice(0, 180).replace(/\n/g, ' ')
   const summary = kind === 'script'
     ? `导入剧本：${chars.toLocaleString('zh-CN')} 字，${episodes || 1} 集，${scenes} 场，${lines} 条对白。`
@@ -188,7 +209,44 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
     evidence,
     stats: { chars, episodes: episodes || 1, scenes, lines, characters: speakers.size, chapters },
     drafts,
+    characters,
+    events,
+    source: 'rule',
+    sourceNote: '规则分析：按集次、场次与对白标记提取，未接入导入模型时使用',
   }
+}
+
+function extractCharacters(matches: RegExpMatchArray[]): ImportedCharacter[] {
+  const counts = new Map<string, number>()
+  for (const match of matches) {
+    const name = match[1]?.trim()
+    if (!name || name === '旁白') continue
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 12)
+    .map(([name, count]) => ({
+      name,
+      role: count >= 3 ? '主要说话人' : '次要说话人',
+      note: `导入正文中 ${count} 段对白，身份与外形待补`,
+    }))
+}
+
+function buildEvents(body: string, drafts: ImportedDraft[]): ImportedEvent[] {
+  if (drafts.length) {
+    return drafts.slice(0, 24).map((draft) => ({
+      ep: draft.no,
+      title: draft.title || `第 ${draft.no} 集`,
+      summary: draft.logline || draft.scenes[0]?.action || '本集事件待补',
+    }))
+  }
+  const head = body.split(/\n{2,}/).map((row) => row.trim()).filter(Boolean).slice(0, 6)
+  return head.map((row, index) => ({
+    ep: index + 1,
+    title: `导入事件 ${index + 1}`,
+    summary: firstSentence(row).slice(0, 90),
+  }))
 }
 
 function parseDrafts(

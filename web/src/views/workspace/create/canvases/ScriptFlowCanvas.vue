@@ -235,12 +235,36 @@
             <header>
               <span class="sfc-result-badge">完整度 {{ analysisResult.score }}%</span>
               <b>识别为「{{ importTypeLabel }}」</b>
+              <span class="sfc-source-tag" :class="`is-${importSource}`">{{ importSource === 'model' ? '模型分析' : '规则兜底' }}</span>
               <small>{{ analysisResult.summary }}</small>
             </header>
             <p>{{ analysisResult.excerpt }}</p>
             <ul class="sfc-result-evidence">
               <li v-for="item in analysisResult.evidence" :key="item">{{ item }}</li>
             </ul>
+            <p v-if="importNote" class="sfc-source-note">{{ importNote }}</p>
+
+            <div v-if="analysisResult.characters.length || analysisResult.events.length" class="sfc-semantic">
+              <section v-if="analysisResult.characters.length">
+                <header><b>识别人物</b><small>{{ analysisResult.characters.length }} 位，确认后写入人物体系</small></header>
+                <ul>
+                  <li v-for="row in analysisResult.characters.slice(0, 8)" :key="row.name">
+                    <b>{{ row.name }}</b>
+                    <em>{{ row.role }}</em>
+                    <small>{{ row.note }}</small>
+                  </li>
+                </ul>
+              </section>
+              <section v-if="analysisResult.events.length">
+                <header><b>关键事件</b><small>{{ analysisResult.events.length }} 条，确认后落到分集大纲</small></header>
+                <ul>
+                  <li v-for="row in analysisResult.events.slice(0, 8)" :key="`${row.ep}-${row.title}`">
+                    <b>E{{ String(row.ep).padStart(2, '0') }} · {{ row.title }}</b>
+                    <small>{{ row.summary }}</small>
+                  </li>
+                </ul>
+              </section>
+            </div>
 
             <div v-if="importPhase === 'confirm'" class="sfc-result-route">
               <span>原始内容分析已生成，确认后再决定改编方案与工作区。</span>
@@ -819,6 +843,7 @@
           <button :class="{ 'is-on': scriptTab === 'scenes' }" type="button" @click="scriptTab = 'scenes'">分场正文</button>
           <button :class="{ 'is-on': scriptTab === 'lines' }" type="button" @click="scriptTab = 'lines'">台词校对</button>
           <button :class="{ 'is-on': scriptTab === 'version' }" type="button" @click="scriptTab = 'version'">版本与锁稿</button>
+          <button :class="{ 'is-on': scriptTab === 'state' }" type="button" @click="scriptTab = 'state'">连续性与状态</button>
         </div>
 
         <ScriptDocEditor
@@ -834,6 +859,18 @@
           :focus="focus"
           @dirty="emit('script-dirty', $event)"
           @structure-confirm="emit('structure-confirm')"
+        />
+        <ContinuityBoard
+          v-else-if="scriptTab === 'state'"
+          :content="content"
+          :ep="ep"
+          :total-episodes="totalEpisodes"
+          :characters="characters"
+          :locations="locations"
+          :property-rows="projectProps"
+          :shots="allShots"
+          @apply="emit('apply', $event)"
+          @select="emit('episode', $event)"
         />
         <ScriptCanvas
           v-else
@@ -937,6 +974,7 @@ import CreationEditor from '../components/CreationEditor.vue'
 import EpisodePlanBoard from '../components/EpisodePlanBoard.vue'
 import ReviewBoard from '../components/ReviewBoard.vue'
 import FinalBoard from '../components/FinalBoard.vue'
+import ContinuityBoard from '../components/ContinuityBoard.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
@@ -947,8 +985,8 @@ import type { ScriptOutline } from '../domain/episode-script'
 import type { FinalRecord } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
+import { analyzeImportWithAdapter } from '../domain/import-adapter'
 import {
-  analyzeImport,
   buildIdeaProposal,
   buildImportedStoryPlan,
   buildStoryPlan,
@@ -1024,7 +1062,7 @@ const emit = defineEmits<{
   (event: 'structure-confirm'): void
 }>()
 
-const scriptTab = ref<'doc' | 'scenes' | 'lines' | 'version'>('doc')
+const scriptTab = ref<'doc' | 'scenes' | 'lines' | 'version' | 'state'>('doc')
 const session = useSessionStore()
 
 /** 审核定位到正文时，强制回到结构化正文页签，否则高亮落在看不见的页签里。 */
@@ -1095,6 +1133,8 @@ const ideaProposal = ref<IdeaProposal | null>(null)
 const ideaPhase = ref<'proposal' | 'directions' | 'plan'>('proposal')
 const selectedDirectionId = ref('')
 const analysisResult = ref<EntryAnalysis | null>(null)
+const importSource = ref<'model' | 'rule'>('rule')
+const importNote = ref('')
 const importPhase = ref<'analysis' | 'confirm' | 'plan'>('analysis')
 const importPlan = ref<EntryStoryPlan | null>(null)
 const fileInput = ref<HTMLInputElement>()
@@ -1278,11 +1318,15 @@ function analyzeContent() {
   ideaProposal.value = null
   importPhase.value = 'confirm'
   importPlan.value = null
-  window.setTimeout(() => {
-    analysisResult.value = analyzeImport(text, choiceKey.value === 'script' ? 'script' : 'story')
+  const kind = choiceKey.value === 'script' ? 'script' : 'story'
+  /** 模型适配器未注册时自动回落到规则分析，来源与降级说明随结果一起展示。 */
+  void analyzeImportWithAdapter(text, kind).then((result) => {
+    analysisResult.value = result.analysis
+    importNote.value = result.note
+    importSource.value = result.source
     busy.value = false
     void nextTick(() => resultRef.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
-  }, 450)
+  })
 }
 
 function submitImport() {
@@ -1742,6 +1786,23 @@ function removeRelation(index: number) {
 .sfc-entry-result dd { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-muted); }
 .sfc-result-evidence { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sfc-result-evidence li { padding: 3px 7px; font-size: 9.5px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-source-tag { padding: 2px 7px; font-size: 9px; border-radius: 999px; border: 1px solid var(--ds-border); }
+.sfc-source-tag.is-model { color: var(--ds-success); background: var(--ds-surface-1); border-color: var(--ds-success); }
+.sfc-source-tag.is-rule { color: var(--ds-warning); background: var(--ds-surface-1); border-color: var(--ds-warning); }
+.sfc-source-note { margin: 0; font-size: 9.5px; line-height: 1.55; color: var(--ds-text-disabled); }
+.sfc-semantic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sfc-semantic section { display: flex; flex-direction: column; gap: 5px; padding: 8px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-semantic header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.sfc-semantic header b { font-size: 10.5px; color: var(--ds-text-primary); }
+.sfc-semantic header small { font-size: 9px; color: var(--ds-text-muted); }
+.sfc-semantic ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.sfc-semantic li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 6px; padding: 4px 6px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sfc-semantic li b { font-size: 10px; color: var(--ds-text-secondary); }
+.sfc-semantic li em { font-size: 9px; font-style: normal; color: var(--ds-interactive); }
+.sfc-semantic li small { font-size: 9px; line-height: 1.5; color: var(--ds-text-muted); }
+@media (max-width: 900px) {
+  .sfc-semantic { grid-template-columns: minmax(0, 1fr); }
+}
 .sfc-result-route { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
 .sfc-result-route span { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-disabled); }
 .sfc-result-actions { display: flex; flex: none; align-items: center; gap: 8px; }

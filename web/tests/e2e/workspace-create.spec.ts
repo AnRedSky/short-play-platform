@@ -698,6 +698,109 @@ test.describe('项目工作台制作流程', () => {
     await page.locator('.fin-drift .fin-link').click()
     await expect(page.locator('.fin-versions')).toContainText('定稿后修改版本')
   })
+
+  test('连续性页签按场次列出人物与道具状态，可登记变化并给出检查结论', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=script')
+    await page.locator('.sfc-tabs button', { hasText: '连续性与状态' }).click()
+
+    const board = page.locator('.ctb')
+    await expect(board).toBeVisible()
+    await expect(board.locator('.ctb-kpis article')).toHaveCount(4)
+    await expect(board.locator('.ctb-kpis article').nth(0)).toContainText('48')
+    await expect(board.locator('.ctb-card', { hasText: '人物状态' })).toContainText('顾沉')
+
+    await page.locator('.ctb-form-grid label', { hasText: '对象名' }).locator('input').fill('顾沉')
+    await page.locator('.ctb-form-grid label', { hasText: '变化前' }).locator('input').fill('在岗')
+    await page.locator('.ctb-form-grid label', { hasText: '变化后' }).locator('input').fill('离场')
+    await page.locator('.ctb-form-grid label', { hasText: '说明' }).locator('input').fill('第 17 集后离开零城')
+    await page.locator('.ctb-form button', { hasText: '登记变化' }).click()
+
+    await expect(board.locator('.ctb-tracked')).toContainText('顾沉')
+    await expect(board.locator('.ctb-tracked')).toContainText('在岗 → 离场')
+    await expect(board.locator('.ctb-issues li').first()).toBeVisible()
+    await expect(board.locator('.ctb-issues')).toContainText('已离场')
+
+    await page.reload()
+    await page.locator('.sfc-tabs button', { hasText: '连续性与状态' }).click()
+    await expect(page.locator('.ctb-tracked')).toContainText('在岗 → 离场')
+  })
+
+  test('助手三模式读当前场次上下文，改写结果先进候选再采用', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=script')
+
+    const panel = page.locator('.stage-assistant')
+    await expect(panel.locator('.sa-modes button')).toHaveCount(3)
+    await expect(panel.locator('.sa-chips')).toContainText('故事方案')
+    await expect(panel.locator('.sa-chips')).toContainText('第 01 场')
+
+    await panel.locator('.sa-modes button', { hasText: '修改' }).click()
+    await panel.locator('.sa-compose textarea').fill('改成雨夜并收紧节奏')
+    await panel.locator('.sa-compose-foot button').click()
+
+    const candidate = panel.locator('.sa-candidate')
+    await expect(candidate).toBeVisible()
+    await expect(candidate).toContainText('雨夜')
+    await candidate.getByRole('button', { name: '采用', exact: true }).click()
+    await expect(panel.locator('.sa-scroll')).toContainText('已采用')
+
+    await page.locator('.sfc-tabs button', { hasText: '结构化正文' }).click()
+    await expect(page.locator('.sde-goal input').first()).toHaveValue(/雨夜/)
+  })
+
+  test('上游改人物身份后给出非阻塞提示，确认后记录影响报告', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '人物体系' }).click()
+    await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+    await page.locator('.ce-field').filter({ hasText: '身份与职业' }).locator('textarea').fill('退伍军人，旧城邮局临时工')
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+    await expect(page.locator('.impact')).toHaveCount(0)
+
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    const banner = page.locator('.impact-banner')
+    await expect(banner).toBeVisible()
+    await expect(banner).toContainText('顾沉')
+    await expect(banner).toContainText('身份')
+    await expect(banner).toContainText('可能影响')
+
+    await banner.locator('button', { hasText: '生成影响报告' }).click()
+    const modal = page.locator('.impact')
+    await expect(modal).toBeVisible()
+    await expect(modal.locator('.impact-kpis article')).toHaveCount(4)
+    await expect(modal.locator('.impact-groups article')).toHaveCount(3)
+    await expect(modal.locator('.impact-groups article', { hasText: '直接冲突' })).toBeVisible()
+    await modal.locator('.impact-foot button', { hasText: '查看影响详情' }).click()
+    await expect(modal.locator('.impact-groups li small').first()).toBeVisible()
+    await modal.locator('.impact-foot button', { hasText: '确认修改' }).click()
+
+    await expect(page.locator('.impact')).toHaveCount(0)
+    await expect(banner).toHaveCount(0)
+    await expect(page.locator('.toast').last()).toContainText('影响报告已确认')
+  })
+
+  test('导入分析经模型适配器取结构化人物与事件，未接模型时标注规则兜底', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sfc-entry-item', { hasText: '从已有内容开始' }).click()
+    await page.locator('.sfc-choice-item', { hasText: '导入剧本' }).click()
+    const script = [
+      '第1集 雾夜来信', '内景 咖啡馆 夜', '林晚：你终于来了。', '周屿：我来拿回那封信。', '林晚：信不是我写的。',
+      '第2集 旧地址', '外景 旧公寓 日', '林晚：门牌号对不上。', '周屿：对不上才是线索。', '林晚：你在骗我。',
+      '第3集 公开对峙', '内景 邮局 日', '周屿：当众打开它。', '林晚：你会后悔。', '周屿：我已经后悔了。',
+    ].join('\n')
+    await page.locator('.sfc-file').setInputFiles({ name: '雾城来信-已有剧本.txt', mimeType: 'text/plain', buffer: Buffer.from(script) })
+    await page.getByRole('button', { name: '分析内容完整度' }).click()
+
+    const result = page.locator('.sfc-import-result')
+    await expect(result.locator('.sfc-source-tag')).toContainText('规则兜底')
+    await expect(result.locator('.sfc-source-note')).toContainText('未接入导入模型')
+    await expect(result.locator('.sfc-semantic')).toContainText('识别人物')
+    await expect(result.locator('.sfc-semantic')).toContainText('关键事件')
+    await expect(result.locator('.sfc-semantic')).toContainText('林晚')
+    await expect(result.locator('.sfc-semantic')).toContainText('E01')
+  })
 })
 
 

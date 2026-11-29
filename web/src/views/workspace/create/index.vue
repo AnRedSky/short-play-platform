@@ -52,8 +52,19 @@
           <p v-if="loading" class="canvas-loading">正在读取 {{ project?.name || '项目' }} 的创作数据…</p>
           <EmptyState v-else-if="error" title="工作台数据没能加载" :desc="error" compact />
 
+          <div v-if="!loading && !error && stage === 'script' && impactPending" class="impact-banner" role="status">
+            <span>
+              <b>上游修改待分析</b>
+              {{ impactPending.object }}的{{ impactPending.field }}：{{ impactPending.from || '空' }} → {{ impactPending.to || '空' }}。{{ impactBrief }}。
+            </span>
+            <span class="impact-banner-actions">
+              <button type="button" class="is-primary" @click="impactOpen = true">生成影响报告</button>
+              <button type="button" @click="deferImpact">暂不处理</button>
+            </span>
+          </div>
+
           <ScriptFlowCanvas
-            v-else-if="stage === 'script'"
+            v-if="!loading && !error && stage === 'script'"
             ref="scriptCanvas"
             :step="step"
             :entry="entry"
@@ -200,6 +211,13 @@
         :project="project"
         :ep="ep"
         :selection="selectedLabel"
+        :content="content"
+        :episodes="plannedEpisodes"
+        :characters="characters"
+        :property-rows="projectProps"
+        :total-episodes="totalEpisodes"
+        @apply="applyAssistant"
+        @keep="keepAssistant"
       />
       <ResourcePanel
         v-else
@@ -247,6 +265,14 @@
         <span class="ss-hint">快捷保存已启用</span>
       </footer>
     </div>
+
+    <ImpactDialog
+      v-if="impactOpen && impactReport"
+      :report="impactReport"
+      @confirm="confirmImpact"
+      @defer="impactOpen = false"
+      @close="impactOpen = false"
+    />
 
     <div v-if="pendingEpisode !== null" class="guard-mask" @click.self="pendingEpisode = null">
       <div class="guard" role="dialog" aria-modal="true">
@@ -326,10 +352,14 @@ import type { EntrySubmitPayload } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
+import { readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
+import type { AssistantCandidate } from './domain/assistant'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
-import { readFinalRecords, type FinalRecord } from './domain/final-cut'
+import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
+import { buildImpactReport } from './domain/continuity'
+import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -435,6 +465,39 @@ const pendingEpisode = ref<number | null>(null)
 const scriptCanvas = ref<{ flushScript?: () => Promise<boolean> } | null>(null)
 /** 审核问题定位到正文后，把命中的场次与内容块交给编辑器高亮。 */
 const scriptFocus = ref<{ ep: number; scene?: string; block?: string; at: number } | null>(null)
+
+/** 上游修改影响：待分析记录只做提示，报告在打开时按当前正文与分集大纲计算。 */
+const impactOpen = ref(false)
+const impactPending = computed(() => {
+  const row = content.value['impact.pending']
+  return row?.object && row?.field ? row : null
+})
+const impactScenes = computed(() =>
+  Array.from({ length: totalEpisodes.value }, (_, index) => index + 1).flatMap((no) =>
+    readEpisodeScenes(content.value, no, allShots.value).map((scene) => ({ ep: no, scene })),
+  ),
+)
+const impactReport = computed(() => {
+  const pending = impactPending.value
+  if (!pending) return null
+  return buildImpactReport({
+    object: String(pending.object),
+    field: String(pending.field),
+    from: String(pending.from ?? ''),
+    to: String(pending.to ?? ''),
+    characters: characters.value,
+    props: projectProps.value,
+    scenes: impactScenes.value,
+    episodes: plannedEpisodes.value,
+  })
+})
+const impactBrief = computed(() => {
+  const report = impactReport.value
+  if (!report) return ''
+  const eps = new Set(report.items.filter((row) => row.ep > 0).map((row) => row.ep)).size
+  const scenes = report.items.filter((row) => row.scene).length
+  return `可能影响 ${eps} 集 ${scenes} 场`
+})
 
 interface ReviewPayload {
   scope: '全剧' | '单集'
@@ -852,6 +915,44 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   if (payload.source !== 'auto' && payload.scope === 'story' && 'relations' in payload.values) {
     delete current['story.relationships']
   }
+  /** 上游修改影响：人物档案与故事主线的关键字段改动登记待分析，不自动弹窗打断编辑。 */
+  const impactLabels: Record<string, string> = {
+    identity: '身份',
+    role: '职业',
+    look: '外形',
+    costume: '服装',
+    mainline: '故事主线',
+    conflict: '核心矛盾',
+    ending: '结局方向',
+  }
+  let impactObject = ''
+  let impactField = ''
+  let impactFrom = ''
+  if (payload.scope === 'cast' && payload.id) {
+    const person = characters.value.find((row) => String(row.id) === String(payload.id))
+    impactField = Object.keys(impactLabels).find((key) => key in payload.values) ?? ''
+    if (impactField && ['identity', 'role', 'look', 'costume'].includes(impactField)) {
+      impactObject = String(person?.name ?? payload.id)
+      impactFrom = String(content.value[key]?.[impactField] ?? '')
+    } else {
+      impactField = ''
+    }
+  } else if (payload.scope === 'story') {
+    impactField = ['mainline', 'conflict', 'ending'].find((key) => key in payload.values) ?? ''
+    if (impactField) {
+      impactObject = '故事方案'
+      impactFrom = String(content.value.story?.[impactField] ?? '')
+    }
+  }
+  if (impactObject && impactField && String(payload.values[impactField] ?? '') !== impactFrom) {
+    current['impact.pending'] = {
+      object: impactObject,
+      field: impactLabels[impactField],
+      from: impactFrom,
+      to: String(payload.values[impactField] ?? ''),
+      at: new Date().toLocaleString('zh-CN', { hour12: false }),
+    }
+  }
   /** 定稿后再改正文：登记漂移，提示必须生成新版本并重新审核，不做静默覆盖。 */
   if (payload.scope.startsWith('script.') && payload.values.doc && current['final.confirm']?.confirmed) {
     current['final.drift'] = {
@@ -893,6 +994,104 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   }
 
   if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
+}
+
+/** 助手候选采用：按候选类型把结果写进正文，只动目标场次或追加新场次。 */
+async function applyAssistant(payload: { candidate: AssistantCandidate; after: string }) {
+  const { candidate, after } = payload
+  const targetEp = Number(candidate.ep) || ep.value
+  const doc = readScriptDoc(content.value, targetEp)
+  if (candidate.target === 'scene') {
+    const no = String(doc.scenes.length + 1).padStart(2, '0')
+    const draft = candidate.draft
+    const scene: ScriptScene = {
+      id: `${targetEp}-S${no}`,
+      no,
+      location: draft?.location || '地点待定',
+      space: draft?.space || '内景',
+      time: draft?.time || '夜',
+      chars: draft?.chars ?? [],
+      goal: draft?.goal || after.split('\n')[0] || '新场次目标待补',
+      blocks: (draft?.blocks ?? []).map((block, index) => ({
+        id: `${targetEp}-S${no}-B${index + 1}`,
+        type: block.type as ScriptBlock['type'],
+        speaker: block.speaker,
+        tone: '',
+        text: block.text,
+      })),
+    }
+    await applyContent({
+      scope: `script.${targetEp}`,
+      source: 'auto',
+      values: { doc: serializeScriptDoc({ ...doc, scenes: [...doc.scenes, scene] }) },
+    })
+    ui.toast(`候选已采用：第 ${targetEp} 集追加第 ${no} 场，可继续补对白`, 'ok')
+  } else if (candidate.target === 'scene-goal' && candidate.sceneId) {
+    const scenes = doc.scenes.map((row) => (row.id === candidate.sceneId ? { ...row, goal: after } : row))
+    await applyContent({
+      scope: `script.${targetEp}`,
+      source: 'auto',
+      values: { doc: serializeScriptDoc({ ...doc, scenes }) },
+    })
+    ui.toast('候选已采用：本场目标已更新，正文内容块未动', 'ok')
+  }
+  if (targetEp !== ep.value) {
+    ep.value = targetEp
+    selectFirstShot()
+  }
+}
+
+/** 保留为候选：只记在作品数据里，正文不变，后续可在同一入口找回。 */
+function keepAssistant(candidate: AssistantCandidate) {
+  const raw = content.value['assistant.candidate']?.items
+  let rows: AssistantCandidate[] = []
+  try {
+    rows = raw ? (JSON.parse(String(raw)) as AssistantCandidate[]) : []
+  } catch {
+    rows = []
+  }
+  const next = [...rows.filter((row) => row.id !== candidate.id), candidate].slice(-12)
+  content.value = {
+    ...content.value,
+    'assistant.candidate': {
+      items: JSON.stringify(next),
+      at: new Date().toLocaleString('zh-CN', { hour12: false }),
+    },
+  }
+  persistWorkspace()
+  ui.toast(`已保留候选「${candidate.title}」，正文未改`, 'info')
+}
+
+/** 影响报告确认：记录确认动作与原报告结论，下游内容保持原样，由用户逐项复核。 */
+function confirmImpact() {
+  const pending = impactPending.value
+  const report = impactReport.value
+  if (!pending || !report) return
+  const next = { ...content.value }
+  delete next['impact.pending']
+  next['impact.confirm'] = {
+    at: new Date().toLocaleString('zh-CN', { hour12: false }),
+    object: String(pending.object),
+    field: String(pending.field),
+    from: String(pending.from ?? ''),
+    to: String(pending.to ?? ''),
+    counts: `${report.counts['直接冲突']} / ${report.counts['可能需要修改']} / ${report.counts['仅需复核']}`,
+    note: '用户确认修改，已按报告复核下游内容',
+  }
+  content.value = next
+  persistWorkspace()
+  impactOpen.value = false
+  ui.toast('影响报告已确认，下游正文保持原样，请按报告逐项复核', 'ok')
+}
+
+/** 暂不处理：清掉待分析记录，改动本身已经保存在作品数据里。 */
+function deferImpact() {
+  const next = { ...content.value }
+  delete next['impact.pending']
+  content.value = next
+  persistWorkspace()
+  impactOpen.value = false
+  ui.toast('已暂不处理影响报告，修改已保存', 'info')
 }
 
 /** 故事方案确认：先过统一门禁，再留确认前快照与正式版本，避免覆盖上一版。 */
@@ -1402,6 +1601,34 @@ onBeforeUnmount(() => {
 }
 .canvas-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-2) var(--space-3); }
 .canvas-loading { margin: var(--space-3) 0; font-size: 12.5px; color: var(--ds-text-muted); }
+.impact-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: var(--space-2);
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ds-text-secondary);
+  background: var(--ds-warning-soft, var(--ds-surface-2));
+  border: 1px solid var(--ds-warning, var(--ds-border));
+  border-radius: var(--radius-m);
+}
+.impact-banner b { margin-right: 6px; color: var(--ds-text-primary); }
+.impact-banner-actions { display: flex; gap: 6px; }
+.impact-banner-actions button {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 10px;
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  background: var(--ds-surface-1);
+  border: 1px solid var(--ds-border);
+  border-radius: 5px;
+}
+.impact-banner-actions button.is-primary { color: #fff; background: var(--ds-interactive); border-color: transparent; }
 .canvas-area :deep(.edit-timeline) { height: 176px; border-top: 1px solid var(--ds-border); }
 .canvas-area :deep(.edit-timeline.is-collapsed) { height: 44px; }
 .panel-backdrop { display: none; }
