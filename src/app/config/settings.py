@@ -140,6 +140,22 @@ class Settings(BaseSettings):
     # deployments that require a restore-ready database dump.
     backup_command: str = Field(default="", validation_alias="OPS_BACKUP_COMMAND")
 
+    # AI provider configuration. Credentials are sealed with
+    # PROVIDER_CREDENTIAL_KEY when supplied, or a key derived from SECRET_KEY.
+    provider_credential_key: str = Field(default="", validation_alias="PROVIDER_CREDENTIAL_KEY")
+    provider_allowed_hosts: str = Field(default="", validation_alias="PROVIDER_ALLOWED_HOSTS")
+    provider_allow_private_networks: bool = Field(
+        default=False, validation_alias="PROVIDER_ALLOW_PRIVATE_NETWORKS"
+    )
+    provider_timeout_seconds: float = Field(
+        default=30.0, validation_alias="PROVIDER_TIMEOUT_SECONDS"
+    )
+    provider_max_response_bytes: int = Field(
+        default=32 * 1024 * 1024, validation_alias="PROVIDER_MAX_RESPONSE_BYTES"
+    )
+    # Mock adapters are a CI/demo path only; production never registers them.
+    provider_mock_enabled: bool = Field(default=False, validation_alias="PROVIDER_MOCK_ENABLED")
+
     @field_validator("app_env", mode="before")
     @classmethod
     def _normalize_environment(cls, value: object) -> object:
@@ -164,6 +180,25 @@ class Settings(BaseSettings):
     @property
     def result_backend_url(self) -> str:
         return self.celery_result_backend or self.redis_url
+
+    @property
+    def allowed_provider_hosts(self) -> list[str]:
+        """Optional outbound host allowlist; empty means public hosts only."""
+        return [
+            item.strip().lower()
+            for item in self.provider_allowed_hosts.split(",")
+            if item.strip()
+        ]
+
+    @property
+    def mock_providers_enabled(self) -> bool:
+        """Mock adapters exist for CI and explicit demos, never in production."""
+        return self.provider_mock_enabled and not self.is_production
+
+    @property
+    def private_provider_networks_allowed(self) -> bool:
+        """Loopback/private endpoints are for local development only."""
+        return self.provider_allow_private_networks and not self.is_production
 
 
 @lru_cache

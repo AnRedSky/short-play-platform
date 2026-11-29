@@ -1,0 +1,821 @@
+"""Model configuration service: providers, profiles, routes and runtime resolution.
+
+The service owns three jobs:
+
+1. administrative CRUD over provider credentials, model profiles and capability
+   routes, with validation that mirrors the routing UI and writes audit entries;
+2. connectivity verification against the real endpoint (never a fake success);
+3. runtime composition of a :class:`ProviderRegistry` and the immutable model
+   snapshot a generation task carries for its whole lifetime.
+"""
+
+import re
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config.logging import get_logger
+from app.config.settings import get_settings
+from app.domains.generation.models import GenerationTask
+from app.domains.models import repository as models_repo
+from app.domains.models.constants import (
+    ADAPTER_CAPABILITIES,
+    AUTH_TYPES,
+    CAPABILITY_BY_CODE,
+    CAPABILITY_SPECS,
+    LICENSE_NO_PRIMARY,
+    MODE_ENTERPRISE,
+    MODEL_PROFILE_ID_PREFIX,
+    PROFILE_STATUS_ENABLED,
+    PROVIDER_ID_PREFIX,
+    PROVIDER_KINDS,
+    PROVIDER_STATUS_ENABLED,
+    ROUTE_MODE_AUTO,
+    ROUTE_MODE_SINGLE,
+    ROUTE_MODE_UNSET,
+    VERIFY_STATUS_FAILED,
+    VERIFY_STATUS_UNVERIFIED,
+    VERIFY_STATUS_VERIFIED,
+    capability_label,
+    capability_spec,
+    integrated_capabilities,
+    routable_capabilities,
+)
+from app.domains.models.models import CapabilityRoute, ModelProfile, ModelProviderConfig
+from app.domains.projects.models import Project
+from app.infrastructure.providers.base import Capability
+from app.infrastructure.providers.openai_compatible import (
+    OpenAICompatibleProvider,
+    RemoteProviderConfig,
+    assert_outbound_url,
+)
+from app.infrastructure.providers.registry import ProviderRegistry, build_registry
+from app.public.constants import ErrorCode
+from app.public.exceptions import AppError, conflict, not_found, validation_error
+from app.utils.crypto import decrypt_secret, encrypt_secret, mask_secret
+from app.utils.datetime import utcnow
+
+logger = get_logger(__name__)
+
+PROVIDER_CODE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,39}$")
+MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{1,119}$")
+RESERVED_PROVIDER_PREFIXES = ("mock",)
+
+ACTIVE_TASK_STATUSES = ("queued", "running", "retry_wait", "paused", "cancel_requested")
+
+
+# --------------------------------------------------------------------- serialization
+
+
+def _fmt(value) -> str:
+    return value.strftime("%Y-%m-%d %H:%M") if value else "—"
+
+
+def _capability_names(codes: list[str]) -> list[str]:
+    return [capability_label(code) for code in codes]
+
+
+def serialize_provider(provider: ModelProviderConfig) -> dict:
+    """Provider row shaped for the model configuration pages.
+
+    The plaintext credential never appears here: only ``credential_hint``,
+    which was masked when the key was sealed.
+    """
+    names = _capability_names(list(provider.capabilities or []))
+    kind_label = PROVIDER_KINDS.get(provider.adapter, provider.adapter)
+    kind = f"{kind_label} · {names[0]}" if names else kind_label
+    if provider.verify_status == VERIFY_STATUS_VERIFIED:
+        test = f"已验证 · {_fmt(provider.verified_at)}"
+    elif provider.verify_status == VERIFY_STATUS_FAILED:
+        test = "验证失败"
+    else:
+        test = "未验证"
+    default_for = _capability_names(list(provider.default_for or []))
+    return {
+        "id": provider.code,
+        "code": provider.code,
+        "name": provider.name,
+        "owner": provider.owner_user.full_name if provider.owner_user is not None else "—",
+        "mode": provider.owner_mode,
+        "kind": kind,
+        "adapter": provider.adapter,
+        "endpoint": provider.base_url or "—",
+        "auth": AUTH_TYPES.get(provider.auth_type, provider.auth_type),
+        "masked": provider.credential_hint or "—",
+        "capabilities": " / ".join(names) if names else "—",
+        "capabilityCodes": list(provider.capabilities or []),
+        "region": provider.region or "—",
+        "quota": provider.quota_note or "—",
+        "test": test,
+        "verifyStatus": provider.verify_status,
+        "status": provider.status,
+        "defaultFor": " / ".join(default_for) if default_for else "—",
+        "timeoutSeconds": provider.request_timeout_seconds,
+        "configVersion": provider.config_version,
+        "updatedAt": _fmt(provider.updated_at),
+        "lastError": provider.verify_error or "",
+    }
+
+
+def serialize_profile(profile: ModelProfile) -> dict:
+    provider = profile.provider
+    return {
+        "id": profile.code,
+        "provider": provider.code if provider is not None else "—",
+        "providerName": provider.name if provider is not None else "—",
+        "model": profile.model_id,
+        "cap": capability_label(profile.capability),
+        "capability": profile.capability,
+        "io": profile.io_spec or "—",
+        "limits": profile.limits or "—",
+        "price": profile.price_note or "—",
+        "currency": profile.currency,
+        "license": profile.license or "—",
+        "status": profile.status,
+        "source": profile.source,
+        "params": profile.params or {},
+        "updatedAt": _fmt(profile.updated_at),
+        "note": profile.note or "",
+    }
+
+
+# ----------------------------------------------------------------------- providers
+
+
+def _normalize_capabilities(adapter: str, capabilities: list[str]) -> list[str]:
+    if not capabilities:
+        raise validation_error("供应商至少声明一项能力")
+    allowed = ADAPTER_CAPABILITIES.get(adapter)
+    if allowed is None:
+        raise validation_error(f"适配器 '{adapter}' 尚不支持接入")
+    normalized: list[str] = []
+    for raw in capabilities:
+        spec = capability_spec(str(raw))
+        if spec is None:
+            raise validation_error(f"未知能力 '{raw}'")
+        if spec.code not in allowed:
+            raise validation_error(
+                f"适配器 {PROVIDER_KINDS.get(adapter, adapter)} 尚不支持能力「{spec.name}」"
+            )
+        if spec.code not in normalized:
+            normalized.append(spec.code)
+    return normalized
+
+
+def validate_provider_endpoint(base_url: str, *, adapter: str) -> str:
+    """Validate an admin-supplied endpoint; secrets and private hosts are refused."""
+    url = (base_url or "").strip()
+    if adapter == "mock":
+        return ""
+    if not url:
+        raise validation_error("自定义供应商必须提供端点地址")
+    settings = get_settings()
+    try:
+        assert_outbound_url(
+            url,
+            allow_private=settings.private_provider_networks_allowed,
+            allowed_hosts=settings.allowed_provider_hosts,
+        )
+    except ValueError as error:
+        raise validation_error(str(error)) from None
+    return url.rstrip("/")
+
+
+def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
+    if provider.adapter != "openai_compatible":
+        raise validation_error(f"适配器 '{provider.adapter}' 没有可用的运行时实现")
+    try:
+        api_key = decrypt_secret(provider.credential_ciphertext or "")
+    except ValueError as error:
+        raise validation_error(str(error)) from None
+    capabilities = frozenset(
+        spec.provider_capability
+        for code in provider.capabilities or []
+        if (spec := CAPABILITY_BY_CODE.get(str(code))) is not None
+        and spec.provider_capability is not None
+    )
+    extra = provider.extra_config or {}
+    return OpenAICompatibleProvider(
+        RemoteProviderConfig(
+            code=provider.code,
+            base_url=provider.base_url,
+            api_key=api_key,
+            auth_type=provider.auth_type,
+            auth_header=provider.auth_header,
+            auth_scheme=provider.auth_scheme,
+            capabilities=capabilities,
+            timeout_seconds=float(provider.request_timeout_seconds),
+            paths=dict(extra.get("paths") or {}),
+        )
+    )
+
+
+def create_provider(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID | None,
+    payload,
+) -> ModelProviderConfig:
+    adapter = payload.adapter
+    if adapter not in PROVIDER_KINDS:
+        raise validation_error(f"未知适配器 '{adapter}'")
+    if adapter == "mock" and get_settings().is_production:
+        raise validation_error("生产环境不允许创建 Mock 供应商")
+    code = (payload.code or "").strip() or models_repo.next_provider_code(
+        db, organization_id=organization_id, prefix=PROVIDER_ID_PREFIX
+    )
+    if not PROVIDER_CODE_PATTERN.match(code):
+        raise validation_error("供应商编号只能由字母、数字、下划线或连字符组成，长度 2–40")
+    if code.lower().startswith(RESERVED_PROVIDER_PREFIXES):
+        raise validation_error("供应商编号不能使用 mock 前缀（内置适配器保留）")
+    if models_repo.get_provider_by_code(db, organization_id=organization_id, code=code):
+        raise conflict(f"供应商编号 {code} 已存在", {"code": ErrorCode.CONFLICT})
+
+    capabilities = _normalize_capabilities(adapter, payload.capabilities)
+    default_for = [
+        spec.code
+        for raw in payload.default_for or []
+        if (spec := capability_spec(str(raw))) is not None and spec.code in capabilities
+    ]
+    base_url = validate_provider_endpoint(payload.base_url, adapter=adapter)
+    if payload.auth_type not in AUTH_TYPES:
+        raise validation_error(f"未知认证方式 '{payload.auth_type}'")
+    api_key = (payload.api_key or "").strip()
+    if adapter == "openai_compatible" and payload.auth_type != "none" and not api_key:
+        raise validation_error("自定义供应商必须提供 API Key（或显式选择无需认证）")
+
+    provider = models_repo.create_provider(
+        db,
+        organization_id=organization_id,
+        code=code,
+        name=payload.name.strip(),
+        adapter=adapter,
+        base_url=base_url,
+        auth_type=payload.auth_type,
+        auth_header=payload.auth_header.strip() or "Authorization",
+        auth_scheme=payload.auth_scheme.strip() or "Bearer",
+        credential_ciphertext=encrypt_secret(api_key) if api_key else None,
+        credential_hint=mask_secret(api_key),
+        capabilities=capabilities,
+        region=payload.region.strip() or "境内",
+        quota_note=payload.quota.strip(),
+        owner_mode=payload.owner_mode or MODE_ENTERPRISE,
+        owner_user_id=actor_user_id if payload.owner_mode != MODE_ENTERPRISE else None,
+        status=payload.status,
+        default_for=default_for,
+        request_timeout_seconds=int(payload.timeout_seconds),
+        extra_config=dict(payload.extra_config or {}),
+        created_by=actor_user_id,
+    )
+    return provider
+
+
+def update_provider(
+    db: Session, provider: ModelProviderConfig, *, actor_user_id: UUID | None, payload
+) -> ModelProviderConfig:
+    fields = payload.model_dump(exclude_unset=True)
+    changed = False
+    if "name" in fields and fields["name"] and fields["name"].strip() != provider.name:
+        provider.name = fields["name"].strip()
+        changed = True
+    if "base_url" in fields:
+        base_url = validate_provider_endpoint(fields["base_url"], adapter=provider.adapter)
+        if base_url != provider.base_url:
+            provider.base_url = base_url
+            provider.verify_status = VERIFY_STATUS_UNVERIFIED
+            provider.verified_at = None
+            provider.verify_error = None
+            changed = True
+    if "capabilities" in fields and fields["capabilities"] is not None:
+        capabilities = _normalize_capabilities(provider.adapter, fields["capabilities"])
+        if capabilities != list(provider.capabilities or []):
+            provider.capabilities = capabilities
+            provider.default_for = [
+                code
+                for code in provider.default_for or []
+                if str(code) in capabilities
+            ]
+            changed = True
+    if fields.get("api_key"):
+        provider.credential_ciphertext = encrypt_secret(fields["api_key"].strip())
+        provider.credential_hint = mask_secret(fields["api_key"].strip())
+        provider.verify_status = VERIFY_STATUS_UNVERIFIED
+        provider.verified_at = None
+        provider.verify_error = None
+        changed = True
+    for key, attribute in (
+        ("status", "status"),
+        ("region", "region"),
+        ("owner_mode", "owner_mode"),
+        ("auth_type", "auth_type"),
+        ("auth_header", "auth_header"),
+    ):
+        if (
+            key in fields
+            and fields[key] is not None
+            and getattr(provider, attribute) != fields[key]
+        ):
+            setattr(provider, attribute, fields[key])
+            changed = True
+    if "quota" in fields and fields["quota"] is not None:
+        provider.quota_note = fields["quota"]
+        changed = True
+    if "timeout_seconds" in fields and fields["timeout_seconds"] is not None:
+        provider.request_timeout_seconds = int(fields["timeout_seconds"])
+        changed = True
+    if "default_for" in fields and fields["default_for"] is not None:
+        provider.default_for = [
+            spec.code
+            for raw in fields["default_for"]
+            if (spec := capability_spec(str(raw))) is not None
+            and spec.code in (provider.capabilities or [])
+        ]
+        changed = True
+    if "extra_config" in fields and fields["extra_config"] is not None:
+        provider.extra_config = dict(fields["extra_config"])
+        changed = True
+    if changed:
+        provider.config_version += 1
+        provider.updated_by = actor_user_id
+    db.flush()
+    return provider
+
+
+def probe_provider(db: Session, provider: ModelProviderConfig) -> dict:
+    """Run one real connectivity test and persist its outcome."""
+    if provider.status != PROVIDER_STATUS_ENABLED:
+        raise conflict(
+            f"供应商 {provider.code} 当前状态为「{provider.status}」，请先启用再测试",
+            {"code": "PROVIDER_DISABLED"},
+        )
+    try:
+        adapter = _build_adapter(provider)
+        health = adapter.health()
+    except AppError as error:  # validation from credential or endpoint
+        provider.verify_status = VERIFY_STATUS_FAILED
+        provider.verified_at = None
+        provider.verify_error = error.message[:300]
+        db.flush()
+        return {"code": provider.code, "healthy": False, "detail": error.message}
+    now = utcnow()
+    if health.healthy:
+        provider.verify_status = VERIFY_STATUS_VERIFIED
+        provider.verified_at = now
+        provider.verify_error = None
+    else:
+        provider.verify_status = VERIFY_STATUS_FAILED
+        provider.verified_at = None
+        provider.verify_error = health.detail[:300]
+    db.flush()
+    return {"code": provider.code, "healthy": health.healthy, "detail": health.detail}
+
+
+def probe_all_providers(db: Session, *, organization_id: UUID) -> dict:
+    tested = 0
+    skipped = 0
+    skipped_names: list[str] = []
+    failed: list[str] = []
+    for provider in models_repo.list_providers(db, organization_id=organization_id):
+        if provider.status != PROVIDER_STATUS_ENABLED:
+            skipped += 1
+            skipped_names.append(provider.name)
+            continue
+        result = probe_provider(db, provider)
+        tested += 1
+        if not result["healthy"]:
+            failed.append(provider.name)
+    return {
+        "tested": tested,
+        "skipped": skipped,
+        "skippedNames": skipped_names,
+        "failed": failed,
+        "failedNames": failed,
+    }
+
+
+# ------------------------------------------------------------------------ profiles
+
+
+def create_profile(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID | None,
+    payload,
+) -> ModelProfile:
+    provider = models_repo.get_provider_by_code(
+        db, organization_id=organization_id, code=payload.provider
+    )
+    if provider is None:
+        raise not_found(f"供应商 {payload.provider} 不存在")
+    if provider.status != PROVIDER_STATUS_ENABLED:
+        raise conflict(
+            f"供应商 {provider.name} 当前状态为「{provider.status}」，不能登记模型档案",
+            {"code": "PROVIDER_DISABLED"},
+        )
+    if provider.verify_status != VERIFY_STATUS_VERIFIED:
+        raise conflict(
+            f"供应商 {provider.name} 尚未通过连通性验证，请先测试",
+            {"code": "PROVIDER_NOT_VERIFIED"},
+        )
+    spec = capability_spec(str(payload.cap))
+    if spec is None:
+        raise validation_error(f"未知能力族 '{payload.cap}'")
+    if spec.provider_capability is None or spec.code not in routable_capabilities(provider.adapter):
+        raise validation_error(f"能力「{spec.name}」尚未接入，不能登记模型档案")
+    model_id = payload.model.strip()
+    if not MODEL_ID_PATTERN.match(model_id):
+        raise validation_error("模型标识只能由字母、数字、点、下划线、冒号或连字符组成")
+    existing = models_repo.find_profile_for_model(
+        db,
+        organization_id=organization_id,
+        provider_id=provider.id,
+        model_id=model_id,
+        capability=spec.code,
+    )
+    if existing is not None:
+        raise conflict(
+            f"供应商 {provider.name} 下已存在模型 {model_id}（{existing.code}）",
+            {"code": ErrorCode.CONFLICT},
+        )
+    for field, label in (
+        ("io_spec", "输入输出"),
+        ("limits", "使用限制"),
+        ("price_note", "计费单价"),
+        ("license", "许可条款"),
+    ):
+        if not str(getattr(payload, field) or "").strip():
+            raise validation_error(f"请填写{label}")
+    profile = models_repo.create_profile(
+        db,
+        organization_id=organization_id,
+        code=models_repo.next_profile_code(
+            db, organization_id=organization_id, prefix=MODEL_PROFILE_ID_PREFIX
+        ),
+        provider_id=provider.id,
+        model_id=model_id,
+        capability=spec.code,
+        io_spec=payload.io_spec.strip(),
+        limits=payload.limits.strip(),
+        price_note=payload.price_note.strip(),
+        currency=payload.currency or "CNY",
+        license_text=payload.license.strip(),
+        status=payload.status or PROFILE_STATUS_ENABLED,
+        source=payload.source,
+        params=dict(payload.params or {}),
+        note=payload.note.strip(),
+        created_by=actor_user_id,
+    )
+    return profile
+
+
+def update_profile(
+    db: Session, profile: ModelProfile, *, actor_user_id: UUID | None, payload
+) -> ModelProfile:
+    fields = payload.model_dump(exclude_unset=True)
+    for immutable in ("provider", "model", "cap"):
+        if fields.get(immutable) and fields[immutable] != getattr(profile, immutable):
+            raise validation_error(f"模型档案的 {immutable} 不可变更，请新建档案")
+    changed = False
+    for key, attribute in (
+        ("status", "status"),
+        ("io_spec", "io_spec"),
+        ("limits", "limits"),
+        ("price_note", "price_note"),
+        ("license", "license"),
+        ("note", "note"),
+    ):
+        if key in fields and fields[key] is not None and getattr(profile, attribute) != fields[key]:
+            setattr(profile, attribute, fields[key])
+            changed = True
+    if "params" in fields and fields["params"] is not None:
+        profile.params = dict(fields["params"])
+        changed = True
+    if "currency" in fields and fields["currency"]:
+        profile.currency = fields["currency"]
+        changed = True
+    if changed:
+        profile.config_version += 1
+    db.flush()
+    return profile
+
+
+# -------------------------------------------------------------------------- routes
+
+
+def _profile_or_404(
+    db: Session, *, organization_id: UUID, code: str, field: str
+) -> ModelProfile:
+    profile = models_repo.get_profile_by_code(db, organization_id=organization_id, code=code)
+    if profile is None:
+        raise not_found(f"{field}模型档案 {code} 不存在")
+    return profile
+
+
+def _assert_routable(profile: ModelProfile, capability: str, *, for_primary: bool) -> None:
+    if profile.capability != capability:
+        raise validation_error(
+            f"模型 {profile.code} 属于「{capability_label(profile.capability)}」，"
+            f"与能力「{capability_label(capability)}」不符"
+        )
+    if profile.status != PROFILE_STATUS_ENABLED:
+        raise conflict(
+            f"模型 {profile.code} 当前状态为「{profile.status}」，不可用于路由",
+            {"code": "MODEL_NOT_ENABLED"},
+        )
+    provider = profile.provider
+    if provider is None:
+        raise conflict(f"模型 {profile.code} 的供应商不存在", {"code": "PROVIDER_NOT_CONFIGURED"})
+    if provider.status != PROVIDER_STATUS_ENABLED:
+        raise conflict(
+            f"模型 {profile.code} 的供应商 {provider.name} 已停用，不可用于路由",
+            {"code": "PROVIDER_DISABLED"},
+        )
+    if provider.verify_status != VERIFY_STATUS_VERIFIED:
+        raise conflict(
+            f"供应商 {provider.name} 尚未通过连通性验证，不可用于路由",
+            {"code": "PROVIDER_NOT_VERIFIED"},
+        )
+    if for_primary and LICENSE_NO_PRIMARY in (profile.license or ""):
+        raise validation_error(
+            f"模型 {profile.code} 的许可注明「不可作主生产」，只能作为备选"
+        )
+
+
+def update_route(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID | None,
+    capability_value: str,
+    payload,
+) -> CapabilityRoute:
+    spec = capability_spec(capability_value)
+    if spec is None:
+        raise validation_error(f"未知能力族 '{capability_value}'")
+    if spec.provider_capability is None or spec.code not in integrated_capabilities():
+        raise validation_error(f"能力「{spec.name}」尚未接入，不能配置路由")
+
+    primary = _profile_or_404(
+        db, organization_id=organization_id, code=payload.primary_id, field="主"
+    )
+    _assert_routable(primary, spec.code, for_primary=True)
+    backup = None
+    if payload.backup_id:
+        if payload.backup_id == payload.primary_id:
+            raise validation_error("备选模型需与主模型不同")
+        backup = _profile_or_404(
+            db, organization_id=organization_id, code=payload.backup_id, field="备选"
+        )
+        if backup.capability != spec.code:
+            raise validation_error(
+                f"备选模型 {backup.code} 与能力「{spec.name}」不符"
+            )
+        _assert_routable(backup, spec.code, for_primary=False)
+    if not payload.fallback.strip():
+        raise validation_error("请选择降级策略")
+    if not payload.reason.strip():
+        raise validation_error("请填写路由变更原因")
+
+    route = models_repo.ensure_route(
+        db, organization_id=organization_id, capability=spec.code
+    )
+    route.primary_profile_id = primary.id
+    route.backup_profile_id = backup.id if backup is not None else None
+    route.fallback_strategy = payload.fallback.strip()
+    route.reason = payload.reason.strip()
+    route.changed_by = actor_user_id
+    route.changed_at = utcnow()
+    route.version = int(route.version or 0) + 1
+    db.flush()
+    return route
+
+
+def serialize_route(route: CapabilityRoute | None, profiles: dict[UUID, ModelProfile]) -> dict:
+    if route is None or route.primary_profile_id is None:
+        return {
+            "routePrimary": "",
+            "routePrimaryId": "",
+            "routeBackup": "",
+            "routeBackupId": "",
+            "routeFallback": "未配置",
+            "routeMode": ROUTE_MODE_UNSET,
+            "routeReason": "",
+            "routeChangedBy": "—",
+            "routeUpdatedAt": "—",
+            "routeVersion": 0,
+        }
+    primary = profiles.get(route.primary_profile_id)
+    backup = profiles.get(route.backup_profile_id) if route.backup_profile_id else None
+    return {
+        "routePrimary": f"{primary.code} · {primary.model_id}" if primary else "",
+        "routePrimaryId": primary.code if primary else "",
+        "routeBackup": f"{backup.code} · {backup.model_id}" if backup else "",
+        "routeBackupId": backup.code if backup else "",
+        "routeFallback": route.fallback_strategy or "未配置",
+        "routeMode": ROUTE_MODE_AUTO if backup else ROUTE_MODE_SINGLE,
+        "routeReason": route.reason or "",
+        "routeChangedBy": (
+            route.changed_by_user.full_name if route.changed_by_user is not None else "—"
+        ),
+        "routeUpdatedAt": _fmt(route.changed_at),
+        "routeVersion": route.version or 0,
+    }
+
+
+def serialize_capabilities(db: Session, *, organization_id: UUID) -> list[dict]:
+    counts = models_repo.count_models_by_capability(db, organization_id=organization_id)
+    routes = {
+        route.capability: route
+        for route in models_repo.list_routes(db, organization_id=organization_id)
+    }
+    profiles = {
+        profile.id: profile
+        for profile in models_repo.list_profiles(db, organization_id=organization_id)
+    }
+    rows: list[dict] = []
+    integrated = integrated_capabilities()
+    for spec in CAPABILITY_SPECS:
+        implemented = spec.provider_capability is not None and spec.code in integrated
+        row = {
+            "cap": spec.name,
+            "code": spec.code,
+            "use": spec.use,
+            "io": spec.io,
+            "unit": spec.unit,
+            "models": counts.get(spec.code, 0),
+            "implemented": implemented,
+        }
+        row.update(serialize_route(routes.get(spec.code), profiles))
+        rows.append(row)
+    return rows
+
+
+# ----------------------------------------------------------------- runtime wiring
+
+
+def _families_for(capability: Capability) -> tuple[str, ...]:
+    return tuple(
+        spec.code
+        for spec in CAPABILITY_SPECS
+        if spec.provider_capability is capability
+    )
+
+
+def _snapshot(profile: ModelProfile) -> dict:
+    provider = profile.provider
+    return {
+        "profile": profile.code,
+        "provider": provider.code,
+        "adapter": provider.adapter,
+        "model": profile.model_id,
+        "capability": profile.capability,
+        "configVersion": provider.config_version,
+        "license": profile.license,
+        "price": profile.price_note,
+    }
+
+
+def _ensure_profile_usable(profile: ModelProfile) -> dict:
+    provider = profile.provider
+    if profile.status != PROFILE_STATUS_ENABLED:
+        raise validation_error(
+            "所选模型档案当前不可用于生产路由",
+            {"code": ErrorCode.MODEL_NOT_ROUTABLE, "profile": profile.code},
+        )
+    if provider is None or provider.status != PROVIDER_STATUS_ENABLED:
+        raise validation_error(
+            "所选模型的供应商已停用",
+            {"code": ErrorCode.PROVIDER_NOT_CONFIGURED, "profile": profile.code},
+        )
+    if provider.verify_status != VERIFY_STATUS_VERIFIED:
+        raise validation_error(
+            "所选模型的供应商尚未通过连通性验证",
+            {"code": ErrorCode.PROVIDER_NOT_CONFIGURED, "profile": profile.code},
+        )
+    return _snapshot(profile)
+
+
+def resolve_generation_target(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: Capability,
+    provider_code: str,
+    model_code: str,
+) -> dict | None:
+    """Resolve the immutable model snapshot for a new generation task.
+
+    ``provider + model`` defaults are treated as "未指定": the capability route
+    decides. Explicit choices must match a registered profile. A caller that
+    still relies on the built-in mock adapter (CI/demo only) passes through
+    untouched so the mock contract keeps working.
+    """
+    families = _families_for(capability)
+    explicit = not (
+        (provider_code or "mock") == "mock" and (model_code or "mock-default") == "mock-default"
+    )
+    if explicit:
+        provider = models_repo.get_provider_by_code(
+            db, organization_id=organization_id, code=provider_code
+        )
+        if provider is None:
+            if provider_code == "mock" or (model_code or "").startswith("mock-"):
+                return None
+            raise validation_error(
+                f"供应商 {provider_code} 未配置",
+                {"code": ErrorCode.PROVIDER_NOT_CONFIGURED, "provider": provider_code},
+            )
+        profiles = models_repo.find_profiles_by_model(
+            db,
+            organization_id=organization_id,
+            provider_code=provider_code,
+            model_id=model_code,
+            capabilities=frozenset(families),
+        )
+        if not profiles:
+            raise validation_error(
+                f"模型 {model_code} 未登记在供应商 {provider_code}，请先登记模型档案",
+                {
+                    "code": ErrorCode.MODEL_NOT_REGISTERED,
+                    "provider": provider_code,
+                    "model": model_code,
+                },
+            )
+        return _ensure_profile_usable(profiles[0])
+
+    for family in families:
+        route = models_repo.get_route(db, organization_id=organization_id, capability=family)
+        if route is None or route.primary_profile_id is None:
+            continue
+        profile = models_repo.get_profile(db, route.primary_profile_id)
+        if profile is None:
+            continue
+        return _ensure_profile_usable(profile)
+    return None
+
+
+def registry_for_organization(db: Session, *, organization_id: UUID) -> ProviderRegistry:
+    """Compose built-in adapters and every verified provider of this organization."""
+    registry: ProviderRegistry = build_registry()
+    for provider in models_repo.list_providers(db, organization_id=organization_id):
+        if provider.status != PROVIDER_STATUS_ENABLED:
+            continue
+        if provider.verify_status != VERIFY_STATUS_VERIFIED:
+            continue
+        if provider.adapter != "openai_compatible":
+            continue
+        try:
+            registry.register(_build_adapter(provider))
+        except AppError as error:
+            logger.warning("provider %s skipped from registry: %s", provider.code, error.message)
+    return registry
+
+
+def registry_for_project(db: Session, *, project_id: UUID) -> ProviderRegistry:
+    project = db.get(Project, project_id)
+    if project is None:
+        return build_registry()
+    return registry_for_organization(db, organization_id=project.organization_id)
+
+
+def impact(db: Session, *, organization_id: UUID, capability_value: str) -> dict:
+    spec = capability_spec(capability_value)
+    if spec is None:
+        raise validation_error(f"未知能力族 '{capability_value}'")
+    if spec.provider_capability is None:
+        return {"capability": spec.name, "count": 0, "tasks": []}
+    capability_code = spec.provider_capability.value
+    rows = db.execute(
+        select(GenerationTask.id, GenerationTask.status)
+        .join(Project, GenerationTask.project_id == Project.id)
+        .where(
+            Project.organization_id == organization_id,
+            GenerationTask.capability == capability_code,
+            GenerationTask.status.in_(ACTIVE_TASK_STATUSES),
+        )
+        .order_by(GenerationTask.created_at.desc())
+        .limit(50)
+    ).all()
+    return {
+        "capability": spec.name,
+        "count": len(rows),
+        "tasks": [{"id": str(task_id), "status": status} for task_id, status in rows],
+    }
+
+
+def profile_count_for_provider(db: Session, *, provider_id: UUID) -> int:
+    return models_repo.count_profiles_for_provider(db, provider_id=provider_id)
+
+
+def count_providers(db: Session, *, organization_id: UUID) -> int:
+    return int(
+        db.scalar(
+            select(func.count(ModelProviderConfig.id)).where(
+                ModelProviderConfig.organization_id == organization_id
+            )
+        )
+        or 0
+    )

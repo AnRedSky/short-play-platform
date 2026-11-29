@@ -39,6 +39,8 @@
 
 真实 API 待办独立登记在 `docs/BACKEND-FOLLOWUP.md`（B-01 契约 → B-02 状态机 → B-03 权限 → 生成/成本/质检/交付/资产/组织/通知/运维 → 数据源切换）。前端只在 service 内部替换实现，页面不改。
 
+- B-16 模型配置后端已就绪（`/providers`、`/model-profiles`、`/capabilities`，见 `docs/04-api/MODEL-CONFIG.md`）；前端待补 `services/models` 真实分支，把 `/models/providers|profiles|capabilities` 三页从 mock 切到真实 API，并补契约测试。
+
 ## 五、状态更新约定
 
 - 开工：状态改「进行中」，写清本轮范围与不改动项。

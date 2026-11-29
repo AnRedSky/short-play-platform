@@ -30,6 +30,17 @@ def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
+def _registry_for(db: Session, principal: Principal) -> ProviderRegistry:
+    """Registry of this organization: built-ins plus its verified providers."""
+    if principal.organization_id is None:
+        return get_registry()
+    from app.domains.models import service as models_service
+
+    return models_service.registry_for_organization(
+        db, organization_id=principal.organization_id
+    )
+
+
 def _task_access(
     db: Session,
     principal: Principal,
@@ -51,8 +62,9 @@ def _task_access(
 @router.get("/models/providers")
 def list_providers(
     principal: Principal = Depends(require_permission("project.read")),
-    registry: ProviderRegistry = Depends(get_registry),
+    db: Session = Depends(get_db),
 ) -> dict:
+    registry = _registry_for(db, principal)
     return envelope(
         [
             ProviderHealthRead(code=health.code, healthy=health.healthy).model_dump(mode="json")
@@ -98,7 +110,6 @@ def create_generation_task(
     idempotency_key: str = Header(alias=IDEMPOTENCY_KEY_HEADER, min_length=1, max_length=120),
     principal: Principal = Depends(require_permission("creation.write")),
     db: Session = Depends(get_db),
-    registry: ProviderRegistry = Depends(get_registry),
 ) -> dict:
     projects_service.get_accessible_project(
         db,
@@ -108,7 +119,9 @@ def create_generation_task(
         permission_needed="creation.write",
     )
     capability = generation_service.resolve_capability(payload.capability)
-    generation_service.assert_provider_supports(registry, capability, payload.provider_code)
+    generation_service.assert_provider_supports(
+        _registry_for(db, principal), capability, payload.provider_code
+    )
 
     task, created = generation_service.create_task(
         db,
@@ -168,9 +181,8 @@ def dispatch_queue(
     limit: int = Query(default=10, ge=1, le=50),
     principal: Principal = Depends(require_permission("platform.config")),
     db: Session = Depends(get_db),
-    registry: ProviderRegistry = Depends(get_registry),
 ) -> dict:
-    tasks = generation_service.dispatch_tasks(db, registry, limit=limit)
+    tasks = generation_service.dispatch_tasks(db, limit=limit)
     audit_service.record(
         db,
         actor_user_id=principal.user.id,

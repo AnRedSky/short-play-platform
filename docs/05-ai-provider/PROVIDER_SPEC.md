@@ -28,3 +28,12 @@ MVP 默认适配器为 Mork。Adapter 负责 Mork API 鉴权、请求/响应 Sch
 配置至少包含 provider_key、base_url（受域名白名单约束）、secret_ref、model_id、capabilities、timeout、rate_limit、enabled 和配置版本。密钥通过安全环境/密钥管理注入或加密引用，不进入 Git、日志或前端。
 
 Mork 未配置或凭据无效时返回 `PROVIDER_NOT_CONFIGURED` 或明确的凭据错误；禁止静默 fallback 到 Mock 或其他供应商。Mock 仅供 CI 和显式标识的演示环境。Provider 不写业务数据库；Generation Application Service 负责 Task/Attempt、资产产物、用量和审计。
+
+## 2026-11-29 实现进度（B-16）
+
+- 已实现 OpenAI 兼容适配器（`infrastructure/providers/openai_compatible.py`）：文本/推理 `chat/completions`、图像 `images/generations`（`b64_json`）、语音 `audio/speech`；其余能力族（视频/音乐/语音识别/数字人等）在能力字典中标记未接入，不登记档案、不配置路由。
+- 供应商配置落库 `model_providers`（端点、认证方式、能力、配额备注、启停、超时、配置版本）；API Key 以 Fernet 加密只存密文，接口只回掩码，轮换密钥即回落「未验证」。
+- 出站校验：仅 `http(s)`、禁 URL 内嵌账号、可选主机白名单、生产禁回环/内网、每次调用前重解析 DNS（防 rebinding）、响应体大小上限。
+- 运行时 Registry 由「内置 Mock（仅 CI/演示）+ 组织内已启用且已验证的供应商」组成，按组织装配，租户隔离；生产不注册 Mock。
+- 生成任务创建时解析能力路由，写入不可变 `model_snapshot`（档案/供应商/适配器/模型/配置版本/许可），后续改配置只影响新任务。
+- Mork 适配器仍待官方协议与凭据；在此之前 Mork 能力不可路由，明确返回 `PROVIDER_NOT_CONFIGURED`，不静默回退 Mock。

@@ -5,6 +5,7 @@ only from :func:`dispatch_tasks`; callbacks never create a second business
 effect for the same ``(task, callback_id)``.
 """
 
+import base64
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.config.logging import get_logger
 from app.domains.costs import service as cost_service
 from app.domains.creation import service as creation_service
 from app.domains.generation import repository as generation_repo
@@ -25,6 +27,7 @@ from app.domains.generation.models import GenerationTask, TaskAttempt
 from app.domains.generation.schemas import GenerationTaskRead, ProviderCallback
 from app.domains.notifications import service as notifications_service
 from app.domains.projects.models import Project
+from app.infrastructure import storage
 from app.infrastructure.providers.base import (
     Capability,
     GenerationRequest,
@@ -36,6 +39,8 @@ from app.infrastructure.providers.registry import ProviderRegistry
 from app.public.constants import ErrorCode
 from app.public.exceptions import conflict, not_found, permission_denied, validation_error
 from app.utils.datetime import utcnow
+
+logger = get_logger(__name__)
 
 
 def digest(payload: dict) -> str:
@@ -109,7 +114,23 @@ def create_task(
         raise not_found("Project not found")
     cost_service.assert_budget_available(db, project)
 
+    # Resolve the model snapshot before the row is written: a task may only use a
+    # model that was registered, verified and routable at the moment it is created.
+    from app.domains.models import service as models_service
+
+    target = models_service.resolve_generation_target(
+        db,
+        organization_id=project.organization_id,
+        capability=capability,
+        provider_code=provider_code,
+        model_code=model_code,
+    )
+
     payload: dict = {"prompt": prompt, "parameters": parameters}
+    if target is not None:
+        provider_code = str(target["provider"])
+        model_code = str(target["model"])
+        payload["model_snapshot"] = target
     if shot_id is not None:
         creation_service.get_shot_or_404(db, shot_id)
         if creation_service.project_of_shot(db, shot_id) != project_id:
@@ -145,11 +166,12 @@ def _record_success(
     result: GenerationResult,
     finished_at: datetime,
 ) -> None:
+    output = _materialize_output(task, result.output)
     attempt.status = "succeeded"
     attempt.finished_at = finished_at
     attempt.duration_ms = _attempt_duration(attempt, finished_at)
     attempt.provider_task_id = result.provider_task_id
-    attempt.response_digest = digest(result.output)
+    attempt.response_digest = digest(output)
     task.last_provider_task_id = result.provider_task_id
     task.lease_expires_at = None
     task.next_run_at = None
@@ -169,10 +191,48 @@ def _record_success(
         return
 
     task.status = "succeeded"
-    task.result_payload = result.output
+    task.result_payload = output
     task.error_code = None
     task.error_message = None
     task.finished_at = finished_at
+
+
+_EXTENSION_BY_MIME = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "audio/mpeg": ".mp3",
+    "audio/wav": ".wav",
+    "audio/ogg": ".ogg",
+    "video/mp4": ".mp4",
+}
+
+
+def _materialize_output(task: GenerationTask, output: dict) -> dict:
+    """Persist inline provider bytes as an asset file and keep only the storage key.
+
+    Adapters return base64 so they never touch storage; this step is the business
+    side that owns asset files, checksums and the size guard.
+    """
+    encoded = output.get("content_base64")
+    if not encoded:
+        return output
+    cleaned = {key: value for key, value in output.items() if key != "content_base64"}
+    try:
+        data = base64.b64decode(str(encoded), validate=True)
+    except ValueError:
+        logger.warning("generation task %s returned undecodable inline content", task.id)
+        cleaned["materialize_error"] = "inline content could not be decoded"
+        return cleaned
+    mime = str(output.get("mime_type") or "application/octet-stream")
+    suffix = _EXTENSION_BY_MIME.get(mime, ".bin")
+    storage_key = storage.build_key(task.project_id, f"generation{suffix}", prefix="generated")
+    storage.write_bytes(storage_key, data)
+    cleaned["storage_key"] = storage_key
+    cleaned["checksum"] = storage.checksum_of(data)
+    cleaned["size_bytes"] = len(data)
+    cleaned.setdefault("mime_type", mime)
+    return cleaned
 
 
 def _notify_failed_task(db: Session, task: GenerationTask) -> None:
@@ -246,8 +306,8 @@ def _provider_request(task: GenerationTask) -> GenerationRequest:
 def _run_claimed(
     db: Session, registry: ProviderRegistry, task: GenerationTask, attempt: TaskAttempt
 ) -> GenerationTask:
-    adapter: ProviderAdapter = registry.get(task.provider_code)
     try:
+        adapter: ProviderAdapter = registry.get(task.provider_code)
         result = adapter.generate(_provider_request(task))
     except Exception as error:  # noqa: BLE001 - any adapter crash is a provider failure
         result = GenerationResult(
@@ -307,13 +367,22 @@ def execute_task_now(
 
 
 def dispatch_tasks(
-    db: Session, registry: ProviderRegistry, *, limit: int = 10
+    db: Session, registry: ProviderRegistry | None = None, *, limit: int = 10
 ) -> list[GenerationTask]:
-    """Claim due tasks and run them once; each claim is serialized by a row lock."""
+    """Claim due tasks and run them once; each claim is serialized by a row lock.
+
+    Without an explicit registry every task gets the registry of the organization
+    that owns its project, so configured providers stay tenant-scoped.
+    """
+    from app.domains.models import service as models_service
+
     now = utcnow()
     claimed = generation_repo.claim_due_tasks(db, now=now, limit=limit)
     results: list[GenerationTask] = []
     for task in claimed:
+        task_registry = registry or models_service.registry_for_project(
+            db, project_id=task.project_id
+        )
         task.attempt_count = max(
             task.attempt_count + 1, generation_repo.next_attempt_number(db, task.id)
         )
@@ -328,7 +397,7 @@ def dispatch_tasks(
         task.lease_expires_at = now + timedelta(seconds=DEFAULT_LEASE_SECONDS)
         task.next_run_at = None
         db.flush()
-        results.append(_run_claimed(db, registry, task, attempt))
+        results.append(_run_claimed(db, task_registry, task, attempt))
     return results
 
 

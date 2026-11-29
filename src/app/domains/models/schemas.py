@@ -1,0 +1,87 @@
+"""Request contracts for the model configuration endpoints."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ProviderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str | None = Field(default=None, max_length=40)
+    name: str = Field(min_length=1, max_length=120)
+    adapter: Literal["openai_compatible", "mock"] = "openai_compatible"
+    base_url: str = Field(default="", max_length=300)
+    auth_type: Literal["bearer", "header", "none"] = "bearer"
+    auth_header: str = Field(default="Authorization", max_length=80)
+    auth_scheme: str = Field(default="Bearer", max_length=40)
+    # Accepted on creation, sealed immediately and never echoed back.
+    api_key: str = Field(default="", max_length=4096)
+    capabilities: list[str] = Field(default_factory=list, max_length=16)
+    region: str = Field(default="境内", max_length=40)
+    quota: str = Field(default="", max_length=120)
+    owner_mode: Literal["企业托管", "个人自持"] = "企业托管"
+    status: Literal["启用", "停用"] = "启用"
+    default_for: list[str] = Field(default_factory=list, max_length=16)
+    timeout_seconds: int = Field(default=30, ge=1, le=300)
+    extra_config: dict = Field(default_factory=dict)
+
+
+class ProviderUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    base_url: str | None = Field(default=None, max_length=300)
+    api_key: str | None = Field(default=None, max_length=4096)
+    capabilities: list[str] | None = Field(default=None, max_length=16)
+    region: str | None = Field(default=None, max_length=40)
+    quota: str | None = Field(default=None, max_length=120)
+    status: Literal["启用", "停用"] | None = None
+    owner_mode: Literal["企业托管", "个人自持"] | None = None
+    auth_type: Literal["bearer", "header", "none"] | None = None
+    auth_header: str | None = Field(default=None, max_length=80)
+    default_for: list[str] | None = Field(default=None, max_length=16)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=300)
+    extra_config: dict | None = None
+
+
+class ModelProfileCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(min_length=1, max_length=40)
+    model: str = Field(min_length=2, max_length=120)
+    cap: str = Field(min_length=1, max_length=40)
+    io_spec: str = Field(default="", max_length=200)
+    limits: str = Field(default="", max_length=200)
+    price_note: str = Field(default="", max_length=120)
+    currency: str = Field(default="CNY", max_length=8)
+    license: str = Field(default="", max_length=300)
+    status: Literal["启用", "待验证", "停用"] = "启用"
+    source: Literal["管理员登记", "自定义接入"] = "管理员登记"
+    params: dict = Field(default_factory=dict)
+    note: str = Field(default="", max_length=2000)
+
+
+class ModelProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["启用", "待验证", "停用"] | None = None
+    io_spec: str | None = Field(default=None, max_length=200)
+    limits: str | None = Field(default=None, max_length=200)
+    price_note: str | None = Field(default=None, max_length=120)
+    currency: str | None = Field(default=None, max_length=8)
+    license: str | None = Field(default=None, max_length=300)
+    params: dict | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    provider: str | None = None
+    model: str | None = None
+    cap: str | None = None
+
+
+class CapabilityRouteUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    primary_id: str = Field(min_length=1, max_length=20)
+    backup_id: str = Field(default="", max_length=20)
+    fallback: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=2000)

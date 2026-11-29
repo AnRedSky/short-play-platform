@@ -22,6 +22,8 @@ from app.dependencies.pagination import PaginationParams
 from app.domains.audit import repository as audit_repo
 from app.domains.audit.models import AuditLog
 from app.domains.health import service as health_service
+from app.domains.models import repository as models_repo
+from app.domains.models.constants import PROVIDER_KINDS
 from app.domains.notifications.models import Notification
 from app.domains.ops import repository as ops_repo
 from app.domains.ops.models import BackupRun
@@ -195,19 +197,47 @@ def _services_payload(db: Session, organization_id: UUID) -> list[dict[str, str]
     ]
 
 
-def _providers_payload() -> list[dict[str, Any]]:
-    health = get_registry().health()
-    return [
+def _providers_payload(db: Session, *, organization_id: UUID) -> list[dict[str, Any]]:
+    """Configured providers with their recorded verification state, plus built-ins.
+
+    No live probe here: the overview must stay cheap, so it reports the persisted
+    verification result instead of calling every vendor on page load.
+    """
+    rows = models_repo.list_providers(db, organization_id=organization_id)
+    profile_counts = {
+        provider.id: models_repo.count_profiles_for_provider(db, provider_id=provider.id)
+        for provider in rows
+    }
+    configured = [
         {
-            "name": item.code,
-            "kind": "内置适配器",
-            "models": "—",
-            "sla": "本地",
-            "cost": "—",
-            "status": "正常" if item.healthy else "告警",
+            "name": provider.name,
+            "kind": PROVIDER_KINDS.get(provider.adapter, provider.adapter),
+            "models": f"{profile_counts[provider.id]} 个档案",
+            "sla": f"配置 v{provider.config_version}",
+            "cost": provider.quota_note or "—",
+            "status": (
+                "正常"
+                if provider.status == "启用" and provider.verify_status == "已验证"
+                else "告警"
+            ),
         }
-        for item in health
+        for provider in rows
     ]
+    codes = {provider.code for provider in rows}
+    for health in get_registry().health():
+        if health.code in codes:
+            continue
+        configured.append(
+            {
+                "name": health.code,
+                "kind": "内置适配器",
+                "models": "—",
+                "sla": "本地",
+                "cost": "—",
+                "status": "正常" if health.healthy else "告警",
+            }
+        )
+    return configured
 
 
 def _incidents_payload(
@@ -298,7 +328,7 @@ def overview(db: Session, *, organization_id: UUID) -> dict[str, Any]:
         "queues": queues,
         "storage": _storage_payload(db, organization_id),
         "services": services,
-        "providers": _providers_payload(),
+        "providers": _providers_payload(db, organization_id=organization_id),
         "incidents": incidents[:12],
         "totals": {
             "queue_waiting": sum(row["waiting"] for row in queues),

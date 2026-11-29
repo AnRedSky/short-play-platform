@@ -16,6 +16,7 @@ from app.domains.costs import models as costs_models  # noqa: F401
 from app.domains.creation import models as creation_models  # noqa: F401
 from app.domains.delivery import models as delivery_models  # noqa: F401
 from app.domains.generation import models as generation_models  # noqa: F401
+from app.domains.models import models as model_config_models  # noqa: F401
 from app.domains.notifications import models as notifications_models  # noqa: F401
 from app.domains.ops import models as ops_models  # noqa: F401
 from app.domains.organizations import models as organizations_models  # noqa: F401
@@ -33,6 +34,7 @@ MODEL_MODULES = (
     creation_models,
     delivery_models,
     generation_models,
+    model_config_models,
     notifications_models,
     ops_models,
     organizations_models,

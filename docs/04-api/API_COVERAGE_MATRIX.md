@@ -57,6 +57,15 @@
 | Assets | POST | /assets/{asset_id}/versions | 创建资产版本 |
 | Assets | POST | /projects/{project_id}/exports | 创建当前导出任务/基础导出入口 |
 | Generation | GET | /models/providers | Provider 健康/列表 |
+| Models | GET/POST | /providers | 供应商列表 / 自定义模型接入；凭据只回掩码 |
+| Models | PATCH | /providers/{code} | 端点、密钥轮换、启停、能力声明 |
+| Models | POST | /providers/{code}/test | 真实连通性测试（失败落 `verify_error`） |
+| Models | POST | /providers/test-all | 批量测试；停用项跳过并回传名单 |
+| Models | GET/POST | /model-profiles | 模型档案列表 / 登记（供应商须已启用且已验证） |
+| Models | PATCH | /model-profiles/{code} | 启停、限制、单价、许可、默认参数 |
+| Models | GET | /capabilities | 16 个能力族、档案数、主/备路由 |
+| Models | GET | /capabilities/{cap}/impact | 该能力族在途任务数 |
+| Models | POST | /capabilities/{cap}/route | 主/备模型与降级策略，写审计 |
 | Generation | POST | /projects/{project_id}/generation/tasks | 创建生成任务；当前路由内仍调用 execute_task，同步执行路径尚未移除 |
 | Generation | GET | /generation/tasks/{task_id} | 任务详情与 Attempts |
 | Generation | POST | /generation/tasks/{task_id}/cancel | 取消任务 |
@@ -86,14 +95,14 @@
 | 人工审核/返工 | 未发现 reviews 路由 | ReviewRecord、意见、通过/拒绝、ReworkTask |
 | 时间线持久化 | 未发现 Timeline API | Timeline/Version/Track/Clip CRUD、版本比较 |
 | 完整导出管理 | 仅 assets 域创建导出入口 | ExportJob 列表/详情/取消/下载/验证报告 |
-| Provider 配置与凭据 | 仅 Provider 列表/健康路由 | Mork 配置、密钥引用、模型配置、Capability Catalog |
+| Provider 配置与凭据 | 已提供供应商配置/测试、模型档案、能力字典与路由（见 `docs/04-api/MODEL-CONFIG.md`）；Mork 适配器仍缺官方协议 | Mork Adapter、按能力计价的额度台账 |
 | 用量/预算 | 未发现完整路由 | UsageRecord、预算、项目用量报表 |
 | 项目内搜索 | 未发现完整搜索 API | 仅项目范围内检索，禁止跨项目资产搜索 |
 
 ## 3. 已知 API/业务偏差
 
 1. Generation 创建路由当前在 HTTP 请求中直接执行 Provider 调用；目标是 Task + Outbox + Celery Worker 异步执行。
-2. Provider Registry 当前默认注册 MockProvider 和 FailingProvider，未发现 Mork Adapter；生产未配置时必须失败关闭并返回 PROVIDER_NOT_CONFIGURED。
+2. Provider Registry 现由「内置 Mock（仅 CI/演示）+ 组织内已启用且已验证的 OpenAI 兼容供应商」组成；Mock 在生产不会注册。Mork Adapter 尚未实现，未配置供应商时返回 `PROVIDER_NOT_CONFIGURED`。
 3. Generation 创建接口的权限依赖声明 projects:read，但服务内部再检查 projects:write；后续应统一声明和测试写权限。
 4. 已修复项目生产前端 demo-project 硬编码：App.vue 根据 route.params.projectId 构造导航，Pinia project store 保存当前项目上下文，项目列表提供进入真实项目工作区入口。仍需完成页面 API 联调、切换缓存清理和项目越权 E2E；见 Issue #43。
 5. API 列表不代表所有对象支持完整 CRUD；目前部分对象只有创建/列表/版本操作，更新、归档和删除接口需要按业务生命周期补齐。
@@ -106,8 +115,7 @@
 - Review 接口绑定不可变 subject_version_id，并要求项目级统一 review permission。
 - QA 结果只允许 PASS、REVIEW_REQUIRED、FAIL。
 - 时间线媒体时间只使用整数 PTS + 有理数 time_base。
-- Mork 未配置返回 PROVIDER_NOT_CONFIGURED；Mock 只能在 CI/显式演示环境。
-- 每个新增/修改路由必须同步 OpenAPI Schema、权限声明、错误码、契约测试和页面交互说明。
+- Mork 未配置返回 PROVIDER_NOT_CONFIGURED；Mock 只能在 CI/显式演示环境。- 每个新增/修改路由必须同步 OpenAPI Schema、权限声明、错误码、契约测试和页面交互说明。
 
 ## 5. 后续维护
 

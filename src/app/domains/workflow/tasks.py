@@ -3,9 +3,9 @@
 from uuid import UUID
 
 from app.config.logging import get_logger
+from app.domains.models import service as models_service
 from app.domains.workflow import service as workflow_service
 from app.infrastructure.db import session_scope
-from app.infrastructure.providers.registry import build_registry
 from app.workers.celery_app import celery_app
 
 logger = get_logger(__name__)
@@ -17,9 +17,10 @@ RECOVERY_TASK_NAME = "workflow.recover"
 @celery_app.task(name=DISPATCH_TASK_NAME, bind=True, max_retries=3)
 def dispatch_run(self, run_id: str) -> dict:  # noqa: ANN001 - celery binding
     """Drive a workflow run: claim and execute nodes until nothing is runnable."""
-    registry = build_registry()
     processed: list[str] = []
     with session_scope() as db:
+        run = workflow_service.get_run_or_404(db, UUID(run_id))
+        registry = models_service.registry_for_project(db, project_id=run.project_id)
         workflow_service.dispatch_outbox(db)
         db.commit()
         while True:

@@ -1,0 +1,309 @@
+"""Model configuration HTTP contract: providers, model profiles and routes."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.dependencies.auth import Principal, require_permission
+from app.dependencies.db import get_db
+from app.domains.audit import service as audit_service
+from app.domains.models import repository as models_repo
+from app.domains.models import service as models_service
+from app.domains.models.schemas import (
+    CapabilityRouteUpdate,
+    ModelProfileCreate,
+    ModelProfileUpdate,
+    ProviderCreate,
+    ProviderUpdate,
+)
+from app.public.exceptions import not_found, permission_denied
+from app.public.schemas import envelope
+
+router = APIRouter(tags=["models"])
+
+MANAGE = "models.manage"
+
+
+def _organization_id(principal: Principal) -> UUID:
+    if principal.organization_id is None:
+        raise permission_denied("模型配置需要企业范围身份")
+    return principal.organization_id
+
+
+def _get_provider(db: Session, organization_id: UUID, code: str):
+    provider = models_repo.get_provider_by_code(db, organization_id=organization_id, code=code)
+    if provider is None:
+        raise not_found(f"供应商 {code} 不存在")
+    return provider
+
+
+# ------------------------------------------------------------------- providers
+
+
+@router.get("/providers")
+def list_providers(
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    providers = models_repo.list_providers(db, organization_id=organization_id)
+    return envelope(
+        [models_service.serialize_provider(provider) for provider in providers],
+        {"total": len(providers)},
+    )
+
+
+@router.post("/providers", status_code=201)
+def create_provider(
+    payload: ProviderCreate,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    provider = models_service.create_provider(
+        db,
+        organization_id=organization_id,
+        actor_user_id=principal.user.id,
+        payload=payload,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.created",
+        resource_type="model_provider",
+        resource_id=provider.code,
+        details={
+            "adapter": provider.adapter,
+            "capabilities": list(provider.capabilities or []),
+            "endpoint": provider.base_url,
+        },
+    )
+    return envelope(models_service.serialize_provider(provider))
+
+
+@router.patch("/providers/{provider_code}")
+def update_provider(
+    provider_code: str,
+    payload: ProviderUpdate,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    provider = _get_provider(db, organization_id, provider_code)
+    models_service.update_provider(db, provider, actor_user_id=principal.user.id, payload=payload)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.updated",
+        resource_type="model_provider",
+        resource_id=provider.code,
+        details={
+            "config_version": provider.config_version,
+            "status": provider.status,
+            "credential_rotated": "api_key" in payload.model_fields_set,
+            "capabilities": list(provider.capabilities or []),
+        },
+    )
+    return envelope(models_service.serialize_provider(provider))
+
+
+@router.post("/providers/{provider_code}/test")
+def test_provider(
+    provider_code: str,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    provider = _get_provider(db, organization_id, provider_code)
+    result = models_service.probe_provider(db, provider)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.tested",
+        resource_type="model_provider",
+        resource_id=provider.code,
+        result="success" if result["healthy"] else "failure",
+        details={"healthy": result["healthy"], "detail": result["detail"][:200]},
+    )
+    return envelope(
+        {
+            "provider": models_service.serialize_provider(provider),
+            "healthy": result["healthy"],
+            "detail": result["detail"],
+        }
+    )
+
+
+@router.post("/providers/test-all")
+def test_all_providers(
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    result = models_service.probe_all_providers(db, organization_id=organization_id)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.tested_all",
+        resource_type="model_provider",
+        details={
+            "tested": result["tested"],
+            "skipped": result["skipped"],
+            "failed": result["failedNames"],
+        },
+    )
+    return envelope(result)
+
+
+# --------------------------------------------------------------- model profiles
+
+
+@router.get("/model-profiles")
+def list_model_profiles(
+    capability: str | None = None,
+    status: str | None = None,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    profiles = models_repo.list_profiles(
+        db, organization_id=organization_id, capability=capability, status=status
+    )
+    return envelope(
+        [models_service.serialize_profile(profile) for profile in profiles],
+        {"total": len(profiles)},
+    )
+
+
+@router.post("/model-profiles", status_code=201)
+def create_model_profile(
+    payload: ModelProfileCreate,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    profile = models_service.create_profile(
+        db,
+        organization_id=organization_id,
+        actor_user_id=principal.user.id,
+        payload=payload,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.profile.created",
+        resource_type="model_profile",
+        resource_id=profile.code,
+        details={
+            "provider": payload.provider,
+            "model": profile.model_id,
+            "capability": profile.capability,
+            "license": profile.license,
+        },
+    )
+    return envelope(models_service.serialize_profile(profile))
+
+
+@router.patch("/model-profiles/{profile_code}")
+def update_model_profile(
+    profile_code: str,
+    payload: ModelProfileUpdate,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    profile = models_repo.get_profile_by_code(
+        db, organization_id=organization_id, code=profile_code
+    )
+    if profile is None:
+        raise not_found(f"模型档案 {profile_code} 不存在")
+    before_status = profile.status
+    models_service.update_profile(db, profile, actor_user_id=principal.user.id, payload=payload)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.profile.updated",
+        resource_type="model_profile",
+        resource_id=profile.code,
+        details={
+            "status_before": before_status,
+            "status_after": profile.status,
+            "config_version": profile.config_version,
+        },
+    )
+    return envelope(models_service.serialize_profile(profile))
+
+
+# ------------------------------------------------------------ capabilities/routes
+
+
+@router.get("/capabilities")
+def list_capabilities(
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    rows = models_service.serialize_capabilities(db, organization_id=organization_id)
+    return envelope(rows, {"total": len(rows)})
+
+
+@router.get("/capabilities/{capability}/impact")
+def capability_impact(
+    capability: str,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    return envelope(
+        models_service.impact(db, organization_id=organization_id, capability_value=capability)
+    )
+
+
+@router.post("/capabilities/{capability}/route")
+def update_capability_route(
+    capability: str,
+    payload: CapabilityRouteUpdate,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    organization_id = _organization_id(principal)
+    route = models_service.update_route(
+        db,
+        organization_id=organization_id,
+        actor_user_id=principal.user.id,
+        capability_value=capability,
+        payload=payload,
+    )
+    row = next(
+        (
+            item
+            for item in models_service.serialize_capabilities(
+                db, organization_id=organization_id
+            )
+            if item["code"] == route.capability
+        ),
+        None,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.route.updated",
+        resource_type="capability_route",
+        resource_id=route.capability,
+        details={
+            "primary": payload.primary_id,
+            "backup": payload.backup_id,
+            "fallback": payload.fallback,
+            "reason": payload.reason,
+            "version": route.version,
+        },
+    )
+    return envelope(row)

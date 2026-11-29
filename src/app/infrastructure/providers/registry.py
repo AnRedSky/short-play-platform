@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from app.config.settings import get_settings
 from app.infrastructure.providers.base import Capability, ProviderAdapter, ProviderHealth
 from app.infrastructure.providers.mock import FailingProvider, MockProvider
 from app.public.exceptions import validation_error
@@ -31,10 +32,15 @@ class ProviderRegistry:
 
 
 def build_registry() -> ProviderRegistry:
-    """Build a fresh registry (used by tests and by explicit dependency injection)."""
+    """Build a fresh registry (used by tests and by explicit dependency injection).
+
+    Built-in mock adapters exist only in CI and explicit local demos; production
+    registries are composed exclusively from verified provider configurations.
+    """
     registry = ProviderRegistry()
-    registry.register(MockProvider())
-    registry.register(FailingProvider())
+    if get_settings().mock_providers_enabled:
+        registry.register(MockProvider())
+        registry.register(FailingProvider())
     return registry
 
 
