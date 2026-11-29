@@ -332,7 +332,7 @@
           <div class="sfc-guide-score">
             <b>{{ audit.percent }}<em>%</em></b>
             <span class="sfc-guide-bar"><i :style="{ width: `${audit.percent}%` }" /></span>
-            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/10 项已完整</small>
+            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/6 个工作区已完整</small>
           </div>
           <div class="sfc-guide-next">
             <small>下一步建议</small>
@@ -345,16 +345,26 @@
             <button v-if="!audit.next" type="button" class="sfc-action is-primary" @click="emit('review')">发起审核</button>
           </div>
         </div>
-        <ul v-if="visibleAudit.length" class="sfc-guide-list">
-          <li v-for="row in visibleAudit" :key="row.key">
-            <button type="button" @click="fixAudit(row.target)">
-              <span class="sfc-guide-name">{{ row.label }}</span>
-              <small>{{ row.missing[0] || '还有内容待补' }}</small>
-              <em>{{ row.score }}/{{ row.total }}</em>
-            </button>
-          </li>
-        </ul>
-        <p v-else class="sfc-empty">当前内容项均已完整，可以发起审核或生成交付。</p>
+      </article>
+
+      <article class="sfc-card is-quiet">
+        <header class="sfc-card-head">
+          <div><b>六区进度</b><small>同一套完成度口径，左侧导航与此处数字一致</small></div>
+          <span class="sfc-tag">{{ audit.percent }}%</span>
+        </header>
+        <div class="sfc-zone-progress">
+          <button
+            v-for="row in audit.items"
+            :key="row.key"
+            type="button"
+            :class="`is-${row.state}`"
+            @click="emit('select', row.target)"
+          >
+            <span>{{ row.label }}</span>
+            <b>{{ row.score }}/{{ row.total }}</b>
+            <small>{{ row.state === 'done' ? '已完成' : row.missing[0] || '待补充' }}</small>
+          </button>
+        </div>
       </article>
 
       <div class="sfc-kpis">
@@ -380,7 +390,7 @@
             <div><span>状态</span><b>{{ episodeState?.status || activeEpisode?.status || '待生产' }}</b></div>
           </div>
           <footer class="sfc-card-foot">
-            <span>当前在「创作任务」，可沿主线继续往故事、人物与分集推进。</span>
+            <span>当前在「创作首页」，可沿六区主线继续往故事、分集与审核推进。</span>
             <button type="button" class="sfc-link" @click="emit('select', 'script')">去本集剧本 →</button>
           </footer>
         </article>
@@ -487,12 +497,17 @@
       <article v-if="chosenPlan" class="sfc-card is-focus">
         <header class="sfc-card-head">
           <div><b>{{ chosenPlan.title }}</b><small>当前采用的创意方案 · 评分 {{ chosenPlan.score }}</small></div>
-          <span class="sfc-badge">正式方向</span>
+          <div class="sfc-actions">
+            <span class="sfc-badge">{{ content['story.confirm']?.confirmed ? '方案已确认' : '待确认' }}</span>
+            <button type="button" class="sfc-action is-primary" @click="confirmStory">确认故事方案</button>
+          </div>
         </header>
         <div class="sfc-facts">
-          <div class="is-wide"><span>一句话故事</span><b>{{ ideaValues.selling || chosenPlan.selling }}</b></div>
-          <div class="is-wide"><span>主题</span><b>{{ ideaValues.theme || chosenPlan.theme }}</b></div>
-          <div class="is-wide"><span>开场钩子</span><b>{{ ideaValues.hook || chosenPlan.hook }}</b></div>
+          <div class="is-wide"><span>一句话故事</span><b>{{ storyValues.oneLine || ideaValues.selling || chosenPlan.selling }}</b></div>
+          <div class="is-wide"><span>故事梗概</span><b>{{ storyValues.synopsis || storyValues.background || '待补故事梗概。' }}</b></div>
+          <div class="is-wide"><span>主题</span><b>{{ storyValues.theme || ideaValues.theme || chosenPlan.theme }}</b></div>
+          <div><span>影像风格</span><b>{{ storyValues.style || project?.style || '—' }}</b></div>
+          <div><span>核心卖点</span><b>{{ storyValues.selling || chosenPlan.selling }}</b></div>
         </div>
       </article>
 
@@ -519,9 +534,30 @@
           </div>
         </article>
       </div>
-    </div>
 
-    <!-- 04 人物设计 -->
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>关键事件</b><small>按事件顺序检查因果与升级</small></div><span class="sfc-tag">{{ storyEvents.length }} 件</span></header>
+          <ol v-if="storyEvents.length" class="sfc-beats">
+            <li v-for="(event, index) in storyEvents" :key="event">
+              <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
+              <div><b>{{ event }}</b></div>
+            </li>
+          </ol>
+          <p v-else class="sfc-empty">还没有关键事件，手动编辑或智能补齐至少两件。</p>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>创作规划</b><small>集数、时长、节奏与人物发展节点</small></div></header>
+          <div class="sfc-facts">
+            <div><span>目标集数</span><b>{{ storyValues.targetEpisodes || `${episodeRows.length} 集` }}</b></div>
+            <div><span>单集时长</span><b>{{ storyValues.targetDuration || project?.duration || '—' }}</b></div>
+            <div class="is-wide"><span>整体节奏</span><b>{{ storyValues.pace || '待补充整体节奏。' }}</b></div>
+            <div class="is-wide"><span>人物发展节点</span><b>{{ storyValues.castArc || '待补充主角与对手的阶段变化。' }}</b></div>
+          </div>
+        </article>
+      </div>
+    </div>
     <div v-else-if="step === 'cast'" class="sfc-board">
       <div class="sfc-cols">
         <article class="sfc-card">
@@ -537,8 +573,9 @@
               class="sfc-cast"
               @click="emit('cast', String(person.id))"
             >
-              <header><b>{{ person.name }}</b><span class="pill">{{ person.status }}</span></header>
-              <p>{{ person.age }} 岁 · {{ person.look }}</p>
+              <header><b>{{ person.name }}</b><span class="pill">{{ content[`cast.${person.id}`]?.identity || person.role || person.status }}</span></header>
+              <p>{{ content[`cast.${person.id}`]?.personality || person.look }}</p>
+              <small>目标：{{ content[`cast.${person.id}`]?.goal || content[`cast.${person.id}`]?.motivation || '待补充' }}</small>
               <small>{{ person.costume }} · {{ person.version }}</small>
               <footer><span>{{ person.reuse }}</span><span>{{ person.refs }} 张参考</span></footer>
             </button>
@@ -547,14 +584,17 @@
         </article>
 
         <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>人物关系与动机</b><small>从本集台词与出场推断</small></div></header>
-          <div class="sfc-cast-notes">
-            <div v-for="person in displayCharacters.slice(0, 4)" :key="person.id">
-              <b>{{ person.name }}</b>
-              <p>外观约束：{{ person.forbid }}</p>
-              <small>出现在 {{ person.reuse || '待排期' }}</small>
+          <header class="sfc-card-head">
+            <div><b>人物关系</b><small>按关系变化的时间顺序保留，不只记录当前状态</small></div>
+            <button type="button" class="sfc-mini" @click="openEditor('manual', 'relations')">维护关系</button>
+          </header>
+          <div v-if="storyRelations.length" class="sfc-relations">
+            <div v-for="(relation, index) in storyRelations" :key="relation">
+              <span>{{ String(index + 1).padStart(2, '0') }}</span>
+              <p>{{ relation }}</p>
             </div>
           </div>
+          <p v-else class="sfc-empty">还没有人物关系。按「人物甲 → 人物乙：关系；从第几集开始变化」逐行记录。</p>
         </article>
       </div>
 
@@ -605,32 +645,43 @@
       </div>
     </div>
 
-    <!-- 06 剧情状态 -->
+    <!-- 06 创作规划 -->
     <div v-else-if="step === 'state'" class="sfc-board">
       <div class="sfc-kpis">
-        <article class="sfc-kpi"><small>分集状态</small><b>{{ states.length }}<em>条</em></b><span>覆盖 {{ coveredEpisodes }} 集</span></article>
-        <article class="sfc-kpi"><small>已锁定剧本</small><b>{{ lockedEpisodes }}<em>集</em></b><span>下游可开始生产</span></article>
-        <article class="sfc-kpi"><small>已通过质检</small><b>{{ qcEpisodes }}<em>集</em></b><span>等待终审或交付</span></article>
-        <article class="sfc-kpi"><small>受阻</small><b>{{ blockedEpisodes }}<em>集</em></b><span>需先处理阻断</span></article>
+        <article class="sfc-kpi"><small>目标集数</small><b>{{ storyValues.targetEpisodes || episodeRows.length }}<em>集</em></b><span>单集 {{ storyValues.targetDuration || project?.duration || '待定' }}</span></article>
+        <article class="sfc-kpi"><small>已写正文</small><b>{{ writtenEpisodes }}<em>集</em></b><span>有待补场次的集</span></article>
+        <article class="sfc-kpi"><small>已审核</small><b>{{ reviewedEpisodes }}<em>集</em></b><span>有效审核覆盖</span></article>
+        <article class="sfc-kpi"><small>受阻断</small><b>{{ blockedEpisodes }}<em>集</em></b><span>需先处理连续性</span></article>
       </div>
 
       <article class="sfc-card">
         <header class="sfc-card-head">
-          <div><b>集次连续性台账</b><small>每条状态对应具体集，剧情节点的前后依赖在这里核对</small></div>
+          <div><b>创作规划</b><small>集数、时长、节奏与人物发展节点</small></div>
+          <button type="button" class="sfc-mini" @click="openEditor('manual', 'state')">编辑规划</button>
+        </header>
+        <div class="sfc-facts">
+          <div><span>目标集数</span><b>{{ storyValues.targetEpisodes || `${episodeRows.length} 集` }}</b></div>
+          <div><span>单集时长</span><b>{{ storyValues.targetDuration || project?.duration || '—' }}</b></div>
+          <div class="is-wide"><span>整体节奏</span><b>{{ storyValues.pace || '待补充整体节奏。' }}</b></div>
+          <div class="is-wide"><span>人物发展节点</span><b>{{ storyValues.castArc || '待补充主角与对手的阶段变化。' }}</b></div>
+          <div class="is-wide"><span>阶段节点</span><b>{{ storyValues.nodes || '待补充阶段节点。' }}</b></div>
+        </div>
+      </article>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>集次连续性</b><small>只核对剧本节点与阻断，不在剧本阶段重复资产与质检状态</small></div>
           <span class="sfc-tag">第 {{ ep }} 集高亮</span>
         </header>
         <div class="sfc-table-wrap">
           <table class="sfc-table">
-            <thead><tr><th>集</th><th>当前节点</th><th>状态</th><th>剧本</th><th>资产</th><th>时间线</th><th>质检</th><th>更新</th></tr></thead>
+            <thead><tr><th>集</th><th>当前节点</th><th>剧本</th><th>状态</th><th>更新</th></tr></thead>
             <tbody>
               <tr v-for="row in states" :key="row.id" :class="{ 'is-on': Number(row.ep) === ep }">
                 <td>{{ row.ep }}</td>
                 <td>{{ row.currentStep || '—' }}</td>
-                <td>{{ row.status || '—' }}</td>
                 <td>{{ row.scriptLocked ? '已锁' : '未锁' }}</td>
-                <td>{{ row.assetsLocked ? '已锁' : '未锁' }}</td>
-                <td>{{ row.timelineLocked ? '已锁' : '未锁' }}</td>
-                <td>{{ row.qcPassed ? '通过' : '未通过' }}</td>
+                <td>{{ row.status || '—' }}</td>
                 <td class="is-muted">{{ row.updated || '—' }}</td>
               </tr>
             </tbody>
@@ -644,8 +695,12 @@
     <div v-else-if="step === 'episode'" class="sfc-board">
       <article class="sfc-card">
         <header class="sfc-card-head">
-          <div><b>全剧分集规划</b><small>点任意一集切换当前集，并直接进入该集剧本</small></div>
-          <span class="sfc-tag">{{ displayEpisodes.length }} 集</span>
+          <div><b>全剧分集规划</b><small>点任意一集切换当前集；顺序调整会写入创作规划并同步到审核范围</small></div>
+          <div class="sfc-actions">
+            <button type="button" class="sfc-mini" @click="moveEpisode(-1)">上移当前集</button>
+            <button type="button" class="sfc-mini" @click="moveEpisode(1)">下移当前集</button>
+            <span class="sfc-tag">{{ displayEpisodes.length }} 集</span>
+          </div>
         </header>
         <div class="sfc-ep-grid">
           <button
@@ -672,8 +727,13 @@
             <div><span>场次</span><b>{{ activeEpisode?.scenes ?? epScenes.length }} 场</b></div>
             <div><span>镜头</span><b>{{ activeEpisode?.shots ?? shots.length }} 镜</b></div>
             <div><span>时长</span><b>{{ activeEpisode?.duration || `${episodeSeconds} 秒` }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.goal" class="is-wide"><span>本集目标</span><b>{{ content[`episode.${ep}`].goal }}</b></div>
-            <div v-if="content[`episode.${ep}`]?.hook" class="is-wide"><span>结尾钩子</span><b>{{ content[`episode.${ep}`].hook }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.goal" class="is-wide"><span>剧情目标</span><b>{{ content[`episode.${ep}`].goal }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.conflict" class="is-wide"><span>核心冲突</span><b>{{ content[`episode.${ep}`].conflict }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.events" class="is-wide"><span>关键事件</span><b>{{ content[`episode.${ep}`].events }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.characters" class="is-wide"><span>主要人物</span><b>{{ content[`episode.${ep}`].characters }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.development" class="is-wide"><span>人物发展</span><b>{{ content[`episode.${ep}`].development }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.outcome" class="is-wide"><span>剧情推进结果</span><b>{{ content[`episode.${ep}`].outcome }}</b></div>
+            <div v-if="content[`episode.${ep}`]?.hook" class="is-wide"><span>结尾悬念</span><b>{{ content[`episode.${ep}`].hook }}</b></div>
           </div>
         </article>
         <article class="sfc-card">
@@ -690,12 +750,23 @@
     <!-- 08 分集剧本 -->
     <div v-else-if="step === 'script'" class="sfc-board is-script">
       <div class="sfc-tabs" role="tablist" aria-label="剧本编辑视图">
+        <button :class="{ 'is-on': scriptTab === 'doc' }" type="button" @click="scriptTab = 'doc'">结构化正文</button>
         <button :class="{ 'is-on': scriptTab === 'scenes' }" type="button" @click="scriptTab = 'scenes'">分场正文</button>
         <button :class="{ 'is-on': scriptTab === 'lines' }" type="button" @click="scriptTab = 'lines'">台词校对</button>
         <button :class="{ 'is-on': scriptTab === 'version' }" type="button" @click="scriptTab = 'version'">版本与锁稿</button>
       </div>
 
+      <ScriptDocEditor
+        v-if="scriptTab === 'doc'"
+        :ep="ep"
+        :doc="content[`script.${ep}`]?.doc"
+        :shots="shots"
+        :characters="characters"
+        :locations="locations"
+        @save="saveScriptDoc"
+      />
       <ScriptCanvas
+        v-else
         :shots="shots"
         :script="script"
         :ep="ep"
@@ -709,42 +780,78 @@
     <!-- 09 剧本审核 -->
     <div v-else-if="step === 'review'" class="sfc-board">
       <div class="sfc-kpis">
-        <article class="sfc-kpi"><small>审核记录</small><b>{{ reviews.length }}<em>条</em></b><span>剧本与分集节点</span></article>
-        <article class="sfc-kpi"><small>通过</small><b>{{ passedReviews }}<em>条</em></b><span>含正式版本锁定</span></article>
-        <article class="sfc-kpi"><small>单集已审</small><b>{{ reviewedEpisodes }}<em>集</em></b><span>覆盖 {{ episodeRows.length }} 集体量</span></article>
-        <article class="sfc-kpi"><small>待审集</small><b>{{ Math.max(0, episodeRows.length - reviewedEpisodes) }}<em>集</em></b><span>按分集剧本推进</span></article>
+        <article class="sfc-kpi"><small>全剧覆盖</small><b>{{ reviewedEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>有效审核范围</span></article>
+        <article class="sfc-kpi"><small>待处理问题</small><b>{{ allOpen }}<em>条</em></b><span>其中严重 {{ severeOpen }} 条</span></article>
+        <article class="sfc-kpi"><small>审核记录</small><b>{{ reviews.length }}<em>条</em></b><span>通过 {{ passedReviews }} 条</span></article>
+        <article class="sfc-kpi"><small>正文覆盖</small><b>{{ writtenEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>已写场次与台词</span></article>
       </div>
 
-      <article class="sfc-card">
+      <article class="sfc-card is-review">
         <header class="sfc-card-head">
-          <div><b>审核结论</b><small>项目内的剧本审核节点与后续动作</small></div>
-          <span class="sfc-tag">{{ script?.version || '—' }}</span>
-        </header>
-        <div v-if="reviews.length" class="sfc-review-list">
-          <div v-for="review in reviews" :key="review.id" class="sfc-review">
-            <div class="sfc-review-main">
-              <b>{{ review.node }}</b>
-              <p>{{ review.note }}</p>
-              <small>{{ review.auditor }} · {{ review.at }} · {{ review.object }}</small>
-            </div>
-            <div class="sfc-review-side">
-              <span class="pill" :class="review.result === '通过' ? 'ok' : 'warn'">{{ review.result }}</span>
-              <span class="sfc-tag">{{ review.version }}</span>
-            </div>
+          <div><b>审核工作区</b><small>按范围定位问题、查看剧本位置并留下处理记录</small></div>
+          <div class="sfc-actions">
+            <span class="sfc-tag">{{ script?.version || '未建立版本' }}</span>
+            <button type="button" class="sfc-action" @click="emit('demo', '重新检查')">重新检查</button>
+            <button type="button" class="sfc-action is-primary" :disabled="saving" @click="emit('review')">发起全剧审核</button>
           </div>
-        </div>
-        <p v-else class="sfc-empty">还没有审核记录，先完成本集剧本再发起审核。</p>
-      </article>
+        </header>
 
-      <article class="sfc-card is-quiet">
-        <header class="sfc-card-head"><div><b>审核前自检</b><small>只列与本项目数据相符的检查项</small></div></header>
-        <ul class="sfc-checks">
-          <li v-for="check in reviewChecks" :key="check.label" :class="{ 'is-ok': check.ok }">
-            <span class="sfc-check-dot" aria-hidden="true" />
-            <b>{{ check.label }}</b>
-            <small>{{ check.note }}</small>
-          </li>
-        </ul>
+        <div class="sfc-review-layout">
+          <aside class="sfc-review-scope">
+            <b>审核范围</b>
+            <button
+              v-for="layer in issueLayers"
+              :key="layer.key"
+              type="button"
+              :class="{ 'is-on': issueLayer === layer.key }"
+              @click="issueLayer = layer.key"
+            >
+              <span>{{ layer.key }}</span><em>{{ layer.count }}</em>
+            </button>
+            <div class="sfc-scope-checks">
+              <span v-for="check in reviewChecks" :key="check.label" :class="{ 'is-ok': check.ok }">
+                {{ check.label }} · {{ check.note }}
+              </span>
+            </div>
+          </aside>
+
+          <div class="sfc-issue-list">
+            <header>
+              <b>{{ visibleIssues.length }} 条问题</b>
+              <small>严重问题处理完才允许定稿</small>
+            </header>
+            <button
+              v-for="row in visibleIssues"
+              :key="row.id"
+              type="button"
+              class="sfc-issue"
+              :class="{ 'is-on': selectedIssue?.id === row.id, 'is-severe': row.level === '严重', 'is-done': row.handle !== '待处理' }"
+              @click="selectedIssueId = row.id"
+            >
+              <span class="sfc-issue-level">{{ row.level }}</span>
+              <span class="sfc-issue-text">{{ row.title }}</span>
+              <span class="sfc-issue-pos">{{ row.position }}</span>
+              <span class="sfc-issue-handle">{{ row.handle }}</span>
+            </button>
+            <p v-if="!visibleIssues.length" class="sfc-empty">该范围没有待审问题。</p>
+          </div>
+
+          <aside v-if="selectedIssue" class="sfc-issue-detail">
+            <header>
+              <span class="sfc-issue-level">{{ selectedIssue.level }}</span>
+              <small>{{ selectedIssue.layer }} · {{ selectedIssue.handle }}</small>
+            </header>
+            <b>{{ selectedIssue.title }}</b>
+            <p>{{ selectedIssue.description }}</p>
+            <div class="sfc-issue-tip"><span>建议</span>{{ selectedIssue.suggestion }}</div>
+            <div class="sfc-issue-actions">
+              <button type="button" class="sfc-mini is-primary" @click="handleIssue(selectedIssue, 'fixed')">采纳并标记已处理</button>
+              <button type="button" class="sfc-mini" @click="locateIssue(selectedIssue)">定位并修改</button>
+              <button type="button" class="sfc-mini" @click="handleIssue(selectedIssue, 'ignored')">忽略</button>
+              <button v-if="selectedIssue.handle !== '待处理'" type="button" class="sfc-link" @click="handleIssue(selectedIssue, 'open')">恢复待处理</button>
+            </div>
+          </aside>
+        </div>
       </article>
     </div>
 
@@ -757,23 +864,26 @@
         </header>
         <div class="sfc-facts is-four">
           <div><span>集数</span><b>{{ script?.episodes ?? episodeRows.length }} 集</b></div>
-          <div><span>场次</span><b>{{ script?.scenes ?? '—' }} 场</b></div>
-          <div><span>镜头</span><b>{{ script?.shots ?? '—' }} 镜</b></div>
-          <div><span>台词</span><b>{{ script?.lines ?? '—' }} 句</b></div>
+          <div><span>正文覆盖</span><b>{{ writtenEpisodes }}/{{ totalEpisodes }} 集</b></div>
+          <div><span>审核覆盖</span><b>{{ reviewedEpisodes }}/{{ totalEpisodes }} 集</b></div>
+          <div><span>待处理严重问题</span><b>{{ severeOpen }} 条</b></div>
           <div><span>定稿人</span><b>{{ script?.by || '—' }}</b></div>
-          <div><span>定稿时间</span><b>{{ script?.at || '—' }}</b></div>
+          <div><span>定稿时间</span><b>{{ content['final.confirm']?.confirmed || '—' }}</b></div>
           <div><span>下游基准</span><b>{{ script?.locked ? '已作为唯一基准' : '尚未锁定' }}</b></div>
-          <div><span>交接状态</span><b>{{ deliveryCount ? '已有交付记录' : '待交接' }}</b></div>
+          <div><span>交接状态</span><b>{{ content['final.handoff']?.confirmed ? '已交接' : '待交接' }}</b></div>
         </div>
         <footer class="sfc-card-foot">
-          <span>定稿后剧本只读；需要改稿先恢复历史版本，再重新走审核。</span>
-          <button type="button" class="sfc-link" @click="emit('demo', '版本管理')">查看版本管理 →</button>
+          <span>定稿后剧本只读；修改必须形成新版本，不允许静默覆盖。</span>
+          <div class="sfc-actions">
+            <button type="button" class="sfc-link" @click="emit('version-save', { name: '手动版本', reason: '定稿页主动保存' })">保存当前版本</button>
+            <button type="button" class="sfc-action is-primary" :disabled="!finalGates.find((gate) => gate.label === '全剧审核覆盖')?.ok || severeOpen > 0" @click="confirmFinal">确认定稿</button>
+          </div>
         </footer>
       </article>
 
       <div class="sfc-cols">
         <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>定稿门禁</b><small>通过后正式交接给素材、分镜与视频阶段</small></div></header>
+          <header class="sfc-card-head"><div><b>定稿门禁</b><small>全剧正文、审核、问题与用户确认缺一不可</small></div></header>
           <ul class="sfc-checks">
             <li v-for="gate in finalGates" :key="gate.label" :class="{ 'is-ok': gate.ok }">
               <span class="sfc-check-dot" aria-hidden="true" />
@@ -784,19 +894,41 @@
         </article>
 
         <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>下游交接</b><small>下游阶段按锁定版本拆解，不重复录入口径</small></div></header>
-          <div class="sfc-handoff">
-            <div><b>素材设定</b><small>{{ characters.length }} 个人物 · {{ epCast.length }} 人本集出场</small></div>
-            <div><b>分镜设计</b><small>按 {{ script?.scenes ?? epScenes.length }} 场拆解镜头</small></div>
-            <div><b>视频生成</b><small>按锁定剧本与参考图生成</small></div>
+          <header class="sfc-card-head">
+            <div><b>版本记录</b><small>保存、确认与恢复都形成可追溯快照</small></div>
+            <span class="sfc-tag">{{ versions.length }} 个</span>
+          </header>
+          <div v-if="versions.length" class="sfc-version-list">
+            <div v-for="row in versions.slice(0, 4)" :key="row.id" class="sfc-version">
+              <div>
+                <b>{{ row.name }}</b>
+                <small>{{ row.at }} · {{ row.by }} · {{ row.note }}</small>
+                <p>{{ row.reason }}</p>
+              </div>
+              <button type="button" class="sfc-link" @click="emit('version-restore', row.id)">恢复</button>
+            </div>
           </div>
-          <footer class="sfc-card-foot">
-            <span>{{ script?.locked ? '正式版本已锁定，下游可直接引用。' : '剧本未锁定，下游不应开工。' }}</span>
-            <button type="button" class="sfc-mini" @click="emit('demo', '交接单')">生成交接单</button>
-          </footer>
+          <p v-else class="sfc-empty">还没有版本快照，定稿或主动保存后在这里追溯。</p>
         </article>
       </div>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>生产需求交接</b><small>从锁定剧本提取，下游四个阶段直接引用</small></div>
+          <button type="button" class="sfc-mini is-primary" @click="confirmHandoff">确认交接</button>
+        </header>
+        <div class="sfc-needs">
+          <section v-for="need in productionNeeds" :key="need.key">
+            <header><b>{{ need.key }}</b><small>{{ need.note }}</small></header>
+            <ul>
+              <li v-for="line in need.items" :key="line">{{ line }}</li>
+              <li v-if="!need.items.length" class="is-empty">暂无数据，先补齐剧本与人物设定。</li>
+            </ul>
+          </section>
+        </div>
+      </article>
     </div>
+
 
     <CreationEditor
       :open="editorOpen"
@@ -820,13 +952,16 @@
 </template>
 
 <script setup lang="ts">
-/** 剧本阶段中央工作区：十个步骤共用同一份项目数据，只切换视图，不跳独立页面。 */
+/** 剧本阶段中央工作区：六个工作区共用同一份项目数据，只切换视图，不跳独立页面。 */
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
+import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
+import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
+import type { ScriptVersionRecord } from '../versions'
 import {
   analyzeImport,
   buildIdeaProposal,
@@ -858,6 +993,7 @@ const props = defineProps<{
   startCastId?: string
   script?: Row
   shots: Row[]
+  allShots: Row[]
   ep: number
   selectedId: string
   episodeRows: Row[]
@@ -868,8 +1004,8 @@ const props = defineProps<{
   creativePlans: Row[]
   briefs: Row[]
   timeline?: Row
-  deliveryCount: number
   audit?: FlowAudit
+  versions: ScriptVersionRecord[]
 }>()
 
 const emit = defineEmits<{
@@ -878,28 +1014,30 @@ const emit = defineEmits<{
   (event: 'entry-choice', key: string): void
   (event: 'entry-submit', payload: EntrySubmitPayload): void
   (event: 'start', key: string): void
-  (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }): void
+  (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }): void
   (event: 'review'): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void
   (event: 'update', payload: { id: string; field: 'desc' | 'line'; value: string }): void
   (event: 'demo', label: string): void
+  (event: 'version-save', payload: { name: string; reason: string }): void
+  (event: 'version-restore', id: string): void
 }>()
 
-const scriptTab = ref<'scenes' | 'lines' | 'version'>('scenes')
+const scriptTab = ref<'doc' | 'scenes' | 'lines' | 'version'>('doc')
 
 const VIEWS: Record<string, { title: string; desc: string }> = {
-  task: { title: '剧本创作 · 创作入口', desc: '先看当前进度、本集要做什么和需要先处理的问题，再沿创作主线推进。' },
-  idea: { title: '剧本创作 · 故事构思', desc: '沉淀创作起点、题材定位与创意方向，选中方案后作为故事方案基准。' },
-  story: { title: '剧本创作 · 故事方案', desc: '把背景、主线、核心矛盾与结局写成可指导全剧的标准化方案。' },
-  cast: { title: '剧本创作 · 人物设计', desc: '人物档案、外观约束与出场关系集中管理，保证前后集行为与造型一致。' },
-  plot: { title: '剧本创作 · 剧情设计', desc: '按场次结构梳理事件、悬念与转折，明确每场在整集里的作用。' },
-  state: { title: '剧本创作 · 剧情状态', desc: '按集核对剧本、资产、时间线与质检状态，提前发现连续性断点。' },
-  episode: { title: '剧本创作 · 分集规划', desc: '逐集确认标题、体量与状态，点任意一集可切换当前集并进入剧本。' },
-  script: { title: '剧本创作 · 分集剧本', desc: '按集 → 场次 → 镜头 → 台词组织正文，改动进入保存队列；右侧助手给建议。' },
-  review: { title: '剧本创作 · 剧本审核', desc: '汇总剧本审核节点与单集覆盖，审核前先按项目数据自检。' },
-  deliver: { title: '剧本创作 · 剧本定稿', desc: '锁定正式版本、确认定稿门禁，再把同一口径交接给下游四个阶段。' },
+  task: { title: '剧本创作 · 创作首页', desc: '查看作品概览、六区进度、待处理任务与下一步，再进入对应工作区。' },
+  idea: { title: '剧本创作 · 故事概述', desc: '用一句话、梗概、主题与背景确定故事要讲什么。' },
+  story: { title: '剧本创作 · 故事主线', desc: '把主线、支线、冲突、转折与结局写成可分集的完整结构。' },
+  cast: { title: '剧本创作 · 人物体系', desc: '人物档案、动机、关系变化与出场范围集中管理。' },
+  plot: { title: '剧本创作 · 关键事件', desc: '按事件时间顺序梳理关键动作、转折与高潮。' },
+  state: { title: '剧本创作 · 创作规划', desc: '确定集数、单集时长、整体节奏与人物发展节点。' },
+  episode: { title: '剧本创作 · 分集规划', desc: '逐集确认集名、剧情目标、核心冲突与结尾悬念。' },
+  script: { title: '剧本创作 · 分集剧本', desc: '按集 → 场次 → 动作与对白组织正文，改动进入保存队列。' },
+  review: { title: '剧本创作 · 剧本审核', desc: '按故事、人物、分集、场次与内容质量定位问题并留下处理记录。' },
+  deliver: { title: '剧本创作 · 剧本定稿', desc: '核对全剧覆盖、审核结果与版本，再确认生产需求交接。' },
 }
 
 const view = computed(() => VIEWS[props.step] ?? VIEWS.task)
@@ -1211,7 +1349,7 @@ function startEntryFlow() {
 const editorOpen = ref(false)
 const editorMode = ref<'manual' | 'ai'>('manual')
 const editorStep = ref('')
-const editableSteps = ['idea', 'story', 'cast', 'plot', 'episode']
+const editableSteps = ['idea', 'story', 'cast', 'plot', 'state', 'episode']
 
 function openEditor(mode: 'manual' | 'ai', target = props.step) {
   editorStep.value = target
@@ -1228,9 +1366,14 @@ function fixAudit(target: string) {
   emit('select', target)
 }
 
-function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }) {
+function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }) {
   editorOpen.value = false
   emit('apply', payload)
+}
+
+/** 结构化正文自动保存；直接写回本集内容，不经过编辑弹层。 */
+function saveScriptDoc(payload: { doc: string }) {
+  emit('apply', { scope: `script.${props.ep}`, source: 'auto', values: { doc: payload.doc } })
 }
 
 const activeEpisode = computed(() => displayEpisodes.value.find((row) => Number(row.no) === props.ep))
@@ -1241,9 +1384,20 @@ const storyValues = computed(() => props.content.story ?? {})
 const displayCharacters = computed(() =>
   props.characters.map((row) => ({ ...row, ...(props.content[`cast.${row.id}`] ?? {}) })),
 )
-const displayEpisodes = computed(() =>
-  props.episodeRows.map((row) => ({ ...row, ...(props.content[`episode.${row.no}`] ?? {}) })),
-)
+const planOrder = computed<number[]>(() => {
+  try {
+    const parsed = JSON.parse(String(storyValues.value.planOrder ?? '[]'))
+    return Array.isArray(parsed) ? parsed.map(Number).filter((no) => no > 0) : []
+  } catch {
+    return []
+  }
+})
+const displayEpisodes = computed(() => {
+  const rows = props.episodeRows.map((row) => ({ ...row, ...(props.content[`episode.${row.no}`] ?? {}) }))
+  if (!planOrder.value.length) return rows
+  const index = new Map(planOrder.value.map((no, at) => [no, at]))
+  return [...rows].sort((left, right) => (index.get(Number(left.no)) ?? 999) - (index.get(Number(right.no)) ?? 999))
+})
 const storyBackground = computed(() => storyValues.value.background || String(props.briefs[0]?.note ?? '尚未写定故事背景。'))
 const storyConflict = computed(() => storyValues.value.conflict || String(chosenPlan.value?.risk ?? '待补充核心矛盾。'))
 
@@ -1278,19 +1432,19 @@ const audit = computed<FlowAudit>(() =>
   props.audit ??
   auditScriptFlow({
     project: props.project,
+    entry: props.entry,
     briefs: props.briefs,
     creativePlans: props.creativePlans,
     characters: props.characters,
     episodeRows: props.episodeRows,
     states: props.states,
     reviews: props.reviews,
+    shots: props.allShots,
     script: props.script,
-    deliveryCount: props.deliveryCount,
     content: props.content,
     ep: props.ep,
   }),
 )
-const visibleAudit = computed(() => audit.value.items.filter((row) => row.state !== 'done').slice(0, 4))
 
 const taskKpis = computed(() => [
   { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
@@ -1320,34 +1474,162 @@ const storyEnding = computed(() => {
   return last ? `第 ${last.no} 集《${last.title}》收束全剧，回扣开场钩子。` : '尚未确定结局集。'
 })
 
-const coveredEpisodes = computed(() => new Set(props.states.map((row) => Number(row.ep))).size)
-const lockedEpisodes = computed(() => props.states.filter((row) => row.scriptLocked).length)
-const qcEpisodes = computed(() => props.states.filter((row) => row.qcPassed).length)
+const storyEvents = computed(() =>
+  String(storyValues.value.events ?? '')
+    .split(/\n|；|;/)
+    .map((row) => row.trim())
+    .filter(Boolean),
+)
+const storyRelations = computed(() =>
+  String(storyValues.value.relations ?? '')
+    .split('\n')
+    .map((row) => row.trim())
+    .filter(Boolean),
+)
+
 const blockedEpisodes = computed(() => props.states.filter((row) => row.blocked).length)
 
-const passedReviews = computed(() => props.reviews.filter((row) => row.result === '通过').length)
-const reviewedEpisodes = computed(() => new Set(props.reviews.filter((row) => row.positions).flatMap((row) => {
-  const matches = String(row.positions).matchAll(/E(\d{2})/g)
-  return [...matches].map((match) => Number(match[1]))
-})).size)
+const totalEpisodes = computed(() =>
+  Math.max(1, Number(props.project?.episodes ?? props.script?.episodes ?? props.episodeRows.length ?? 1)),
+)
+const reviewIssues = computed(() =>
+  buildReviewIssues({
+    project: props.project,
+    content: props.content,
+    episodes: props.episodeRows,
+    shots: props.allShots,
+    states: props.states,
+    reviews: props.reviews,
+    characters: props.characters,
+    totalEpisodes: totalEpisodes.value,
+  }),
+)
+const reviewedEpisodes = computed(() => reviewedEpisodeSet(props.reviews, totalEpisodes.value).length)
+const writtenEpisodes = computed(() =>
+  writtenEpisodeSet({ episodes: props.episodeRows, shots: props.allShots, content: props.content }).length,
+)
+const severeOpen = computed(() => openIssueCount(reviewIssues.value, '严重'))
+const allOpen = computed(() => openIssueCount(reviewIssues.value))
+const passedReviews = computed(() =>
+  props.reviews.filter((row) => /通过|交付/.test(String(row.result ?? '')) && !/退回|不通过|返工/.test(String(row.result ?? ''))).length,
+)
+const issueLayer = ref<'全部' | IssueLayer>('全部')
+const selectedIssueId = ref('')
+const visibleIssues = computed(() =>
+  reviewIssues.value.filter((row) => issueLayer.value === '全部' || row.layer === issueLayer.value),
+)
+const selectedIssue = computed<ReviewIssue | undefined>(() =>
+  visibleIssues.value.find((row) => row.id === selectedIssueId.value) ?? visibleIssues.value[0],
+)
+const issueLayers = computed<Array<{ key: '全部' | IssueLayer; count: number }>>(() => {
+  const layers: IssueLayer[] = ['故事', '人物', '分集', '场次', '内容质量']
+  return [
+    { key: '全部', count: reviewIssues.value.length },
+    ...layers.map((layer) => ({ key: layer, count: reviewIssues.value.filter((row) => row.layer === layer).length })),
+  ]
+})
 
 const reviewChecks = computed(() => [
-  { label: '正式版本已锁定', ok: props.script?.locked === true, note: props.script?.locked ? `${props.script.version} 已作为下游唯一基准` : '未锁定，下游不应开工' },
+  { label: '全剧审核覆盖', ok: reviewedEpisodes.value >= totalEpisodes.value, note: `${reviewedEpisodes.value}/${totalEpisodes.value} 集` },
+  { label: '严重问题处理', ok: severeOpen.value === 0, note: `待处理 ${severeOpen.value} 条` },
   { label: '人物档案完整', ok: props.characters.length >= 2, note: `当前 ${props.characters.length} 人已建档` },
   { label: '本集场次与台词齐备', ok: epScenes.value.length > 0 && lineCount.value > 0, note: `${epScenes.value.length} 场 · ${lineCount.value} 句台词` },
-  { label: '审核记录可追溯', ok: props.reviews.length > 0, note: `${props.reviews.length} 条审核记录` },
 ])
 
 const finalGates = computed(() => [
   { label: '正式剧本版本', ok: Boolean(props.script), note: props.script?.id ?? '未建立' },
-  { label: '剧本审核通过', ok: String(props.script?.status ?? '').includes('通过'), note: props.script?.status ?? '待审核' },
+  { label: '全剧正文覆盖', ok: writtenEpisodes.value >= totalEpisodes.value, note: `${writtenEpisodes.value}/${totalEpisodes.value} 集已写正文` },
+  { label: '全剧审核覆盖', ok: reviewedEpisodes.value >= totalEpisodes.value, note: `${reviewedEpisodes.value}/${totalEpisodes.value} 集有效审核` },
+  { label: '严重问题处理', ok: severeOpen.value === 0, note: severeOpen.value ? `待处理 ${severeOpen.value} 条` : '全部严重问题已处理' },
   { label: '锁定为下游基准', ok: props.script?.locked === true, note: props.script?.locked ? '已锁定' : '未锁定' },
-  { label: '全剧分集覆盖', ok: props.episodeRows.length >= Number(props.script?.episodes ?? 0), note: `${props.episodeRows.length}/${props.script?.episodes ?? props.episodeRows.length} 集已登记` },
+  { label: '用户确认定稿', ok: Boolean(props.content['final.confirm']?.confirmed), note: props.content['final.confirm']?.confirmed ?? '待确认' },
+  { label: '生产需求交接', ok: Boolean(props.content['final.handoff']?.confirmed), note: props.content['final.handoff']?.confirmed ?? '待交接' },
 ])
+
+const productionNeeds = computed<Array<{ key: string; note: string; items: string[] }>>(() => [
+  {
+    key: '人物',
+    note: '按锁定剧本提取，含出场范围与剧情变化',
+    items: props.characters.map((person) => {
+      const patch = props.content[`cast.${person.id}`] ?? {}
+      const eps = props.allShots.filter((shot) => String(shot.chars ?? '').includes(String(person.name))).map((shot) => Number(shot.ep))
+      return `${String(person.name)}：${String(patch.identity ?? person.role ?? '角色')}；出场 ${eps.length ? `${Math.min(...eps)}–${Math.max(...eps)} 集` : '待定'}；${String(patch.costume ?? person.costume ?? '服装待定')}`
+    }),
+  },
+  {
+    key: '场景',
+    note: '按场次去重，保留空间、光线与陈设',
+    items: props.locations.slice(0, 6).map((row) => `${String(row.name)}：${String(row.layout ?? '空间待补')}；${String(row.light ?? '光线待补')}`),
+  },
+  {
+    key: '声音',
+    note: '对白、环境声与特殊音效',
+    items: [...new Set(props.allShots.map((shot) => String(shot.voice ?? '')).filter(Boolean))].slice(0, 6),
+  },
+  {
+    key: '视觉',
+    note: '特殊画面与一致性要求',
+    items: [...new Set(props.allShots.map((shot) => String(shot.quality ?? '')).filter(Boolean))].slice(0, 6),
+  },
+])
+
+function locateIssue(row: ReviewIssue) {
+  if (row.episode) emit('episode', row.episode)
+  emit('select', row.target)
+}
+
+function handleIssue(row: ReviewIssue, status: 'fixed' | 'ignored' | 'open') {
+  emit('apply', {
+    scope: 'review.issue',
+    id: row.id,
+    source: 'manual',
+    values: {
+      status,
+      note: status === 'fixed' ? '已按建议处理并标记完成' : status === 'ignored' ? '用户确认本剧可忽略' : '重新进入待处理',
+      at: new Date().toLocaleString('zh-CN', { hour12: false }),
+    },
+  })
+}
+
+function confirmStory() {
+  emit('apply', {
+    scope: 'story.confirm',
+    source: 'manual',
+    values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }) },
+  })
+}
+
+function confirmFinal() {
+  emit('apply', {
+    scope: 'final.confirm',
+    source: 'manual',
+    values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }) },
+  })
+  emit('version-save', { name: '剧本定稿版本', reason: '用户确认定稿，锁定为下游基准' })
+}
+
+function confirmHandoff() {
+  emit('apply', {
+    scope: 'final.handoff',
+    source: 'manual',
+    values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }), note: '人物、场景、声音与视觉需求已交接' },
+  })
+}
 
 function pickEpisode(no: number) {
   emit('episode', no)
   emit('select', 'script')
+}
+
+/** 规划顺序只重排展示与审核导航，不改动集号本身，避免正文引用错位。 */
+function moveEpisode(delta: number) {
+  const list = displayEpisodes.value.map((row) => Number(row.no))
+  const at = list.indexOf(props.ep)
+  const next = at + delta
+  if (at < 0 || next < 0 || next >= list.length) return
+  const [row] = list.splice(at, 1)
+  list.splice(next, 0, row)
+  emit('apply', { scope: 'story', source: 'manual', values: { planOrder: JSON.stringify(list) } })
 }
 </script>
 
@@ -1387,13 +1669,6 @@ function pickEpisode(no: number) {
 .sfc-guide-next b { font-size: 13px; color: var(--ds-text-primary); }
 .sfc-guide-next p { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-guide-actions { display: flex; flex-direction: column; gap: 5px; }
-.sfc-guide-list { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 0; padding: 0; }
-.sfc-guide-list li { min-width: 0; }
-.sfc-guide-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 7px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-guide-list button:hover { border-color: var(--ds-border-strong); }
-.sfc-guide-name { font-size: 11px; color: var(--ds-text-primary); }
-.sfc-guide-list small { grid-column: 1; font-size: 9.5px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfc-guide-list em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 9.5px; font-style: normal; color: var(--ds-text-disabled); }
 .sfc-entry-panel { gap: 9px; background: linear-gradient(180deg, var(--ds-surface-1), var(--ds-surface-2)); }
 .sfc-entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .sfc-entry-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
@@ -1567,11 +1842,10 @@ function pickEpisode(no: number) {
 .sfc-cast p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ds-text-secondary); }
 .sfc-cast small { font-size: 10.5px; color: var(--ds-text-muted); }
 .sfc-cast footer { display: flex; justify-content: space-between; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--ds-border); font-size: 10px; color: var(--ds-text-disabled); }
-.sfc-cast-notes { display: flex; flex-direction: column; gap: 8px; }
-.sfc-cast-notes div { padding: 9px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.sfc-cast-notes b { font-size: 12px; color: var(--ds-text-primary); }
-.sfc-cast-notes p { margin: 3px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-cast-notes small { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-relations { display: flex; flex-direction: column; gap: 5px; }
+.sfc-relations > div { display: flex; gap: 8px; padding: 7px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-relations span { flex: none; font-family: var(--mono); font-size: 10px; color: var(--ds-interactive); }
+.sfc-relations p { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-secondary); }
 .sfc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sfc-chip { padding: 3px 9px; font-size: 11px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
 .sfc-beats { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
@@ -1604,23 +1878,76 @@ function pickEpisode(no: number) {
 .sfc-tabs button { padding: 4px 11px; font-size: 11px; color: var(--ds-text-muted); cursor: pointer; background: none; border: 0; border-radius: 4px; }
 .sfc-tabs button:hover { color: var(--ds-text-secondary); }
 .sfc-tabs button.is-on { color: var(--ds-text-primary); background: var(--ds-surface-1); box-shadow: var(--shadow-1); }
-.sfc-review-list { display: flex; flex-direction: column; gap: 8px; }
-.sfc-review { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.sfc-review-main { min-width: 0; }
-.sfc-review-main b { font-size: 12.5px; color: var(--ds-text-primary); }
-.sfc-review-main p { margin: 3px 0; font-size: 11px; line-height: 1.55; color: var(--ds-text-secondary); }
-.sfc-review-main small { font-size: 10px; color: var(--ds-text-disabled); }
-.sfc-review-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .sfc-checks { list-style: none; display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; }
 .sfc-checks li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
 .sfc-check-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ds-warning); }
 .sfc-checks li.is-ok .sfc-check-dot { background: var(--ds-success); }
 .sfc-checks b { font-size: 11.5px; color: var(--ds-text-primary); }
 .sfc-checks small { margin-left: auto; font-size: 10px; color: var(--ds-text-muted); text-align: right; }
-.sfc-handoff { display: flex; flex-direction: column; gap: 7px; }
-.sfc-handoff div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.sfc-handoff b { font-size: 11.5px; color: var(--ds-text-primary); white-space: nowrap; }
-.sfc-handoff small { font-size: 10px; color: var(--ds-text-muted); text-align: right; }
+.sfc-mini.is-primary, .sfc-action.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sfc-mini:disabled, .sfc-action:disabled { opacity: .5; cursor: not-allowed; }
+.sfc-card.is-review { gap: 12px; }
+.sfc-review-layout { display: grid; grid-template-columns: 136px minmax(0, 1fr) minmax(0, .92fr); gap: 8px; min-height: 280px; }
+.sfc-review-scope { display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-review-scope > b { margin-bottom: 3px; font-size: 11px; color: var(--ds-text-primary); }
+.sfc-review-scope > button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-review-scope > button:hover { border-color: var(--ds-border-strong); }
+.sfc-review-scope > button.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-review-scope span { font-size: 10.5px; }
+.sfc-review-scope em { font-size: 9.5px; font-style: normal; color: var(--ds-text-disabled); }
+.sfc-scope-checks { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
+.sfc-scope-checks span { font-size: 9px; line-height: 1.5; color: var(--ds-warning); }
+.sfc-scope-checks span.is-ok { color: var(--ds-success); }
+.sfc-issue-list { display: flex; flex-direction: column; gap: 5px; min-width: 0; max-height: 420px; overflow: auto; }
+.sfc-issue-list > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 3px; }
+.sfc-issue-list > header b { font-size: 11.5px; color: var(--ds-text-primary); }
+.sfc-issue-list > header small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-issue { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 2px 7px; padding: 7px 8px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-left: 3px solid var(--ds-warning); border-radius: var(--radius-s); }
+.sfc-issue.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-issue.is-severe { border-left-color: var(--ds-danger); }
+.sfc-issue.is-done { opacity: .65; border-left-color: var(--ds-success); }
+.sfc-issue-level { align-self: center; padding: 1px 4px; font-size: 9px; text-align: center; color: var(--ds-warning); background: var(--ds-warning-soft); border-radius: 3px; }
+.sfc-issue.is-severe .sfc-issue-level { color: var(--ds-danger); background: var(--ds-danger-soft); }
+.sfc-issue-text { font-size: 11px; font-weight: 550; color: var(--ds-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfc-issue-pos { grid-column: 2; font-size: 9.5px; color: var(--ds-text-muted); }
+.sfc-issue-handle { grid-column: 2; font-size: 9px; color: var(--ds-text-disabled); }
+.sfc-issue-detail { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 10px; overflow-wrap: anywhere; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-issue-detail > header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sfc-issue-detail > header small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-issue-detail > b { font-size: 12px; line-height: 1.45; color: var(--ds-text-primary); }
+.sfc-issue-detail > p { margin: 0; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
+.sfc-issue-tip { padding: 7px 8px; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); background: var(--ds-surface-1); border-radius: var(--radius-s); }
+.sfc-issue-tip span { margin-right: 5px; color: var(--ds-interactive); }
+.sfc-issue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: auto; }
+.sfc-version-list { display: flex; flex-direction: column; gap: 6px; }
+.sfc-version { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-version > div { min-width: 0; }
+.sfc-version b { font-size: 11.5px; color: var(--ds-text-primary); }
+.sfc-version small { display: block; margin-top: 1px; font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-version p { margin: 3px 0 0; font-size: 10px; line-height: 1.45; color: var(--ds-text-muted); }
+.sfc-needs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sfc-needs section { display: flex; flex-direction: column; gap: 5px; padding: 9px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-needs header { display: flex; flex-direction: column; gap: 1px; }
+.sfc-needs header b { font-size: 11.5px; color: var(--ds-text-primary); }
+.sfc-needs header small { font-size: 9px; line-height: 1.45; color: var(--ds-text-disabled); }
+.sfc-needs ul { list-style: none; display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; }
+.sfc-needs li { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-needs li.is-empty { color: var(--ds-text-disabled); }
+.sfc-zone-progress { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.sfc-zone-progress button { display: grid; gap: 2px; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-zone-progress button:hover { border-color: var(--ds-border-strong); }
+.sfc-zone-progress button.is-done { border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
+.sfc-zone-progress span { font-size: 10.5px; color: var(--ds-text-secondary); }
+.sfc-zone-progress b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-zone-progress small { font-size: 9px; line-height: 1.4; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfc-zone-progress button.is-done small { color: var(--ds-success); }
+
+@media (max-width: 1100px) {
+  .sfc-review-layout { grid-template-columns: 140px minmax(0, 1fr); }
+  .sfc-issue-detail { grid-column: 2; }
+  .sfc-needs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sfc-zone-progress { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 @media (max-width: 1100px) {
   .sfc-facts.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1630,6 +1957,8 @@ function pickEpisode(no: number) {
   .sfc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sfc-entry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sfc-cols, .sfc-plan-grid, .sfc-cast-grid { grid-template-columns: minmax(0, 1fr); }
+  .sfc-review-layout, .sfc-needs { grid-template-columns: minmax(0, 1fr); }
+  .sfc-issue-detail { grid-column: auto; }
   .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {

@@ -36,7 +36,7 @@
           </label>
         </div>
 
-        <p v-if="step === 'idea' && source === 'ai'" class="ce-note">应用后会写入一条创作简报，并调用项目创意接口生成三套方向，选中方案后进入故事方案。</p>
+        <p v-if="step === 'idea' && source === 'ai'" class="ce-note">应用后会写入创作简报并生成三套方向，需回到创作首页手动确认一套，再生成故事方案。</p>
 
         <footer class="ce-foot">
           <button type="button" class="ce-btn" :disabled="generating" @click="generateDraft">
@@ -100,47 +100,67 @@ const draft = ref<Record<string, string>>({})
 const attempt = ref(1)
 
 const titles: Record<string, string> = {
-  idea: '编辑故事构思',
+  idea: '编辑故事概述',
   story: '编辑故事方案',
   cast: '编辑人物档案',
-  plot: '编辑剧情设计',
+  relations: '维护人物关系',
+  plot: '编辑关键事件',
+  state: '编辑创作规划',
   episode: '编辑本集规划',
 }
 
 const panelTitle = computed(() => titles[props.step] ?? '编辑内容')
 const panelHint = computed(() => {
-  if (props.step === 'idea') return '写下创作起点与核心概念，作为创意方向与故事方案的共同依据。'
-  if (props.step === 'story') return '把背景、主线、冲突与结局写成可直接指导分集的标准方案。'
-  if (props.step === 'cast') return '修改人物外观、服装、禁忌与动机，后续分镜和生成共用同一口径。'
+  if (props.step === 'idea') return '写下创作起点、故事梗概与核心概念，作为创意方向与故事方案的共同依据。'
+  if (props.step === 'story') return '把背景、主线、冲突、关键事件与结局写成可直接指导分集的标准方案。'
+  if (props.step === 'cast') return '补齐人物的身份、性格、目标与成长方向，外观约束继续供分镜与生成使用。'
+  if (props.step === 'relations') return '逐行记录人物关系与变化时间，关系图与连续性检查共用这一份数据。'
   if (props.step === 'plot') return '修改当前集某一场的关键动作、转折与收尾，场次顺序不变。'
-  return '修改本集标题、目标与结尾钩子；不影响其他集。'
+  if (props.step === 'state') return '确定目标集数、单集时长、整体节奏与人物发展阶段。'
+  return '补齐本集标题、剧情目标、核心冲突、关键事件与结尾悬念。'
 })
 
 const fields = computed<FieldDef[]>(() => {
   if (props.step === 'idea') {
     return [
-      { key: 'premise', label: '一句话创意', rows: 4, placeholder: '用一到两句话写清人物、处境与核心悬念。' },
+      { key: 'premise', label: '一句话故事', rows: 4, placeholder: '用一到两句话写清人物、处境与核心悬念。' },
       { key: 'selling', label: '核心卖点', rows: 3, placeholder: '观众为什么要点开、看完并讨论。' },
-      { key: 'theme', label: '主题', rows: 2, placeholder: '这个故事最终想说明什么。' },
+      { key: 'theme', label: '故事主题', rows: 2, placeholder: '这个故事最终想说明什么。' },
       { key: 'hook', label: '开场钩子', rows: 3, placeholder: '前三秒给观众看到或听到什么。' },
+      { key: 'style', label: '影像风格', rows: 2, placeholder: '写实、悬疑、轻喜等整体基调。' },
     ]
   }
   if (props.step === 'story') {
     return [
+      { key: 'oneLine', label: '一句话故事', rows: 3, placeholder: '一句话说清人物、处境与核心悬念。' },
+      { key: 'synopsis', label: '故事梗概', rows: 4, placeholder: '按开端、发展、高潮与结局写清全剧走向。' },
+      { key: 'theme', label: '故事主题', rows: 2, placeholder: '人物选择背后的价值判断。' },
       { key: 'background', label: '世界观与背景', rows: 3, placeholder: '地域、时代、家庭或行业规则。' },
+      { key: 'style', label: '影像风格', rows: 2, placeholder: '色调、空间与镜头气质。' },
+      { key: 'selling', label: '核心卖点', rows: 2, placeholder: '观众为什么看完还要讨论。' },
       { key: 'mainline', label: '故事主线', rows: 3, placeholder: '主角目标、阻力、升级与阶段结果。' },
-      { key: 'conflict', label: '核心矛盾', rows: 2, placeholder: '谁与谁为了什么正面冲突。' },
+      { key: 'conflict', label: '核心冲突', rows: 2, placeholder: '谁与谁为了什么正面冲突。' },
+      { key: 'events', label: '关键事件', rows: 5, placeholder: '每行一件，按时间顺序写清因果与升级。' },
       { key: 'ending', label: '结局方向', rows: 3, placeholder: '最后如何收束并回扣开场钩子。' },
+    ]
+  }
+  if (props.step === 'relations') {
+    return [
+      { key: 'relations', label: '人物关系与变化', rows: 9, placeholder: '每行一条：人物甲 → 人物乙：关系；从第几集开始变化。' },
     ]
   }
   if (props.step === 'cast') {
     return [
       { key: 'name', label: '姓名', rows: 1 },
+      { key: 'identity', label: '身份与职业', rows: 2, placeholder: '他在故事里的社会位置。' },
       { key: 'age', label: '年龄', rows: 1 },
+      { key: 'personality', label: '性格与行为', rows: 3, placeholder: '遇到压力时的固定反应。' },
       { key: 'look', label: '外观与气质', rows: 3, placeholder: '脸型、身形、标志性细节。' },
       { key: 'costume', label: '服装与造型', rows: 2 },
       { key: 'forbid', label: '一致性禁忌', rows: 2, placeholder: '不能出现的发型、配色或配饰。' },
+      { key: 'goal', label: '人物目标', rows: 2, placeholder: '他这一季最想得到什么。' },
       { key: 'motivation', label: '动机与关系', rows: 3, placeholder: '他想要什么、害怕什么、与谁对立。' },
+      { key: 'growth', label: '人物成长', rows: 3, placeholder: '从第几集开始发生不可逆的变化。' },
     ]
   }
   if (props.step === 'plot') {
@@ -150,10 +170,24 @@ const fields = computed<FieldDef[]>(() => {
       { key: 'ending', label: '本场收尾', rows: 3, placeholder: '最后一句台词或最后一个画面。' },
     ]
   }
+  if (props.step === 'state') {
+    return [
+      { key: 'targetEpisodes', label: '目标集数', rows: 1, placeholder: '例如 24' },
+      { key: 'targetDuration', label: '单集时长', rows: 1, placeholder: '例如 90 秒' },
+      { key: 'pace', label: '整体节奏', rows: 3, placeholder: '每几集完成一次关系变化、何时进入高潮。' },
+      { key: 'castArc', label: '人物发展节点', rows: 4, placeholder: '主角与对手在开端、中段、结局分别处在什么位置。' },
+      { key: 'nodes', label: '阶段节点', rows: 4, placeholder: '每行一个阶段：集次范围 + 阶段任务。' },
+    ]
+  }
   return [
     { key: 'title', label: '本集标题', rows: 1 },
-    { key: 'goal', label: '本集目标', rows: 3, placeholder: '这一集推进哪条线、完成哪个阶段结果。' },
-    { key: 'hook', label: '结尾钩子', rows: 3, placeholder: '下一集必须接着看的理由。' },
+    { key: 'goal', label: '剧情目标', rows: 3, placeholder: '这一集推进哪条线、完成哪个阶段结果。' },
+    { key: 'conflict', label: '核心冲突', rows: 3, placeholder: '本集谁与谁为了什么正面冲突。' },
+    { key: 'events', label: '关键事件', rows: 4, placeholder: '每行一件，按场内顺序写。' },
+    { key: 'characters', label: '主要人物', rows: 2, placeholder: '用顿号分隔。' },
+    { key: 'development', label: '人物发展', rows: 2, placeholder: '本集结束时人物关系或认知发生了什么变化。' },
+    { key: 'outcome', label: '剧情推进结果', rows: 2, placeholder: '主线推进到哪一步。' },
+    { key: 'hook', label: '结尾悬念', rows: 3, placeholder: '下一集必须接着看的理由。' },
     { key: 'status', label: '状态', rows: 1 },
   ]
 })
@@ -164,13 +198,22 @@ function baseValue(key: string): string {
     if (key === 'selling') return props.content['idea']?.selling ?? String(props.chosenPlan?.selling ?? '')
     if (key === 'theme') return props.content['idea']?.theme ?? String(props.chosenPlan?.theme ?? '')
     if (key === 'hook') return props.content['idea']?.hook ?? String(props.chosenPlan?.hook ?? '')
+    if (key === 'style') return props.content['idea']?.style ?? ''
   }
   if (props.step === 'story') {
+    if (key === 'oneLine') return props.content.story?.oneLine ?? String(props.chosenPlan?.selling ?? '')
+    if (key === 'synopsis') return props.content.story?.synopsis ?? String(props.briefs[0]?.note ?? '')
+    if (key === 'theme') return props.content.story?.theme ?? String(props.chosenPlan?.theme ?? '')
+    if (key === 'selling') return props.content.story?.selling ?? String(props.chosenPlan?.selling ?? '')
+    if (key === 'style') return props.content.story?.style ?? ''
     if (key === 'background') return props.content.story?.background ?? String(props.briefs[0]?.note ?? '')
     if (key === 'mainline') return props.content.story?.mainline ?? props.storyMainline
     if (key === 'conflict') return props.content.story?.conflict ?? String(props.chosenPlan?.risk ?? '')
+    if (key === 'events') return props.content.story?.events ?? ''
     if (key === 'ending') return props.content.story?.ending ?? props.storyEnding
   }
+  if (props.step === 'relations') return props.content.story?.relations ?? ''
+  if (props.step === 'state') return props.content.story?.[key] ?? ''
   if (props.step === 'cast') {
     const person = props.characters.find((item) => String(item.id) === targetId.value)
     return props.content[`cast.${targetId.value}`]?.[key] ?? String(person?.[key] ?? '')
@@ -227,16 +270,42 @@ function generateDraft() {
       conflict: risk || `${lead}要真相与改变，${rival}要稳定与掩盖；每一次靠近答案，都会伤害一个仍想保护的人。`,
       ending: `最后一集回扣开场：${lead}得到答案却没有报复，而是把选择权交回给${rival}；${episodeTitle}的悬念在此收束。`,
     }
+  } else if (props.step === 'relations') {
+    draft.value = {
+      relations: [
+        `${lead} → ${rival}：利益对手；第 1 集起互相试探，第 9 集因共同证据被迫合作。`,
+        `${lead} → ${cast[2] ?? '配角'}：旧识；对方始终知道一部分真相，在第 12 集透露关键细节。`,
+        `${rival} → ${cast[2] ?? '配角'}：上下级；第 18 集出现一次公开的保护动作，关系发生反转。`,
+      ].join('\n'),
+    }
+  } else if (props.step === 'state') {
+    const total = Number(props.project?.episodes ?? 24)
+    draft.value = {
+      targetEpisodes: String(total),
+      targetDuration: String(props.project?.duration ?? '90 秒'),
+      pace: `前 ${Math.max(1, Math.round(total / 3))} 集建立悬念与关系，中段每两集完成一次信息反转，最后三集连续收束。`,
+      castArc: `${lead}从回避到主动求证；${rival}从维持秩序到承认失控。两人的关系在中段第一次公开破裂，结局重新选择合作。`,
+      nodes: [
+        `第 1–${Math.max(2, Math.round(total / 4))} 集：建立异常与人物关系`,
+        `第 ${Math.round(total / 4) + 1}–${Math.round(total / 2)} 集：第一次拿到阶段答案`,
+        `第 ${Math.round(total / 2) + 1}–${Math.round(total * .75)} 集：答案被推翻，关系破裂`,
+        `第 ${Math.round(total * .75) + 1}–${total} 集：摊牌与结局选择`,
+      ].join('\n'),
+    }
   } else if (props.step === 'cast') {
     const person = props.characters.find((item) => String(item.id) === targetId.value)
     const role = String(person?.role ?? person?.identity ?? '核心人物')
     draft.value = {
       name: String(person?.name ?? lead),
+      identity: `${String(person?.name ?? lead)}在故事里的身份是${role}，与主线利益直接相关。`,
       age: String(person?.age ?? 29),
+      personality: `遇到压力时先沉默再行动，说话越平静，做出的选择越不可逆。`,
       look: `${person?.name ?? lead}：${String(person?.look ?? '瘦高，眼神克制，有一个能被反复识别的身体细节')}；说话前会先停半秒，情绪越强越安静。`,
       costume: `${String(person?.costume ?? '低饱和日常装')}；只保留一件贯穿全剧的旧物，颜色不抢画面。`,
       forbid: `不得出现与${role}身份不符的明亮饱和外套、夸张首饰或突然改变的发型。`,
+      goal: `想${selling || '弄清真相并保住现有关系'}，但必须在公开场合做出一次不可回退的选择。`,
       motivation: `${person?.name ?? lead}想要${selling || '弄清真相并保住现有关系'}，又害怕答案会拆散唯一还在身边的人；与${rival}既合作又互相试探。`,
+      growth: `从「先保住现状」转为「主动承担结果」，变化发生在中段关系破裂之后。`,
     }
   } else if (props.step === 'plot') {
     draft.value = {
@@ -248,6 +317,15 @@ function generateDraft() {
     draft.value = {
       title: episodeTitle,
       goal: `第 ${props.ep} 集围绕「${episodeTitle}」推进${selling || '主线目标'}：先让${lead}拿到一个阶段答案，再让${rival}夺走一部分主动权。`,
+      conflict: `${lead}要公开证据，${rival}要维持现有秩序；双方都握有一部分事实。`,
+      events: [
+        `${lead}进入场景，先发现一个与上一集矛盾的细节。`,
+        `${rival}用一件旧物迫使${lead}暂时退让。`,
+        `结尾出现新的证据，指向此前被忽略的人。`,
+      ].join('\n'),
+      characters: cast.slice(0, 3).join('、') || lead,
+      development: `${lead}从怀疑转为确认，${rival}第一次显露出失控。`,
+      outcome: `主线推进到「证据成立但尚不能公开」，为下一集留下选择压力。`,
       hook: hook || `结尾让观众看到${rival}一个未完成的动作，但不解释动机；下一集必须回答“他为什么现在才做”。`,
       status: '待生产',
     }
@@ -262,8 +340,9 @@ function apply() {
   const values = Object.fromEntries(
     Object.entries(draft.value).filter(([, value]) => String(value ?? '').trim().length > 0),
   )
+  const scope = ['relations', 'state'].includes(props.step) ? 'story' : props.step
   emit('apply', {
-    scope: props.step,
+    scope,
     id: props.step === 'cast' || props.step === 'plot' ? targetId.value : props.step === 'episode' ? String(props.ep) : undefined,
     source: source.value,
     values,

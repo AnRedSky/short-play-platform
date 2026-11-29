@@ -27,12 +27,12 @@ export const stages: StageDef[] = [
     summary: '六区主线：从入口到定稿',
     icon: 'script',
     steps: [
-      { key: 'task', label: '创作任务', hint: '总览、待办与下一步' },
-      { key: 'idea', label: '故事构思', hint: '灵感、题材与卖点' },
-      { key: 'story', label: '故事方案', hint: '背景、主线与结局' },
-      { key: 'cast', label: '人物设计', hint: '档案、动机与关系' },
-      { key: 'plot', label: '剧情设计', hint: '事件、反转与高潮' },
-      { key: 'state', label: '剧情状态', hint: '集次之间的连续性' },
+      { key: 'task', label: '创作首页', hint: '总览、待办与下一步' },
+      { key: 'idea', label: '故事概述', hint: '一句话、主题与卖点' },
+      { key: 'story', label: '故事主线', hint: '背景、主线与结局' },
+      { key: 'cast', label: '人物体系', hint: '档案、动机与关系' },
+      { key: 'plot', label: '关键事件', hint: '事件、反转与高潮' },
+      { key: 'state', label: '创作规划', hint: '集数、节奏与连续性' },
       { key: 'episode', label: '分集规划', hint: '每集目标与悬念' },
       { key: 'script', label: '分集剧本', hint: '场次、动作与对白' },
       { key: 'review', label: '剧本审核', hint: '单集与全剧检查' },
@@ -112,8 +112,8 @@ export function stageOf(key: StageKey): StageDef {
   return stages.find((item) => item.key === key) ?? stages[0]
 }
 
-/** 左侧剧本导航的六个工作区；内部步骤只作为工作区里的二级页签。 */
-export type ScriptNavKey = 'entry' | 'story' | 'episode' | 'script' | 'review' | 'deliver'
+/** 左侧剧本导航的六个工作区；故事创作内部只做内容分区，不另开页面。 */
+export type ScriptNavKey = 'home' | 'story' | 'episode' | 'script' | 'review' | 'deliver'
 
 export interface ScriptNavGroup {
   key: ScriptNavKey
@@ -124,11 +124,11 @@ export interface ScriptNavGroup {
 }
 
 export const scriptNavGroups: ScriptNavGroup[] = [
-  { key: 'entry', label: '创作入口', hint: '方式、进度与下一步', defaultStep: 'task', steps: ['task'] },
-  { key: 'story', label: '故事创作', hint: '构思、方案、人物与剧情', defaultStep: 'story', steps: ['idea', 'story', 'cast', 'plot', 'state'] },
+  { key: 'home', label: '创作首页', hint: '作品概览、进度与下一步', defaultStep: 'task', steps: ['task'] },
+  { key: 'story', label: '故事创作', hint: '概述、人物、事件与规划', defaultStep: 'story', steps: ['idea', 'story', 'cast', 'plot', 'state'] },
   { key: 'episode', label: '分集规划', hint: '每集目标与悬念', defaultStep: 'episode', steps: ['episode'] },
   { key: 'script', label: '分集剧本', hint: '场次、动作与对白', defaultStep: 'script', steps: ['script'] },
-  { key: 'review', label: '剧本审核', hint: '单集与全剧检查', defaultStep: 'review', steps: ['review'] },
+  { key: 'review', label: '剧本审核', hint: '全剧与单集问题', defaultStep: 'review', steps: ['review'] },
   { key: 'deliver', label: '剧本定稿', hint: '正式版本与交接', defaultStep: 'deliver', steps: ['deliver'] },
 ]
 
@@ -136,7 +136,7 @@ export function scriptNavGroupOf(step: string): ScriptNavGroup {
   return scriptNavGroups.find((group) => group.steps.includes(step)) ?? scriptNavGroups[0]
 }
 
-/** 故事创作工作区里的五个内容页签。 */
+/** 故事创作在同一个工作区里按内容分区，不再把每个要素拆成独立步骤。 */
 export const storyCreationSteps = ['idea', 'story', 'cast', 'plot', 'state']
 
 /** 两个创作入口：从创意开始、从已有内容开始；每个入口下再选两种方式。 */

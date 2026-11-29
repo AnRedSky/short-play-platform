@@ -78,21 +78,6 @@ const TARGET_LABEL: Record<EntryAnalysis['target'], string> = {
   script: '分集剧本',
 }
 
-const CN_NUMBER: Record<string, number> = {
-  一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
-}
-
-function toNumber(value: string): number {
-  if (/^\d+$/.test(value)) return Number(value)
-  if (value === '十一') return 11
-  if (value === '十二') return 12
-  const tens = value.match(/^十([一二三四五六七八九])$/)
-  if (tens) return 10 + CN_NUMBER[tens[1]]
-  const mixed = value.match(/^([一二三四五六七八九])十([一二三四五六七八九]?)$/)
-  if (mixed) return CN_NUMBER[mixed[1]] * 10 + (mixed[2] ? CN_NUMBER[mixed[2]] : 0)
-  return CN_NUMBER[value] ?? 0
-}
-
 function compact(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(/[ \t\u3000]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
 }
@@ -152,7 +137,7 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
   const episodePattern = /第\s*([0-9一二三四五六七八九十百]+)\s*集/g
   const episodeMatches = [...body.matchAll(episodePattern)]
   const chapterMatches = [...body.matchAll(/第\s*([0-9一二三四五六七八九十百]+)\s*[章回节]|序章|楔子/g)]
-  const sceneMatches = [...body.matchAll(/^\s*(?:第\s*\d+\s*场|场\s*\d+|\d+[\.、]\s*(?:内景|外景)?|(?:内景|外景|INT|EXT)[\.．:：\s])/gm)]
+  const sceneMatches = [...body.matchAll(/^\s*(?:第\s*\d+\s*场|场\s*\d+|\d+[.、]\s*(?:内景|外景)?|(?:内景|外景|INT|EXT)[.．:：\s])/gm)]
   const dialogueMatches = [...body.matchAll(/^\s*([\u4e00-\u9fa5A-Za-z0-9·]{1,10})\s*[：:]\s*(.{1,120})$/gm)]
   const speakers = new Set(dialogueMatches.map((item) => item[1].trim()))
   const episodes = episodeMatches.length
@@ -282,7 +267,7 @@ function buildScenes(
 function splitScenes(text: string): string[] {
   const cleaned = text.replace(/\r\n?/g, '\n')
   const positions: number[] = []
-  const regex = /^\s*(?:第\s*\d+\s*场|场\s*\d+|\d+[\.、]\s*(?:内景|外景)?|(?:内景|外景|INT|EXT)[\.．:：\s])/gm
+  const regex = /^\s*(?:第\s*\d+\s*场|场\s*\d+|\d+[.、]\s*(?:内景|外景)?|(?:内景|外景|INT|EXT)[.．:：\s])/gm
   let match: RegExpExecArray | null
   while ((match = regex.exec(cleaned))) positions.push(match.index)
   if (positions.length < 2) return [cleaned.trim()]

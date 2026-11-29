@@ -53,16 +53,16 @@ await page.evaluate(() => localStorage.setItem('sp_studio_identity', 'i-owner'))
 await page.goto(BASE + ENTRY)
 await settle(page, 600)
 
-await shot(page, '31-项目工作台-剧本创作任务.png')
+await shot(page, '31-项目工作台-剧本创作首页.png')
 
 await gotoStep(page, '分集剧本')
 await shot(page, '32-项目工作台-剧本分集剧本.png')
 
-await gotoStep(page, '人物设计')
-await shot(page, '33-项目工作台-剧本人物设计.png')
+await gotoStep(page, '人物体系')
+await shot(page, '33-项目工作台-剧本人物体系.png')
 
-await gotoStep(page, '剧情状态')
-await shot(page, '34-项目工作台-剧本剧情状态.png')
+await gotoStep(page, '创作规划')
+await shot(page, '34-项目工作台-剧本创作规划.png')
 
 await gotoStep(page, '分集规划')
 await shot(page, '35-项目工作台-剧本分集规划.png')
@@ -100,7 +100,7 @@ await settle(page, 250)
 await shot(page, '40-项目工作台-创作入口从已有内容开始.png')
 
 await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
-await page.locator('.sfc-story-tabs button', { hasText: '故事构思' }).click()
+await page.locator('.sfc-story-tabs button', { hasText: '故事概述' }).click()
 await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
 await page.waitForTimeout(400)
 await shot(page, '41-项目工作台-剧本手动编辑.png')

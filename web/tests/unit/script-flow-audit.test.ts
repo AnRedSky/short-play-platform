@@ -10,11 +10,9 @@ const complete = {
     duration: '90 秒',
     constraints: '无血腥镜头',
   },
+  entry: 'idea',
   briefs: [{ note: '雨夜与错认' }],
-  creativePlans: [
-    { selling: '一封信三次错认', theme: '信任', hook: '退回的信封', risk: '中段需收紧', chosen: true },
-    { selling: '另一套方向', theme: '错过', hook: '同一张车票', risk: '时间线', chosen: false },
-  ],
+  creativePlans: [{ selling: '一封信三次错认', theme: '信任', chosen: true }],
   characters: [
     { id: 'C1', name: '林夏', look: '瘦高', costume: '深灰风衣', forbid: '不得染亮色头发', motivation: '找真相' },
     { id: 'C2', name: '周沉', look: '短发', costume: '旧夹克', forbid: '不得戴首饰', motivation: '维持秩序' },
@@ -24,49 +22,95 @@ const complete = {
     { no: 2, title: '第二封', scenes: 4, shots: 10 },
   ],
   states: [{ ep: 1 }, { ep: 2 }],
-  reviews: [{ result: '通过' }],
+  reviews: [{ id: 'R1', positions: '第 1–2 集', result: '通过' }],
+  shots: [
+    { ep: 1, line: '这封信不是给我的。' },
+    { ep: 2, line: '你早就知道是谁写的。' },
+  ],
   script: { episodes: 2, scenes: 8, shots: 20, lines: 90, locked: true },
-  deliveryCount: 1,
-  content: {},
+  content: {
+    story: {
+      oneLine: '一封退信让两个陌生人被迫互相追查。',
+      synopsis: '林夏追查退信来源，却发现周沉一直在替她掩盖真相。',
+      theme: '信任是否经得起善意的隐瞒。',
+      background: '南方雨季的旧城区，熟人社会的面子与规则仍在起作用。',
+      mainline: '林夏追信，周沉阻拦，两人在第三封信前摊牌。',
+      conflict: '林夏要真相，周沉要维持秩序。',
+      ending: '两人把信交还邮局，承认彼此都在说谎。',
+      events: '退信出现\n第二封信被调包',
+      relations: '林夏与周沉：旧同学，互相试探，第二集摊牌。',
+      targetEpisodes: '2',
+      targetDuration: '90 秒',
+    },
+    'story.confirm': { confirmed: 'yes' },
+    'cast.C1': { motivation: '找回被隐瞒的真相', growth: '从追问别人转为承认自己的逃避' },
+    'cast.C2': { motivation: '维持旧城区的平静', growth: '从替人遮掩转为承担后果' },
+    'episode.1': { goal: '确认退信来源', hook: '信封上是林夏的字' },
+    'episode.2': { goal: '逼周沉说出调包者', hook: '第三封信没有署名' },
+    'final.confirm': { confirmed: 'yes' },
+    'final.handoff': { confirmed: 'yes' },
+  },
   ep: 1,
 }
 
-describe('剧本创作十步审计', () => {
-  it('内容齐备时达到 100% 且没有下一步阻塞', () => {
+describe('剧本创作六区审计', () => {
+  it('故事、人物、分集、正文、审核与定稿齐备时达到 100%', () => {
     const audit = auditScriptFlow(complete)
     expect(audit.percent).toBe(100)
     expect(audit.next).toBeUndefined()
+    expect(audit.items).toHaveLength(6)
     expect(audit.items.every((row) => row.state === 'done')).toBe(true)
   })
 
-  it('空项目把「故事构思」作为下一步，而不是直接指向定稿', () => {
+  it('空项目从创作首页开始，而不是直接指向定稿', () => {
     const audit = auditScriptFlow({
-      ...complete,
+      project: {},
+      entry: '',
       briefs: [],
       creativePlans: [],
       characters: [],
       episodeRows: [],
       states: [],
       reviews: [],
-      script: undefined,
-      deliveryCount: 0,
+      shots: [],
       content: {},
+      ep: 1,
     })
-    expect(audit.percent).toBeLessThan(30)
-    expect(audit.next?.key).toBe('idea')
-    expect(audit.items.find((row) => row.key === 'idea')?.state).toBe('empty')
+    expect(audit.percent).toBe(0)
+    expect(audit.next?.key).toBe('home')
+    expect(audit.items.find((row) => row.key === 'home')?.state).toBe('empty')
   })
 
-  it('人物缺口会定位到具体字段，而不是只报「人物未完成」', () => {
+  it('审核只覆盖部分剧集时，审核区与定稿门禁同时阻塞', () => {
     const audit = auditScriptFlow({
       ...complete,
-      characters: [
-        { id: 'C1', name: '林夏' },
-        { id: 'C2', name: '周沉', look: '短发', costume: '旧夹克', forbid: '不得戴首饰', motivation: '维持秩序' },
-      ],
+      project: { ...complete.project, episodes: 4 },
+      episodeRows: complete.episodeRows,
+      reviews: [{ id: 'R1', positions: 'E01–E02', result: '通过' }],
+      content: {
+        ...complete.content,
+        'final.confirm': {},
+        'final.handoff': {},
+      },
     })
-    const cast = audit.items.find((row) => row.key === 'cast')
-    expect(cast?.state).toBe('partial')
-    expect(cast?.missing.some((line) => line.includes('外观约束'))).toBe(true)
+    const review = audit.items.find((row) => row.key === 'review')
+    const deliver = audit.items.find((row) => row.key === 'deliver')
+    expect(review?.state).toBe('partial')
+    expect(review?.missing.some((line) => line.includes('审核覆盖'))).toBe(true)
+    expect(deliver?.state).toBe('partial')
+    expect(deliver?.missing).toContain('全剧审核已覆盖')
+  })
+
+  it('人物动机与成长不完整时定位到具体人物', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'cast.C2': { motivation: '维持旧城区的平静' },
+      },
+    })
+    const story = audit.items.find((row) => row.key === 'story')
+    expect(story?.state).toBe('partial')
+    expect(story?.missing.some((line) => line.includes('周沉') && line.includes('成长方向'))).toBe(true)
   })
 })

@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { missingRanges, reviewedEpisodeSet, writtenEpisodeSet } from '../../src/views/workspace/create/review'
+
+describe('剧本审核口径', () => {
+  it('把 E06–E09 展开为四集，而不是只识别区间两端', () => {
+    const reviews = [
+      { result: '通过', positions: 'E06–E09' },
+      { result: '退回', positions: 'E10–E12' },
+    ]
+    expect(reviewedEpisodeSet(reviews, 24)).toEqual([6, 7, 8, 9])
+  })
+
+  it('支持全剧范围与第几集写法', () => {
+    expect(reviewedEpisodeSet([{ result: '通过', positions: '全 24 集' }], 24)).toHaveLength(24)
+    expect(reviewedEpisodeSet([{ result: '通过', positions: '第 3–5 集' }], 24)).toEqual([3, 4, 5])
+  })
+
+  it('正文覆盖同时读取场次、镜头与本地补充内容', () => {
+    const written = writtenEpisodeSet({
+      episodes: [{ no: 1, scenes: 3 }],
+      shots: [{ ep: 2 }],
+      content: { 'script.3': { blocks: '第三集正文' } },
+    })
+    expect(written).toEqual([1, 2, 3])
+  })
+
+  it('缺失集按连续区间合并', () => {
+    expect(missingRanges([1, 2, 6], 8)).toBe('E03–E05、E07–E08')
+  })
+})

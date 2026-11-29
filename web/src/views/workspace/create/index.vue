@@ -24,9 +24,7 @@
       <ScriptFlowNav
         v-if="stage === 'script'"
         class="work-nav is-script-nav"
-        :stage="activeStage"
         :active-step="step"
-        :entry="entry"
         :project="project"
         :script="script"
         :episode-rows="episodeRows"
@@ -39,7 +37,6 @@
         :audit="flowAudit"
         @select="switchStep"
         @episode="switchEpisode"
-        @entry="openEntry"
       />
       <WorkNav v-else :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
 
@@ -59,6 +56,7 @@
             :saving="saving"
             :script="script"
             :shots="visibleShots"
+            :all-shots="allShots"
             :ep="ep"
             :selected-id="selectedShotId"
             :episode-rows="episodeRows"
@@ -69,8 +67,8 @@
             :creative-plans="creativePlans"
             :briefs="briefs"
             :timeline="timeline"
-            :delivery-count="deliveryCount"
             :audit="flowAudit"
+            :versions="versions"
             @select="switchStep"
             @entry="openEntry"
             @entry-choice="pickEntryChoice"
@@ -83,6 +81,8 @@
             @select-shot="selectShot"
             @update="updateField"
             @demo="demo"
+            @version-save="saveVersion"
+            @version-restore="restoreVersion"
           />
           <AssetsCanvas
             v-else-if="stage === 'assets'"
@@ -289,6 +289,9 @@ import {
 } from './helpers'
 import type { EntrySubmitPayload } from './entry'
 import { auditScriptFlow } from './audit'
+import { reviewedEpisodeSet, writtenEpisodeSet } from './review'
+import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
+import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
 const route = useRoute()
 const router = useRouter()
@@ -297,9 +300,6 @@ const ui = useUiStore()
 
 const EDIT_KEY = 'sp_create_edits_v1'
 const AI_KEY = 'sp_create_ai_v1'
-const ENTRY_KEY = 'sp_create_entries_v1'
-const CHOICE_KEY = 'sp_create_entry_choices_v1'
-const CONTENT_KEY = 'sp_create_content_v1'
 
 const workflow = ref<Row | null>(null)
 const loading = ref(true)
@@ -329,8 +329,9 @@ const ep = ref(1)
 /** 当前创作入口：按项目记住入口与二级方式，切换阶段或刷新后仍保留。 */
 const entry = ref<CreationEntryKey>('idea')
 const entryChoice = ref<CreationChoiceKey>('spark')
-/** 剧本阶段手动编辑/智能草稿的本地内容，按项目持久化。 */
-const content = ref<Record<string, Record<string, string>>>({})
+/** 剧本阶段手动编辑/智能草稿的结构化内容，按项目整份保存。 */
+const content = ref<ContentStore>({})
+const versions = ref<ScriptVersionRecord[]>([])
 const selectedShotId = ref('')
 const selectedCastId = ref('')
 const selectedSceneId = ref('')
@@ -359,19 +360,19 @@ const episodeStates = computed<Row[]>(() => (workflow.value?.episodeStates ?? []
 const reviews = computed<Row[]>(() => (workflow.value?.reviews ?? []) as Row[])
 const creativePlans = computed<Row[]>(() => (workflow.value?.creativePlans ?? []) as Row[])
 const briefs = computed<Row[]>(() => (workflow.value?.briefs ?? []) as Row[])
-const deliveryCount = computed(() => ((workflow.value?.deliveries ?? []) as Row[]).length)
 /** 全剧十步的唯一完成度口径，导航、引导与页头共用。 */
 const flowAudit = computed(() =>
   auditScriptFlow({
     project: project.value,
+    entry: entry.value,
     briefs: briefs.value,
     creativePlans: creativePlans.value,
     characters: characters.value,
     episodeRows: episodeRows.value,
     states: episodeStates.value,
     reviews: reviews.value,
+    shots: (workflow.value?.shots ?? []) as Row[],
     script: script.value,
-    deliveryCount: deliveryCount.value,
     content: content.value,
     ep: ep.value,
   }),
@@ -495,6 +496,23 @@ function loadJson<T>(key: string): T {
   }
 }
 
+/** 一个项目只写一份工作区：入口、二级方式、结构化内容与版本列表同源。 */
+function currentProjectId(): string {
+  return String(project.value?.id ?? route.query.project ?? '')
+}
+
+function persistWorkspace() {
+  const projectId = currentProjectId()
+  if (!projectId) return
+  saveWorkspace({
+    projectId,
+    entry: entry.value,
+    choice: entryChoice.value,
+    content: content.value,
+  })
+  versions.value = loadVersions(projectId)
+}
+
 function switchStage(key: StageKey) {
   if (stage.value !== key) lastSteps.value[stage.value] = step.value
   stage.value = key
@@ -519,23 +537,15 @@ function openEntry(key: string) {
   const next = normalizeEntryKey(key)
   entry.value = next
   entryChoice.value = normalizeChoiceKey(next, entryChoice.value)
-  const mode = creationEntryOf(next)
-  const projectId = String(project.value?.id ?? route.query.project ?? '')
-  if (projectId) {
-    localStorage.setItem(ENTRY_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(ENTRY_KEY), [projectId]: next }))
-    localStorage.setItem(CHOICE_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(CHOICE_KEY), [projectId]: entryChoice.value }))
-  }
+  persistWorkspace()
   switchStep('task')
-  ui.toast(`已切到「${mode.label}」，请选择下面的一种具体方式`, 'ok')
+  ui.toast(`已切到「${creationEntryOf(next).label}」，请选择下面的一种具体方式`, 'ok')
 }
 
 function pickEntryChoice(key: string) {
   const next = normalizeChoiceKey(entry.value, key)
   entryChoice.value = next
-  const projectId = String(project.value?.id ?? route.query.project ?? '')
-  if (projectId) {
-    localStorage.setItem(CHOICE_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(CHOICE_KEY), [projectId]: next }))
-  }
+  persistWorkspace()
 }
 
 /** 从入口流程进入具体工作区；落点仍然在同一个六区主线内。 */
@@ -553,8 +563,7 @@ async function submitEntry(payload: EntrySubmitPayload) {
   entry.value = payload.entry
   entryChoice.value = payload.choice
   saving.value = true
-  const root = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)
-  const current = root[projectId] ?? {}
+  const current: ContentStore = { ...content.value }
   const briefBase = {
     project: projectId,
     genre: String(project.value?.genre ?? '都市情感'),
@@ -576,9 +585,8 @@ async function submitEntry(payload: EntrySubmitPayload) {
         theme: payload.proposal.theme,
         hook: payload.proposal.hook,
       }
-      root[projectId] = current
-      localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
       content.value = current
+      persistWorkspace()
       await creationApi.createBrief({
         ...briefBase,
         note: payload.proposal.premise,
@@ -608,10 +616,22 @@ async function submitEntry(payload: EntrySubmitPayload) {
         theme: payload.proposal.theme,
         hook: payload.proposal.hook,
       }
-      current.story = { ...(current.story ?? {}), ...payload.storyPlan }
-      root[projectId] = current
-      localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+      current.story = {
+        ...(current.story ?? {}),
+        ...payload.storyPlan,
+        oneLine: payload.proposal.selling,
+        synopsis: payload.proposal.premise,
+        theme: payload.proposal.theme,
+        style: String(project.value?.style ?? ''),
+        selling: payload.proposal.selling,
+        events: [
+          `开场：${payload.proposal.hook}`,
+          `升级：${payload.storyPlan.conflict}`,
+          `收束：${payload.storyPlan.ending}`,
+        ].join('\n'),
+      }
       content.value = current
+      persistWorkspace()
       await refreshWorkflow()
       switchStep('story')
       ui.toast('故事方案已写入，已进入故事创作', 'ok')
@@ -631,10 +651,18 @@ async function submitEntry(payload: EntrySubmitPayload) {
       evidence: analysis.evidence.join('；'),
       excerpt: analysis.excerpt,
     }
-    if (payload.storyPlan) current.story = { ...(current.story ?? {}), ...payload.storyPlan }
-    root[projectId] = current
-    localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+    if (payload.storyPlan) {
+      current.story = {
+        ...(current.story ?? {}),
+        ...payload.storyPlan,
+        oneLine: analysis.summary,
+        synopsis: analysis.excerpt,
+        style: String(project.value?.style ?? ''),
+        events: analysis.evidence.join('\n'),
+      }
+    }
     content.value = current
+    persistWorkspace()
 
     await creationApi.createBrief({
       ...briefBase,
@@ -666,16 +694,17 @@ async function submitEntry(payload: EntrySubmitPayload) {
 }
 
 /** 保存手动编辑或智能草稿；故事构思同时写入创作简报，智能草稿再生成三套方案。 */
-async function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }) {
-  const projectId = String(project.value?.id ?? route.query.project ?? '')
+async function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }) {
+  const projectId = currentProjectId()
   if (!projectId) return
-  const key = payload.id && ['cast', 'plot', 'episode'].includes(payload.scope) ? `${payload.scope}.${payload.id}` : payload.scope
-  const root = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)
-  const current = root[projectId] ?? {}
-  current[key] = { ...(current[key] ?? {}), ...payload.values }
-  root[projectId] = current
-  localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+  const supportsId = ['cast', 'plot', 'episode', 'review.issue'].includes(payload.scope)
+  const key = payload.id && supportsId ? `${payload.scope}.${payload.id}` : payload.scope
+  const current: ContentStore = {
+    ...content.value,
+    [key]: { ...(content.value[key] ?? {}), ...payload.values },
+  }
   content.value = current
+  persistWorkspace()
   savedAt.value = '刚刚'
 
   if (payload.scope === 'idea' && payload.values.premise) {
@@ -695,11 +724,10 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
         language: String(project.value?.language ?? ''),
       })
       if (payload.source === 'ai') {
-        const plans = await creationApi.generateCreativePlans({ project: projectId, idea: payload.values.premise, count: 3 })
-        if (plans[0]) await creationApi.selectCreativePlan(String(plans[0].id), projectId)
+        await creationApi.generateCreativePlans({ project: projectId, idea: payload.values.premise, count: 3 })
       }
       await refreshWorkflow()
-      ui.toast(payload.source === 'ai' ? '已生成创作简报与三套创意方向，可直接比较选用' : '创作简报已写入项目', 'ok')
+      ui.toast(payload.source === 'ai' ? '已生成创作简报与三套方向，请在创作首页手动选定一套' : '创作简报已写入项目', 'ok')
     } catch (err) {
       ui.toast(err instanceof Error ? err.message : '创作简报保存失败', 'bad')
     } finally {
@@ -708,7 +736,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
     return
   }
 
-  ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
+  if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
 }
 
 /** 审核按钮走真实审核接口，通过后同步锁定正式版本。 */
@@ -724,6 +752,37 @@ async function runReview() {
   } finally {
     saving.value = false
   }
+}
+
+function recordVersion(name: string, reason: string, source: ContentStore = content.value) {
+  const projectId = currentProjectId()
+  if (!projectId) return
+  const total = Number(project.value?.episodes ?? episodeRows.value.length ?? 0)
+  const record = createVersion({
+    projectId,
+    name,
+    reason,
+    by: String(project.value?.owner ?? '当前用户'),
+    content: source,
+    episodes: writtenEpisodeSet({ episodes: episodeRows.value, shots: allShots.value, content: source }).length,
+    reviewed: reviewedEpisodeSet(reviews.value, total).length,
+  })
+  versions.value = [record, ...versions.value.filter((row) => row.id !== record.id)]
+  ui.toast(`已创建版本「${record.name}」`, 'ok')
+}
+
+function saveVersion(payload: { name: string; reason: string }) {
+  recordVersion(payload.name || '手动版本', payload.reason || '用户主动保存')
+}
+
+/** 恢复历史版本前先给当前内容留一份快照，恢复动作也生成新版本。 */
+function restoreVersion(id: string) {
+  const record = versions.value.find((row) => row.id === id)
+  if (!record) return
+  recordVersion(`恢复前快照 · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`, `恢复「${record.name}」前自动保存`)
+  content.value = JSON.parse(JSON.stringify(record.content)) as ContentStore
+  persistWorkspace()
+  recordVersion(`恢复自 ${record.name}`, `恢复历史版本：${record.reason}`)
 }
 
 /** 保留当前集与镜头选择地刷新项目数据。 */
@@ -829,13 +888,12 @@ async function load(id: string) {
   try {
     // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走项目汇总接口。
     workflow.value = await projectApi.summary(id)
-    const savedEntry = loadJson<Record<string, string>>(ENTRY_KEY)[id]
-    entry.value = normalizeEntryKey(savedEntry)
-    const savedChoice = loadJson<Record<string, string>>(CHOICE_KEY)[id]
-    entryChoice.value = normalizeChoiceKey(entry.value, savedChoice)
-    // 旧的创作模板记录已无入口承接，读到项目时顺手清掉，避免继续堆积。
-    localStorage.removeItem('sp_create_templates_v1')
-    content.value = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)[id] ?? {}
+    const saved = loadWorkspace(id)
+    entry.value = normalizeEntryKey(saved?.entry)
+    entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)
+    content.value = saved?.content ?? {}
+    versions.value = loadVersions(id)
+    clearLegacyKeys()
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Number(workflow.value.project?.episodes ?? 0)

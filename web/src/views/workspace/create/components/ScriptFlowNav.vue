@@ -15,28 +15,6 @@
       <small>{{ doneCount }}/6 个工作区已完整 · {{ nextGroup ? `下一步：${nextGroup.label}` : '创作主线已全部完成' }}</small>
     </div>
 
-    <section class="sf-entry" aria-label="创作入口">
-      <button type="button" class="sf-entry-head" :aria-expanded="entryOpen" @click="entryOpen = !entryOpen">
-        <span>创作入口</span>
-        <b>{{ currentEntry.label }}</b>
-        <small>{{ entryOpen ? '收起' : '两个入口' }}</small>
-      </button>
-      <div v-if="entryOpen" class="sf-entry-grid">
-        <button
-          v-for="mode in creationEntries"
-          :key="mode.key"
-          type="button"
-          class="sf-entry-item"
-          :class="{ 'is-on': mode.key === entry }"
-          :title="`${mode.note}；进入${stage.steps.find((item) => item.key === mode.startStep)?.label ?? mode.startStep}`"
-          @click="emit('entry', mode.key)"
-        >
-          <AppIcon :name="mode.icon" :size="13" />
-          <span>{{ mode.label }}</span>
-        </button>
-      </div>
-    </section>
-
     <div class="sf-flow-scroll">
       <ol class="sf-flow-main">
         <li v-for="(group, index) in scriptNavGroups" :key="group.key">
@@ -89,14 +67,11 @@
 /** 剧本阶段的六区创作主线：切换步骤只换中央工作区，不再跳独立页面。 */
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
-import AppIcon from '../../../../components/ds/AppIcon.vue'
-import { scriptNavGroups, scriptNavGroupOf, creationEntries, creationEntryOf, type StageDef, type ScriptNavGroup } from '../helpers'
+import { scriptNavGroups, scriptNavGroupOf, type ScriptNavGroup } from '../helpers'
 import type { FlowAudit } from '../audit'
 
 const props = defineProps<{
-  stage: StageDef
   activeStep: string
-  entry: string
   project?: Row
   script?: Row
   episodeRows: Row[]
@@ -112,12 +87,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'select', key: string): void
   (event: 'episode', ep: number): void
-  (event: 'entry', key: string): void
 }>()
 
 const epOpen = ref(false)
-const entryOpen = ref(false)
-const currentEntry = computed(() => creationEntryOf(props.entry))
 const activeGroup = computed(() => scriptNavGroupOf(props.activeStep))
 
 const activeLabel = computed(() => activeGroup.value.label)
@@ -153,10 +125,14 @@ function isDone(key: string): boolean {
 }
 
 function groupDone(group: ScriptNavGroup): boolean {
+  const audited = props.audit?.items.find((row) => row.key === group.key)
+  if (audited) return audited.state === 'done'
   return group.steps.every((key) => isDone(key))
 }
 
 function groupState(group: ScriptNavGroup): string {
+  const audited = props.audit?.items.find((row) => row.key === group.key)
+  if (audited) return audited.state === 'done' ? '已成稿' : audited.state === 'empty' ? '待开始' : '待完善'
   const done = group.steps.filter((key) => isDone(key)).length
   if (done === group.steps.length) return '已成稿'
   if (group.key === activeGroup.value.key) return '进行中'
@@ -164,16 +140,15 @@ function groupState(group: ScriptNavGroup): string {
 }
 
 function pickGroup(group: ScriptNavGroup) {
-  const next = props.audit?.items.find((row) => group.steps.includes(row.key) && row.state !== 'done')
-  emit('select', next?.target ?? group.defaultStep)
+  const audited = props.audit?.items.find((row) => row.key === group.key)
+  emit('select', audited?.target ?? group.defaultStep)
 }
 
 const doneCount = computed(() => scriptNavGroups.filter((group) => groupDone(group)).length)
 const percent = computed(() => props.audit?.percent ?? Math.round((doneCount.value / scriptNavGroups.length) * 100))
 const nextGroup = computed(() => {
   const target = props.audit?.next?.key
-  const group = scriptNavGroups.find((item) => item.steps.includes(String(target ?? '')))
-  return group ?? scriptNavGroups.find((item) => !groupDone(item))
+  return scriptNavGroups.find((item) => item.key === target) ?? scriptNavGroups.find((item) => !groupDone(item))
 })
 
 function pickEpisode(no: number) {
@@ -200,16 +175,6 @@ function pickEpisode(no: number) {
 .sf-bar { height: 4px; border-radius: 4px; background: var(--ds-surface-3); overflow: hidden; }
 .sf-bar span { display: block; height: 100%; background: var(--ds-interactive); }
 .sf-progress small { font-size: 10px; line-height: 1.5; color: var(--ds-text-disabled); }
-.sf-entry { display: grid; gap: 5px; margin-top: 6px; padding: 6px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sf-entry-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 0; text-align: left; cursor: pointer; background: none; border: 0; }
-.sf-entry-head span { font-size: 10.5px; color: var(--ds-text-secondary); }
-.sf-entry-head b { min-width: 0; font-size: 10.5px; font-weight: 560; color: var(--ds-interactive); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sf-entry-head small { font-size: 9px; color: var(--ds-text-disabled); }
-.sf-entry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
-.sf-entry-item { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 6px; text-align: left; cursor: pointer; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sf-entry-item:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
-.sf-entry-item.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.sf-entry-item span { font-size: 10px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-flow-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -2px 0; padding: 0 2px; }
 .sf-flow-main { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; }
 .sf-step { display: flex; align-items: stretch; border-left: 2px solid transparent; border-radius: var(--radius-s); }
@@ -240,7 +205,6 @@ function pickEpisode(no: number) {
 @media (max-width: 1100px) {
   .script-flow-nav { padding: 6px; }
   .sf-head, .sf-progress, .sf-foot { display: none; }
-  .sf-entry { display: none; }
   .sf-flow-scroll { margin: 0; overflow: auto; }
   .sf-flow-main { flex-direction: row; gap: 4px; }
   .sf-step { flex: none; border-left: 0; border-bottom: 2px solid transparent; }
