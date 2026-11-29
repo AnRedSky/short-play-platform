@@ -39,8 +39,52 @@
         </div>
         <footer class="sfc-card-foot">
           <span>{{ currentEntry.note }}</span>
-          <button type="button" class="sfc-link" @click="emit('entry', currentEntry.key)">按此方式开始 →</button>
+          <button type="button" class="sfc-link" @click="startEntryFlow">按此方式开始 →</button>
         </footer>
+
+        <div v-if="entry === 'template'" class="sfc-template">
+          <span>结构模板</span>
+          <button
+            v-for="item in creationTemplates"
+            :key="item.key"
+            type="button"
+            class="sfc-template-chip"
+            :class="{ 'is-on': selectedTemplate === item.key }"
+            :title="item.note"
+            @click="emit('template', item.key)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+
+        <div class="sfc-flow">
+          <div class="sfc-flow-head">
+            <b>「{{ currentEntry.label }}」启动流程</b>
+            <small>按步骤落到十步主线，所有入口最终共用同一份剧本数据</small>
+          </div>
+          <ol class="sfc-flow-steps">
+            <li
+              v-for="(item, index) in currentEntry.flow"
+              :key="item.key"
+              :class="{ 'is-done': flowDone(item.doneKey), 'is-current': index === currentFlowIndex }"
+            >
+              <button type="button" @click="emit('select', item.target)">
+                <span class="sfc-flow-top">
+                  <span class="sfc-flow-no">{{ String(index + 1).padStart(2, '0') }}</span>
+                  <span class="sfc-flow-state">{{ flowDone(item.doneKey) ? '已具备' : '待处理' }}</span>
+                </span>
+                <span class="sfc-flow-body">
+                  <b>{{ item.label }}</b>
+                  <small>{{ item.desc }}</small>
+                </span>
+              </button>
+            </li>
+          </ol>
+          <footer class="sfc-flow-foot">
+            <span>{{ flowSummary }}</span>
+            <button type="button" class="sfc-link" @click="startEntryFlow">{{ flowCta }} →</button>
+          </footer>
+        </div>
       </article>
 
       <div class="sfc-kpis">
@@ -480,11 +524,12 @@ import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
-import { creationEntries, creationEntryOf, secondsOf } from '../helpers'
+import { creationEntries, creationEntryOf, creationTemplates, secondsOf } from '../helpers'
 
 const props = defineProps<{
   step: string
   entry: string
+  selectedTemplate: string
   project?: Row
   script?: Row
   shots: Row[]
@@ -504,6 +549,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'select', key: string): void
   (event: 'entry', key: string): void
+  (event: 'start', key: string): void
+  (event: 'template', key: string): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void
@@ -528,6 +575,49 @@ const VIEWS: Record<string, { title: string; desc: string }> = {
 
 const view = computed(() => VIEWS[props.step] ?? VIEWS.task)
 const currentEntry = computed(() => creationEntryOf(props.entry))
+const chosenPlanStrict = computed(() => props.creativePlans.find((row) => row.chosen))
+
+/** 入口流程完成度直接取项目数据，避免入口自己维护第二套进度。 */
+function flowDone(key: string): boolean {
+  switch (key) {
+    case 'brief':
+      return props.briefs.length > 0
+    case 'directions':
+      return props.creativePlans.length > 0
+    case 'chosen':
+      return Boolean(chosenPlanStrict.value)
+    case 'template':
+      return Boolean(props.selectedTemplate)
+    case 'cast':
+      return props.characters.length > 0
+    case 'plot':
+      return props.shots.length > 0
+    case 'episodes':
+      return props.episodeRows.length > 0
+    case 'script':
+      return Boolean(props.script)
+    case 'review':
+      return props.reviews.length > 0
+    case 'scriptReady':
+      return String(props.script?.status ?? '').includes('通过') || props.script?.locked === true
+    default:
+      return false
+  }
+}
+
+const currentFlowIndex = computed(() => currentEntry.value.flow.findIndex((item) => !flowDone(item.doneKey)))
+const flowTarget = computed(() => currentEntry.value.flow.find((item) => !flowDone(item.doneKey)) ?? currentEntry.value.flow[0])
+const flowCta = computed(() => (currentFlowIndex.value === -1 ? '查看启动流程' : `从「${flowTarget.value.label}」开始`))
+const flowSummary = computed(() =>
+  currentFlowIndex.value === -1
+    ? '当前方式所需内容均已具备，可直接进入分集剧本或审核定稿。'
+    : `共 ${currentEntry.value.flow.length} 步，已完成 ${currentEntry.value.flow.filter((item) => flowDone(item.doneKey)).length} 步；点击任一步可进入对应工作区。`,
+)
+
+function startEntryFlow() {
+  const target = flowTarget.value
+  if (target) emit('start', target.target)
+}
 
 const activeEpisode = computed(() => props.episodeRows.find((row) => Number(row.no) === props.ep))
 const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
@@ -635,6 +725,31 @@ function pickEpisode(no: number) {
 .sfc-entry-item.is-on .sfc-entry-text b { color: var(--ds-text-primary); }
 .sfc-entry-go { flex: none; margin-left: auto; font-size: 11px; color: var(--ds-text-disabled); }
 .sfc-entry-item.is-on .sfc-entry-go { color: var(--ds-interactive); }
+.sfc-template { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 8px; border-top: 1px solid var(--ds-border); }
+.sfc-template > span { margin-right: 3px; font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-template-chip { padding: 4px 9px; font-size: 10.5px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-template-chip:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sfc-template-chip.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-flow { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
+.sfc-flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sfc-flow-head b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-flow-head small { font-size: 10px; color: var(--ds-text-muted); text-align: right; }
+.sfc-flow-steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 5px; margin: 0; padding: 0; }
+.sfc-flow-steps li { min-width: 0; }
+.sfc-flow-steps li button { display: flex; flex-direction: column; gap: 3px; width: 100%; height: 100%; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-flow-steps li button:hover { border-color: var(--ds-border-strong); }
+.sfc-flow-steps li.is-current button { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-flow-steps li.is-done button { border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
+.sfc-flow-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sfc-flow-no { font-family: var(--mono); font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-flow-body { display: grid; gap: 2px; min-width: 0; }
+.sfc-flow-body b { font-size: 11.5px; font-weight: 580; color: var(--ds-text-primary); }
+.sfc-flow-body small { font-size: 9.5px; line-height: 1.45; color: var(--ds-text-muted); }
+.sfc-flow-state { margin-top: auto; font-size: 9px; color: var(--ds-text-disabled); }
+.sfc-flow-steps li.is-done .sfc-flow-state { color: var(--ds-success); }
+.sfc-flow-steps li.is-current .sfc-flow-state { color: var(--ds-interactive); }
+.sfc-flow-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sfc-flow-foot span { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .sfc-kpi { display: grid; gap: 3px; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .sfc-kpi small { font-size: 10.5px; color: var(--ds-text-disabled); }

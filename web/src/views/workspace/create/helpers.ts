@@ -115,6 +115,27 @@ export function stageOf(key: StageKey): StageDef {
 /** 六种创作方式：只决定进入十步主线的起点，已有内容全部保留。 */
 export type CreationEntryKey = 'idea' | 'story' | 'script' | 'ip' | 'template' | 'ai'
 
+/** 入口流程的完成判定，全部从项目现有数据推导，不额外存进度。 */
+export type CreationFlowDoneKey =
+  | 'brief'
+  | 'directions'
+  | 'chosen'
+  | 'template'
+  | 'cast'
+  | 'plot'
+  | 'episodes'
+  | 'script'
+  | 'review'
+  | 'scriptReady'
+
+export interface CreationFlowStep {
+  key: string
+  label: string
+  desc: string
+  target: string
+  doneKey: CreationFlowDoneKey
+}
+
 export interface CreationEntry {
   key: CreationEntryKey
   label: string
@@ -122,15 +143,102 @@ export interface CreationEntry {
   note: string
   startStep: string
   icon: 'idea' | 'story' | 'script' | 'cast' | 'episodes' | 'plot'
+  flow: CreationFlowStep[]
 }
 
 export const creationEntries: CreationEntry[] = [
-  { key: 'idea', label: '从创意开始', badge: '灵感起笔', note: '只有零散想法，先做创意分析与核心概念', startStep: 'idea', icon: 'idea' },
-  { key: 'story', label: '从故事开始', badge: '已有梗概', note: '已有梗概、小说片段或真实事件，先做要素提取', startStep: 'story', icon: 'story' },
-  { key: 'script', label: '从已有剧本开始', badge: '续写优化', note: '已有部分剧本，先做解析、诊断与续写', startStep: 'script', icon: 'script' },
-  { key: 'ip', label: '从小说或改编开始', badge: '版权改编', note: '已有原著或改编授权，先梳理改编策略', startStep: 'story', icon: 'cast' },
-  { key: 'template', label: '从创作模板开始', badge: '结构起步', note: '按逆袭、悬疑、甜宠等成熟结构快速搭骨架', startStep: 'story', icon: 'episodes' },
-  { key: 'ai', label: '智能从零构思', badge: '类型起笔', note: '只定题材与受众，由助手给出多套创意提案', startStep: 'idea', icon: 'plot' },
+  {
+    key: 'idea',
+    label: '从创意开始',
+    badge: '灵感起笔',
+    note: '适合只有一句话、一个灵感、一个人物或一个故事脑洞的用户',
+    startStep: 'idea',
+    icon: 'idea',
+    flow: [
+      { key: 'idea-analysis', label: '创意分析', desc: '拆解一句话灵感里的人物、冲突、情绪与题材边界', target: 'idea', doneKey: 'brief' },
+      { key: 'idea-directions', label: '故事方向探索', desc: '生成多个可成立的故事方向，比较差异与风险', target: 'idea', doneKey: 'directions' },
+      { key: 'idea-concept', label: '核心概念提炼', desc: '锁定一句话故事、核心卖点与开场钩子', target: 'story', doneKey: 'chosen' },
+    ],
+  },
+  {
+    key: 'story',
+    label: '从故事开始',
+    badge: '已有梗概',
+    note: '适合已经拥有故事梗概、小说片段、真实事件或其他故事内容的用户',
+    startStep: 'story',
+    icon: 'story',
+    flow: [
+      { key: 'story-parse', label: '解析原始故事', desc: '提取人物、事件、时间线与关键场景', target: 'story', doneKey: 'brief' },
+      { key: 'story-adapt', label: '形成短剧改编方案', desc: '确定集数体量、钩子密度与改编边界', target: 'story', doneKey: 'chosen' },
+      { key: 'story-episodes', label: '建立分集框架', desc: '把主线拆成可写的分集目标与结尾悬念', target: 'episode', doneKey: 'episodes' },
+    ],
+  },
+  {
+    key: 'script',
+    label: '从已有剧本开始',
+    badge: '续写优化',
+    note: '适合已经拥有完整剧本或部分剧本的用户',
+    startStep: 'script',
+    icon: 'script',
+    flow: [
+      { key: 'script-parse', label: '分析现有剧本结构', desc: '识别集、场、人物与对白，建立剧本结构', target: 'script', doneKey: 'script' },
+      { key: 'script-quality', label: '内容质量诊断', desc: '检查节奏、冲突、对白与场次功能', target: 'review', doneKey: 'review' },
+      { key: 'script-gap', label: '定位待完善部分', desc: '把诊断意见转成可续写、可返工的清单', target: 'review', doneKey: 'review' },
+      { key: 'script-rewrite', label: '续写与优化', desc: '在分集剧本里补写场次并校对台词', target: 'script', doneKey: 'scriptReady' },
+    ],
+  },
+  {
+    key: 'ip',
+    label: '从小说或改编开始',
+    badge: '版权改编',
+    note: '适合拥有成熟小说、原创作品或系列故事的用户',
+    startStep: 'story',
+    icon: 'cast',
+    flow: [
+      { key: 'ip-parse', label: '原著解析', desc: '拆解章节结构、世界观、主线与关键事件', target: 'story', doneKey: 'brief' },
+      { key: 'ip-cast', label: '人物提取', desc: '整理核心人物、关系、动机与成长弧线', target: 'cast', doneKey: 'cast' },
+      { key: 'ip-plot', label: '剧情梳理', desc: '按场次重组事件顺序、反转与收束', target: 'plot', doneKey: 'plot' },
+      { key: 'ip-plan', label: '短剧改编规划', desc: '确定集数、单集钩子与改编授权边界', target: 'episode', doneKey: 'episodes' },
+    ],
+  },
+  {
+    key: 'template',
+    label: '从创作模板开始',
+    badge: '结构起步',
+    note: '适合希望快速开始创作、需要成熟结构骨架的用户',
+    startStep: 'story',
+    icon: 'episodes',
+    flow: [
+      { key: 'template-select', label: '选择题材模板', desc: '从逆袭、悬疑、甜宠等结构中选择一个起点', target: 'story', doneKey: 'template' },
+      { key: 'template-frame', label: '形成初始故事框架', desc: '按模板补齐背景、主线、冲突与结局', target: 'story', doneKey: 'chosen' },
+      { key: 'template-cast', label: '建立初始人物与冲突', desc: '按结构需要配置主角、对手与关系张力', target: 'cast', doneKey: 'cast' },
+      { key: 'template-plan', label: '进入分集规划', desc: '沿模板节奏拆出每集目标与结尾悬念', target: 'episode', doneKey: 'episodes' },
+    ],
+  },
+  {
+    key: 'ai',
+    label: '智能从零构思',
+    badge: '类型起笔',
+    note: '适合暂时没有明确创意、只知道自己想做什么类型的用户',
+    startStep: 'idea',
+    icon: 'plot',
+    flow: [
+      { key: 'ai-preference', label: '设定创作偏好', desc: '选题材、受众、情绪强度与创作禁区', target: 'idea', doneKey: 'brief' },
+      { key: 'ai-proposal', label: '智能提出创意方案', desc: '按偏好给出多套差异化创意与故事概念', target: 'idea', doneKey: 'directions' },
+      { key: 'ai-choose', label: '选择创意方向', desc: '比较卖点与风险，选定一个方向继续', target: 'story', doneKey: 'chosen' },
+      { key: 'ai-unified', label: '进入统一创作流程', desc: '从故事方案接入人物、剧情、分集与剧本', target: 'episode', doneKey: 'episodes' },
+    ],
+  },
+]
+
+export const creationTemplates = [
+  { key: 'revenge', label: '逆袭复仇', note: '低谷开局 · 三段反转 · 身份揭底' },
+  { key: 'family', label: '豪门恩怨', note: '继承争夺 · 亲缘背叛 · 公开对峙' },
+  { key: 'urban', label: '都市情感', note: '重逢误会 · 现实压力 · 双向救赎' },
+  { key: 'mystery', label: '悬疑反转', note: '旧案重启 · 双时间线 · 证词矛盾' },
+  { key: 'palace', label: '古装权谋', note: '朝堂站队 · 利益交换 · 局中局' },
+  { key: 'sweet', label: '甜宠爱情', note: '契约关系 · 日常撒糖 · 身份反差' },
+  { key: 'ethics', label: '家庭伦理', note: '代际冲突 · 秘密抚养 · 和解收束' },
 ]
 
 export function creationEntryOf(key: string): CreationEntry {

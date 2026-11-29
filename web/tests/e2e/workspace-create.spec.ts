@@ -86,7 +86,7 @@ test.describe('项目工作台制作流程', () => {
     }
   })
 
-  test('六种创作方式入口都在工作区内，并定位到对应起点', async ({ page }) => {
+  test('六种创作方式各有启动流程，并落到统一十步主线', async ({ page }) => {
     await page.goto(ENTRY)
 
     await page.locator('.sf-entry-head').click()
@@ -94,15 +94,39 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.sfc-entry-item')).toHaveCount(6)
     await expect(page.locator('.sfc-entry-panel')).toContainText('创作方式')
 
+    const flows: Array<[string, number]> = [
+      ['从创意开始', 3],
+      ['从故事开始', 3],
+      ['从已有剧本开始', 4],
+      ['从小说或改编开始', 4],
+      ['从创作模板开始', 4],
+      ['智能从零构思', 4],
+    ]
+    for (const [label, count] of flows) {
+      await page.locator('.sf-entry-item', { hasText: label }).click()
+      await expect(page.locator('.sfc-flow-head')).toContainText(label)
+      await expect(page.locator('.sfc-flow-steps li')).toHaveCount(count)
+      await expect(page.locator('.sfc-entry-item.is-on')).toContainText(label)
+
+      if (label === '从创作模板开始') {
+        await expect(page.locator('.sfc-template')).toBeVisible()
+        await page.locator('.sfc-template-chip', { hasText: '悬疑反转' }).click()
+        await expect(page.locator('.sfc-template-chip.is-on')).toContainText('悬疑反转')
+        await expect(page.locator('.sfc-flow-steps li').first()).toHaveClass(/is-done/)
+      }
+    }
+
     await page.locator('.sf-entry-item', { hasText: '从已有剧本开始' }).click()
+    await expect(page.locator('.sfc-flow-head')).toContainText('从已有剧本开始')
+    await page.locator('.sfc-flow-foot .sfc-link').click()
     await expect(page.locator('.sfc-title')).toContainText('分集剧本')
     await expect(page).toHaveURL(/step=script/)
-    await expect(page.locator('.sf-entry-item.is-on')).toContainText('从已有剧本开始')
 
     await page.locator('.sf-entry-item', { hasText: '智能从零构思' }).click()
+    await expect(page.locator('.sfc-title')).toContainText('创作任务')
+    await page.locator('.sfc-flow-foot .sfc-link').click()
     await expect(page.locator('.sfc-title')).toContainText('故事构思')
     await expect(page).toHaveURL(/step=idea/)
-    await expect(page.locator('.sf-entry-item.is-on')).toContainText('智能从零构思')
   })
 
   test('改台词进入未保存态，保存后回到已保存', async ({ page }) => {

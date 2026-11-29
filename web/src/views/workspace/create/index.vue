@@ -51,6 +51,7 @@
             v-else-if="stage === 'script'"
             :step="step"
             :entry="entry"
+            :selected-template="selectedTemplate"
             :project="project"
             :script="script"
             :shots="visibleShots"
@@ -67,6 +68,8 @@
             :delivery-count="deliveryCount"
             @select="switchStep"
             @entry="openEntry"
+            @start="startEntry"
+            @template="pickTemplate"
             @episode="switchEpisode"
             @cast="openCast"
             @select-shot="selectShot"
@@ -263,6 +266,7 @@ import {
   buildShotClips,
   creationEntries,
   creationEntryOf,
+  creationTemplates,
   stageOf,
   stages,
   statusTone,
@@ -280,6 +284,7 @@ const ui = useUiStore()
 const EDIT_KEY = 'sp_create_edits_v1'
 const AI_KEY = 'sp_create_ai_v1'
 const ENTRY_KEY = 'sp_create_entries_v1'
+const TEMPLATE_KEY = 'sp_create_templates_v1'
 
 const workflow = ref<Row | null>(null)
 const loading = ref(true)
@@ -308,6 +313,8 @@ const previewOpen = ref(false)
 const ep = ref(1)
 /** 当前创作方式：按项目记住入口，切换阶段或刷新后仍保留。 */
 const entry = ref<CreationEntryKey>('idea')
+/** 模板方式下已选的结构模板，按项目记住。 */
+const selectedTemplate = ref('')
 const selectedShotId = ref('')
 const selectedCastId = ref('')
 const selectedSceneId = ref('')
@@ -471,7 +478,7 @@ function switchStep(key: string) {
   void router.replace({ query: { ...route.query, stage: stage.value, step: key } })
 }
 
-/** 选择创作方式：只改起点，不清空已有内容；随后回到该方式对应的十步主线段。 */
+/** 选择创作方式：只改起点，不清空已有内容；先回到创作任务查看该方式的启动流程。 */
 function openEntry(key: string) {
   if (!creationEntries.some((item) => item.key === key)) return
   entry.value = key as CreationEntryKey
@@ -480,9 +487,27 @@ function openEntry(key: string) {
   if (projectId) {
     localStorage.setItem(ENTRY_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(ENTRY_KEY), [projectId]: key }))
   }
-  const target = activeStage.value.steps.find((item) => item.key === mode.startStep)
-  switchStep(mode.startStep)
-  ui.toast(`已切换到「${mode.label}」，从${target?.label ?? '创作任务'}开始`, 'ok')
+  switchStep('task')
+  ui.toast(`已切换到「${mode.label}」，共 ${mode.flow.length} 步，可在创作任务查看启动流程`, 'ok')
+}
+
+/** 从入口流程进入具体工作区；落点仍然在同一个十步主线内。 */
+function startEntry(key: string) {
+  const target = activeStage.value.steps.find((item) => item.key === key)
+  if (!target) return
+  switchStep(key)
+  ui.toast(`已进入「${target.label}」`, 'ok')
+}
+
+/** 模板方式：选择结构模板只记录起点，不覆盖项目已有故事内容。 */
+function pickTemplate(key: string) {
+  selectedTemplate.value = key
+  const projectId = String(project.value?.id ?? route.query.project ?? '')
+  if (projectId) {
+    localStorage.setItem(TEMPLATE_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(TEMPLATE_KEY), [projectId]: key }))
+  }
+  const label = creationTemplates.find((item) => item.key === key)?.label ?? key
+  ui.toast(`已选择「${label}」模板，下一步可进入故事方案`, 'ok')
 }
 
 function openCast(id: string) {
@@ -577,6 +602,8 @@ async function load(id: string) {
     workflow.value = await projectApi.summary(id)
     const savedEntry = loadJson<Record<string, string>>(ENTRY_KEY)[id]
     if (creationEntries.some((item) => item.key === savedEntry)) entry.value = savedEntry as CreationEntryKey
+    const savedTemplate = loadJson<Record<string, string>>(TEMPLATE_KEY)[id]
+    selectedTemplate.value = creationTemplates.some((item) => item.key === savedTemplate) ? savedTemplate : ''
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Number(workflow.value.project?.episodes ?? 0)

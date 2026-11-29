@@ -65,6 +65,18 @@ await shot(page, '36-项目工作台-剧本审核.png')
 await gotoStep(page, '剧本定稿')
 await shot(page, '37-项目工作台-剧本定稿.png')
 
+await page.goto(BASE + ENTRY)
+await settle(page, 600)
+await page.locator('.sfc-entry-item', { hasText: '从创作模板开始' }).click()
+await page.waitForTimeout(300)
+await page.locator('.sfc-template-chip', { hasText: '悬疑反转' }).click()
+await page.waitForTimeout(2600)
+await shot(page, '39-项目工作台-创作方式模板.png')
+
+await page.locator('.sfc-entry-item', { hasText: '从已有剧本开始' }).click()
+await page.waitForTimeout(2600)
+await shot(page, '40-项目工作台-创作方式已有剧本.png')
+
 await page.setViewportSize({ width: 960, height: 900 })
 await page.goto(BASE + ENTRY.replace('step=task', 'step=script'))
 await settle(page, 600)
