@@ -270,7 +270,7 @@
       v-if="impactOpen && impactReport"
       :report="impactReport"
       @confirm="confirmImpact"
-      @defer="impactOpen = false"
+      @defer="deferImpact"
       @close="impactOpen = false"
     />
 

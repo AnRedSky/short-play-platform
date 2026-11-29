@@ -106,6 +106,11 @@
             <span class="sfc-tag">{{ activeChoice.label }}</span>
           </header>
 
+          <p v-if="draftRestored" class="sfc-draft">
+            <span>已恢复 {{ draftSavedAt }} 未完成的初始化，可接着上次这一步继续</span>
+            <button type="button" class="sfc-link" @click="dropDraft">放弃草稿重新开始</button>
+          </p>
+
           <template v-if="activeChoice.kind === 'text'">
             <textarea
               v-if="!ideaProposal"
@@ -1142,6 +1147,115 @@ const resultRef = ref<HTMLElement>()
 const directionRef = ref<HTMLElement>()
 const planRef = ref<HTMLElement>()
 
+/** 初始化草稿：按项目保存入口方式、输入正文与已完成的分析，刷新或离开后可原地接着做。 */
+type EntryDraft = {
+  project: string
+  entry: string
+  choice: string
+  text: string
+  fileName: string
+  fileSize: number
+  analysis: EntryAnalysis | null
+  note: string
+  source: 'model' | 'rule'
+  phase: 'analysis' | 'confirm' | 'plan'
+  plan: EntryStoryPlan | null
+  idea: IdeaProposal | null
+  ideaPhase: 'proposal' | 'directions' | 'plan'
+  direction: string
+  savedAt: string
+}
+const DRAFT_KEY = 'sp_create_entry_draft_v1'
+const draftSavedAt = ref('')
+const draftRestored = ref(false)
+const draftProjectId = computed(() => String(props.project?.id ?? ''))
+
+function draftMap(): Record<string, EntryDraft> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') as Record<string, EntryDraft>
+  } catch {
+    return {}
+  }
+}
+
+/** 空草稿不落盘，避免每次进入都提示恢复。 */
+function persistDraft() {
+  if (typeof localStorage === 'undefined' || !draftProjectId.value) return
+  const hasContent = Boolean(textInput.value.trim() || fileName.value || analysisResult.value || ideaProposal.value)
+  const map = draftMap()
+  if (!hasContent) {
+    delete map[draftProjectId.value]
+  } else {
+    map[draftProjectId.value] = {
+      project: draftProjectId.value,
+      entry: props.entry,
+      choice: choiceKey.value,
+      text: textInput.value,
+      fileName: fileName.value,
+      fileSize: fileSize.value,
+      analysis: analysisResult.value,
+      note: importNote.value,
+      source: importSource.value,
+      phase: importPhase.value,
+      plan: importPlan.value,
+      idea: ideaProposal.value,
+      ideaPhase: ideaPhase.value,
+      direction: selectedDirectionId.value,
+      savedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+    }
+  }
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(map))
+  } catch {
+    /* 存储超限时不影响当前编辑 */
+  }
+}
+
+function clearDraft() {
+  draftRestored.value = false
+  draftSavedAt.value = ''
+  if (typeof localStorage === 'undefined' || !draftProjectId.value) return
+  const map = draftMap()
+  delete map[draftProjectId.value]
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(map))
+  } catch {
+    /* 忽略存储异常 */
+  }
+}
+
+/** 恢复只回填当前项目、当前入口的草稿，跨项目不串数据。 */
+function restoreDraft() {
+  const draft = draftMap()[draftProjectId.value]
+  if (!draft || !draft.project) return
+  choiceKey.value = normalizeChoiceKey(creationEntryOf(draft.entry || props.entry).key, draft.choice)
+  textInput.value = draft.text ?? ''
+  fileName.value = draft.fileName ?? ''
+  fileSize.value = draft.fileSize ?? 0
+  analysisResult.value = draft.analysis ?? null
+  importNote.value = draft.note ?? ''
+  importSource.value = draft.source ?? 'rule'
+  importPhase.value = draft.phase ?? 'analysis'
+  importPlan.value = draft.plan ?? null
+  ideaProposal.value = draft.idea ?? null
+  ideaPhase.value = draft.ideaPhase ?? 'proposal'
+  selectedDirectionId.value = draft.direction ?? ''
+  draftSavedAt.value = draft.savedAt ?? ''
+  draftRestored.value = true
+}
+
+/** 放弃草稿：清内容、清记录，回到还没开始的状态。 */
+function dropDraft() {
+  textInput.value = ''
+  fileName.value = ''
+  fileSize.value = 0
+  clearDraft()
+  resetResult()
+}
+
+restoreDraft()
+
 /** 新阶段插在结果下方，滚动到当前阶段，避免用户误以为没有下一步。 */
 function revealStage(kind: 'direction' | 'plan') {
   void nextTick(() => {
@@ -1163,6 +1277,12 @@ watch(
     fileName.value = ''
     fileSize.value = 0
   },
+)
+
+watch(
+  [choiceKey, textInput, fileName, fileSize, analysisResult, importPhase, importPlan, ideaProposal, ideaPhase, selectedDirectionId, importNote, importSource],
+  persistDraft,
+  { deep: true },
 )
 
 function resetResult() {
@@ -1280,6 +1400,7 @@ function selectDirection(row: Row) {
 
 function applyIdea() {
   if (!ideaProposal.value || !ideaStoryPlan.value) return
+  clearDraft()
   emit('entry-submit', {
     action: 'apply-idea',
     entry: 'idea',
@@ -1331,6 +1452,7 @@ function analyzeContent() {
 
 function submitImport() {
   if (!analysisResult.value) return
+  clearDraft()
   emit('entry-submit', {
     action: 'apply-import',
     entry: 'import',
@@ -1774,6 +1896,8 @@ function removeRelation(index: number) {
 .sfc-upload em { margin-top: 2px; font-size: 9.5px; font-style: normal; color: var(--ds-interactive); }
 .sfc-file { display: none; }
 .sfc-entry-error { margin: 0; padding: 7px 9px; font-size: 10px; color: var(--ds-danger); background: var(--ds-danger-soft); border-radius: var(--radius-s); }
+.sfc-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 0; padding: 6px 9px; font-size: 10px; line-height: 1.5; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px dashed var(--ds-border); border-radius: var(--radius-s); }
+.sfc-draft span { min-width: 0; overflow-wrap: anywhere; }
 .sfc-entry-result { display: grid; gap: 8px; padding: 11px 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-left: 3px solid var(--ds-interactive); border-radius: var(--radius-s); }
 .sfc-entry-result header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sfc-entry-result header b { font-size: 13px; color: var(--ds-text-primary); }

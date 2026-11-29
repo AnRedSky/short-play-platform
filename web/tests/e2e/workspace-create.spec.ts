@@ -801,6 +801,126 @@ test.describe('项目工作台制作流程', () => {
     await expect(result.locator('.sfc-semantic')).toContainText('林晚')
     await expect(result.locator('.sfc-semantic')).toContainText('E01')
   })
+
+  test('初始化输入中途离开后重新进入可恢复草稿，也可放弃重新开始', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sfc-entry-item', { hasText: '从创意开始' }).click()
+    await page.locator('.sfc-choice-item', { hasText: '我有一个创意' }).click()
+    await page.locator('.sfc-entry-textarea').fill('一个总替别人写信的女孩，收到了一封写给自己的旧信。')
+    await page.locator('.sfc-entry-actions', { hasText: '生成故事创意方案' }).getByRole('button', { name: '生成故事创意方案' }).click()
+    await expect(page.locator('.sfc-entry-result')).toContainText('故事创意方案')
+
+    await page.reload()
+    await expect(page.locator('.sfc-draft')).toContainText('未完成的初始化')
+    await expect(page.locator('.sfc-entry-result')).toContainText('替别人写信')
+
+    await page.locator('.sfc-draft .sfc-link', { hasText: '放弃草稿重新开始' }).click()
+    await expect(page.locator('.sfc-draft')).toHaveCount(0)
+    await expect(page.locator('.sfc-entry-result')).toHaveCount(0)
+    await expect(page.locator('.sfc-entry-textarea')).toHaveValue('')
+  })
+
+  test('导入内容为空时不给分析结果，提示先上传或粘贴正文', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sfc-entry-item', { hasText: '从已有内容开始' }).click()
+    await page.locator('.sfc-choice-item', { hasText: '导入剧本' }).click()
+
+    const analyze = page.getByRole('button', { name: '分析内容完整度' })
+    await expect(analyze).toBeDisabled()
+    await page.locator('.sfc-entry-textarea').fill('   ')
+    await expect(analyze).toBeDisabled()
+    await expect(page.locator('.sfc-entry-input .sfc-entry-actions')).toContainText('上传文件或粘贴正文')
+    await expect(page.locator('.sfc-import-result')).toHaveCount(0)
+  })
+
+  test('分集规划可拖动调整集序，也可只重新生成当前集', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=episode')
+    await expect(page.locator('.epb-episode')).toHaveCount(24)
+
+    const movedTitle = (await page.locator('.epb-episode').nth(1).locator('b').textContent())?.trim() ?? ''
+    expect(movedTitle.length).toBeGreaterThan(0)
+    await page.locator('.epb-episode').nth(1).evaluate((el) => {
+      el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }))
+    })
+    await page.locator('.epb-episode').nth(0).evaluate((el) => {
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true }))
+    })
+
+    const change = page.locator('.epb-modal', { hasText: '调整集序' })
+    if (await change.count()) {
+      await expect(change).toContainText('新顺序')
+      await change.locator('.epb-btn', { hasText: '应用候选' }).click()
+    }
+    await expect(page.locator('.epb-episode').first()).toContainText(movedTitle)
+    await expect(page.locator('.epb-episode')).toHaveCount(24)
+
+    await page.locator('.epb-episode').nth(2).click()
+    await expect(page.locator('.epb-editor')).toContainText('第 3 集')
+    await page.locator('.epb-editor .epb-btn', { hasText: '重新生成本集' }).click()
+
+    const regen = page.locator('.epb-modal', { hasText: '重新生成第 3 集' })
+    await expect(regen).toBeVisible()
+    await expect(regen).toContainText('本集剧情目标')
+    await regen.locator('.epb-btn', { hasText: '确认调整' }).click()
+    await expect(page.locator('.epb-modal')).toHaveCount(0)
+    await expect(page.locator('.epb-episode')).toHaveCount(24)
+  })
+
+  test('定稿页可保存当前版本，并从历史版本恢复', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=deliver')
+    await page.locator('.fin-head .fin-btn', { hasText: '保存当前版本' }).click()
+    await expect(page.locator('.fin-versions')).toContainText('手动版本')
+
+    await page.locator('.fin-versions > div', { hasText: '手动版本' }).first().locator('.fin-link', { hasText: '恢复' }).click()
+    await expect(page.locator('.fin-versions')).toContainText('恢复自 手动版本')
+    await expect(page.locator('.fin-versions > div', { hasText: '恢复前快照' }).first()).toBeVisible()
+  })
+
+  test('影响报告可暂不处理，改动仍保存在作品数据里', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '人物体系' }).click()
+    await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+    await page.locator('.ce-field').filter({ hasText: '身份与职业' }).locator('textarea').fill('退伍军人，旧城邮局临时工')
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    await page.locator('.impact-banner button', { hasText: '生成影响报告' }).click()
+    const modal = page.locator('.impact')
+    await expect(modal).toBeVisible()
+    await modal.locator('.impact-foot button', { hasText: '暂不处理' }).click()
+
+    await expect(page.locator('.impact')).toHaveCount(0)
+    await expect(page.locator('.impact-banner')).toHaveCount(0)
+    await expect(page.locator('.toast').last()).toContainText('已暂不处理影响报告')
+  })
+
+  test('分集剧本可调整场次顺序并新增旁白内容块，改动自动保存', async ({ page }) => {
+    await seedFinalReady(page)
+    await page.goto('/workspace/create?project=SP-26031&ep=17&stage=script&step=script')
+
+    const scenes = page.locator('.sde-scene')
+    await expect(scenes).toHaveCount(2)
+    const movedLocation = (await scenes.nth(1).locator('.sde-scene-main b').textContent())?.trim() ?? ''
+    expect(movedLocation.length).toBeGreaterThan(0)
+
+    await scenes.nth(1).locator('.sde-scene-tools em[title="上移场次"]').click()
+    await expect(page.locator('.sde-scene').first().locator('.sde-scene-main b')).toHaveText(movedLocation)
+    await expect(page.locator('.sde-scene').first().locator('.sde-scene-no')).toHaveText('01')
+
+    const editor = page.locator('.sde').first()
+    const before = await editor.locator('.sde-block').count()
+    await editor.locator('.sde-add', { hasText: '旁白' }).click()
+    await expect(editor.locator('.sde-block')).toHaveCount(before + 1)
+    await expect(editor.locator('.sde-block').last().locator('select[aria-label="内容类型"]')).toHaveValue('narration')
+    await expect(editor.locator('.sde-save')).toContainText('已保存')
+
+    await page.reload()
+    await expect(page.locator('.sde-scene').first().locator('.sde-scene-main b')).toHaveText(movedLocation)
+  })
 })
 
 
