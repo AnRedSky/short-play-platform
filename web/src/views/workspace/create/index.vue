@@ -54,6 +54,7 @@
 
           <ScriptFlowCanvas
             v-else-if="stage === 'script'"
+            ref="scriptCanvas"
             :step="step"
             :entry="entry"
             :entry-choice="entryChoice"
@@ -95,6 +96,8 @@
             @demo="demo"
             @version-save="saveVersion"
             @version-restore="restoreVersion"
+            @script-dirty="scriptDraftDirty = $event"
+            @structure-confirm="recordScriptStructure"
           />
           <AssetsCanvas
             v-else-if="stage === 'assets'"
@@ -236,6 +239,18 @@
         <span class="ss-muted">{{ project?.code || project?.id || '—' }}</span>
         <span class="ss-hint">快捷保存已启用</span>
       </footer>
+    </div>
+
+    <div v-if="pendingEpisode !== null" class="guard-mask" @click.self="pendingEpisode = null">
+      <div class="guard" role="dialog" aria-modal="true">
+        <header><b>第 {{ ep }} 集还有未保存修改</b></header>
+        <p>切换剧集前可以先把本集正文写回工作区，也可以放弃这次改动。取消则留在本集继续编辑。</p>
+        <footer>
+          <button type="button" class="guard-btn" @click="pendingEpisode = null">取消</button>
+          <button type="button" class="guard-btn" @click="discardThenSwitch">放弃修改</button>
+          <button type="button" class="guard-btn is-primary" @click="saveThenSwitch">保存并切换</button>
+        </footer>
+      </div>
     </div>
 
     <Transition name="preview-fade">
@@ -405,6 +420,10 @@ const activeSourceNos = computed(() => {
 const episodePlanHasBoard = computed(() => Boolean(content.value['episode.board']?.items))
 const episodePlanConfirmed = computed(() => Boolean(content.value['episode.confirm']?.confirmed))
 const episodePlanLocked = computed(() => episodePlanHasBoard.value && !episodePlanConfirmed.value)
+/** 分集剧本正文是否有未保存修改；切集、离开页面前都读这一份状态。 */
+const scriptDraftDirty = ref(false)
+const pendingEpisode = ref<number | null>(null)
+const scriptCanvas = ref<{ flushScript?: () => Promise<boolean> } | null>(null)
 /** 审核门禁只看内容与结构问题；审核覆盖本身由提交动作建立，不能反过来阻断第一次全剧审核。 */
 const reviewGateIssues = computed(() =>
   buildReviewIssues({
@@ -1107,9 +1126,43 @@ async function exportEpisode() {
   ui.toast(`第 ${ep.value} 集已加入导出队列（模拟环境）`, 'ok')
 }
 
-function switchEpisode(value: number) {
+/** 切集前先拦一次未保存正文；用户可以在弹窗里保存、放弃或留在本集。 */
+async function switchEpisode(value: number) {
+  if (value === ep.value) return
+  if (scriptDraftDirty.value && step.value === 'script') {
+    pendingEpisode.value = value
+    return
+  }
   ep.value = value
   selectFirstShot()
+}
+
+async function saveThenSwitch() {
+  const target = pendingEpisode.value
+  const flushed = await scriptCanvas.value?.flushScript?.()
+  if (flushed === false) {
+    ui.toast(`第 ${ep.value} 集正文保存失败，已留在本集`, 'bad')
+    return
+  }
+  scriptDraftDirty.value = false
+  pendingEpisode.value = null
+  if (target === null) return
+  ep.value = target
+  selectFirstShot()
+}
+
+function discardThenSwitch() {
+  const target = pendingEpisode.value
+  scriptDraftDirty.value = false
+  pendingEpisode.value = null
+  if (target === null) return
+  ep.value = target
+  selectFirstShot()
+}
+
+/** 采用场次结构候选后记录版本，保证后续逐场生成有可比对的基线。 */
+function recordScriptStructure() {
+  recordVersion(`第 ${ep.value} 集场次结构版本`, '用户采用场次结构候选并确认结构')
 }
 
 function selectFirstShot() {
@@ -1124,8 +1177,16 @@ function onWorkspaceKeydown(event: KeyboardEvent) {
     return
   }
   if (event.key !== 'Escape') return
-  if (previewOpen.value) previewOpen.value = false
+  if (pendingEpisode.value !== null) pendingEpisode.value = null
+  else if (previewOpen.value) previewOpen.value = false
   else if (panelOpen.value) panelOpen.value = false
+}
+
+/** 关闭页面前拦一次：正文还有未保存修改时交给浏览器确认。 */
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!scriptDraftDirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
 }
 
 async function load(id: string) {
@@ -1188,12 +1249,16 @@ watch(ep, () => {
 
 onMounted(() => {
   window.addEventListener('keydown', onWorkspaceKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
   const id = String(route.query.project ?? projectStore.currentId)
   if (!projectStore.projects.length) void projectStore.load()
   void load(id)
 })
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWorkspaceKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
+})
 </script>
 
 <style scoped>
@@ -1289,6 +1354,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
 
 .preview-fade-enter-active, .preview-fade-leave-active { transition: opacity var(--motion-fast) var(--ease-out); }
 .preview-fade-enter-from, .preview-fade-leave-to { opacity: 0; }
+
+.guard-mask {
+  position: fixed; inset: 0; z-index: 140; display: grid; place-items: center;
+  padding: var(--space-3); background: rgba(9, 13, 20, 0.3); backdrop-filter: blur(1px);
+}
+.guard {
+  display: flex; flex-direction: column; gap: 10px; width: min(420px, 88vw);
+  padding: 14px 16px; background: var(--ds-surface-1);
+  border: 1px solid var(--ds-border); border-radius: var(--radius-l); box-shadow: var(--shadow-3);
+}
+.guard header b { font-size: 13.5px; color: var(--ds-text-primary); }
+.guard p { margin: 0; font-size: 11.5px; line-height: 1.65; color: var(--ds-text-muted); }
+.guard footer { display: flex; justify-content: flex-end; gap: 7px; }
+.guard-btn {
+  height: 28px; padding: 0 11px; font-size: 11px; color: var(--ds-text-secondary); cursor: pointer;
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s);
+}
+.guard-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
 
 @media (max-width: 1100px) {
   .create-body,

@@ -287,18 +287,89 @@ test.describe('项目工作台制作流程', () => {
     const before = await page.locator('.sde-scene').count()
 
     await page.locator('.sde-btn', { hasText: '新增场次' }).click()
+    const dialog = page.locator('.sde-modal', { hasText: '新增场次' })
+    await expect(dialog).toBeVisible()
+    await dialog.locator('.sde-form input').first().fill('回归测试 · 旧城邮局')
+    await dialog.locator('.sde-form .is-wide input').fill('测试场次目标：把信交回柜台')
+    await dialog.locator('.sde-cast select').selectOption({ index: 1 })
+    await dialog.locator('.sde-btn', { hasText: '创建场次' }).click()
+
     await expect(page.locator('.sde-scene')).toHaveCount(before + 1)
     await page.locator('.sde-scene').last().click()
-    await page.locator('.sde-scene-head input').nth(1).fill('回归测试 · 旧城邮局')
-    await page.locator('.sde-add', { hasText: '对白' }).click()
+    await expect(page.locator('.sde-goal input')).toHaveValue('测试场次目标：把信交回柜台')
+    await page.locator('.sde-add', { hasText: '人物对白' }).click()
     await page.locator('.sde-block textarea').last().fill('「这封信应该留在这里。」')
-    await expect(page.locator('.sde-save')).toContainText('已自动保存')
+    await expect(page.locator('.sde-save')).toContainText('已保存')
 
     await page.reload()
     await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
     await expect(page.locator('.sde-scene', { hasText: '回归测试 · 旧城邮局' })).toBeVisible()
     await page.locator('.sde-scene', { hasText: '回归测试 · 旧城邮局' }).click()
     await expect(page.locator('.sde-block textarea').last()).toHaveValue('「这封信应该留在这里。」')
+  })
+
+  test('分集剧本可生成场次结构、逐场生成，并在局部重写时保留原文', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    await expect(page.locator('.sde')).toBeVisible()
+
+    await page.locator('.sde-btn', { hasText: '生成场次结构' }).click()
+    const candidate = page.locator('.sde-modal', { hasText: '场次结构候选' })
+    await expect(candidate).toContainText('场次结构候选')
+    await expect(candidate.locator('.sde-preview article')).toHaveCount(4)
+    await candidate.locator('.sde-btn', { hasText: '采用' }).click()
+    await expect(page.locator('.sde-structure')).toContainText('场次结构已确认')
+    await expect(page.locator('.sde-scene')).toHaveCount(4)
+    await expect(page.locator('.toast').last()).toContainText('场次结构版本')
+
+    await page.locator('.sde-scene').first().click()
+    const original = await page.locator('.sde-block textarea').first().inputValue()
+    await page.locator('.sde-btn', { hasText: '逐场生成' }).click()
+    const contentCandidate = page.locator('.sde-modal', { hasText: '逐场生成' })
+    await expect(contentCandidate).toContainText('只重写本场内容')
+    await contentCandidate.locator('.sde-btn', { hasText: '采用' }).click()
+    await expect(page.locator('.sde-block')).toHaveCount(8)
+    await expect(page.locator('.sde-save')).toContainText('已保存')
+
+    const rewritten = await page.locator('.sde-block textarea').first().inputValue()
+    expect(rewritten).not.toBe(original)
+    await page.locator('.sde-block').first().locator('em', { hasText: '重写' }).click()
+    const rewriteCandidate = page.locator('.sde-modal', { hasText: '局部重写候选' })
+    await expect(rewriteCandidate).toContainText('改前')
+    await expect(rewriteCandidate).toContainText('改后')
+    await rewriteCandidate.locator('.sde-btn', { hasText: '恢复原内容' }).click()
+    await expect(page.locator('.sde-block textarea').first()).toHaveValue(rewritten)
+
+    await page.locator('.sde-block').first().locator('em', { hasText: '扩写' }).click()
+    await expect(page.locator('.sde-modal')).toContainText('动作扩写候选')
+    await page.locator('.sde-modal .sde-btn', { hasText: '继续修改' }).click()
+    await expect(page.locator('.sde-modal')).toContainText('动作扩写候选')
+    await page.locator('.sde-modal .sde-btn', { hasText: '放弃' }).click()
+    await expect(page.locator('.sde-block textarea').first()).toHaveValue(rewritten)
+  })
+
+  test('改场次进入未保存态，切集前弹窗可保存后切换', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
+    await expect(page.locator('.sde')).toBeVisible()
+
+    await page.locator('.sde-scene').first().click()
+    await page.locator('.sde-goal input').fill('切集拦截测试目标')
+    await expect(page.locator('.sde-save')).toContainText('存在未保存修改')
+
+    await page.locator('.pb-episode select').selectOption('18')
+    const guard = page.locator('.guard')
+    await expect(guard).toContainText('还有未保存修改')
+    await guard.locator('.guard-btn', { hasText: '取消' }).click()
+    await expect(page.locator('.guard')).toHaveCount(0)
+    await expect(page.locator('.sde-goal input')).toHaveValue('切集拦截测试目标')
+
+    await page.locator('.pb-episode select').selectOption('18')
+    await page.locator('.guard .guard-btn', { hasText: '保存并切换' }).click()
+    await expect(page.locator('.pb-episode select')).toHaveValue('18')
+
+    await page.locator('.pb-episode select').selectOption('17')
+    await expect(page.locator('.sde-goal input')).toHaveValue('切集拦截测试目标')
   })
 
   test('创作引导用同一审计口径定位下一步，并能直接打开对应编辑', async ({ page }) => {

@@ -823,12 +823,16 @@
 
         <ScriptDocEditor
           v-if="scriptTab === 'doc'"
+          ref="docEditor"
           :ep="ep"
           :doc="content[`script.${ep}`]?.doc"
           :shots="shots"
           :characters="characters"
           :locations="locations"
-          @save="saveScriptDoc"
+          :outline="scriptOutline"
+          :persist="persistScriptDoc"
+          @dirty="emit('script-dirty', $event)"
+          @structure-confirm="emit('structure-confirm')"
         />
         <ScriptCanvas
           v-else
@@ -1031,6 +1035,7 @@ import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSe
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
 import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../domain/gates'
 import { readEpisodeBoard } from '../domain/episode-plan'
+import type { ScriptOutline } from '../domain/episode-script'
 import type { ScriptVersionRecord } from '../versions'
 import {
   analyzeImport,
@@ -1098,6 +1103,8 @@ const emit = defineEmits<{
   (event: 'demo', label: string): void
   (event: 'version-save', payload: { name: string; reason: string }): void
   (event: 'version-restore', id: string): void
+  (event: 'script-dirty', value: boolean): void
+  (event: 'structure-confirm'): void
 }>()
 
 const scriptTab = ref<'doc' | 'scenes' | 'lines' | 'version'>('doc')
@@ -1451,9 +1458,32 @@ function applyContent(payload: { scope: string; id?: string; source: 'manual' | 
 }
 
 /** 结构化正文自动保存；直接写回本集内容，不经过编辑弹层。 */
-function saveScriptDoc(payload: { doc: string }) {
-  emit('apply', { scope: `script.${props.ep}`, source: 'auto', values: { doc: payload.doc } })
+async function persistScriptDoc(doc: string) {
+  emit('apply', { scope: `script.${props.ep}`, source: 'auto', values: { doc } })
 }
+
+const docEditor = ref<{ flush?: () => Promise<boolean> } | null>(null)
+
+/** 切集前由父级调用，先把未保存的正文写回工作区。 */
+async function flushScript(): Promise<boolean> {
+  if (!docEditor.value?.flush) return true
+  return docEditor.value.flush()
+}
+
+defineExpose({ flushScript })
+
+/** 本集大纲同时作为场次结构生成与逐场生成的上游依据。 */
+const scriptOutline = computed<ScriptOutline>(() => {
+  const plan = displayEpisodes.value.find((row) => row.no === props.ep)
+  return {
+    title: String(plan?.title ?? ''),
+    goal: String(plan?.goal ?? ''),
+    conflict: String(plan?.conflict ?? ''),
+    events: String(plan?.events ?? ''),
+    hook: String(plan?.hook ?? ''),
+    characters: String(plan?.characters ?? ''),
+  }
+})
 
 const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
 const chosenPlan = computed(() => props.creativePlans.find((row) => row.chosen) ?? props.creativePlans[0])

@@ -3,14 +3,34 @@
     <header class="sde-head">
       <div>
         <b>剧本正文</b>
-        <small>按集 → 场次 → 动作、对白、旁白与转场组织，自动保存到本集内容</small>
+        <small>按集 → 场次 → 动作、对白、人物行为、旁白、情境说明与转场组织，改动自动保存到本集内容</small>
       </div>
       <div class="sde-actions">
-        <span class="sde-save" :class="{ 'is-dirty': dirty }">{{ dirty ? '未保存' : '已自动保存' }}</span>
-        <button type="button" class="sde-btn" @click="saveNow">保存</button>
-        <button type="button" class="sde-btn is-primary" @click="addScene">新增场次</button>
+        <span class="sde-save" :class="`is-${saveState}`">{{ saveLabel }}</span>
+        <button type="button" class="sde-btn" @click="openSceneModal">新增场次</button>
+        <button type="button" class="sde-btn" @click="openStructureCandidate">生成场次结构</button>
+        <button type="button" class="sde-btn" :disabled="!activeScene" @click="openContentCandidate">逐场生成</button>
+        <button type="button" class="sde-btn is-primary" :disabled="!activeScene" @click="openContinueCandidate">续写本场</button>
       </div>
     </header>
+
+    <div class="sde-status">
+      <span v-for="check in checks" :key="check.key" :class="{ 'is-ok': check.ok }">
+        {{ check.ok ? '✓' : '!' }} {{ check.label }}{{ check.items.length ? `（${check.items.length}）` : '' }}
+      </span>
+      <em class="sde-structure" :class="{ 'is-ok': Boolean(scriptDoc.structureConfirmed) }">
+        {{ scriptDoc.structureConfirmed ? `场次结构已确认 · ${scriptDoc.structureConfirmed}` : '场次结构待确认' }}
+      </em>
+      <button type="button" class="sde-link" @click="checkOpen = !checkOpen">{{ checkOpen ? '收起检查' : '查看检查明细' }}</button>
+    </div>
+
+    <div v-if="checkOpen" class="sde-check">
+      <article v-for="check in checks" :key="check.key" :class="{ 'is-ok': check.ok }">
+        <b>{{ check.label }}</b>
+        <span v-for="item in check.items.slice(0, 4)" :key="item">{{ item }}</span>
+        <span v-if="!check.items.length">未发现问题</span>
+      </article>
+    </div>
 
     <div v-if="scenes.length" class="sde-body">
       <nav class="sde-rail" aria-label="场次目录">
@@ -19,20 +39,24 @@
           :key="scene.id"
           type="button"
           class="sde-scene"
-          :class="{ 'is-on': scene.id === activeId }"
+          :class="{ 'is-on': scene.id === activeId, 'is-drag': dragIndex === index }"
+          draggable="true"
           @click="activeId = scene.id"
+          @dragstart="startDrag(index, $event)"
+          @dragover.prevent
+          @drop="dropAt(index)"
         >
           <span class="sde-scene-no">{{ scene.no }}</span>
           <span class="sde-scene-main">
             <b>{{ scene.location || '未写场景' }}</b>
-            <small>{{ scene.time || '时间待定' }} · {{ scene.blocks.length }} 段</small>
+            <small>{{ scene.space || '内外景待定' }} · {{ scene.time || '时间待定' }} · {{ scene.blocks.length }} 段</small>
           </span>
           <span class="sde-scene-tools">
             <em role="button" tabindex="0" title="上移场次" @click.stop="moveScene(index, -1)">↑</em>
             <em role="button" tabindex="0" title="下移场次" @click.stop="moveScene(index, 1)">↓</em>
           </span>
         </button>
-        <p class="sde-rail-note">场次顺序会影响分镜拆解，调整后请同步检查相邻场衔接。</p>
+        <p class="sde-rail-note">拖动场次可调整顺序；换地点时会提示补转场说明。</p>
       </nav>
 
       <article v-if="activeScene" class="sde-sheet">
@@ -42,31 +66,67 @@
             <input v-model="activeScene.no" aria-label="场次号" @input="touch" />
           </label>
           <label>
-            <span>场景</span>
-            <input v-model="activeScene.location" placeholder="例如 旧城邮局" @input="touch" />
+            <span>场景 / 地点</span>
+            <input v-model="activeScene.location" placeholder="例如 旧城邮局 · 柜台" @input="touch" />
+          </label>
+          <label>
+            <span>内外景</span>
+            <select v-model="activeScene.space" aria-label="内外景" @change="touch">
+              <option value="">待定</option>
+              <option v-for="item in SPACE_OPTIONS" :key="item" :value="item">{{ item }}</option>
+            </select>
           </label>
           <label>
             <span>时间</span>
             <input v-model="activeScene.time" placeholder="日 / 夜 / 黄昏" @input="touch" />
           </label>
-          <label>
-            <span>人物</span>
-            <input v-model="activeScene.chars" placeholder="用顿号分隔" @input="touch" />
-          </label>
           <button type="button" class="sde-delete" @click="removeScene(activeScene.id)">删除本场</button>
         </header>
+
+        <label class="sde-goal">
+          <span>场次目标</span>
+          <input v-model="activeScene.goal" placeholder="本场要完成什么，结束时局面有什么变化" @input="touch" />
+        </label>
+
+        <div class="sde-cast">
+          <span>出场人物</span>
+          <em v-for="name in activeScene.chars" :key="name">
+            {{ name }}
+            <i role="button" tabindex="0" title="移除人物" @click="removeCast(name)">×</i>
+          </em>
+          <select :value="''" aria-label="添加人物" @change="addCast($event)">
+            <option value="">+ 添加人物</option>
+            <option v-for="name in availableCast" :key="name" :value="name">{{ name }}</option>
+          </select>
+          <input
+            v-if="!characterNames.length"
+            class="sde-cast-input"
+            placeholder="人物体系为空，可直接输入姓名"
+            @change="addCastText($event)"
+          />
+        </div>
 
         <div class="sde-blocks">
           <div v-for="(block, index) in activeScene.blocks" :key="block.id" class="sde-block" :class="`is-${block.type}`">
             <header>
               <select v-model="block.type" aria-label="内容类型" @change="touch">
-                <option v-for="type in blockTypes" :key="type.key" :value="type.key">{{ type.label }}</option>
+                <option v-for="type in SCRIPT_BLOCK_TYPES" :key="type.key" :value="type.key">{{ type.label }}</option>
               </select>
               <select v-if="block.type === 'dialogue'" v-model="block.speaker" aria-label="说话人" @change="touch">
                 <option value="">选择人物</option>
-                <option v-for="person in characterNames" :key="person" :value="person">{{ person }}</option>
+                <option v-for="person in castOptions" :key="person" :value="person">{{ person }}</option>
               </select>
+              <input
+                v-if="block.type === 'dialogue'"
+                v-model="block.tone"
+                class="sde-tone"
+                aria-label="语气与情绪"
+                placeholder="语气与情绪，例如 压着火"
+                @input="touch"
+              />
               <span class="sde-block-tools">
+                <em role="button" tabindex="0" title="AI 扩写" @click="openExpandCandidate(block)">扩写</em>
+                <em role="button" tabindex="0" title="AI 局部重写" @click="openRewriteCandidate(block)">重写</em>
                 <em role="button" tabindex="0" title="上移" @click="moveBlock(index, -1)">↑</em>
                 <em role="button" tabindex="0" title="下移" @click="moveBlock(index, 1)">↓</em>
                 <em role="button" tabindex="0" title="删除" @click="removeBlock(index)">×</em>
@@ -74,47 +134,128 @@
             </header>
             <textarea
               v-model="block.text"
-              :rows="block.type === 'action' ? 3 : 2"
-              :placeholder="placeholderOf(block.type)"
+              :rows="block.type === 'dialogue' ? 2 : 3"
+              :placeholder="hintOf(block.type)"
               @input="touch"
             />
           </div>
-          <p v-if="!activeScene.blocks.length" class="sde-empty">本场还没有内容，先新增动作、对白、旁白或转场。</p>
+          <p v-if="!activeScene.blocks.length" class="sde-empty">本场还没有内容，先新增动作、对白、人物行为、旁白、情境说明或转场。</p>
         </div>
 
         <footer class="sde-foot">
-          <button v-for="type in blockTypes" :key="type.key" type="button" class="sde-add" @click="addBlock(type.key)">
+          <button v-for="type in SCRIPT_BLOCK_TYPES" :key="type.key" type="button" class="sde-add" @click="addBlock(type.key)">
             + {{ type.label }}
           </button>
+          <button v-if="activeScene.blocks.length" type="button" class="sde-add is-ai" @click="openDialogueCandidate">AI 补一句对白</button>
         </footer>
       </article>
     </div>
 
-    <p v-else class="sde-empty">本集还没有场次。点击「新增场次」开始写第一场，或以分镜结果为基础继续整理。</p>
+    <p v-else class="sde-empty">本集还没有场次。可以用「生成场次结构」按本集大纲排场，或手动「新增场次」开始写。</p>
+
+    <div v-if="modal === 'scene'" class="sde-mask" @click.self="modal = ''">
+      <div class="sde-modal" role="dialog" aria-modal="true">
+        <header><b>新增场次</b><button type="button" @click="modal = ''">×</button></header>
+        <div class="sde-modal-body">
+          <div class="sde-form">
+            <label><span>场景 / 地点</span><input v-model="draft.location" placeholder="例如 旧城邮局 · 柜台" /></label>
+            <label>
+              <span>内外景</span>
+              <select v-model="draft.space">
+                <option value="">待定</option>
+                <option v-for="item in SPACE_OPTIONS" :key="item" :value="item">{{ item }}</option>
+              </select>
+            </label>
+            <label><span>时间</span><input v-model="draft.time" placeholder="日 / 夜 / 黄昏" /></label>
+            <label class="is-wide"><span>场次目标</span><input v-model="draft.goal" placeholder="本场要完成什么" /></label>
+          </div>
+          <div class="sde-cast">
+            <span>出场人物</span>
+            <em v-for="name in draft.chars" :key="name">
+              {{ name }}
+              <i role="button" tabindex="0" title="移除人物" @click="draft.chars = draft.chars.filter((row) => row !== name)">×</i>
+            </em>
+            <select :value="''" aria-label="添加人物" @change="addDraftCast($event)">
+              <option value="">+ 添加人物</option>
+              <option v-for="name in draftCastOptions" :key="name" :value="name">{{ name }}</option>
+            </select>
+          </div>
+        </div>
+        <footer>
+          <button type="button" class="sde-btn" @click="modal = ''">取消</button>
+          <button type="button" class="sde-btn is-primary" @click="createScene">创建场次</button>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="modal === 'candidate' && candidate" class="sde-mask" @click.self="modal = ''">
+      <div class="sde-modal is-wide" role="dialog" aria-modal="true">
+        <header><b>{{ candidate.title }}</b><button type="button" @click="modal = ''">×</button></header>
+        <div class="sde-modal-body">
+          <p class="sde-note">{{ candidate.note }}</p>
+          <div class="sde-diff">
+            <div v-for="line in candidate.diff" :key="line">{{ line }}</div>
+          </div>
+          <div v-if="candidate.preview.length" class="sde-preview">
+            <article v-for="row in candidate.preview" :key="row.id">
+              <b>{{ row.no }} · {{ row.location || '地点待定' }}</b>
+              <small>{{ row.space || '内外景待定' }} · {{ row.time || '时间待定' }} · {{ row.chars.join('、') || '人物待定' }}</small>
+              <span>{{ row.goal || '未写场次目标' }}</span>
+            </article>
+          </div>
+          <p class="sde-note">采用后只替换本次涉及的{{ candidate.kind === 'structure' ? '场次结构' : '本场内容' }}，其它场次保持不变。</p>
+        </div>
+        <footer>
+          <button type="button" class="sde-btn" @click="modal = ''">放弃</button>
+          <button type="button" class="sde-btn" @click="regenerateCandidate">继续修改</button>
+          <button type="button" class="sde-btn" @click="restoreCandidate">恢复原内容</button>
+          <button type="button" class="sde-btn is-primary" @click="applyCandidate">采用</button>
+        </footer>
+      </div>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
-/** 结构化剧本正文：以场次与内容块为最小单位，编辑后自动保存到 content['script.N'].doc。 */
-import { computed, ref, watch } from 'vue'
+/** 结构化分集剧本：场次字段、六类内容块、拖动排序、分层生成候选与四态自动保存。 */
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Row } from '../../../../mock/db'
+import {
+  SCRIPT_BLOCK_TYPES,
+  SPACE_OPTIONS,
+  blockDiff,
+  checkEpisodeScriptGate,
+  continueSceneBlocks,
+  describeDiff,
+  expandBlockText,
+  generateDialogueBlock,
+  generateSceneBlocks,
+  generateSceneStructure,
+  normalizeScriptDoc,
+  parseScriptDoc,
+  rewriteBlockText,
+  sceneChecks,
+  serializeScriptDoc,
+  type ScriptBlock,
+  type ScriptBlockType,
+  type ScriptDoc,
+  type ScriptOutline,
+  type ScriptScene,
+} from '../domain/episode-script'
 
-type BlockType = 'action' | 'dialogue' | 'narration' | 'transition'
+type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
 
-interface ScriptBlock {
-  id: string
-  type: BlockType
-  speaker: string
-  text: string
-}
-
-interface ScriptScene {
-  id: string
-  no: string
-  location: string
-  time: string
-  chars: string
-  blocks: ScriptBlock[]
+interface Candidate {
+  kind: 'structure' | 'content' | 'continue' | 'dialogue' | 'expand' | 'rewrite'
+  title: string
+  note: string
+  diff: string[]
+  preview: ScriptScene[]
+  before: ScriptScene[]
+  after: ScriptScene[]
+  sceneId: string
+  blockId: string
+  variant: number
 }
 
 const props = defineProps<{
@@ -123,38 +264,58 @@ const props = defineProps<{
   shots: Row[]
   characters: Row[]
   locations: Row[]
+  outline?: ScriptOutline
+  persist: (doc: string) => Promise<void>
 }>()
 
 const emit = defineEmits<{
-  (event: 'save', payload: { doc: string }): void
+  (event: 'dirty', value: boolean): void
+  (event: 'structure-confirm'): void
 }>()
 
-const blockTypes: Array<{ key: BlockType; label: string }> = [
-  { key: 'action', label: '动作描述' },
-  { key: 'dialogue', label: '对白' },
-  { key: 'narration', label: '旁白' },
-  { key: 'transition', label: '转场说明' },
-]
-
 const scenes = ref<ScriptScene[]>([])
+const structureConfirmed = ref('')
 const activeId = ref('')
-const dirty = ref(false)
-const loadedEp = ref(0)
+const saveState = ref<SaveState>('saved')
+const checkOpen = ref(false)
+const modal = ref<'' | 'scene' | 'candidate'>('')
+const candidate = ref<Candidate | null>(null)
+const dragIndex = ref(-1)
+const draft = ref({ location: '', space: '内景', time: '日', goal: '', chars: [] as string[] })
 let timer: ReturnType<typeof setTimeout> | undefined
+let loadedEp = 0
 
-const characterNames = computed(() =>
-  props.characters.map((row) => String(row.name ?? '')).filter(Boolean),
-)
+const scriptDoc = computed<ScriptDoc>(() => ({ scenes: scenes.value, structureConfirmed: structureConfirmed.value }))
+const characterNames = computed(() => props.characters.map((row) => String(row.name ?? '')).filter(Boolean))
+const castOptions = computed(() => [...new Set([...characterNames.value, ...(props.outline?.characters ? splitNames(props.outline.characters) : [])])])
+const availableCast = computed(() => {
+  const used = new Set(activeScene.value?.chars ?? [])
+  return castOptions.value.filter((name) => !used.has(name))
+})
+const draftCastOptions = computed(() => castOptions.value.filter((name) => !draft.value.chars.includes(name)))
 const activeScene = computed(() => scenes.value.find((scene) => scene.id === activeId.value) ?? scenes.value[0])
+const checks = computed(() => sceneChecks(scenes.value, characterNames.value))
+const gate = computed(() => checkEpisodeScriptGate(scriptDoc.value, characterNames.value))
+const saveLabel = computed(() => {
+  if (saveState.value === 'saving') return '正在保存'
+  if (saveState.value === 'error') return '保存失败'
+  if (saveState.value === 'dirty') return '存在未保存修改'
+  return '已保存'
+})
 
-function uid(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+function splitNames(value: string): string[] {
+  return [...new Set(String(value).split(/[、,，;；/]/).map((row) => row.trim()).filter(Boolean))]
 }
 
-function blockOf(type: BlockType, text = '', speaker = ''): ScriptBlock {
-  return { id: uid('b'), type, speaker, text }
+function blockOf(type: ScriptBlockType, value = '', speaker = '', tone = ''): ScriptBlock {
+  return { id: `b-${Math.random().toString(36).slice(2, 9)}`, type, speaker, tone, text: value }
 }
 
+function hintOf(type: ScriptBlockType): string {
+  return SCRIPT_BLOCK_TYPES.find((entry) => entry.key === type)?.hint ?? ''
+}
+
+/** 没有正文时按已有分镜搭一份可编辑骨架，保证旧项目打开即可继续写。 */
 function fromShots(): ScriptScene[] {
   const groups = new Map<string, Row[]>()
   for (const shot of props.shots) {
@@ -166,103 +327,121 @@ function fromShots(): ScriptScene[] {
     .map(([no, list]) => {
       const locationId = String(list[0]?.refs ?? '').match(/LC-\d+/)?.[0] ?? ''
       const location = props.locations.find((row) => String(row.id) === locationId)
+      const time = String(list[0]?.time ?? location?.type ?? '')
+      const space = /内/.test(time) && /外/.test(time) ? '内外景' : /内/.test(time) ? '内景' : /外/.test(time) ? '外景' : ''
       return {
-        id: uid('s'),
+        id: `s-${no}-${Math.random().toString(36).slice(2, 7)}`,
         no,
         location: String(location?.name ?? list[0]?.location ?? ''),
-        time: String(list[0]?.time ?? location?.type ?? ''),
-        chars: [...new Set(list.flatMap((shot) => String(shot.chars ?? '').split(/[、,，]/).map((row) => row.trim()).filter(Boolean)))].join('、'),
+        space,
+        time,
+        chars: [...new Set(list.flatMap((shot) => splitNames(String(shot.chars ?? ''))))],
+        goal: String(list[0]?.desc ?? '').slice(0, 40),
         blocks: list.flatMap((shot) => {
           const blocks = [blockOf('action', String(shot.desc ?? ''))]
-          if (String(shot.line ?? '').trim()) blocks.push(blockOf('dialogue', String(shot.line), String(shot.chars ?? '').split(/[、,，]/)[0] ?? ''))
+          if (String(shot.line ?? '').trim()) {
+            blocks.push(blockOf('dialogue', String(shot.line), splitNames(String(shot.chars ?? ''))[0] ?? ''))
+          }
           return blocks
         }),
       }
     })
 }
 
-function normalize(raw: unknown): ScriptScene[] {
-  if (!Array.isArray(raw)) return []
-  return raw.map((entry) => {
-    const row = (entry ?? {}) as Record<string, unknown>
-    const blocks = Array.isArray(row.blocks) ? row.blocks : []
-    return {
-      id: String(row.id ?? uid('s')),
-      no: String(row.no ?? ''),
-      location: String(row.location ?? ''),
-      time: String(row.time ?? ''),
-      chars: String(row.chars ?? ''),
-      blocks: blocks.map((item) => {
-        const block = (item ?? {}) as Record<string, unknown>
-        const type = String(block.type ?? 'action') as BlockType
-        return {
-          id: String(block.id ?? uid('b')),
-          type: blockTypes.some((entry) => entry.key === type) ? type : 'action',
-          speaker: String(block.speaker ?? ''),
-          text: String(block.text ?? ''),
-        }
-      }),
-    }
-  })
-}
-
 function load() {
-  loadedEp.value = props.ep
-  let stored: unknown = null
-  try {
-    stored = props.doc ? JSON.parse(props.doc) : null
-  } catch {
-    stored = null
-  }
-  scenes.value = normalize(stored)
-  if (!scenes.value.length) scenes.value = fromShots()
+  loadedEp = props.ep
+  if (timer) clearTimeout(timer)
+  timer = undefined
+  const parsed = parseScriptDoc(props.doc)
+  scenes.value = parsed.scenes.length ? parsed.scenes : fromShots()
+  structureConfirmed.value = parsed.structureConfirmed
   activeId.value = scenes.value[0]?.id ?? ''
-  dirty.value = false
+  saveState.value = 'saved'
+  emit('dirty', false)
 }
 
 watch(() => props.ep, load, { immediate: true })
+
 watch(
   () => props.doc,
   (value) => {
-    if (!value || loadedEp.value !== props.ep) return
-    if (value === JSON.stringify(scenes.value)) return
-    let parsed: unknown = null
-    try {
-      parsed = JSON.parse(value)
-    } catch {
-      parsed = null
-    }
-    if (!Array.isArray(parsed) || dirty.value) return
-    scenes.value = normalize(parsed)
-    activeId.value = scenes.value[0]?.id ?? ''
+    if (!value || loadedEp !== props.ep) return
+    if (value === serializeScriptDoc(scriptDoc.value)) return
+    if (saveState.value === 'dirty' || saveState.value === 'saving') return
+    const parsed = parseScriptDoc(value)
+    scenes.value = parsed.scenes
+    structureConfirmed.value = parsed.structureConfirmed
+    activeId.value = scenes.value.some((scene) => scene.id === activeId.value) ? activeId.value : scenes.value[0]?.id ?? ''
   },
 )
 
 function touch() {
-  dirty.value = true
+  saveState.value = 'dirty'
+  emit('dirty', true)
   if (timer) clearTimeout(timer)
-  timer = setTimeout(saveNow, 900)
+  timer = setTimeout(() => void saveNow(), 900)
 }
 
-function saveNow() {
+/** 保存后回读父级正文，确认写入成功才回到“已保存”，否则停在“保存失败”。 */
+async function saveNow(): Promise<boolean> {
   if (timer) clearTimeout(timer)
   timer = undefined
-  if (!dirty.value) return
-  emit('save', { doc: JSON.stringify(scenes.value) })
-  dirty.value = false
+  if (saveState.value !== 'dirty') return saveState.value !== 'error'
+  const payload = serializeScriptDoc(scriptDoc.value)
+  saveState.value = 'saving'
+  try {
+    await props.persist(payload)
+    await nextTick()
+    if (props.doc !== payload) throw new Error('正文没有写回工作区')
+    saveState.value = 'saved'
+    emit('dirty', false)
+    return true
+  } catch {
+    saveState.value = 'error'
+    emit('dirty', true)
+    return false
+  }
 }
 
-function addScene() {
+async function flush(): Promise<boolean> {
+  if (saveState.value === 'dirty') return saveNow()
+  return saveState.value !== 'error'
+}
+
+defineExpose({ flush })
+
+function openSceneModal() {
+  draft.value = {
+    location: props.locations[0] ? String(props.locations[0].name ?? '') : '',
+    space: '内景',
+    time: '日',
+    goal: '',
+    chars: [],
+  }
+  modal.value = 'scene'
+}
+
+function addDraftCast(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  ;(event.target as HTMLSelectElement).value = ''
+  if (value && !draft.value.chars.includes(value)) draft.value.chars = [...draft.value.chars, value]
+}
+
+function createScene() {
+  const no = String(scenes.value.length + 1).padStart(2, '0')
   const scene: ScriptScene = {
-    id: uid('s'),
-    no: String(scenes.value.length + 1).padStart(2, '0'),
-    location: '',
-    time: '',
-    chars: '',
+    id: `s-${Math.random().toString(36).slice(2, 9)}`,
+    no,
+    location: draft.value.location,
+    space: draft.value.space,
+    time: draft.value.time,
+    chars: [...draft.value.chars],
+    goal: draft.value.goal,
     blocks: [blockOf('action')],
   }
   scenes.value = [...scenes.value, scene]
   activeId.value = scene.id
+  modal.value = ''
   touch()
 }
 
@@ -272,25 +451,67 @@ function removeScene(id: string) {
   touch()
 }
 
+function startDrag(index: number, event: DragEvent) {
+  dragIndex.value = index
+  event.dataTransfer?.setData('text/plain', String(index))
+}
+
+function dropAt(index: number) {
+  if (dragIndex.value < 0 || dragIndex.value === index) {
+    dragIndex.value = -1
+    return
+  }
+  const list = [...scenes.value]
+  const [row] = list.splice(dragIndex.value, 1)
+  list.splice(index, 0, row)
+  scenes.value = list.map((scene, at) => ({ ...scene, no: String(at + 1).padStart(2, '0') }))
+  dragIndex.value = -1
+  checkOpen.value = true
+  touch()
+}
+
 function moveScene(index: number, delta: number) {
   const next = index + delta
   if (next < 0 || next >= scenes.value.length) return
   const list = [...scenes.value]
   const [row] = list.splice(index, 1)
   list.splice(next, 0, row)
-  scenes.value = list
+  scenes.value = list.map((scene, at) => ({ ...scene, no: String(at + 1).padStart(2, '0') }))
   touch()
 }
 
-function addBlock(type: BlockType) {
+function addCast(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  ;(event.target as HTMLSelectElement).value = ''
+  if (!activeScene.value || !value) return
+  if (!activeScene.value.chars.includes(value)) activeScene.value.chars = [...activeScene.value.chars, value]
+  touch()
+}
+
+function addCastText(event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = input.value.trim()
+  if (!activeScene.value || !value) return
+  activeScene.value.chars = [...new Set([...activeScene.value.chars, value])]
+  input.value = ''
+  touch()
+}
+
+function removeCast(name: string) {
   if (!activeScene.value) return
-  activeScene.value.blocks.push(blockOf(type))
+  activeScene.value.chars = activeScene.value.chars.filter((row) => row !== name)
+  touch()
+}
+
+function addBlock(type: ScriptBlockType) {
+  if (!activeScene.value) return
+  activeScene.value.blocks = [...activeScene.value.blocks, blockOf(type)]
   touch()
 }
 
 function removeBlock(index: number) {
   if (!activeScene.value) return
-  activeScene.value.blocks.splice(index, 1)
+  activeScene.value.blocks = activeScene.value.blocks.filter((_row, at) => at !== index)
   touch()
 }
 
@@ -298,65 +519,315 @@ function moveBlock(index: number, delta: number) {
   if (!activeScene.value) return
   const next = index + delta
   if (next < 0 || next >= activeScene.value.blocks.length) return
-  const list = activeScene.value.blocks
+  const list = [...activeScene.value.blocks]
   const [row] = list.splice(index, 1)
   list.splice(next, 0, row)
+  activeScene.value.blocks = list
   touch()
 }
 
-function placeholderOf(type: BlockType): string {
-  if (type === 'dialogue') return '写人物此刻说出口的话，不上解释。'
-  if (type === 'narration') return '写画外音或字幕旁白。'
-  if (type === 'transition') return '例如：切至次日清晨，邮局门口。'
-  return '写人物动作、环境变化与可见细节。'
+const outlineInput = computed(() => ({
+  outline: props.outline ?? {},
+  characters: characterNames.value,
+  locations: props.locations.map((row) => String(row.name ?? '')).filter(Boolean),
+}))
+
+function cloneScenes(list: ScriptScene[]): ScriptScene[] {
+  return JSON.parse(JSON.stringify(list)) as ScriptScene[]
 }
+
+function openStructureCandidate() {
+  const after = generateSceneStructure({ ...outlineInput.value, existing: cloneScenes(scenes.value) })
+  if (!after.length) return
+  candidate.value = {
+    kind: 'structure',
+    title: '场次结构候选',
+    note: `按本集大纲排出 ${after.length} 场，采用后需要确认结构，再逐场生成内容。`,
+    diff: [`当前 ${scenes.value.length} 场 → 候选 ${after.length} 场`],
+    preview: after,
+    before: cloneScenes(scenes.value),
+    after,
+    sceneId: '',
+    blockId: '',
+    variant: 0,
+  }
+  modal.value = 'candidate'
+}
+
+function openContentCandidate() {
+  const scene = activeScene.value
+  if (!scene) return
+  const blocks = generateSceneBlocks(scene, outlineInput.value, 0)
+  const after = scenes.value.map((row) => (row.id === scene.id ? { ...row, blocks } : row))
+  candidate.value = {
+    kind: 'content',
+    title: `逐场生成 · 第 ${scene.no} 场`,
+    note: '只重写本场内容，其它场次的正文不会变化。',
+    diff: describeDiff(cloneScenes(scenes.value), after),
+    preview: [],
+    before: cloneScenes(scenes.value),
+    after,
+    sceneId: scene.id,
+    blockId: '',
+    variant: 0,
+  }
+  modal.value = 'candidate'
+}
+
+function openContinueCandidate() {
+  const scene = activeScene.value
+  if (!scene) return
+  const blocks = [...scene.blocks, ...continueSceneBlocks(scene, outlineInput.value, 0)]
+  const after = scenes.value.map((row) => (row.id === scene.id ? { ...row, blocks } : row))
+  candidate.value = {
+    kind: 'continue',
+    title: `续写本场 · 第 ${scene.no} 场`,
+    note: '续写只在本场末尾追加段落，已写内容保持原样。',
+    diff: [`新增 ${blocks.length - scene.blocks.length} 段：人物行为、对白与收尾动作`],
+    preview: [],
+    before: cloneScenes(scenes.value),
+    after,
+    sceneId: scene.id,
+    blockId: '',
+    variant: 0,
+  }
+  modal.value = 'candidate'
+}
+
+function openDialogueCandidate() {
+  const scene = activeScene.value
+  if (!scene) return
+  const block = generateDialogueBlock(scene, outlineInput.value, 0)
+  const after = scenes.value.map((row) => (row.id === scene.id ? { ...row, blocks: [...row.blocks, block] } : row))
+  candidate.value = {
+    kind: 'dialogue',
+    title: `补一句对白 · 第 ${scene.no} 场`,
+    note: '对白追加在本场末尾，人物与语气可以继续手动调整。',
+    diff: blockDiff('', block.text),
+    preview: [],
+    before: cloneScenes(scenes.value),
+    after,
+    sceneId: scene.id,
+    blockId: block.id,
+    variant: 0,
+  }
+  modal.value = 'candidate'
+}
+
+function openExpandCandidate(block: ScriptBlock) {
+  const scene = activeScene.value
+  if (!scene) return
+  const next = expandBlockText(block)
+  const after = scenes.value.map((row) =>
+    row.id === scene.id ? { ...row, blocks: row.blocks.map((item) => (item.id === block.id ? { ...item, text: next } : item)) } : row,
+  )
+  candidate.value = {
+    kind: 'expand',
+    title: '动作扩写候选',
+    note: '扩写只补可见细节，不改变原段落方向。',
+    diff: blockDiff(block.text, next),
+    preview: [],
+    before: cloneScenes(scenes.value),
+    after,
+    sceneId: scene.id,
+    blockId: block.id,
+    variant: 0,
+  }
+  modal.value = 'candidate'
+}
+
+function openRewriteCandidate(block: ScriptBlock) {
+  const scene = activeScene.value
+  if (!scene) return
+  const next = rewriteBlockText(block, 0)
+  const after = scenes.value.map((row) =>
+    row.id === scene.id ? { ...row, blocks: row.blocks.map((item) => (item.id === block.id ? { ...item, text: next } : item)) } : row,
+  )
+  candidate.value = {
+    kind: 'rewrite',
+    title: '局部重写候选 · 更克制',
+    note: '局部重写只替换这一段；不需要时可以直接恢复原内容。',
+    diff: blockDiff(block.text, next),
+    preview: [],
+    before: cloneScenes(scenes.value),
+    after,
+    sceneId: scene.id,
+    blockId: block.id,
+    variant: 0,
+  }
+  modal.value = 'candidate'
+}
+
+/** 继续修改：换一版候选，原正文仍然不动。 */
+function regenerateCandidate() {
+  const current = candidate.value
+  if (!current) return
+  const variant = current.variant + 1
+  const scene = scenes.value.find((row) => row.id === current.sceneId)
+  let after = current.before
+  let title = current.title
+  let diff = current.diff
+  if (current.kind === 'structure') {
+    const generated = generateSceneStructure({ ...outlineInput.value, existing: cloneScenes(current.before) })
+    after = generated
+    diff = [`当前 ${current.before.length} 场 → 新候选 ${generated.length} 场`]
+  } else if (scene && current.kind === 'content') {
+    after = current.before.map((row) => (row.id === scene.id ? { ...row, blocks: generateSceneBlocks(scene, outlineInput.value, variant) } : row))
+    diff = ['按另一版节奏重写本场，段落顺序与人物动作有变化']
+  } else if (scene && current.kind === 'continue') {
+    after = current.before.map((row) =>
+      row.id === scene.id ? { ...row, blocks: [...row.blocks, ...continueSceneBlocks(scene, outlineInput.value, variant)] } : row,
+    )
+    diff = ['换一版续写方向：改由旁白与人物行为收尾']
+  } else if (scene && current.kind === 'dialogue') {
+    const block = generateDialogueBlock(scene, outlineInput.value, variant)
+    after = current.before.map((row) => (row.id === scene.id ? { ...row, blocks: [...row.blocks, block] } : row))
+    diff = blockDiff('', block.text)
+  } else if (scene && (current.kind === 'expand' || current.kind === 'rewrite') && current.blockId) {
+    const target = current.before.find((row) => row.id === scene.id)?.blocks.find((block) => block.id === current.blockId)
+    const next = current.kind === 'expand' ? expandBlockText(target ?? blockOf('action')) : rewriteBlockText(target ?? blockOf('action'), variant)
+    after = current.before.map((row) =>
+      row.id === scene.id
+        ? { ...row, blocks: row.blocks.map((block) => (block.id === current.blockId ? { ...block, text: next } : block)) }
+        : row,
+    )
+    if (current.kind === 'rewrite') title = `局部重写候选 · ${['更克制', '更锋利', '更口语', '更有画面'][variant % 4]}`
+    diff = blockDiff(target?.text ?? '', next)
+  }
+  candidate.value = { ...current, title, diff, after, variant }
+}
+
+function applyCandidate() {
+  const current = candidate.value
+  if (!current) return
+  const isStructure = current.kind === 'structure'
+  scenes.value = cloneScenes(current.after)
+  if (isStructure) structureConfirmed.value = new Date().toLocaleString('zh-CN', { hour12: false })
+  activeId.value = isStructure ? scenes.value[0]?.id ?? '' : current.sceneId
+  modal.value = ''
+  candidate.value = null
+  touch()
+  /** 结构确认要等正文落盘后再记版本，避免快照取到旧结构。 */
+  if (isStructure) {
+    void saveNow().then((ok) => {
+      if (ok) emit('structure-confirm')
+    })
+  }
+}
+
+function restoreCandidate() {
+  const current = candidate.value
+  if (!current) return
+  scenes.value = cloneScenes(current.before)
+  modal.value = ''
+  candidate.value = null
+  touch()
+}
+
+onBeforeUnmount(() => {
+  if (timer) clearTimeout(timer)
+})
 </script>
 
 <style scoped>
 .sde { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.sde-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sde-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sde-head > div:first-child { flex: 1 1 300px; min-width: 0; }
 .sde-head b { display: block; font-size: 13px; color: var(--ds-text-primary); }
 .sde-head small { font-size: 10.5px; color: var(--ds-text-muted); }
-.sde-actions { display: flex; align-items: center; gap: 6px; }
-.sde-save { font-size: 10.5px; color: var(--ds-success); }
-.sde-save.is-dirty { color: var(--ds-warning); }
+.sde-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sde-save { padding: 2px 7px; font-size: 10px; color: var(--ds-success); background: var(--ds-success-soft); border-radius: 999px; }
+.sde-save.is-dirty { color: var(--ds-warning); background: var(--ds-warning-soft); }
+.sde-save.is-saving { color: var(--ds-info); background: var(--ds-info-soft, var(--ds-surface-2)); }
+.sde-save.is-error { color: var(--ds-danger); background: var(--ds-danger-soft); }
 .sde-btn { height: 26px; padding: 0 9px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
+.sde-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .sde-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
-.sde-body { display: grid; grid-template-columns: 164px minmax(0, 1fr); gap: 10px; min-height: 0; }
+.sde-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 7px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sde-status span { font-size: 10px; color: var(--ds-warning); }
+.sde-status span.is-ok { color: var(--ds-success); }
+.sde-structure { font-size: 10px; font-style: normal; color: var(--ds-warning); }
+.sde-structure.is-ok { color: var(--ds-success); }
+.sde-link { margin-left: auto; padding: 0; font-size: 10px; color: var(--ds-text-muted); cursor: pointer; background: transparent; border: 0; }
+.sde-link:hover { color: var(--ds-interactive); }
+.sde-check { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sde-check article { display: flex; flex-direction: column; gap: 2px; padding: 6px 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-check b { font-size: 10px; color: var(--ds-warning); }
+.sde-check article.is-ok b { color: var(--ds-success); }
+.sde-check span { font-size: 9.5px; line-height: 1.45; color: var(--ds-text-muted); }
+.sde-body { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 10px; min-height: 0; }
 .sde-rail { display: flex; flex-direction: column; gap: 5px; max-height: 100%; padding: 8px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sde-scene { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 5px; padding: 7px 6px; text-align: left; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.sde-scene { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 5px; padding: 7px 6px; text-align: left; cursor: grab; background: transparent; border: 1px solid transparent; border-radius: 6px; }
 .sde-scene:hover { background: var(--ds-surface-2); }
 .sde-scene.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sde-scene.is-drag { opacity: 0.5; }
 .sde-scene-no { display: grid; place-items: center; height: 22px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: 4px; }
 .sde-scene-main { display: grid; gap: 2px; min-width: 0; }
 .sde-scene-main b { overflow: hidden; font-size: 11px; color: var(--ds-text-primary); text-overflow: ellipsis; white-space: nowrap; }
-.sde-scene-main small { font-size: 9.5px; color: var(--ds-text-muted); }
+.sde-scene-main small { overflow: hidden; font-size: 9.5px; color: var(--ds-text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .sde-scene-tools { display: flex; flex-direction: column; gap: 1px; }
 .sde-scene-tools em, .sde-block-tools em { font-size: 10px; font-style: normal; color: var(--ds-text-disabled); cursor: pointer; }
 .sde-scene-tools em:hover, .sde-block-tools em:hover { color: var(--ds-interactive); }
 .sde-rail-note { margin: 4px; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-disabled); }
 .sde-sheet { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sde-scene-head { display: grid; grid-template-columns: 70px minmax(0, 1fr) 80px minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.sde-scene-head label { display: grid; gap: 3px; min-width: 0; }
-.sde-scene-head span { font-size: 9.5px; color: var(--ds-text-muted); }
-.sde-scene-head input { width: 100%; height: 27px; padding: 0 7px; font-size: 11px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-scene-head { display: grid; grid-template-columns: 62px minmax(0, 1fr) 82px 82px auto; gap: 8px; align-items: end; }
+.sde-scene-head label, .sde-goal, .sde-form label { display: grid; gap: 3px; min-width: 0; }
+.sde-scene-head span, .sde-goal span, .sde-form span { font-size: 9.5px; color: var(--ds-text-muted); }
+.sde-scene-head input, .sde-scene-head select, .sde-goal input, .sde-form input, .sde-form select {
+  width: 100%; height: 27px; padding: 0 7px; font-size: 11px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px;
+}
 .sde-delete { height: 27px; padding: 0 8px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-cast { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.sde-cast > span { font-size: 9.5px; color: var(--ds-text-muted); }
+.sde-cast em { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 10px; font-style: normal; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sde-cast i { font-style: normal; color: var(--ds-text-disabled); cursor: pointer; }
+.sde-cast i:hover { color: var(--ds-danger); }
+.sde-cast select, .sde-cast-input { height: 24px; padding: 0 6px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
 .sde-blocks { display: flex; flex-direction: column; gap: 6px; overflow: auto; }
 .sde-block { display: grid; gap: 5px; padding: 7px 8px; background: var(--ds-surface-2); border-left: 2px solid var(--ds-border-strong); border-radius: 5px; }
 .sde-block.is-dialogue { border-left-color: var(--ds-interactive); }
+.sde-block.is-behavior { border-left-color: var(--ds-success); }
 .sde-block.is-narration { border-left-color: var(--ds-warning); }
+.sde-block.is-context { border-left-color: var(--ds-info, var(--ds-border-strong)); }
 .sde-block.is-transition { border-left-color: var(--ds-text-disabled); }
-.sde-block header { display: flex; align-items: center; gap: 6px; }
+.sde-block header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sde-block select { height: 24px; padding: 0 5px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sde-tone { width: 150px; height: 24px; padding: 0 6px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
 .sde-block-tools { display: flex; gap: 8px; margin-left: auto; }
 .sde-block textarea { width: 100%; padding: 6px 8px; font-size: 11.5px; line-height: 1.65; color: var(--ds-text-primary); resize: vertical; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
 .sde-foot { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
 .sde-add { height: 25px; padding: 0 9px; font-size: 10px; color: var(--ds-text-secondary); cursor: pointer; background: transparent; border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
 .sde-add:hover { color: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sde-add.is-ai { margin-left: auto; color: var(--ds-interactive); border-style: solid; border-color: var(--ds-interactive-line); }
 .sde-empty { padding: 24px; font-size: 11px; color: var(--ds-text-muted); text-align: center; background: var(--ds-surface-1); border: 1px dashed var(--ds-border); border-radius: var(--radius-m); }
+.sde-mask { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; padding: 24px; background: rgba(9, 13, 20, 0.36); backdrop-filter: blur(2px); }
+.sde-modal { display: flex; flex-direction: column; width: min(560px, 94vw); max-height: min(760px, 88vh); overflow: hidden; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-l); box-shadow: var(--shadow-3); }
+.sde-modal.is-wide { width: min(720px, 94vw); }
+.sde-modal header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--ds-border); }
+.sde-modal header b { font-size: 14px; color: var(--ds-text-primary); }
+.sde-modal header button { width: 26px; height: 26px; font-size: 16px; color: var(--ds-text-muted); cursor: pointer; background: transparent; border: 0; }
+.sde-modal-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; overflow: auto; }
+.sde-modal footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--ds-border); }
+.sde-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sde-form .is-wide { grid-column: 1 / -1; }
+.sde-note { margin: 0; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-muted); }
+.sde-diff { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sde-diff div { font-size: 10.5px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sde-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sde-preview article { display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-preview b { font-size: 11px; color: var(--ds-text-primary); }
+.sde-preview small { font-size: 9.5px; color: var(--ds-text-muted); }
+.sde-preview span { font-size: 10px; line-height: 1.5; color: var(--ds-text-secondary); }
+@media (max-width: 1100px) {
+  .sde-check { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 980px) {
-  .sde-body { grid-template-columns: minmax(0, 1fr); }
-  .sde-rail { max-height: 140px; }
-  .sde-scene-head { grid-template-columns: 60px minmax(0, 1fr) 70px; }
+  .sde-head { flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+  .sde-head > div:first-child { flex: 0 0 auto; }
+  .sde-body { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .sde-rail { max-height: 120px; }
+  .sde-scene-head { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sde-delete { justify-self: start; }
+  .sde-preview, .sde-form { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
