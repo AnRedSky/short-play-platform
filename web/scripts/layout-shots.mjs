@@ -121,11 +121,12 @@ const rectOf = (target, selector) =>
 
 const studioGeo = {
   page: await rectOf(sp, '.create-page'),
-  bar: await rectOf(sp, '.project-bar'),
   tabs: await rectOf(sp, '.stage-tabs'),
+  bar: await rectOf(sp, '.project-bar'),
   worknav: await rectOf(sp, '.work-nav'),
   canvas: await rectOf(sp, '.canvas-area'),
-  panel: await rectOf(sp, '.resource-panel'),
+  assistant: await rectOf(sp, '.stage-assistant'),
+  status: await rectOf(sp, '.stage-status'),
   timeline: await rectOf(sp, '.edit-timeline'),
 }
 console.log('studio-geo:', JSON.stringify(studioGeo))
@@ -158,10 +159,12 @@ console.log('studio-cut:', JSON.stringify(cutGeo))
 
 await stageTabs.filter({ hasText: '分镜设计' }).click()
 await settle(sp)
+await sp.locator('.pb-panel').click()
+await settle(sp)
 await sp.locator('.rp-tab', { hasText: 'AI 参数' }).click()
 await settle(sp)
 await sp.screenshot({ path: path.join(OUT, '18-创作工作台-AI参数.png') })
-await sp.locator('.rp-tab', { hasText: '属性' }).click()
+await sp.locator('.pb-panel').click()
 await settle(sp)
 
 await stageTabs.filter({ hasText: '剪辑与合成' }).click()

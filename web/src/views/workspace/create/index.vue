@@ -1,24 +1,26 @@
 <template>
   <div class="create-page">
-    <ProjectBar
-      :project="project"
-      :ep="ep"
-      :episodes="episodes"
-      :script="script"
-      :timeline="timeline"
-      :dirty="dirty"
-      :saving="saving"
-      :saved-at="savedAt"
-      @update:ep="switchEpisode"
-      @save="save"
-      @preview="previewOpen = true"
-      @export="exportEpisode"
-      @toggle-panel="panelOpen = !panelOpen"
-    />
-
     <StageTabs :items="navItems" :active="stage" @select="switchStage" />
 
     <div class="create-body" :class="{ 'is-panel-open': panelOpen }">
+      <ProjectBar
+        class="work-topbar"
+        :project="project"
+        :ep="ep"
+        :episodes="episodes"
+        :script="script"
+        :timeline="timeline"
+        :dirty="dirty"
+        :saving="saving"
+        :saved-at="savedAt"
+        :panel-open="panelOpen"
+        @update:ep="switchEpisode"
+        @save="save"
+        @preview="previewOpen = true"
+        @export="exportEpisode"
+        @toggle-panel="panelOpen = !panelOpen"
+      />
+
       <WorkNav :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
 
       <div class="canvas-area" :class="{ 'is-loading': loading }">
@@ -123,7 +125,16 @@
         />
       </div>
 
+      <StageAssistant
+        v-if="!panelOpen"
+        :stage="activeStage"
+        :step="step"
+        :project="project"
+        :ep="ep"
+        :selection="selectedLabel"
+      />
       <ResourcePanel
+        v-else
         :active-tab="resourceTab"
         :visible="panelOpen"
         :characters="characters"
@@ -144,6 +155,29 @@
       />
 
       <div v-if="panelOpen" class="panel-backdrop" @click="panelOpen = false" />
+
+      <footer class="stage-status" aria-label="工作区状态栏">
+        <span class="ss-state" :class="{ 'is-dirty': dirty }">
+          <i aria-hidden="true" />
+          {{ saving ? '正在保存…' : dirty ? '有未保存改动' : `已保存 · ${savedAt}` }}
+        </span>
+        <span class="ss-sep" aria-hidden="true">|</span>
+        <span class="ss-stage">{{ activeStage.label }}</span>
+        <span class="ss-muted">/</span>
+        <span class="ss-step">{{ currentStep?.label }}</span>
+        <span class="ss-sep" aria-hidden="true">|</span>
+        <span class="ss-ep">第 {{ ep }} 集</span>
+        <span class="ss-muted ss-scale">· {{ sceneCount }} 场 · {{ visibleShots.length }} 镜</span>
+        <span class="ss-selection">{{ selectedLabel }}</span>
+        <span class="ss-spacer" />
+        <button type="button" class="ss-ai" @click="panelOpen = false">
+          <i aria-hidden="true" />
+          {{ assistantName }} · 已连接
+        </button>
+        <span class="ss-sep" aria-hidden="true">|</span>
+        <span class="ss-muted">{{ project?.code || '—' }}</span>
+        <span class="ss-hint">快捷保存已启用</span>
+      </footer>
     </div>
 
     <Transition name="preview-fade">
@@ -180,6 +214,7 @@ import ProjectBar from './components/ProjectBar.vue'
 import StageTabs from './components/StageTabs.vue'
 import WorkNav from './components/WorkNav.vue'
 import ResourcePanel from './components/ResourcePanel.vue'
+import StageAssistant from './components/StageAssistant.vue'
 import EditTimeline from './components/EditTimeline.vue'
 import ScriptCanvas from './canvases/ScriptCanvas.vue'
 import AssetsCanvas from './canvases/AssetsCanvas.vue'
@@ -258,6 +293,12 @@ const visibleShots = computed<Row[]>(() =>
 const selectedShot = computed<Row | undefined>(() => visibleShots.value.find((shot) => String(shot.id) === selectedShotId.value))
 const selectedCastRow = computed<Row | undefined>(() => characters.value.find((row) => String(row.id) === selectedCastId.value))
 const selectedSceneRow = computed<Row | undefined>(() => locations.value.find((row) => String(row.id) === selectedSceneId.value))
+const selectedLabel = computed(() => {
+  if (stage.value === 'assets' && selectedCastRow.value) return String(selectedCastRow.value.name ?? '')
+  if (stage.value === 'assets' && selectedSceneRow.value) return String(selectedSceneRow.value.name ?? '')
+  if (selectedShot.value) return `${selectedShot.value.scene}-${selectedShot.value.no} · ${selectedShot.value.frame || '镜头'}`
+  return '未选中对象'
+})
 
 const allTasks = computed<Row[]>(() => (workflow.value?.tasks ?? []) as Row[])
 const allDialogues = computed<Row[]>(() => (workflow.value?.dialogues ?? []) as Row[])
@@ -290,6 +331,19 @@ const qualityText = computed(() => String(project.value?.quality ?? ''))
 
 const sceneCount = computed(() => new Set(baseShots.value.map((shot) => String(shot.scene ?? ''))).size)
 const activeStage = computed(() => stageOf(stage.value))
+const currentStep = computed(() => activeStage.value.steps.find((item) => item.key === step.value) ?? activeStage.value.steps[0])
+const assistantName = computed(
+  () =>
+    ({
+      script: 'AI 编剧助手',
+      assets: 'AI 视觉助手',
+      storyboard: 'AI 分镜助手',
+      video: 'AI 生成助手',
+      voice: 'AI 配音助手',
+      cut: 'AI 剪辑助手',
+      delivery: 'AI 交付助手',
+    })[stage.value] ?? 'AI 助手',
+)
 const timelineVisible = computed(() => stage.value === 'cut' || stage.value === 'delivery')
 
 const navItems = computed(() => {
@@ -418,7 +472,12 @@ function selectFirstShot() {
   selectedShotId.value = first ? String(first.id) : ''
 }
 
-function closePanelOnEscape(event: KeyboardEvent) {
+function onWorkspaceKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    void save()
+    return
+  }
   if (event.key !== 'Escape') return
   if (previewOpen.value) previewOpen.value = false
   else if (panelOpen.value) panelOpen.value = false
@@ -460,13 +519,13 @@ watch(ep, () => {
 })
 
 onMounted(() => {
-  window.addEventListener('keydown', closePanelOnEscape)
+  window.addEventListener('keydown', onWorkspaceKeydown)
   const id = String(route.query.project ?? projectStore.currentId)
   if (!projectStore.projects.length) void projectStore.load()
   void load(id)
 })
 
-onBeforeUnmount(() => window.removeEventListener('keydown', closePanelOnEscape))
+onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
 </script>
 
 <style scoped>
@@ -476,9 +535,41 @@ onBeforeUnmount(() => window.removeEventListener('keydown', closePanelOnEscape))
 }
 .create-body {
   position: relative; flex: 1; min-height: 0;
-  display: grid; grid-template-columns: 200px minmax(0, 1fr) 320px;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 320px;
+  grid-template-rows: auto minmax(0, 1fr) 28px;
 }
+.work-topbar { grid-column: 1 / -1; grid-row: 1; }
+.work-nav { grid-column: 1; grid-row: 2; }
+.stage-assistant, .resource-panel { grid-column: 3; grid-row: 2; }
+.stage-status { grid-column: 1 / -1; grid-row: 3; }
+.stage-status {
+  display: flex; align-items: center; gap: 7px;
+  min-width: 0; padding: 0 10px;
+  font-size: 10.5px; color: var(--ds-text-muted);
+  background: var(--ds-surface-1);
+  border-top: 1px solid var(--ds-border);
+  white-space: nowrap; overflow: hidden;
+}
+.stage-status .ss-state { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.stage-status .ss-state i { width: 5px; height: 5px; border-radius: 50%; background: var(--ds-success); }
+.stage-status .ss-state.is-dirty i { background: var(--ds-warning); }
+.stage-status .ss-state.is-dirty { color: var(--ds-warning); }
+.stage-status .ss-sep { color: var(--ds-border-strong); }
+.stage-status .ss-muted { color: var(--ds-text-disabled); }
+.stage-status .ss-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
+.stage-status .ss-spacer { flex: 1; }
+.stage-status .ss-ai {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  padding: 2px 6px; cursor: pointer;
+  font-size: 10.5px; color: var(--ds-success);
+  background: transparent; border: 0; border-radius: 4px;
+}
+.stage-status .ss-ai:hover { background: var(--ds-surface-2); }
+.stage-status .ss-ai i { width: 5px; height: 5px; border-radius: 50%; background: var(--ds-success); }
+.stage-status .ss-hint { flex: none; padding-left: 8px; border-left: 1px solid var(--ds-border); color: var(--ds-text-disabled); }
 .canvas-area {
+  grid-column: 2; grid-row: 2;
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--ds-bg);
 }
@@ -515,12 +606,34 @@ onBeforeUnmount(() => window.removeEventListener('keydown', closePanelOnEscape))
 .preview-fade-enter-from, .preview-fade-leave-to { opacity: 0; }
 
 @media (max-width: 1100px) {
-  .create-body { grid-template-columns: 176px minmax(0, 1fr); }
+  .create-body {
+    grid-template-columns: 176px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) 28px;
+  }
+  .work-topbar { grid-column: 1 / -1; grid-row: 1; }
+  .work-nav { grid-column: 1; grid-row: 2; }
+  .canvas-area { grid-column: 2; grid-row: 2; }
+  .stage-status { grid-column: 1 / -1; grid-row: 3; }
+  .stage-status .ss-selection, .stage-status .ss-hint { display: none; }
+  .stage-status .ss-ai { display: none; }
   .panel-backdrop { display: block; position: absolute; inset: 0; z-index: 19; background: var(--ds-overlay); }
 }
 
 @media (max-width: 860px) {
-  .create-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .create-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) 28px;
+  }
+  .work-topbar { grid-column: 1; grid-row: 1; }
+  .work-nav { grid-column: 1; grid-row: 2; }
+  .canvas-area { grid-column: 1; grid-row: 3; }
+  .stage-status { grid-column: 1; grid-row: 4; }
+  .stage-status .ss-stage,
+  .stage-status .ss-step,
+  .stage-status .ss-muted,
+  .stage-status .ss-sep,
+  .stage-status .ss-selection,
+  .stage-status .ss-hint { display: none; }
   .canvas-area :deep(.edit-timeline) { height: 156px; }
 }
 

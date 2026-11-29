@@ -24,7 +24,9 @@
     </div>
 
     <div class="pb-right">
-      <AppButton size="sm" variant="ghost" icon="panel" class="pb-panel" @click="emit('toggle-panel')">资源面板</AppButton>
+      <AppButton size="sm" variant="ghost" icon="panel" class="pb-panel" @click="emit('toggle-panel')">
+        {{ panelOpen ? 'AI 助手' : '资源面板' }}
+      </AppButton>
       <AppButton size="sm" variant="secondary" icon="save" :loading="saving" :disabled="!dirty" @click="emit('save')">保存</AppButton>
       <AppButton size="sm" variant="secondary" icon="eye" @click="emit('preview')">预览</AppButton>
       <AppButton size="sm" variant="primary" icon="download" @click="emit('export')">导出</AppButton>
@@ -46,6 +48,7 @@ defineProps<{
   dirty: boolean
   saving: boolean
   savedAt: string
+  panelOpen: boolean
 }>()
 
 const emit = defineEmits<{
@@ -82,10 +85,10 @@ const emit = defineEmits<{
 .pb-save.is-saving i { background: var(--ds-info); }
 .pb-version { padding: 2px 6px; font-family: var(--mono); font-size: 10.5px; color: var(--ds-text-muted); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .pb-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pb-panel { display: none; }
+.pb-panel { display: inline-flex; }
 
 @media (max-width: 1100px) {
-  .pb-panel { display: inline-flex; }
+  .pb-mid { display: none; }
 }
 
 @media (max-width: 720px) {

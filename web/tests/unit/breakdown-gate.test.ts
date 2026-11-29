@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findBreakdownIssues, findShotContractIssues, formatBreakdownIssue, formatShotContractIssue } from '../../src/composables/breakdownGate'
+import { findShotContractIssues, formatShotContractIssue } from '../../src/composables/breakdownGate'
 
 function shot(overrides: Record<string, unknown> = {}) {
   return {
@@ -20,29 +20,26 @@ function shot(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('breakdown production gate', () => {
+describe('shot contract gate', () => {
   it('字段完整时没有阻断项', () => {
-    expect(findBreakdownIssues([shot()])).toEqual([])
+    expect(findShotContractIssues([shot()])).toEqual([])
   })
 
   it('缺画面描述时只报第一个缺失字段，并给出可定位镜头', () => {
-    const issues = findBreakdownIssues([shot({ desc: '  ' })])
+    const issues = findShotContractIssues([shot({ desc: '  ' })])
     expect(issues).toEqual([
       { rowId: 'SH-26031-E12-03', ep: '12', scene: '03', no: 'SH-03', field: 'desc', label: '画面描述' },
     ])
-    expect(formatBreakdownIssue(issues[0])).toBe('镜头 SH-03（第 12 集 / 场 03）缺少画面描述，不能进入生产')
+    expect(formatShotContractIssue(issues[0])).toBe('镜头 SH-03（第 12 集）缺少画面描述，不能提交生成')
   })
 
   it('缺集号或场号时同样阻断，不因镜头号存在而放行', () => {
-    expect(findBreakdownIssues([shot({ ep: undefined })])[0].label).toBe('集号')
-    expect(findBreakdownIssues([shot({ scene: '' })])[0].label).toBe('场号')
+    expect(findShotContractIssues([shot({ ep: undefined })])[0].label).toBe('集号')
+    expect(findShotContractIssues([shot({ scene: '' })])[0].label).toBe('场号')
   })
-})
 
-describe('shot contract gate', () => {
   it('拆解字段完整但缺景别时，仍不能提交生成', () => {
     const issues = findShotContractIssues([shot({ frame: '' })])
-    expect(findBreakdownIssues([shot({ frame: '' })])).toEqual([])
     expect(issues[0].label).toBe('景别')
     expect(formatShotContractIssue(issues[0])).toBe('镜头 SH-03（第 12 集）缺少景别，不能提交生成')
   })

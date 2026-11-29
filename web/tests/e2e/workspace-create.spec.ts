@@ -16,9 +16,11 @@ test.describe('创作工作台五区', () => {
 
     await expect(page).toHaveURL(/\/workspace\/create/)
     await expect(page.locator('.create-page')).toBeVisible()
-    for (const selector of ['.project-bar', '.stage-tabs', '.work-nav', '.canvas-area', '.resource-panel']) {
+    for (const selector of ['.project-bar', '.stage-tabs', '.work-nav', '.canvas-area', '.stage-assistant', '.stage-status']) {
       await expect(page.locator(selector)).toBeVisible()
     }
+    await expect(page.locator('.stage-assistant')).toContainText('AI 编剧助手')
+    await expect(page.locator('.stage-status')).toContainText('第 17 集')
 
     const box = await page.locator('.create-page').boundingBox()
     const viewport = page.viewportSize()
@@ -40,6 +42,8 @@ test.describe('创作工作台五区', () => {
     await tabs.filter({ hasText: '分镜设计' }).click()
     await expect(page.locator('.canvas-title')).toContainText('分镜设计')
     await expect(page.locator('.work-nav .wn-item')).toHaveCount(3)
+    await expect(page.locator('.stage-assistant')).toContainText('AI 分镜助手')
+    await expect(page.locator('.stage-status')).toContainText('分镜设计')
     expect(await page.locator('.shot-card').count()).toBeGreaterThan(0)
 
     await page.locator('.wn-item', { hasText: '镜头属性' }).click()
@@ -48,6 +52,8 @@ test.describe('创作工作台五区', () => {
     await tabs.filter({ hasText: '剪辑与合成' }).click()
     await expect(page.locator('.canvas-title')).toContainText('剪辑与合成')
     await expect(page.locator('.wn-item')).toHaveCount(4)
+    await expect(page.locator('.stage-assistant')).toContainText('AI 剪辑助手')
+    await expect(page.locator('.stage-status')).toContainText('剪辑与合成')
     expect(await page.locator('.clip-list li').count()).toBeGreaterThan(0)
 
     const timeline = page.locator('.edit-timeline')
