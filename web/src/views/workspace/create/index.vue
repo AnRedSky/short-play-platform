@@ -52,10 +52,11 @@
             v-else-if="stage === 'script'"
             :step="step"
             :entry="entry"
-            :selected-template="selectedTemplate"
+            :entry-choice="entryChoice"
             :content="content"
             :start-cast-id="selectedCastId"
             :project="project"
+            :saving="saving"
             :script="script"
             :shots="visibleShots"
             :ep="ep"
@@ -72,8 +73,9 @@
             :audit="flowAudit"
             @select="switchStep"
             @entry="openEntry"
+            @entry-choice="pickEntryChoice"
+            @entry-submit="submitEntry"
             @start="startEntry"
-            @template="pickTemplate"
             @apply="applyContent"
             @review="runReview"
             @episode="switchEpisode"
@@ -273,16 +275,19 @@ import {
   buildShotClips,
   creationEntries,
   creationEntryOf,
-  creationTemplates,
+  normalizeChoiceKey,
+  normalizeEntryKey,
   scriptNavGroupOf,
   stageOf,
   stages,
   statusTone,
   type AiParams,
+  type CreationChoiceKey,
   type CreationEntryKey,
   type ResourceTab,
   type StageKey,
 } from './helpers'
+import type { EntrySubmitPayload } from './entry'
 import { auditScriptFlow } from './audit'
 
 const route = useRoute()
@@ -293,7 +298,7 @@ const ui = useUiStore()
 const EDIT_KEY = 'sp_create_edits_v1'
 const AI_KEY = 'sp_create_ai_v1'
 const ENTRY_KEY = 'sp_create_entries_v1'
-const TEMPLATE_KEY = 'sp_create_templates_v1'
+const CHOICE_KEY = 'sp_create_entry_choices_v1'
 const CONTENT_KEY = 'sp_create_content_v1'
 
 const workflow = ref<Row | null>(null)
@@ -321,10 +326,9 @@ const timelineCollapsed = ref(false)
 const previewOpen = ref(false)
 
 const ep = ref(1)
-/** 当前创作方式：按项目记住入口，切换阶段或刷新后仍保留。 */
+/** 当前创作入口：按项目记住入口与二级方式，切换阶段或刷新后仍保留。 */
 const entry = ref<CreationEntryKey>('idea')
-/** 模板方式下已选的结构模板，按项目记住。 */
-const selectedTemplate = ref('')
+const entryChoice = ref<CreationChoiceKey>('spark')
 /** 剧本阶段手动编辑/智能草稿的本地内容，按项目持久化。 */
 const content = ref<Record<string, Record<string, string>>>({})
 const selectedShotId = ref('')
@@ -509,20 +513,32 @@ function switchStep(key: string) {
   void router.replace({ query: { ...route.query, stage: stage.value, step: key } })
 }
 
-/** 选择创作方式：只改起点，不清空已有内容；先回到创作任务查看该方式的启动流程。 */
+/** 选择顶级入口：只切换入口，不清空已有内容；二级方式与入口一起按项目记住。 */
 function openEntry(key: string) {
   if (!creationEntries.some((item) => item.key === key)) return
-  entry.value = key as CreationEntryKey
-  const mode = creationEntryOf(key)
+  const next = normalizeEntryKey(key)
+  entry.value = next
+  entryChoice.value = normalizeChoiceKey(next, entryChoice.value)
+  const mode = creationEntryOf(next)
   const projectId = String(project.value?.id ?? route.query.project ?? '')
   if (projectId) {
-    localStorage.setItem(ENTRY_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(ENTRY_KEY), [projectId]: key }))
+    localStorage.setItem(ENTRY_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(ENTRY_KEY), [projectId]: next }))
+    localStorage.setItem(CHOICE_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(CHOICE_KEY), [projectId]: entryChoice.value }))
   }
   switchStep('task')
-  ui.toast(`已切换到「${mode.label}」，共 ${mode.flow.length} 步，可在创作任务查看启动流程`, 'ok')
+  ui.toast(`已切到「${mode.label}」，请选择下面的一种具体方式`, 'ok')
 }
 
-/** 从入口流程进入具体工作区；落点仍然在同一个十步主线内。 */
+function pickEntryChoice(key: string) {
+  const next = normalizeChoiceKey(entry.value, key)
+  entryChoice.value = next
+  const projectId = String(project.value?.id ?? route.query.project ?? '')
+  if (projectId) {
+    localStorage.setItem(CHOICE_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(CHOICE_KEY), [projectId]: next }))
+  }
+}
+
+/** 从入口流程进入具体工作区；落点仍然在同一个六区主线内。 */
 function startEntry(key: string) {
   const target = activeStage.value.steps.find((item) => item.key === key)
   if (!target) return
@@ -530,15 +546,95 @@ function startEntry(key: string) {
   ui.toast(`已进入「${target.label}」`, 'ok')
 }
 
-/** 模板方式：选择结构模板只记录起点，不覆盖项目已有故事内容。 */
-function pickTemplate(key: string) {
-  selectedTemplate.value = key
+/** 入口提交：创意入口写简报与三套方向，导入入口写简报并按完整度落到对应工作区。 */
+async function submitEntry(payload: EntrySubmitPayload) {
   const projectId = String(project.value?.id ?? route.query.project ?? '')
-  if (projectId) {
-    localStorage.setItem(TEMPLATE_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(TEMPLATE_KEY), [projectId]: key }))
+  if (!projectId) return
+  entry.value = payload.entry
+  entryChoice.value = payload.choice
+  saving.value = true
+  const root = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)
+  const current = root[projectId] ?? {}
+  const briefBase = {
+    project: projectId,
+    genre: String(project.value?.genre ?? '都市情感'),
+    audience: String(project.value?.audience ?? '泛人群'),
+    style: String(project.value?.style ?? '写实'),
+    constraints: String(project.value?.constraints ?? '无额外限制'),
+    duration: String(project.value?.duration ?? ''),
+    ratio: String(project.value?.ratio ?? ''),
+    language: String(project.value?.language ?? ''),
   }
-  const label = creationTemplates.find((item) => item.key === key)?.label ?? key
-  ui.toast(`已选择「${label}」模板，下一步可进入故事方案`, 'ok')
+
+  try {
+    if (payload.proposal) {
+      current.idea = {
+        ...(current.idea ?? {}),
+        premise: payload.proposal.premise,
+        selling: payload.proposal.selling,
+        theme: payload.proposal.theme,
+        hook: payload.proposal.hook,
+      }
+      root[projectId] = current
+      localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+      content.value = current
+      await creationApi.createBrief({
+        ...briefBase,
+        note: payload.proposal.premise,
+        mode: payload.proposal.source,
+        status: '已确认',
+      })
+      const plans = await creationApi.generateCreativePlans({ project: projectId, idea: payload.proposal.premise, count: 3 })
+      if (plans[0]) await creationApi.selectCreativePlan(String(plans[0].id), projectId)
+      await refreshWorkflow()
+      switchStep('story')
+      ui.toast('故事创意方案已形成并写入项目，三套方向可继续比较', 'ok')
+      return
+    }
+
+    const analysis = payload.analysis
+    if (!analysis) return
+    current.import = {
+      ...(current.import ?? {}),
+      summary: analysis.summary,
+      target: analysis.target,
+      label: analysis.label,
+      score: String(analysis.score),
+      fileName: payload.fileName ?? '',
+      evidence: analysis.evidence.join('；'),
+      excerpt: analysis.excerpt,
+    }
+    root[projectId] = current
+    localStorage.setItem(CONTENT_KEY, JSON.stringify(root))
+    content.value = current
+
+    await creationApi.createBrief({
+      ...briefBase,
+      note: `${analysis.summary} ${analysis.excerpt}`,
+      mode: payload.choice === 'script' ? '导入剧本' : '导入故事',
+      status: '已导入',
+    })
+    if (analysis.target === 'script' && analysis.drafts.length) {
+      await creationApi.createBlankScript({
+        project: projectId,
+        note: `${payload.fileName || '粘贴内容'} · 系统识别 ${analysis.stats.episodes} 集 ${analysis.stats.scenes} 场 ${analysis.stats.lines} 条对白`,
+        source: {
+          kind: 'import',
+          label: payload.choice === 'script' ? '导入剧本' : '导入故事',
+          fileName: payload.fileName ?? '',
+        },
+        episodeDrafts: analysis.drafts,
+      })
+    }
+    await refreshWorkflow()
+    const stepKey = analysis.target === 'story' ? 'story' : analysis.target
+    switchStep(stepKey)
+    ui.toast(`已分析 ${payload.fileName || '粘贴内容'}，判定完整度 ${analysis.score}%，进入「${analysis.label}」`, 'ok')
+  } catch (err) {
+    ui.toast(err instanceof Error ? err.message : '入口内容保存失败', 'bad')
+  } finally {
+    saving.value = false
+  }
 }
 
 /** 保存手动编辑或智能草稿；故事构思同时写入创作简报，智能草稿再生成三套方案。 */
@@ -706,9 +802,11 @@ async function load(id: string) {
     // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走项目汇总接口。
     workflow.value = await projectApi.summary(id)
     const savedEntry = loadJson<Record<string, string>>(ENTRY_KEY)[id]
-    if (creationEntries.some((item) => item.key === savedEntry)) entry.value = savedEntry as CreationEntryKey
-    const savedTemplate = loadJson<Record<string, string>>(TEMPLATE_KEY)[id]
-    selectedTemplate.value = creationTemplates.some((item) => item.key === savedTemplate) ? savedTemplate : ''
+    entry.value = normalizeEntryKey(savedEntry)
+    const savedChoice = loadJson<Record<string, string>>(CHOICE_KEY)[id]
+    entryChoice.value = normalizeChoiceKey(entry.value, savedChoice)
+    // 旧的创作模板记录已无入口承接，读到项目时顺手清掉，避免继续堆积。
+    localStorage.removeItem('sp_create_templates_v1')
     content.value = loadJson<Record<string, Record<string, Record<string, string>>>>(CONTENT_KEY)[id] ?? {}
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]

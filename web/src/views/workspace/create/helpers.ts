@@ -139,15 +139,20 @@ export function scriptNavGroupOf(step: string): ScriptNavGroup {
 /** 故事创作工作区里的五个内容页签。 */
 export const storyCreationSteps = ['idea', 'story', 'cast', 'plot', 'state']
 
-/** 六种创作方式：只决定进入十步主线的起点，已有内容全部保留。 */
-export type CreationEntryKey = 'idea' | 'story' | 'script' | 'ip' | 'template' | 'ai'
+/** 两个创作入口：从创意开始、从已有内容开始；每个入口下再选两种方式。 */
+export type CreationEntryKey = 'idea' | 'import'
+
+/** 四个二级方式：一句话灵感、描述偏好、导入故事、导入剧本。 */
+export type CreationChoiceKey = 'spark' | 'preference' | 'story' | 'script'
 
 /** 入口流程的完成判定，全部从项目现有数据推导，不额外存进度。 */
 export type CreationFlowDoneKey =
   | 'brief'
   | 'directions'
   | 'chosen'
-  | 'template'
+  | 'imported'
+  | 'analyzed'
+  | 'routed'
   | 'cast'
   | 'plot'
   | 'episodes'
@@ -163,13 +168,26 @@ export interface CreationFlowStep {
   doneKey: CreationFlowDoneKey
 }
 
+export interface CreationChoice {
+  key: CreationChoiceKey
+  label: string
+  badge: string
+  note: string
+  kind: 'text' | 'upload'
+  placeholder: string
+  accept?: string
+  inputTitle: string
+  inputHint: string
+}
+
 export interface CreationEntry {
   key: CreationEntryKey
   label: string
   badge: string
   note: string
   startStep: string
-  icon: 'idea' | 'story' | 'script' | 'cast' | 'episodes' | 'plot'
+  icon: 'idea' | 'story' | 'script' | 'spark'
+  choices: CreationChoice[]
   flow: CreationFlowStep[]
 }
 
@@ -178,98 +196,89 @@ export const creationEntries: CreationEntry[] = [
     key: 'idea',
     label: '从创意开始',
     badge: '灵感起笔',
-    note: '适合只有一句话、一个灵感、一个人物或一个故事脑洞的用户',
+    note: '只有一个念头，或只知道想写什么类型，都从一句话创意开始。',
     startStep: 'idea',
     icon: 'idea',
+    choices: [
+      {
+        key: 'spark',
+        label: '我有一个创意',
+        badge: '输入一句话灵感',
+        note: '写出人物、处境和核心悬念，系统据此补全为故事创意方案。',
+        kind: 'text',
+        placeholder: '例如：一个总替别人写信的女孩，收到了一封写给自己的旧信。',
+        inputTitle: '一句话灵感',
+        inputHint: '一句就够，写清人物、处境或反常事件；越具体越容易生成可用方案。',
+      },
+      {
+        key: 'preference',
+        label: '帮我构思一个故事',
+        badge: '描述创作偏好',
+        note: '描述题材、受众、人物关系、情绪和禁区，系统提出可写的故事方向。',
+        kind: 'text',
+        placeholder: '例如：都市悬疑，女性向，双女主互相试探；不要超自然，不要苦情结局。',
+        inputTitle: '创作偏好',
+        inputHint: '写清题材、受众、关系、节奏和不要什么，系统会按偏好形成方案。',
+      },
+    ],
     flow: [
-      { key: 'idea-analysis', label: '创意分析', desc: '拆解一句话灵感里的人物、冲突、情绪与题材边界', target: 'idea', doneKey: 'brief' },
-      { key: 'idea-directions', label: '故事方向探索', desc: '生成多个可成立的故事方向，比较差异与风险', target: 'idea', doneKey: 'directions' },
-      { key: 'idea-concept', label: '核心概念提炼', desc: '锁定一句话故事、核心卖点与开场钩子', target: 'story', doneKey: 'chosen' },
+      { key: 'idea-input', label: '写下创意或偏好', desc: '一句话灵感与创作偏好分别进入同一个创意输入框', target: 'idea', doneKey: 'brief' },
+      { key: 'idea-proposal', label: '形成故事创意方案', desc: '补齐人物、矛盾、卖点与开场钩子，生成三套可比方向', target: 'idea', doneKey: 'directions' },
+      { key: 'idea-enter', label: '进入故事创作', desc: '带着已选方向进入故事构思，继续写方案、人物与剧情', target: 'story', doneKey: 'chosen' },
     ],
   },
   {
-    key: 'story',
-    label: '从故事开始',
-    badge: '已有梗概',
-    note: '适合已经拥有故事梗概、小说片段、真实事件或其他故事内容的用户',
+    key: 'import',
+    label: '从已有内容开始',
+    badge: '导入续写',
+    note: '上传故事或剧本，系统按内容完整度决定从故事创作、分集规划还是分集剧本继续。',
     startStep: 'story',
     icon: 'story',
+    choices: [
+      {
+        key: 'story',
+        label: '导入故事',
+        badge: '故事梗概 · 小说 · IP',
+        note: '上传梗概、小说、作品或文档，系统提取人物、事件与章节结构。',
+        kind: 'upload',
+        placeholder: '也可以直接粘贴故事梗概或小说片段。',
+        accept: '.txt,.md,.docx,.pdf',
+        inputTitle: '导入故事内容',
+        inputHint: '支持文本、文档与 PDF；内容越完整，越能直接进入分集规划或分集剧本。',
+      },
+      {
+        key: 'script',
+        label: '导入剧本',
+        badge: '已有剧本文件',
+        note: '上传已有剧本，系统识别集、场、人物与对白，判断能否直接续写。',
+        kind: 'upload',
+        placeholder: '也可以直接粘贴剧本文本。',
+        accept: '.txt,.md,.docx,.pdf,.fountain',
+        inputTitle: '导入剧本文件',
+        inputHint: '支持文本、文档、PDF 与剧本格式；有集场标记和对白时可直达分集剧本。',
+      },
+    ],
     flow: [
-      { key: 'story-parse', label: '解析原始故事', desc: '提取人物、事件、时间线与关键场景', target: 'story', doneKey: 'brief' },
-      { key: 'story-adapt', label: '形成短剧改编方案', desc: '确定集数体量、钩子密度与改编边界', target: 'story', doneKey: 'chosen' },
-      { key: 'story-episodes', label: '建立分集框架', desc: '把主线拆成可写的分集目标与结尾悬念', target: 'episode', doneKey: 'episodes' },
+      { key: 'import-input', label: '上传内容', desc: '接收故事梗概、小说、作品文档或已有剧本', target: 'story', doneKey: 'imported' },
+      { key: 'import-analyze', label: '系统分析完整度', desc: '统计字数、集次、场次、人物与对白，判断内容完成程度', target: 'story', doneKey: 'analyzed' },
+      { key: 'import-route', label: '进入匹配工作区', desc: '故事完整进入故事创作，有分集框架进入分集规划，有分场对白进入分集剧本', target: 'auto', doneKey: 'routed' },
     ],
   },
-  {
-    key: 'script',
-    label: '从已有剧本开始',
-    badge: '续写优化',
-    note: '适合已经拥有完整剧本或部分剧本的用户',
-    startStep: 'script',
-    icon: 'script',
-    flow: [
-      { key: 'script-parse', label: '分析现有剧本结构', desc: '识别集、场、人物与对白，建立剧本结构', target: 'script', doneKey: 'script' },
-      { key: 'script-quality', label: '内容质量诊断', desc: '检查节奏、冲突、对白与场次功能', target: 'review', doneKey: 'review' },
-      { key: 'script-gap', label: '定位待完善部分', desc: '把诊断意见转成可续写、可返工的清单', target: 'review', doneKey: 'review' },
-      { key: 'script-rewrite', label: '续写与优化', desc: '在分集剧本里补写场次并校对台词', target: 'script', doneKey: 'scriptReady' },
-    ],
-  },
-  {
-    key: 'ip',
-    label: '从小说或改编开始',
-    badge: '版权改编',
-    note: '适合拥有成熟小说、原创作品或系列故事的用户',
-    startStep: 'story',
-    icon: 'cast',
-    flow: [
-      { key: 'ip-parse', label: '原著解析', desc: '拆解章节结构、世界观、主线与关键事件', target: 'story', doneKey: 'brief' },
-      { key: 'ip-cast', label: '人物提取', desc: '整理核心人物、关系、动机与成长弧线', target: 'cast', doneKey: 'cast' },
-      { key: 'ip-plot', label: '剧情梳理', desc: '按场次重组事件顺序、反转与收束', target: 'plot', doneKey: 'plot' },
-      { key: 'ip-plan', label: '短剧改编规划', desc: '确定集数、单集钩子与改编授权边界', target: 'episode', doneKey: 'episodes' },
-    ],
-  },
-  {
-    key: 'template',
-    label: '从创作模板开始',
-    badge: '结构起步',
-    note: '适合希望快速开始创作、需要成熟结构骨架的用户',
-    startStep: 'story',
-    icon: 'episodes',
-    flow: [
-      { key: 'template-select', label: '选择题材模板', desc: '从逆袭、悬疑、甜宠等结构中选择一个起点', target: 'story', doneKey: 'template' },
-      { key: 'template-frame', label: '形成初始故事框架', desc: '按模板补齐背景、主线、冲突与结局', target: 'story', doneKey: 'chosen' },
-      { key: 'template-cast', label: '建立初始人物与冲突', desc: '按结构需要配置主角、对手与关系张力', target: 'cast', doneKey: 'cast' },
-      { key: 'template-plan', label: '进入分集规划', desc: '沿模板节奏拆出每集目标与结尾悬念', target: 'episode', doneKey: 'episodes' },
-    ],
-  },
-  {
-    key: 'ai',
-    label: '智能从零构思',
-    badge: '类型起笔',
-    note: '适合暂时没有明确创意、只知道自己想做什么类型的用户',
-    startStep: 'idea',
-    icon: 'plot',
-    flow: [
-      { key: 'ai-preference', label: '设定创作偏好', desc: '选题材、受众、情绪强度与创作禁区', target: 'idea', doneKey: 'brief' },
-      { key: 'ai-proposal', label: '智能提出创意方案', desc: '按偏好给出多套差异化创意与故事概念', target: 'idea', doneKey: 'directions' },
-      { key: 'ai-choose', label: '选择创意方向', desc: '比较卖点与风险，选定一个方向继续', target: 'story', doneKey: 'chosen' },
-      { key: 'ai-unified', label: '进入统一创作流程', desc: '从故事方案接入人物、剧情、分集与剧本', target: 'episode', doneKey: 'episodes' },
-    ],
-  },
-]
-
-export const creationTemplates = [
-  { key: 'revenge', label: '逆袭复仇', note: '低谷开局 · 三段反转 · 身份揭底' },
-  { key: 'family', label: '豪门恩怨', note: '继承争夺 · 亲缘背叛 · 公开对峙' },
-  { key: 'urban', label: '都市情感', note: '重逢误会 · 现实压力 · 双向救赎' },
-  { key: 'mystery', label: '悬疑反转', note: '旧案重启 · 双时间线 · 证词矛盾' },
-  { key: 'palace', label: '古装权谋', note: '朝堂站队 · 利益交换 · 局中局' },
-  { key: 'sweet', label: '甜宠爱情', note: '契约关系 · 日常撒糖 · 身份反差' },
-  { key: 'ethics', label: '家庭伦理', note: '代际冲突 · 秘密抚养 · 和解收束' },
 ]
 
 export function creationEntryOf(key: string): CreationEntry {
   return creationEntries.find((item) => item.key === key) ?? creationEntries[0]
+}
+
+/** 旧入口记录统一归到两个新入口，避免刷新后回到已删除的方式。 */
+export function normalizeEntryKey(key: string | undefined): CreationEntryKey {
+  if (key === 'import' || key === 'story' || key === 'script' || key === 'ip') return 'import'
+  return 'idea'
+}
+
+export function normalizeChoiceKey(entry: CreationEntryKey, key: string | undefined): CreationChoiceKey {
+  const choices = creationEntryOf(entry).choices
+  return choices.some((item) => item.key === key) ? key as CreationChoiceKey : choices[0].key
 }
 
 

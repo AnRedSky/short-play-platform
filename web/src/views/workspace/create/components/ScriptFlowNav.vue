@@ -15,11 +15,11 @@
       <small>{{ doneCount }}/6 个工作区已完整 · {{ nextGroup ? `下一步：${nextGroup.label}` : '创作主线已全部完成' }}</small>
     </div>
 
-    <section class="sf-entry" aria-label="创作方式入口">
+    <section class="sf-entry" aria-label="创作入口">
       <button type="button" class="sf-entry-head" :aria-expanded="entryOpen" @click="entryOpen = !entryOpen">
-        <span>创作方式</span>
+        <span>创作入口</span>
         <b>{{ currentEntry.label }}</b>
-        <small>{{ entryOpen ? '收起' : '六种' }}</small>
+        <small>{{ entryOpen ? '收起' : '两个入口' }}</small>
       </button>
       <div v-if="entryOpen" class="sf-entry-grid">
         <button
@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-/** 剧本阶段的十步创作主线：切换步骤只换中央工作区，不再跳独立页面。 */
+/** 剧本阶段的六区创作主线：切换步骤只换中央工作区，不再跳独立页面。 */
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'

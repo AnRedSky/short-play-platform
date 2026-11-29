@@ -74,15 +74,24 @@ await shot(page, '37-项目工作台-剧本定稿.png')
 
 await page.goto(BASE + ENTRY)
 await settle(page, 600)
-await page.locator('.sfc-entry-item', { hasText: '从创作模板开始' }).click()
-await page.waitForTimeout(300)
-await page.locator('.sfc-template-chip', { hasText: '悬疑反转' }).click()
-await page.waitForTimeout(2600)
-await shot(page, '39-项目工作台-创作方式模板.png')
+await page.locator('.sfc-entry-item', { hasText: '从创意开始' }).click()
+await page.locator('.sfc-choice-item', { hasText: '我有一个创意' }).click()
+await page.locator('.sfc-entry-textarea').fill('一个总替别人写信的女孩，收到了一封写给自己的旧信。')
+await page.locator('.sfc-entry-actions', { hasText: '生成故事创意方案' }).getByRole('button', { name: '生成故事创意方案' }).click()
+await page.waitForTimeout(400)
+await shot(page, '39-项目工作台-创作入口从创意开始.png')
 
-await page.locator('.sfc-entry-item', { hasText: '从已有剧本开始' }).click()
-await page.waitForTimeout(2600)
-await shot(page, '40-项目工作台-创作方式已有剧本.png')
+await page.locator('.sfc-entry-item', { hasText: '从已有内容开始' }).click()
+await page.locator('.sfc-choice-item', { hasText: '导入剧本' }).click()
+const sample = [
+  '第1集 雾夜来信', '内景 咖啡馆 夜', '林晚：你终于来了。', '周屿：我来拿回那封信。', '林晚：信不是我写的。', '周屿：可字迹是你的。',
+  '第2集 旧地址', '外景 旧公寓 日', '林晚：门牌号对不上。', '周屿：对不上才是线索。', '林晚：你在骗我。', '周屿：我在试探你。',
+  '第3集 公开对峙', '内景 邮局 日', '周屿：当众打开它。', '林晚：你会后悔。', '周屿：我已经后悔了。', '林晚：那就别打开。',
+].join('\n')
+await page.locator('.sfc-file').setInputFiles({ name: '雾城来信-已有剧本.txt', mimeType: 'text/plain', buffer: Buffer.from(sample) })
+await page.getByRole('button', { name: '分析内容完整度' }).click()
+await page.waitForTimeout(1100)
+await shot(page, '40-项目工作台-创作入口从已有内容开始.png')
 
 await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
 await page.locator('.sfc-story-tabs button', { hasText: '故事构思' }).click()

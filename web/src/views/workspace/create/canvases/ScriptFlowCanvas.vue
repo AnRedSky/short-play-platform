@@ -43,10 +43,10 @@
     <div v-if="step === 'task'" class="sfc-board">
       <article class="sfc-card sfc-entry-panel">
         <header class="sfc-card-head">
-          <div><b>创作方式</b><small>六种起点只改变推荐路径，已有内容不会清空</small></div>
+          <div><b>创作入口</b><small>先选入口，再选具体方式；已有内容不会清空</small></div>
           <span class="sfc-tag">当前：{{ currentEntry.label }}</span>
         </header>
-        <div class="sfc-entry-grid">
+        <div class="sfc-entry-grid sfc-entry-grid--two">
           <button
             v-for="mode in creationEntries"
             :key="mode.key"
@@ -54,7 +54,7 @@
             class="sfc-entry-item"
             :class="{ 'is-on': mode.key === entry }"
             :title="mode.note"
-            @click="emit('entry', mode.key)"
+            @click="chooseEntry(mode.key)"
           >
             <span class="sfc-entry-icon"><AppIcon :name="mode.icon" :size="16" /></span>
             <span class="sfc-entry-text">
@@ -66,23 +66,138 @@
         </div>
         <footer class="sfc-card-foot">
           <span>{{ currentEntry.note }}</span>
-          <button type="button" class="sfc-link" @click="startEntryFlow">按此方式开始 →</button>
+          <button type="button" class="sfc-link" @click="startEntryFlow">按此入口开始 →</button>
         </footer>
 
-        <div v-if="entry === 'template'" class="sfc-template">
-          <span>结构模板</span>
-          <button
-            v-for="item in creationTemplates"
-            :key="item.key"
-            type="button"
-            class="sfc-template-chip"
-            :class="{ 'is-on': selectedTemplate === item.key }"
-            :title="item.note"
-            @click="emit('template', item.key)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
+        <section class="sfc-entry-choice">
+          <header class="sfc-choice-head">
+            <div>
+              <b>{{ currentEntry.label }} · 选择一种方式</b>
+              <small>两种方式最终落到同一份创作数据</small>
+            </div>
+            <span class="sfc-tag">{{ currentEntry.choices.length }} 种</span>
+          </header>
+          <div class="sfc-choice-grid">
+            <button
+              v-for="item in currentEntry.choices"
+              :key="item.key"
+              type="button"
+              class="sfc-choice-item"
+              :class="{ 'is-on': item.key === choiceKey }"
+              @click="chooseChoice(item.key)"
+            >
+              <span class="sfc-choice-icon"><AppIcon :name="item.kind === 'upload' ? 'story' : 'spark'" :size="15" /></span>
+              <span class="sfc-choice-text">
+                <b>{{ item.label }}</b>
+                <small>{{ item.badge }}</small>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <section v-if="activeChoice" class="sfc-entry-input">
+          <header class="sfc-entry-input-head">
+            <div>
+              <b>{{ activeChoice.inputTitle }}</b>
+              <small>{{ activeChoice.inputHint }}</small>
+            </div>
+            <span class="sfc-tag">{{ activeChoice.label }}</span>
+          </header>
+
+          <template v-if="activeChoice.kind === 'text'">
+            <textarea
+              v-if="!ideaProposal"
+              v-model="textInput"
+              class="sfc-entry-textarea"
+              :rows="activeChoice.key === 'spark' ? 3 : 5"
+              :placeholder="activeChoice.placeholder"
+              @input="resetResult"
+            />
+            <footer v-if="!ideaProposal" class="sfc-entry-actions">
+              <span>{{ textInput.trim().length }} 字 · {{ activeChoice.key === 'spark' ? '一句话足以开始' : '偏好越清楚，方向越可用' }}</span>
+              <button type="button" class="sfc-action is-primary" :disabled="!textInput.trim() || busy" @click="makeIdea">
+                生成故事创意方案
+              </button>
+            </footer>
+          </template>
+
+          <template v-else>
+            <div
+              class="sfc-upload"
+              :class="{ 'is-filled': Boolean(fileName), 'is-busy': busy }"
+              role="button"
+              tabindex="0"
+              @click="pickFile"
+              @keydown.enter.prevent="pickFile"
+              @dragover.prevent
+              @drop.prevent="onDrop"
+            >
+              <input ref="fileInput" type="file" class="sfc-file" :accept="activeChoice.accept" @change="onFileChange" />
+              <span class="sfc-upload-icon"><AppIcon name="download" :size="18" /></span>
+              <b>{{ fileName || '点击选择文件，或拖到这里' }}</b>
+              <small>{{ fileName ? `${fileSizeText} · 已读取正文 ${textInput.trim().length.toLocaleString('zh-CN')} 字` : activeChoice.inputHint }}</small>
+              <em v-if="fileName">重新选择</em>
+            </div>
+            <textarea
+              v-if="!analysisResult"
+              v-model="textInput"
+              class="sfc-entry-textarea is-import"
+              rows="4"
+              :placeholder="activeChoice.placeholder"
+              @input="resetResult"
+            />
+            <footer v-if="!analysisResult" class="sfc-entry-actions">
+              <span>{{ textInput.trim() ? `正文 ${textInput.trim().length.toLocaleString('zh-CN')} 字` : '上传文件或粘贴正文，二选一即可' }}</span>
+              <button type="button" class="sfc-action is-primary" :disabled="!textInput.trim() || busy" @click="analyzeContent">
+                {{ busy ? '正在分析…' : '分析内容完整度' }}
+              </button>
+            </footer>
+          </template>
+
+          <p v-if="entryError" class="sfc-entry-error">{{ entryError }}</p>
+
+          <div v-if="ideaProposal" class="sfc-entry-result">
+            <header>
+              <span class="sfc-result-badge">故事创意方案</span>
+              <b>{{ ideaProposal.title }}</b>
+              <small>{{ ideaProposal.source }}</small>
+            </header>
+            <p>{{ ideaProposal.premise }}</p>
+            <dl>
+              <div><dt>核心卖点</dt><dd>{{ ideaProposal.selling }}</dd></div>
+              <div><dt>主题</dt><dd>{{ ideaProposal.theme }}</dd></div>
+              <div><dt>开场钩子</dt><dd>{{ ideaProposal.hook }}</dd></div>
+            </dl>
+            <footer class="sfc-entry-actions">
+              <span>方案已形成，进入故事创作后还能继续改</span>
+              <span class="sfc-result-actions">
+                <button type="button" class="sfc-link" @click="editIdea">重新输入</button>
+                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitIdea">进入故事创作</button>
+              </span>
+            </footer>
+          </div>
+
+          <div v-if="analysisResult" ref="resultRef" class="sfc-entry-result sfc-import-result">
+            <header>
+              <span class="sfc-result-badge">完整度 {{ analysisResult.score }}%</span>
+              <b>判定进入「{{ analysisResult.label }}」</b>
+              <small>{{ analysisResult.summary }}</small>
+            </header>
+            <p>{{ analysisResult.excerpt }}</p>
+            <ul class="sfc-result-evidence">
+              <li v-for="item in analysisResult.evidence" :key="item">{{ item }}</li>
+            </ul>
+            <div class="sfc-result-route">
+              <span>内容越完整，起点越靠后；后续仍可回到故事创作补齐。</span>
+              <span class="sfc-result-actions">
+                <button type="button" class="sfc-link" @click="editImport">重新上传</button>
+                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitImport">
+                  进入{{ analysisResult.label }}
+                </button>
+              </span>
+            </div>
+          </div>
+        </section>
 
         <div class="sfc-flow">
           <div class="sfc-flow-head">
@@ -95,7 +210,7 @@
               :key="item.key"
               :class="{ 'is-done': flowDone(item.doneKey), 'is-current': index === currentFlowIndex }"
             >
-              <button type="button" @click="emit('select', item.target)">
+                <button type="button" @click="emit('select', resolveFlowTarget(item.target))">
                 <span class="sfc-flow-top">
                   <span class="sfc-flow-no">{{ String(index + 1).padStart(2, '0') }}</span>
                   <span class="sfc-flow-state">{{ flowDone(item.doneKey) ? '已具备' : '待处理' }}</span>
@@ -612,19 +727,36 @@
 
 <script setup lang="ts">
 /** 剧本阶段中央工作区：十个步骤共用同一份项目数据，只切换视图，不跳独立页面。 */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
-import { creationEntries, creationEntryOf, creationTemplates, secondsOf, stageOf, storyCreationSteps } from '../helpers'
+import {
+  analyzeImport,
+  buildIdeaProposal,
+  documentTextFromFile,
+  type EntryAnalysis,
+  type EntrySubmitPayload,
+  type IdeaProposal,
+} from '../entry'
+import {
+  creationEntries,
+  creationEntryOf,
+  normalizeChoiceKey,
+  secondsOf,
+  stageOf,
+  storyCreationSteps,
+  type CreationChoiceKey,
+} from '../helpers'
 
 const props = defineProps<{
   step: string
   entry: string
-  selectedTemplate: string
+  entryChoice: string
   project?: Row
+  saving?: boolean
   content: Record<string, Record<string, string>>
   startCastId?: string
   script?: Row
@@ -646,8 +778,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'select', key: string): void
   (event: 'entry', key: string): void
+  (event: 'entry-choice', key: string): void
+  (event: 'entry-submit', payload: EntrySubmitPayload): void
   (event: 'start', key: string): void
-  (event: 'template', key: string): void
   (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }): void
   (event: 'review'): void
   (event: 'episode', ep: number): void
@@ -683,6 +816,155 @@ const pageDesc = computed(() =>
 const currentEntry = computed(() => creationEntryOf(props.entry))
 const chosenPlanStrict = computed(() => props.creativePlans.find((row) => row.chosen))
 
+/** 入口的二级方式：切换入口或父级记录变化时同步，表单只保留当前方式的内容。 */
+const choiceKey = ref<CreationChoiceKey>(normalizeChoiceKey(creationEntryOf(props.entry).key, props.entryChoice))
+const activeChoice = computed(() => currentEntry.value.choices.find((item) => item.key === choiceKey.value) ?? currentEntry.value.choices[0])
+const textInput = ref('')
+const fileName = ref('')
+const fileSize = ref(0)
+const busy = ref(false)
+const entryError = ref('')
+const ideaProposal = ref<IdeaProposal | null>(null)
+const analysisResult = ref<EntryAnalysis | null>(null)
+const fileInput = ref<HTMLInputElement>()
+const resultRef = ref<HTMLElement>()
+
+watch(
+  () => [props.entry, props.entryChoice] as const,
+  ([entry, choice]) => {
+    const next = normalizeChoiceKey(creationEntryOf(entry).key, choice)
+    if (next === choiceKey.value) return
+    choiceKey.value = next
+    resetResult()
+    textInput.value = ''
+    fileName.value = ''
+    fileSize.value = 0
+  },
+)
+
+function resetResult() {
+  ideaProposal.value = null
+  analysisResult.value = null
+  entryError.value = ''
+}
+
+function chooseEntry(key: string) {
+  emit('entry', key)
+  resetResult()
+}
+
+function chooseChoice(key: CreationChoiceKey) {
+  choiceKey.value = key
+  emit('entry-choice', key)
+  resetResult()
+  textInput.value = ''
+  fileName.value = ''
+  fileSize.value = 0
+}
+
+function pickFile() {
+  fileInput.value?.click()
+}
+
+async function onFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  await loadFile(file)
+  input.value = ''
+}
+
+async function onDrop(event: DragEvent) {
+  const file = event.dataTransfer?.files?.[0]
+  if (!file) return
+  await loadFile(file)
+}
+
+/** 读取正文后立即给出字数和格式提示，分析仍由用户显式触发，便于先核对内容。 */
+async function loadFile(file: File) {
+  resetResult()
+  entryError.value = ''
+  if (file.size > 20 * 1024 * 1024) {
+    entryError.value = '文件超过 20 MB，请拆分后再上传。'
+    return
+  }
+  busy.value = true
+  fileName.value = file.name
+  fileSize.value = file.size
+  try {
+    const text = await documentTextFromFile(file)
+    textInput.value = text.trim().slice(0, 120000)
+    if (!textInput.value) entryError.value = '文件里没有读到正文，可以改用粘贴内容。'
+  } catch (err) {
+    entryError.value = err instanceof Error ? `正文读取失败：${err.message}` : '正文读取失败，请改用粘贴内容。'
+  } finally {
+    busy.value = false
+  }
+}
+
+const fileSizeText = computed(() => {
+  if (!fileSize.value) return ''
+  return fileSize.value >= 1024 * 1024
+    ? `${(fileSize.value / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(fileSize.value / 1024))} KB`
+})
+
+function makeIdea() {
+  if (!textInput.value.trim()) return
+  entryError.value = ''
+  proposeIdea()
+}
+
+/** 创意入口先本地形成同一个方案结构，再交给页面写入简报与三套方向。 */
+function proposeIdea() {
+  const preference = choiceKey.value === 'preference'
+  ideaProposal.value = buildIdeaProposal(textInput.value, preference)
+  analysisResult.value = null
+}
+
+function submitIdea() {
+  if (!ideaProposal.value) return
+  emit('entry-submit', {
+    entry: 'idea',
+    choice: choiceKey.value,
+    text: textInput.value.trim(),
+    proposal: ideaProposal.value,
+  })
+}
+
+function editIdea() {
+  ideaProposal.value = null
+}
+
+function editImport() {
+  analysisResult.value = null
+}
+
+function analyzeContent() {
+  const text = textInput.value.trim()
+  if (!text) return
+  busy.value = true
+  entryError.value = ''
+  ideaProposal.value = null
+  window.setTimeout(() => {
+    analysisResult.value = analyzeImport(text, choiceKey.value === 'script' ? 'script' : 'story')
+    busy.value = false
+    void nextTick(() => resultRef.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }, 450)
+}
+
+function submitImport() {
+  if (!analysisResult.value) return
+  emit('entry-submit', {
+    entry: 'import',
+    choice: choiceKey.value,
+    text: textInput.value.trim(),
+    fileName: fileName.value,
+    fileSize: fileSize.value,
+    analysis: analysisResult.value,
+  })
+}
+
 /** 故事创作二级页签的状态同样取统一审计，避免页签与引导各算一套。 */
 function storyTabState(key: string): string {
   const item = audit.value.items.find((row) => row.key === key)
@@ -695,13 +977,17 @@ function storyTabState(key: string): string {
 function flowDone(key: string): boolean {
   switch (key) {
     case 'brief':
-      return props.briefs.length > 0
+      return props.briefs.length > 0 || Boolean(ideaProposal.value)
     case 'directions':
-      return props.creativePlans.length > 0
+      return props.creativePlans.length > 0 || Boolean(ideaProposal.value)
     case 'chosen':
       return Boolean(chosenPlanStrict.value)
-    case 'template':
-      return Boolean(props.selectedTemplate)
+    case 'imported':
+      return Boolean(textInput.value.trim() || props.content.import?.summary)
+    case 'analyzed':
+      return Boolean(analysisResult.value || props.content.import?.score)
+    case 'routed':
+      return Boolean(props.content.import?.target)
     case 'cast':
       return props.characters.length > 0
     case 'plot':
@@ -730,9 +1016,15 @@ const flowSummary = computed(() =>
     : `共 ${currentEntry.value.flow.length} 步，已完成 ${currentEntry.value.flow.filter((item) => flowDone(item.doneKey)).length} 步；点击任一步可进入对应工作区。`,
 )
 
+/** 导入入口的第三步按分析结果落到匹配工作区，其余步骤用固定目标。 */
+function resolveFlowTarget(target: string): string {
+  if (target !== 'auto') return target
+  return analysisResult.value?.target || props.content.import?.target || 'story'
+}
+
 function startEntryFlow() {
   const target = flowTarget.value
-  if (target) emit('start', target.target)
+  if (target) emit('start', resolveFlowTarget(target.target))
 }
 
 /** 手动编辑与智能生成共用同一个右侧面板。 */
@@ -935,11 +1227,56 @@ function pickEpisode(no: number) {
 .sfc-entry-item.is-on .sfc-entry-text b { color: var(--ds-text-primary); }
 .sfc-entry-go { flex: none; margin-left: auto; font-size: 11px; color: var(--ds-text-disabled); }
 .sfc-entry-item.is-on .sfc-entry-go { color: var(--ds-interactive); }
-.sfc-template { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 8px; border-top: 1px solid var(--ds-border); }
-.sfc-template > span { margin-right: 3px; font-size: 10px; color: var(--ds-text-disabled); }
-.sfc-template-chip { padding: 4px 9px; font-size: 10.5px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
-.sfc-template-chip:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
-.sfc-template-chip.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-entry-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sfc-entry-choice { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
+.sfc-choice-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sfc-choice-head b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-choice-head small { margin-left: 8px; font-size: 10px; color: var(--ds-text-muted); }
+.sfc-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sfc-choice-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-choice-item:hover { border-color: var(--ds-border-strong); }
+.sfc-choice-item.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-choice-icon { flex: none; display: grid; place-items: center; width: 24px; height: 24px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-choice-item.is-on .sfc-choice-icon { color: var(--ds-interactive); }
+.sfc-choice-text { display: grid; gap: 1px; min-width: 0; }
+.sfc-choice-text b { font-size: 11.5px; color: var(--ds-text-secondary); }
+.sfc-choice-text small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-choice-item.is-on .sfc-choice-text b { color: var(--ds-text-primary); }
+.sfc-entry-input { display: grid; gap: 8px; padding: 11px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-entry-input-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sfc-entry-input-head b { display: block; font-size: 12px; color: var(--ds-text-primary); }
+.sfc-entry-input-head small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-entry-textarea { width: 100%; padding: 8px 10px; font: inherit; font-size: 11.5px; line-height: 1.6; color: var(--ds-text-primary); resize: vertical; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-entry-textarea:focus { outline: none; border-color: var(--ds-interactive-line); }
+.sfc-entry-textarea.is-import { max-height: 104px; }
+.sfc-entry-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sfc-entry-actions > span { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-disabled); }
+.sfc-action:disabled { opacity: .55; cursor: not-allowed; }
+.sfc-upload { display: grid; place-items: center; gap: 4px; padding: 16px 12px; text-align: center; cursor: pointer; background: var(--ds-surface-2); border: 1px dashed var(--ds-border-strong); border-radius: var(--radius-s); }
+.sfc-upload:hover, .sfc-upload.is-filled { border-color: var(--ds-interactive-line); background: var(--ds-interactive-soft); }
+.sfc-upload.is-busy { opacity: .7; pointer-events: none; }
+.sfc-upload-icon { color: var(--ds-interactive); }
+.sfc-upload b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-upload small { max-width: 100%; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-upload em { margin-top: 2px; font-size: 9.5px; font-style: normal; color: var(--ds-interactive); }
+.sfc-file { display: none; }
+.sfc-entry-error { margin: 0; padding: 7px 9px; font-size: 10px; color: var(--ds-danger); background: var(--ds-danger-soft); border-radius: var(--radius-s); }
+.sfc-entry-result { display: grid; gap: 8px; padding: 11px 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-left: 3px solid var(--ds-interactive); border-radius: var(--radius-s); }
+.sfc-entry-result header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sfc-entry-result header b { font-size: 13px; color: var(--ds-text-primary); }
+.sfc-entry-result header small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-result-badge { padding: 2px 7px; font-size: 9px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
+.sfc-entry-result > p { margin: 0; font-size: 11px; line-height: 1.65; color: var(--ds-text-secondary); }
+.sfc-entry-result dl { display: grid; gap: 5px; margin: 0; }
+.sfc-entry-result dl div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
+.sfc-entry-result dt { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-entry-result dd { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.sfc-result-evidence { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sfc-result-evidence li { padding: 3px 7px; font-size: 9.5px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-result-route { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
+.sfc-result-route span { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-disabled); }
+.sfc-result-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.sfc-result-actions .sfc-link { padding: 0; font-size: 10px; }
 .sfc-flow { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
 .sfc-flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .sfc-flow-head b { font-size: 12px; color: var(--ds-text-primary); }
@@ -1089,7 +1426,12 @@ function pickEpisode(no: number) {
   .sfc-cols, .sfc-plan-grid, .sfc-cast-grid { grid-template-columns: minmax(0, 1fr); }
   .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+@media (max-width: 620px) {
+  .sfc-entry-grid--two, .sfc-choice-grid { grid-template-columns: minmax(0, 1fr); }
+  .sfc-entry-actions, .sfc-result-route { align-items: flex-start; flex-direction: column; }
+}
 </style>
+
 
 
 
