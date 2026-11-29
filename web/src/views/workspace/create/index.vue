@@ -26,6 +26,7 @@
         class="work-nav is-script-nav"
         :stage="activeStage"
         :active-step="step"
+        :entry="entry"
         :project="project"
         :script="script"
         :episode-rows="episodeRows"
@@ -37,6 +38,7 @@
         :ep="ep"
         @select="switchStep"
         @episode="switchEpisode"
+        @entry="openEntry"
       />
       <WorkNav v-else :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
 
@@ -48,6 +50,7 @@
           <ScriptFlowCanvas
             v-else-if="stage === 'script'"
             :step="step"
+            :entry="entry"
             :project="project"
             :script="script"
             :shots="visibleShots"
@@ -63,6 +66,7 @@
             :timeline="timeline"
             :delivery-count="deliveryCount"
             @select="switchStep"
+            @entry="openEntry"
             @episode="switchEpisode"
             @cast="openCast"
             @select-shot="selectShot"
@@ -257,10 +261,13 @@ import CutCanvas from './canvases/CutCanvas.vue'
 import DeliveryCanvas from './canvases/DeliveryCanvas.vue'
 import {
   buildShotClips,
+  creationEntries,
+  creationEntryOf,
   stageOf,
   stages,
   statusTone,
   type AiParams,
+  type CreationEntryKey,
   type ResourceTab,
   type StageKey,
 } from './helpers'
@@ -272,6 +279,7 @@ const ui = useUiStore()
 
 const EDIT_KEY = 'sp_create_edits_v1'
 const AI_KEY = 'sp_create_ai_v1'
+const ENTRY_KEY = 'sp_create_entries_v1'
 
 const workflow = ref<Row | null>(null)
 const loading = ref(true)
@@ -298,6 +306,8 @@ const timelineCollapsed = ref(false)
 const previewOpen = ref(false)
 
 const ep = ref(1)
+/** 当前创作方式：按项目记住入口，切换阶段或刷新后仍保留。 */
+const entry = ref<CreationEntryKey>('idea')
 const selectedShotId = ref('')
 const selectedCastId = ref('')
 const selectedSceneId = ref('')
@@ -461,6 +471,20 @@ function switchStep(key: string) {
   void router.replace({ query: { ...route.query, stage: stage.value, step: key } })
 }
 
+/** 选择创作方式：只改起点，不清空已有内容；随后回到该方式对应的十步主线段。 */
+function openEntry(key: string) {
+  if (!creationEntries.some((item) => item.key === key)) return
+  entry.value = key as CreationEntryKey
+  const mode = creationEntryOf(key)
+  const projectId = String(project.value?.id ?? route.query.project ?? '')
+  if (projectId) {
+    localStorage.setItem(ENTRY_KEY, JSON.stringify({ ...loadJson<Record<string, string>>(ENTRY_KEY), [projectId]: key }))
+  }
+  const target = activeStage.value.steps.find((item) => item.key === mode.startStep)
+  switchStep(mode.startStep)
+  ui.toast(`已切换到「${mode.label}」，从${target?.label ?? '创作任务'}开始`, 'ok')
+}
+
 function openCast(id: string) {
   selectCast(id)
   panelOpen.value = true
@@ -551,6 +575,8 @@ async function load(id: string) {
   try {
     // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走项目汇总接口。
     workflow.value = await projectApi.summary(id)
+    const savedEntry = loadJson<Record<string, string>>(ENTRY_KEY)[id]
+    if (creationEntries.some((item) => item.key === savedEntry)) entry.value = savedEntry as CreationEntryKey
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Number(workflow.value.project?.episodes ?? 0)

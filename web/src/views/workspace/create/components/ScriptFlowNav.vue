@@ -15,6 +15,28 @@
       <small>{{ doneCount }}/10 步已有内容 · {{ nextStep ? `下一步：${nextStep.label}` : '主线已全部完成' }}</small>
     </div>
 
+    <section class="sf-entry" aria-label="创作方式入口">
+      <button type="button" class="sf-entry-head" :aria-expanded="entryOpen" @click="entryOpen = !entryOpen">
+        <span>创作方式</span>
+        <b>{{ currentEntry.label }}</b>
+        <small>{{ entryOpen ? '收起' : '六种' }}</small>
+      </button>
+      <div v-if="entryOpen" class="sf-entry-grid">
+        <button
+          v-for="mode in creationEntries"
+          :key="mode.key"
+          type="button"
+          class="sf-entry-item"
+          :class="{ 'is-on': mode.key === entry }"
+          :title="`${mode.note}；进入${stage.steps.find((item) => item.key === mode.startStep)?.label ?? mode.startStep}`"
+          @click="emit('entry', mode.key)"
+        >
+          <AppIcon :name="mode.icon" :size="13" />
+          <span>{{ mode.label }}</span>
+        </button>
+      </div>
+    </section>
+
     <div class="sf-flow-scroll">
       <ol class="sf-flow-main">
         <li v-for="(item, index) in stage.steps" :key="item.key">
@@ -67,11 +89,13 @@
 /** 剧本阶段的十步创作主线：切换步骤只换中央工作区，不再跳独立页面。 */
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
-import type { StageDef } from '../helpers'
+import AppIcon from '../../../../components/ds/AppIcon.vue'
+import { creationEntries, creationEntryOf, type StageDef } from '../helpers'
 
 const props = defineProps<{
   stage: StageDef
   activeStep: string
+  entry: string
   project?: Row
   script?: Row
   episodeRows: Row[]
@@ -86,9 +110,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'select', key: string): void
   (event: 'episode', ep: number): void
+  (event: 'entry', key: string): void
 }>()
 
 const epOpen = ref(false)
+const entryOpen = ref(false)
+const currentEntry = computed(() => creationEntryOf(props.entry))
 
 const activeLabel = computed(
   () => props.stage.steps.find((item) => item.key === props.activeStep)?.label ?? props.stage.steps[0]?.label ?? '创作任务',
@@ -150,12 +177,22 @@ function pickEpisode(no: number) {
 .sf-bar { height: 4px; border-radius: 4px; background: var(--ds-surface-3); overflow: hidden; }
 .sf-bar span { display: block; height: 100%; background: var(--ds-interactive); }
 .sf-progress small { font-size: 10px; line-height: 1.5; color: var(--ds-text-disabled); }
+.sf-entry { display: grid; gap: 5px; margin-top: 6px; padding: 6px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sf-entry-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 0; text-align: left; cursor: pointer; background: none; border: 0; }
+.sf-entry-head span { font-size: 10.5px; color: var(--ds-text-secondary); }
+.sf-entry-head b { min-width: 0; font-size: 10.5px; font-weight: 560; color: var(--ds-interactive); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-entry-head small { font-size: 9px; color: var(--ds-text-disabled); }
+.sf-entry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.sf-entry-item { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 6px; text-align: left; cursor: pointer; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sf-entry-item:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sf-entry-item.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sf-entry-item span { font-size: 10px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-flow-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -2px 0; padding: 0 2px; }
 .sf-flow-main { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; }
 .sf-step { display: flex; align-items: stretch; border-left: 2px solid transparent; border-radius: var(--radius-s); }
 .sf-step:hover { background: var(--ds-surface-2); }
 .sf-step.is-active { background: var(--ds-interactive-soft); border-left-color: var(--ds-interactive); }
-.sf-step-btn { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 7px; flex: 1; min-width: 0; padding: 5px 8px; text-align: left; cursor: pointer; border: 0; background: none; color: var(--ds-text-muted); }
+.sf-step-btn { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 3px 8px; text-align: left; cursor: pointer; border: 0; background: none; color: var(--ds-text-muted); }
 .sf-no { font-family: var(--mono); font-size: 10px; color: var(--ds-text-disabled); }
 .sf-step.is-active .sf-no { color: var(--ds-interactive); }
 .sf-text { display: grid; gap: 1px; min-width: 0; }
@@ -180,6 +217,7 @@ function pickEpisode(no: number) {
 @media (max-width: 1100px) {
   .script-flow-nav { padding: 6px; }
   .sf-head, .sf-progress, .sf-foot { display: none; }
+  .sf-entry { display: none; }
   .sf-flow-scroll { margin: 0; overflow: auto; }
   .sf-flow-main { flex-direction: row; gap: 4px; }
   .sf-step { flex: none; border-left: 0; border-bottom: 2px solid transparent; }

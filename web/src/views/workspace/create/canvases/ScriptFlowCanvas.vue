@@ -14,6 +14,35 @@
 
     <!-- 01 创作任务 -->
     <div v-if="step === 'task'" class="sfc-board">
+      <article class="sfc-card sfc-entry-panel">
+        <header class="sfc-card-head">
+          <div><b>创作方式</b><small>六种起点只改变推荐路径，已有内容不会清空</small></div>
+          <span class="sfc-tag">当前：{{ currentEntry.label }}</span>
+        </header>
+        <div class="sfc-entry-grid">
+          <button
+            v-for="mode in creationEntries"
+            :key="mode.key"
+            type="button"
+            class="sfc-entry-item"
+            :class="{ 'is-on': mode.key === entry }"
+            :title="mode.note"
+            @click="emit('entry', mode.key)"
+          >
+            <span class="sfc-entry-icon"><AppIcon :name="mode.icon" :size="16" /></span>
+            <span class="sfc-entry-text">
+              <b>{{ mode.label }}</b>
+              <small>{{ mode.badge }}</small>
+            </span>
+            <span class="sfc-entry-go" aria-hidden="true">→</span>
+          </button>
+        </div>
+        <footer class="sfc-card-foot">
+          <span>{{ currentEntry.note }}</span>
+          <button type="button" class="sfc-link" @click="emit('entry', currentEntry.key)">按此方式开始 →</button>
+        </footer>
+      </article>
+
       <div class="sfc-kpis">
         <article v-for="item in taskKpis" :key="item.label" class="sfc-kpi">
           <small>{{ item.label }}</small>
@@ -449,11 +478,13 @@
 /** 剧本阶段中央工作区：十个步骤共用同一份项目数据，只切换视图，不跳独立页面。 */
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
+import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
-import { secondsOf } from '../helpers'
+import { creationEntries, creationEntryOf, secondsOf } from '../helpers'
 
 const props = defineProps<{
   step: string
+  entry: string
   project?: Row
   script?: Row
   shots: Row[]
@@ -472,6 +503,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'select', key: string): void
+  (event: 'entry', key: string): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void
@@ -495,6 +527,7 @@ const VIEWS: Record<string, { title: string; desc: string }> = {
 }
 
 const view = computed(() => VIEWS[props.step] ?? VIEWS.task)
+const currentEntry = computed(() => creationEntryOf(props.entry))
 
 const activeEpisode = computed(() => props.episodeRows.find((row) => Number(row.no) === props.ep))
 const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
@@ -589,6 +622,19 @@ function pickEpisode(no: number) {
 .sfc-meta { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 .sfc-board { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-height: 0; }
 .sfc-board.is-script { gap: 8px; }
+.sfc-entry-panel { gap: 9px; background: linear-gradient(180deg, var(--ds-surface-1), var(--ds-surface-2)); }
+.sfc-entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sfc-entry-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-entry-item:hover { border-color: var(--ds-border-strong); }
+.sfc-entry-item.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-entry-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-entry-item.is-on .sfc-entry-icon { color: var(--ds-interactive); border-color: var(--ds-interactive-line); }
+.sfc-entry-text { display: grid; gap: 1px; min-width: 0; }
+.sfc-entry-text b { font-size: 11.5px; font-weight: 580; color: var(--ds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfc-entry-text small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-entry-item.is-on .sfc-entry-text b { color: var(--ds-text-primary); }
+.sfc-entry-go { flex: none; margin-left: auto; font-size: 11px; color: var(--ds-text-disabled); }
+.sfc-entry-item.is-on .sfc-entry-go { color: var(--ds-interactive); }
 .sfc-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .sfc-kpi { display: grid; gap: 3px; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .sfc-kpi small { font-size: 10.5px; color: var(--ds-text-disabled); }
@@ -711,6 +757,7 @@ function pickEpisode(no: number) {
 }
 @media (max-width: 860px) {
   .sfc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sfc-entry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sfc-cols, .sfc-plan-grid, .sfc-cast-grid { grid-template-columns: minmax(0, 1fr); }
   .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

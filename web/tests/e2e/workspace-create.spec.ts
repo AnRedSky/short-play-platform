@@ -86,6 +86,25 @@ test.describe('项目工作台制作流程', () => {
     }
   })
 
+  test('六种创作方式入口都在工作区内，并定位到对应起点', async ({ page }) => {
+    await page.goto(ENTRY)
+
+    await page.locator('.sf-entry-head').click()
+    await expect(page.locator('.sf-entry-item')).toHaveCount(6)
+    await expect(page.locator('.sfc-entry-item')).toHaveCount(6)
+    await expect(page.locator('.sfc-entry-panel')).toContainText('创作方式')
+
+    await page.locator('.sf-entry-item', { hasText: '从已有剧本开始' }).click()
+    await expect(page.locator('.sfc-title')).toContainText('分集剧本')
+    await expect(page).toHaveURL(/step=script/)
+    await expect(page.locator('.sf-entry-item.is-on')).toContainText('从已有剧本开始')
+
+    await page.locator('.sf-entry-item', { hasText: '智能从零构思' }).click()
+    await expect(page.locator('.sfc-title')).toContainText('故事构思')
+    await expect(page).toHaveURL(/step=idea/)
+    await expect(page.locator('.sf-entry-item.is-on')).toContainText('智能从零构思')
+  })
+
   test('改台词进入未保存态，保存后回到已保存', async ({ page }) => {
     await page.goto(ENTRY)
     await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()

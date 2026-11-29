@@ -112,6 +112,32 @@ export function stageOf(key: StageKey): StageDef {
   return stages.find((item) => item.key === key) ?? stages[0]
 }
 
+/** 六种创作方式：只决定进入十步主线的起点，已有内容全部保留。 */
+export type CreationEntryKey = 'idea' | 'story' | 'script' | 'ip' | 'template' | 'ai'
+
+export interface CreationEntry {
+  key: CreationEntryKey
+  label: string
+  badge: string
+  note: string
+  startStep: string
+  icon: 'idea' | 'story' | 'script' | 'cast' | 'episodes' | 'plot'
+}
+
+export const creationEntries: CreationEntry[] = [
+  { key: 'idea', label: '从创意开始', badge: '灵感起笔', note: '只有零散想法，先做创意分析与核心概念', startStep: 'idea', icon: 'idea' },
+  { key: 'story', label: '从故事开始', badge: '已有梗概', note: '已有梗概、小说片段或真实事件，先做要素提取', startStep: 'story', icon: 'story' },
+  { key: 'script', label: '从已有剧本开始', badge: '续写优化', note: '已有部分剧本，先做解析、诊断与续写', startStep: 'script', icon: 'script' },
+  { key: 'ip', label: '从小说或改编开始', badge: '版权改编', note: '已有原著或改编授权，先梳理改编策略', startStep: 'story', icon: 'cast' },
+  { key: 'template', label: '从创作模板开始', badge: '结构起步', note: '按逆袭、悬疑、甜宠等成熟结构快速搭骨架', startStep: 'story', icon: 'episodes' },
+  { key: 'ai', label: '智能从零构思', badge: '类型起笔', note: '只定题材与受众，由助手给出多套创意提案', startStep: 'idea', icon: 'plot' },
+]
+
+export function creationEntryOf(key: string): CreationEntry {
+  return creationEntries.find((item) => item.key === key) ?? creationEntries[0]
+}
+
+
 /** 资源面板的五个页签。 */
 export type ResourceTab = 'cast' | 'scene' | 'asset' | 'ai' | 'prop'
 export const resourceTabs: Array<{ key: ResourceTab; label: string }> = [
