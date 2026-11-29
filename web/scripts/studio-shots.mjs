@@ -26,7 +26,14 @@ async function shot(page, name) {
 }
 
 async function gotoStep(page, label) {
-  await page.locator('.sf-step-btn', { hasText: label }).click()
+  const group = page.locator('.sf-step-btn', { hasText: label })
+  if (await group.count()) {
+    await group.first().click()
+    await page.waitForTimeout(350)
+    return
+  }
+  await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+  await page.locator('.sfc-story-tabs button', { hasText: label }).click()
   await page.waitForTimeout(350)
 }
 
@@ -77,7 +84,8 @@ await page.locator('.sfc-entry-item', { hasText: '从已有剧本开始' }).clic
 await page.waitForTimeout(2600)
 await shot(page, '40-项目工作台-创作方式已有剧本.png')
 
-await page.locator('.sf-step-btn', { hasText: '故事构思' }).click()
+await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+await page.locator('.sfc-story-tabs button', { hasText: '故事构思' }).click()
 await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
 await page.waitForTimeout(400)
 await shot(page, '41-项目工作台-剧本手动编辑.png')

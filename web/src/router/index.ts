@@ -17,7 +17,7 @@ function view(path: string) {
 
 const SCRIPT_STEPS = ['task', 'idea', 'story', 'cast', 'plot', 'state', 'episode', 'script', 'review', 'deliver'] as const
 
-/** 旧剧本工作台地址统一落到项目工作台的剧本阶段，模块名转成十步主线的步骤名。 */
+/** 旧剧本工作台地址统一落到项目工作台的剧本阶段，模块名转成内部内容步骤；外部只暴露六个工作区。 */
 function studioRedirect(query: Record<string, unknown>, moduleOrStep: string) {
   const step = moduleOrStep === 'manage' ? 'deliver' : moduleOrStep
   const next: Record<string, string> = {}

@@ -24,7 +24,7 @@ export const stages: StageDef[] = [
   {
     key: 'script',
     label: '剧本创作',
-    summary: '十步主线：从任务到定稿',
+    summary: '六区主线：从入口到定稿',
     icon: 'script',
     steps: [
       { key: 'task', label: '创作任务', hint: '总览、待办与下一步' },
@@ -111,6 +111,33 @@ export const stages: StageDef[] = [
 export function stageOf(key: StageKey): StageDef {
   return stages.find((item) => item.key === key) ?? stages[0]
 }
+
+/** 左侧剧本导航的六个工作区；内部步骤只作为工作区里的二级页签。 */
+export type ScriptNavKey = 'entry' | 'story' | 'episode' | 'script' | 'review' | 'deliver'
+
+export interface ScriptNavGroup {
+  key: ScriptNavKey
+  label: string
+  hint: string
+  defaultStep: string
+  steps: string[]
+}
+
+export const scriptNavGroups: ScriptNavGroup[] = [
+  { key: 'entry', label: '创作入口', hint: '方式、进度与下一步', defaultStep: 'task', steps: ['task'] },
+  { key: 'story', label: '故事创作', hint: '构思、方案、人物与剧情', defaultStep: 'story', steps: ['idea', 'story', 'cast', 'plot', 'state'] },
+  { key: 'episode', label: '分集规划', hint: '每集目标与悬念', defaultStep: 'episode', steps: ['episode'] },
+  { key: 'script', label: '分集剧本', hint: '场次、动作与对白', defaultStep: 'script', steps: ['script'] },
+  { key: 'review', label: '剧本审核', hint: '单集与全剧检查', defaultStep: 'review', steps: ['review'] },
+  { key: 'deliver', label: '剧本定稿', hint: '正式版本与交接', defaultStep: 'deliver', steps: ['deliver'] },
+]
+
+export function scriptNavGroupOf(step: string): ScriptNavGroup {
+  return scriptNavGroups.find((group) => group.steps.includes(step)) ?? scriptNavGroups[0]
+}
+
+/** 故事创作工作区里的五个内容页签。 */
+export const storyCreationSteps = ['idea', 'story', 'cast', 'plot', 'state']
 
 /** 六种创作方式：只决定进入十步主线的起点，已有内容全部保留。 */
 export type CreationEntryKey = 'idea' | 'story' | 'script' | 'ip' | 'template' | 'ai'

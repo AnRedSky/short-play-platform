@@ -3,7 +3,7 @@
     <header class="sf-head">
       <span class="sf-kicker">剧本创作工作台</span>
       <b class="sf-title">{{ project?.name || '当前作品' }}</b>
-      <small class="sf-sub">{{ project?.code || '—' }} · {{ episodeRows.length }} 集 · 十步主线</small>
+      <small class="sf-sub">{{ project?.code || '—' }} · {{ episodeRows.length }} 集 · 六区创作</small>
     </header>
 
     <div class="sf-progress">
@@ -12,7 +12,7 @@
         <b>{{ percent }}%</b>
       </div>
       <div class="sf-bar" aria-hidden="true"><span :style="{ width: `${percent}%` }" /></div>
-      <small>{{ doneCount }}/10 步已完整 · {{ nextStep ? `下一步：${nextStep.label}` : '主线已全部完成' }}</small>
+      <small>{{ doneCount }}/6 个工作区已完整 · {{ nextGroup ? `下一步：${nextGroup.label}` : '创作主线已全部完成' }}</small>
     </div>
 
     <section class="sf-entry" aria-label="创作方式入口">
@@ -39,18 +39,18 @@
 
     <div class="sf-flow-scroll">
       <ol class="sf-flow-main">
-        <li v-for="(item, index) in stage.steps" :key="item.key">
-          <div class="sf-step" :class="{ 'is-active': item.key === activeStep, 'is-done': isDone(item.key) }">
-            <button type="button" class="sf-step-btn" @click="emit('select', item.key)">
+        <li v-for="(group, index) in scriptNavGroups" :key="group.key">
+          <div class="sf-step" :class="{ 'is-active': group.key === activeGroup.key, 'is-done': groupDone(group) }">
+            <button type="button" class="sf-step-btn" @click="pickGroup(group)">
               <span class="sf-no">{{ String(index + 1).padStart(2, '0') }}</span>
               <span class="sf-text">
-                <b>{{ item.label }}</b>
-                <small>{{ item.hint }}</small>
+                <b>{{ group.label }}</b>
+                <small>{{ group.hint }}</small>
               </span>
-              <span class="sf-state">{{ isDone(item.key) ? '已成稿' : item.key === activeStep ? '进行中' : '待开始' }}</span>
+              <span class="sf-state">{{ groupState(group) }}</span>
             </button>
             <button
-              v-if="item.key === 'episode'"
+              v-if="group.key === 'episode'"
               type="button"
               class="sf-ep-toggle"
               :aria-expanded="epOpen"
@@ -60,7 +60,7 @@
             </button>
           </div>
 
-          <div v-if="item.key === 'episode' && epOpen" class="sf-ep-grid" aria-label="直接选择集次">
+          <div v-if="group.key === 'episode' && epOpen" class="sf-ep-grid" aria-label="直接选择集次">
             <button
               v-for="row in episodeRows"
               :key="row.no"
@@ -90,7 +90,7 @@
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
-import { creationEntries, creationEntryOf, type StageDef } from '../helpers'
+import { scriptNavGroups, scriptNavGroupOf, creationEntries, creationEntryOf, type StageDef, type ScriptNavGroup } from '../helpers'
 import type { FlowAudit } from '../audit'
 
 const props = defineProps<{
@@ -118,10 +118,9 @@ const emit = defineEmits<{
 const epOpen = ref(false)
 const entryOpen = ref(false)
 const currentEntry = computed(() => creationEntryOf(props.entry))
+const activeGroup = computed(() => scriptNavGroupOf(props.activeStep))
 
-const activeLabel = computed(
-  () => props.stage.steps.find((item) => item.key === props.activeStep)?.label ?? props.stage.steps[0]?.label ?? '创作任务',
-)
+const activeLabel = computed(() => activeGroup.value.label)
 
 /** 完成判定优先取统一的创作审计，避免导航、引导和页头各算一套。 */
 function isDone(key: string): boolean {
@@ -153,12 +152,28 @@ function isDone(key: string): boolean {
   }
 }
 
-const doneCount = computed(() => props.stage.steps.filter((item) => isDone(item.key)).length)
-const percent = computed(() => props.audit?.percent ?? Math.round((doneCount.value / Math.max(1, props.stage.steps.length)) * 100))
-const nextStep = computed(() => {
+function groupDone(group: ScriptNavGroup): boolean {
+  return group.steps.every((key) => isDone(key))
+}
+
+function groupState(group: ScriptNavGroup): string {
+  const done = group.steps.filter((key) => isDone(key)).length
+  if (done === group.steps.length) return '已成稿'
+  if (group.key === activeGroup.value.key) return '进行中'
+  return done > 0 ? '待完善' : '待开始'
+}
+
+function pickGroup(group: ScriptNavGroup) {
+  const next = props.audit?.items.find((row) => group.steps.includes(row.key) && row.state !== 'done')
+  emit('select', next?.target ?? group.defaultStep)
+}
+
+const doneCount = computed(() => scriptNavGroups.filter((group) => groupDone(group)).length)
+const percent = computed(() => props.audit?.percent ?? Math.round((doneCount.value / scriptNavGroups.length) * 100))
+const nextGroup = computed(() => {
   const target = props.audit?.next?.key
-  const audited = props.stage.steps.find((item) => item.key === target)
-  return audited ?? props.stage.steps.find((item) => !isDone(item.key))
+  const group = scriptNavGroups.find((item) => item.steps.includes(String(target ?? '')))
+  return group ?? scriptNavGroups.find((item) => !groupDone(item))
 })
 
 function pickEpisode(no: number) {

@@ -21,7 +21,7 @@ test.describe('项目工作台制作流程', () => {
     }
     await expect(page.locator('.stage-assistant')).toContainText('AI 编剧助手')
     await expect(page.locator('.stage-status')).toContainText('第 17 集')
-    await expect(page.locator('.sfc-title')).toContainText('创作任务')
+    await expect(page.locator('.sfc-title')).toContainText('创作入口')
 
     const box = await page.locator('.create-page').boundingBox()
     const viewport = page.viewportSize()
@@ -44,19 +44,35 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.sfc-title')).toContainText('剧本审核')
   })
 
-  test('顶部七个阶段与剧本十步主线都在工作区内切换', async ({ page }) => {
+  test('顶部七个阶段与剧本六区导航都在工作区内切换', async ({ page }) => {
     await page.goto(ENTRY)
 
     const tabs = page.locator('.stage-tab')
     await expect(tabs).toHaveCount(7)
-    await expect(page.locator('.script-flow-nav .sf-step')).toHaveCount(10)
-    await expect(page.locator('.sfc-title')).toContainText('创作任务')
+    await expect(page.locator('.script-flow-nav .sf-step')).toHaveCount(6)
+    await expect(page.locator('.sfc-title')).toContainText('创作入口')
     await expect(page.locator('.edit-timeline')).toHaveCount(0)
 
-    for (const label of ['故事构思', '人物设计', '剧情状态', '分集规划', '分集剧本', '剧本审核', '剧本定稿']) {
+    const groups: Array<[string, string]> = [
+      ['故事创作', '故事创作'],
+      ['分集规划', '分集规划'],
+      ['分集剧本', '分集剧本'],
+      ['剧本审核', '剧本审核'],
+      ['剧本定稿', '剧本定稿'],
+      ['创作入口', '创作入口'],
+    ]
+    for (const [label, title] of groups) {
       await page.locator('.sf-step-btn', { hasText: label }).click()
-      await expect(page.locator('.sfc-title')).toContainText(label)
-      await expect(page.locator('.stage-status')).toContainText(label)
+      await expect(page.locator('.sfc-title')).toContainText(title)
+      if (label !== '故事创作') await expect(page.locator('.stage-status')).toContainText(label)
+    }
+
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await expect(page.locator('.sfc-title')).toContainText('故事创作')
+    await expect(page.locator('.sfc-story-tabs button')).toHaveCount(5)
+    for (const label of ['故事构思', '故事方案', '人物设计', '剧情设计', '剧情状态']) {
+      await page.locator('.sfc-story-tabs button', { hasText: label }).click()
+      await expect(page.locator('.sfc-story-tabs button.is-on')).toContainText(label)
     }
 
     await page.locator('.sf-step-btn', { hasText: '分集剧本' }).click()
@@ -86,7 +102,7 @@ test.describe('项目工作台制作流程', () => {
     }
   })
 
-  test('六种创作方式各有启动流程，并落到统一十步主线', async ({ page }) => {
+  test('六种创作方式各有启动流程，并落到统一创作主线', async ({ page }) => {
     await page.goto(ENTRY)
 
     await page.locator('.sf-entry-head').click()
@@ -123,15 +139,17 @@ test.describe('项目工作台制作流程', () => {
     await expect(page).toHaveURL(/step=script/)
 
     await page.locator('.sf-entry-item', { hasText: '智能从零构思' }).click()
-    await expect(page.locator('.sfc-title')).toContainText('创作任务')
+    await expect(page.locator('.sfc-title')).toContainText('创作入口')
     await page.locator('.sfc-flow-foot .sfc-link').click()
-    await expect(page.locator('.sfc-title')).toContainText('故事构思')
+    await expect(page.locator('.sfc-title')).toContainText('故事创作')
+    await expect(page.locator('.sfc-story-tabs button.is-on')).toContainText('故事构思')
     await expect(page).toHaveURL(/step=idea/)
   })
 
   test('手动编辑立即生效，智能生成先出草稿再应用', async ({ page }) => {
     await page.goto(ENTRY)
-    await page.locator('.sf-step-btn', { hasText: '故事构思' }).click()
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '故事构思' }).click()
 
     await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
     await expect(page.locator('.ce-panel')).toBeVisible()
@@ -151,13 +169,14 @@ test.describe('项目工作台制作流程', () => {
 
   test('人物与剧情场次都能手动修改并回写当前视图', async ({ page }) => {
     await page.goto(ENTRY)
-    await page.locator('.sf-step-btn', { hasText: '人物设计' }).click()
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '人物设计' }).click()
     await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
     await page.locator('.ce-field textarea').nth(2).fill('测试外观：短发、深灰风衣、右手旧疤')
     await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
     await expect(page.locator('.sfc-cast').first()).toContainText('测试外观')
 
-    await page.locator('.sf-step-btn', { hasText: '剧情设计' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '剧情设计' }).click()
     await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
     await page.locator('.ce-field textarea').first().fill('测试场次动作：主角把旧信放回信箱')
     await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
@@ -182,7 +201,7 @@ test.describe('项目工作台制作流程', () => {
 
     const nav = page.locator('.sf-progress')
     const guide = page.locator('.sfc-guide')
-    await expect(nav).toContainText('下一步：人物设计')
+    await expect(nav).toContainText('下一步：故事创作')
     await expect(page.locator('.sfc-guide-next')).toContainText('人物设计')
     const navText = (await nav.innerText()).match(/(\d+)%/)?.[1]
     const guideText = (await guide.innerText()).match(/(\d+)%/)?.[1]
@@ -208,3 +227,5 @@ test.describe('项目工作台制作流程', () => {
     if (box) expect(box.x).toBeLessThan(960)
   })
 })
+
+

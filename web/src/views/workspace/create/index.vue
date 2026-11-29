@@ -208,7 +208,7 @@
         <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-stage">{{ activeStage.label }}</span>
         <span class="ss-muted">/</span>
-        <span class="ss-step">{{ currentStep?.label }}</span>
+        <span class="ss-step">{{ currentStepLabel }}</span>
         <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-ep">第 {{ ep }} 集</span>
         <span class="ss-muted ss-scale">· {{ sceneCount }} 场 · {{ visibleShots.length }} 镜</span>
@@ -274,6 +274,7 @@ import {
   creationEntries,
   creationEntryOf,
   creationTemplates,
+  scriptNavGroupOf,
   stageOf,
   stages,
   statusTone,
@@ -427,6 +428,9 @@ const qualityText = computed(() => String(project.value?.quality ?? ''))
 const sceneCount = computed(() => new Set(baseShots.value.map((shot) => String(shot.scene ?? ''))).size)
 const activeStage = computed(() => stageOf(stage.value))
 const currentStep = computed(() => activeStage.value.steps.find((item) => item.key === step.value) ?? activeStage.value.steps[0])
+const currentStepLabel = computed(() =>
+  stage.value === 'script' ? scriptNavGroupOf(step.value).label : currentStep.value?.label,
+)
 const assistantName = computed(
   () =>
     ({

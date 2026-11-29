@@ -2,8 +2,8 @@
   <section class="script-flow-canvas">
     <header class="sfc-head">
       <div class="sfc-head-main">
-        <h2 class="sfc-title">{{ view.title }}</h2>
-        <p class="sfc-sub">{{ view.desc }}</p>
+        <h2 class="sfc-title">{{ pageTitle }}</h2>
+        <p class="sfc-sub">{{ pageDesc }}</p>
       </div>
       <div class="sfc-head-tools">
         <div class="sfc-meta">
@@ -23,6 +23,21 @@
         </div>
       </div>
     </header>
+
+    <nav v-if="storyGroupActive" class="sfc-story-tabs" aria-label="故事创作内容页签">
+      <span class="sfc-story-label">故事创作</span>
+      <button
+        v-for="item in storyTabs"
+        :key="item.key"
+        type="button"
+        :class="{ 'is-on': item.key === step }"
+        @click="emit('select', item.key)"
+      >
+        <b>{{ item.label }}</b>
+        <small>{{ storyTabState(item.key) }}</small>
+      </button>
+    </nav>
+
 
     <!-- 01 创作任务 -->
     <div v-if="step === 'task'" class="sfc-board">
@@ -72,7 +87,7 @@
         <div class="sfc-flow">
           <div class="sfc-flow-head">
             <b>「{{ currentEntry.label }}」启动流程</b>
-            <small>按步骤落到十步主线，所有入口最终共用同一份剧本数据</small>
+            <small>按步骤落到六个工作区，所有入口最终共用同一份剧本数据</small>
           </div>
           <ol class="sfc-flow-steps">
             <li
@@ -108,12 +123,12 @@
           <div class="sfc-guide-score">
             <b>{{ audit.percent }}<em>%</em></b>
             <span class="sfc-guide-bar"><i :style="{ width: `${audit.percent}%` }" /></span>
-            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/10 步已完整</small>
+            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/10 项已完整</small>
           </div>
           <div class="sfc-guide-next">
             <small>下一步建议</small>
             <b>{{ audit.next?.label || '全部完成' }}</b>
-            <p>{{ audit.next?.missing[0] || '十步内容已齐，可进入审核或交付。' }}</p>
+            <p>{{ audit.next?.missing[0] || '内容项已齐，可进入审核或交付。' }}</p>
           </div>
           <div class="sfc-guide-actions">
             <button v-if="audit.next" type="button" class="sfc-action" @click="emit('select', audit.next.target)">去看看</button>
@@ -130,7 +145,7 @@
             </button>
           </li>
         </ul>
-        <p v-else class="sfc-empty">当前十步内容均已完整，可以发起审核或生成交付。</p>
+        <p v-else class="sfc-empty">当前内容项均已完整，可以发起审核或生成交付。</p>
       </article>
 
       <div class="sfc-kpis">
@@ -603,7 +618,7 @@ import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
-import { creationEntries, creationEntryOf, creationTemplates, secondsOf } from '../helpers'
+import { creationEntries, creationEntryOf, creationTemplates, secondsOf, stageOf, storyCreationSteps } from '../helpers'
 
 const props = defineProps<{
   step: string
@@ -645,7 +660,7 @@ const emit = defineEmits<{
 const scriptTab = ref<'scenes' | 'lines' | 'version'>('scenes')
 
 const VIEWS: Record<string, { title: string; desc: string }> = {
-  task: { title: '剧本创作 · 创作任务', desc: '先看当前进度、本集要做什么和需要先处理的问题，再沿十步主线推进。' },
+  task: { title: '剧本创作 · 创作入口', desc: '先看当前进度、本集要做什么和需要先处理的问题，再沿创作主线推进。' },
   idea: { title: '剧本创作 · 故事构思', desc: '沉淀创作起点、题材定位与创意方向，选中方案后作为故事方案基准。' },
   story: { title: '剧本创作 · 故事方案', desc: '把背景、主线、核心矛盾与结局写成可指导全剧的标准化方案。' },
   cast: { title: '剧本创作 · 人物设计', desc: '人物档案、外观约束与出场关系集中管理，保证前后集行为与造型一致。' },
@@ -658,8 +673,23 @@ const VIEWS: Record<string, { title: string; desc: string }> = {
 }
 
 const view = computed(() => VIEWS[props.step] ?? VIEWS.task)
+const storyTabs = stageOf('script').steps.filter((item) => storyCreationSteps.includes(item.key))
+const storyGroupActive = computed(() => storyCreationSteps.includes(props.step))
+const activeStoryTab = computed(() => storyTabs.find((item) => item.key === props.step) ?? storyTabs[0])
+const pageTitle = computed(() => (storyGroupActive.value ? '故事创作' : view.value.title))
+const pageDesc = computed(() =>
+  storyGroupActive.value ? `${activeStoryTab.value.label}：${view.value.desc}` : view.value.desc,
+)
 const currentEntry = computed(() => creationEntryOf(props.entry))
 const chosenPlanStrict = computed(() => props.creativePlans.find((row) => row.chosen))
+
+/** 故事创作二级页签的状态同样取统一审计，避免页签与引导各算一套。 */
+function storyTabState(key: string): string {
+  const item = audit.value.items.find((row) => row.key === key)
+  if (!item) return '待开始'
+  if (item.state === 'done') return '已成稿'
+  return item.state === 'partial' ? '待完善' : '待开始'
+}
 
 /** 入口流程完成度直接取项目数据，避免入口自己维护第二套进度。 */
 function flowDone(key: string): boolean {
@@ -695,7 +725,7 @@ const flowCta = computed(() => (currentFlowIndex.value === -1 ? '查看启动流
 const flowSummary = computed(() =>
   currentFlowIndex.value === -1
     ? audit.value.next
-      ? `启动流程已就绪；主线还有 ${audit.value.items.filter((row) => row.state !== 'done').length} 步待补，下一步：${audit.value.next.label}。`
+      ? `启动流程已就绪；内容还有 ${audit.value.items.filter((row) => row.state !== 'done').length} 项待补，下一步：${audit.value.next.label}。`
       : '当前方式所需内容均已具备，可进入审核或定稿。'
     : `共 ${currentEntry.value.flow.length} 步，已完成 ${currentEntry.value.flow.filter((item) => flowDone(item.doneKey)).length} 步；点击任一步可进入对应工作区。`,
 )
@@ -855,6 +885,14 @@ function pickEpisode(no: number) {
 .sfc-head-main { min-width: 0; }
 .sfc-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
 .sfc-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
+.sfc-story-tabs { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 7px; overflow-x: auto; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-story-label { flex: none; padding: 0 6px; font-size: 9.5px; color: var(--ds-text-disabled); white-space: nowrap; }
+.sfc-story-tabs button { display: flex; align-items: baseline; gap: 5px; flex: none; padding: 5px 9px; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: var(--radius-s); }
+.sfc-story-tabs button:hover { background: var(--ds-surface-1); border-color: var(--ds-border); }
+.sfc-story-tabs button.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-story-tabs b { font-size: 11px; font-weight: 600; color: var(--ds-text-secondary); }
+.sfc-story-tabs button.is-on b { color: var(--ds-interactive); }
+.sfc-story-tabs small { font-size: 8.5px; color: var(--ds-text-disabled); }
 .sfc-meta { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 .sfc-head-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .sfc-actions { display: flex; align-items: center; gap: 6px; }
@@ -1052,3 +1090,6 @@ function pickEpisode(no: number) {
   .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>
+
+
+
