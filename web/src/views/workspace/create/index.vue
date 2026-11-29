@@ -36,6 +36,7 @@
         :states="episodeStates"
         :reviews="reviews"
         :ep="ep"
+        :audit="flowAudit"
         @select="switchStep"
         @episode="switchEpisode"
         @entry="openEntry"
@@ -68,6 +69,7 @@
             :briefs="briefs"
             :timeline="timeline"
             :delivery-count="deliveryCount"
+            :audit="flowAudit"
             @select="switchStep"
             @entry="openEntry"
             @start="startEntry"
@@ -280,6 +282,7 @@ import {
   type ResourceTab,
   type StageKey,
 } from './helpers'
+import { auditScriptFlow } from './audit'
 
 const route = useRoute()
 const router = useRouter()
@@ -352,6 +355,22 @@ const reviews = computed<Row[]>(() => (workflow.value?.reviews ?? []) as Row[])
 const creativePlans = computed<Row[]>(() => (workflow.value?.creativePlans ?? []) as Row[])
 const briefs = computed<Row[]>(() => (workflow.value?.briefs ?? []) as Row[])
 const deliveryCount = computed(() => ((workflow.value?.deliveries ?? []) as Row[]).length)
+/** 全剧十步的唯一完成度口径，导航、引导与页头共用。 */
+const flowAudit = computed(() =>
+  auditScriptFlow({
+    project: project.value,
+    briefs: briefs.value,
+    creativePlans: creativePlans.value,
+    characters: characters.value,
+    episodeRows: episodeRows.value,
+    states: episodeStates.value,
+    reviews: reviews.value,
+    script: script.value,
+    deliveryCount: deliveryCount.value,
+    content: content.value,
+    ep: ep.value,
+  }),
+)
 
 const allShots = computed<Row[]>(() => workflow.value?.shots ?? [])
 const baseShots = computed(() => allShots.value.filter((shot) => Number(shot.ep) === ep.value))

@@ -177,6 +177,25 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.pb-save')).toContainText('已保存')
   })
 
+  test('创作引导用同一审计口径定位下一步，并能直接打开对应编辑', async ({ page }) => {
+    await page.goto('/workspace/create?project=SP-26028&ep=1&stage=script&step=task')
+
+    const nav = page.locator('.sf-progress')
+    const guide = page.locator('.sfc-guide')
+    await expect(nav).toContainText('下一步：人物设计')
+    await expect(page.locator('.sfc-guide-next')).toContainText('人物设计')
+    const navText = (await nav.innerText()).match(/(\d+)%/)?.[1]
+    const guideText = (await guide.innerText()).match(/(\d+)%/)?.[1]
+    expect(navText).toBeTruthy()
+    expect(guideText).toBe(navText)
+    await expect(page.locator('.sfc-guide-next')).toContainText('核心人物至少 2 人')
+
+    await page.locator('.sfc-guide-actions .sfc-action.is-primary', { hasText: '智能补齐' }).click()
+    await expect(page.locator('.ce-panel')).toBeVisible()
+    await expect(page.locator('.ce-panel h3')).toContainText('编辑人物档案')
+    await expect(page.locator('.ce-source-badge')).toContainText('智能草稿')
+  })
+
   test('窄屏下资源面板转为抽屉', async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 900 })
     await page.goto(ENTRY)

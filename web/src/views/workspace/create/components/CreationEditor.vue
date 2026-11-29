@@ -194,52 +194,61 @@ function resetDraft() {
   source.value = props.mode
 }
 
-/** 生成可编辑的智能草稿；内容全部来自当前项目上下文，便于演示完整链路。 */
+/** 生成可编辑的智能草稿；内容取自当前项目的简报、选定方向、人物与当前场次。 */
 function generateDraft() {
   generating.value = true
   attempt.value += 1
   const name = String(props.project?.name ?? '本项目').replace(/[《》]/g, '')
   const genre = String(props.project?.genre ?? '都市情感')
-  const world = String(props.briefs[0]?.note ?? '').slice(0, 26)
-  const cast = props.characters.slice(0, 3).map((item) => String(item.name ?? '')).filter(Boolean).join('、') || '主角与对手'
+  const audience = String(props.project?.audience ?? '短剧观众')
+  const brief = String(props.briefs[0]?.note ?? '').trim()
+  const plan = props.chosenPlan
+  const selling = String(plan?.selling ?? '').trim()
+  const theme = String(plan?.theme ?? '').trim()
+  const hook = String(plan?.hook ?? '').trim()
+  const risk = String(plan?.risk ?? '').trim()
+  const cast = props.characters.slice(0, 3).map((item) => String(item.name ?? '')).filter(Boolean)
+  const lead = cast[0] ?? '主角'
+  const rival = cast[1] ?? '对手'
   const scene = props.scenes[0]
-  const lastEpisode = String(props.activeEpisode?.title ?? `第 ${props.ep} 集`)
+  const episodeTitle = String(props.activeEpisode?.title ?? `第 ${props.ep} 集`)
 
   if (props.step === 'idea') {
     draft.value = {
-      premise: `${name}：一个被旧信牵着走的人，在${genre}的日常里发现，最亲近的人一直在替另一个人保存秘密。`,
-      selling: `用「一封信、两次错认、三个视角」串起悬念，每集只揭开一层，结尾让观众重新理解开场。`,
-      theme: `真相不是用来惩罚谁，而是让人决定接下来还愿意相信谁。`,
-      hook: `开场三秒只有雨声和一只被退回的信封，收信人的名字被水晕开。`,
+      premise: brief || `${name}：${selling || `一个${genre}处境里的人，被一件无法解释的旧事推着向前。`}`,
+      selling: selling || `用「一个核心悬念 + 每集一次关系变化」抓住${audience}，结尾持续留问题。`,
+      theme: theme || `人如何在失去掌控时，仍然选择相信或放手。`,
+      hook: hook || `开场三秒先给结果，再让观众追问原因：${name}的日常被一个异常细节打断。`,
     }
   } else if (props.step === 'story') {
     draft.value = {
-      background: `${world || `南方多雨的旧城，${genre}的普通社区`}；旧楼、信箱与反复出现的雨夜构成统一影像基调。`,
-      mainline: `主角在${name}的旧信事件里被迫与${cast}重新建立关系：先追查信件来源，再面对被隐瞒的亲情，最后在公开场合做出选择。`,
-      conflict: `主角要真相，对手要维持现有秩序；每一次靠近真相都会伤害一个仍想保护的人。`,
-      ending: `第 ${lastEpisode} 收束：信件被当众读完，主角没有选择报复，而是把未寄出的那一页留给下一个雨夜。`,
+      background: `${brief || `${genre}的南方旧城，楼道、夜雨与反复出现的同一空间构成统一影像基调。`} 主角是${lead}，与${rival}处在同一利益关系里。`,
+      mainline: `${lead}为了${selling || `守住自己仅剩的生活秩序`}开始追查；${rival}则要维持现状。两人先合作、再互相试探，最终在一次公开场合被迫摊牌，关系发生不可逆变化。`,
+      conflict: risk || `${lead}要真相与改变，${rival}要稳定与掩盖；每一次靠近答案，都会伤害一个仍想保护的人。`,
+      ending: `最后一集回扣开场：${lead}得到答案却没有报复，而是把选择权交回给${rival}；${episodeTitle}的悬念在此收束。`,
     }
   } else if (props.step === 'cast') {
     const person = props.characters.find((item) => String(item.id) === targetId.value)
+    const role = String(person?.role ?? person?.identity ?? '核心人物')
     draft.value = {
-      name: String(person?.name ?? '主角'),
+      name: String(person?.name ?? lead),
       age: String(person?.age ?? 29),
-      look: `${person?.name ?? '主角'}：瘦高，眼神克制，右手常有一道旧疤；说话前会先停半秒。`,
-      costume: `深灰长风衣、旧皮质挎包；雨天加一把黑色折伞，颜色不抢画面。`,
-      forbid: `不得出现明亮饱和外套、夸张首饰或与年龄不符的少年感发型。`,
-      motivation: `想弄清信件真相，又害怕真相会拆散唯一还在身边的人；与对手既合作又互相试探。`,
+      look: `${person?.name ?? lead}：${String(person?.look ?? '瘦高，眼神克制，有一个能被反复识别的身体细节')}；说话前会先停半秒，情绪越强越安静。`,
+      costume: `${String(person?.costume ?? '低饱和日常装')}；只保留一件贯穿全剧的旧物，颜色不抢画面。`,
+      forbid: `不得出现与${role}身份不符的明亮饱和外套、夸张首饰或突然改变的发型。`,
+      motivation: `${person?.name ?? lead}想要${selling || '弄清真相并保住现有关系'}，又害怕答案会拆散唯一还在身边的人；与${rival}既合作又互相试探。`,
     }
   } else if (props.step === 'plot') {
     draft.value = {
-      keyAction: `${scene?.slug ?? '本场'}：主角带着旧信找到当事人，对方先否认，后在细节上露出破绽；${cast}在场但各自隐瞒。`,
-      turn: `当事人无意说出只有写信人才知道的称呼，主角第一次确认信件并非伪造。`,
-      ending: `门在主角身后关上，镜头停在桌上另一封未拆的信。`,
+      keyAction: `${scene?.slug ?? '本场'}：${lead}带着已经掌握的证据找到${rival}，对方先否认，随后在一个只有当事人知道的细节上露出破绽；在场的人各自隐瞒一部分。`,
+      turn: hook || `当事人无意说出一句只有真凶才知道的话，${lead}第一次确认此前的判断并不完整。`,
+      ending: `门在${lead}身后关上，镜头停在桌上那个尚未解释的动作，直接把问题抛给下一场。`,
     }
   } else {
     draft.value = {
-      title: lastEpisode,
-      goal: `第 ${props.ep} 集推进信件来源与人物关系，完成一次信息反转，让主角从追查者变成被追查的人。`,
-      hook: `结尾让观众看到写信人的手，但不露脸；下一集必须回答“他为什么现在才寄”。`,
+      title: episodeTitle,
+      goal: `第 ${props.ep} 集围绕「${episodeTitle}」推进${selling || '主线目标'}：先让${lead}拿到一个阶段答案，再让${rival}夺走一部分主动权。`,
+      hook: hook || `结尾让观众看到${rival}一个未完成的动作，但不解释动机；下一集必须回答“他为什么现在才做”。`,
       status: '待生产',
     }
   }

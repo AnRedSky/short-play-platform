@@ -88,6 +88,11 @@ await page.waitForTimeout(500)
 await shot(page, '42-项目工作台-剧本智能生成草稿.png')
 await page.locator('.ce-close').click()
 
+await page.setViewportSize({ width: 1440, height: 900 })
+await page.goto(BASE + '/workspace/create?project=SP-26028&ep=1&stage=script&step=task')
+await settle(page, 600)
+await shot(page, '43-项目工作台-剧本创作引导.png')
+
 await page.setViewportSize({ width: 960, height: 900 })
 await page.goto(BASE + ENTRY.replace('step=task', 'step=script'))
 await settle(page, 600)

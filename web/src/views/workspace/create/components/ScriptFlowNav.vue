@@ -12,7 +12,7 @@
         <b>{{ percent }}%</b>
       </div>
       <div class="sf-bar" aria-hidden="true"><span :style="{ width: `${percent}%` }" /></div>
-      <small>{{ doneCount }}/10 步已有内容 · {{ nextStep ? `下一步：${nextStep.label}` : '主线已全部完成' }}</small>
+      <small>{{ doneCount }}/10 步已完整 · {{ nextStep ? `下一步：${nextStep.label}` : '主线已全部完成' }}</small>
     </div>
 
     <section class="sf-entry" aria-label="创作方式入口">
@@ -91,6 +91,7 @@ import { computed, ref } from 'vue'
 import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import { creationEntries, creationEntryOf, type StageDef } from '../helpers'
+import type { FlowAudit } from '../audit'
 
 const props = defineProps<{
   stage: StageDef
@@ -105,6 +106,7 @@ const props = defineProps<{
   states: Row[]
   reviews: Row[]
   ep: number
+  audit?: FlowAudit
 }>()
 
 const emit = defineEmits<{
@@ -121,8 +123,10 @@ const activeLabel = computed(
   () => props.stage.steps.find((item) => item.key === props.activeStep)?.label ?? props.stage.steps[0]?.label ?? '创作任务',
 )
 
-/** 完成判定取项目已有数据，避免再维护一套前端勾选状态。 */
+/** 完成判定优先取统一的创作审计，避免导航、引导和页头各算一套。 */
 function isDone(key: string): boolean {
+  const audited = props.audit?.items.find((row) => row.key === key)
+  if (audited) return audited.state === 'done'
   switch (key) {
     case 'task':
       return Boolean(props.project)
@@ -150,8 +154,12 @@ function isDone(key: string): boolean {
 }
 
 const doneCount = computed(() => props.stage.steps.filter((item) => isDone(item.key)).length)
-const percent = computed(() => Math.round((doneCount.value / Math.max(1, props.stage.steps.length)) * 100))
-const nextStep = computed(() => props.stage.steps.find((item) => !isDone(item.key)))
+const percent = computed(() => props.audit?.percent ?? Math.round((doneCount.value / Math.max(1, props.stage.steps.length)) * 100))
+const nextStep = computed(() => {
+  const target = props.audit?.next?.key
+  const audited = props.stage.steps.find((item) => item.key === target)
+  return audited ?? props.stage.steps.find((item) => !isDone(item.key))
+})
 
 function pickEpisode(no: number) {
   emit('episode', no)

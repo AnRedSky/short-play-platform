@@ -99,6 +99,40 @@
         </div>
       </article>
 
+      <article class="sfc-card sfc-guide">
+        <header class="sfc-card-head">
+          <div><b>创作引导</b><small>按内容完整度推导下一步，不按页面停留时间计算</small></div>
+          <span class="sfc-tag">{{ audit.percent }}% · {{ audit.score }}/{{ audit.total }} 项</span>
+        </header>
+        <div class="sfc-guide-top">
+          <div class="sfc-guide-score">
+            <b>{{ audit.percent }}<em>%</em></b>
+            <span class="sfc-guide-bar"><i :style="{ width: `${audit.percent}%` }" /></span>
+            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/10 步已完整</small>
+          </div>
+          <div class="sfc-guide-next">
+            <small>下一步建议</small>
+            <b>{{ audit.next?.label || '全部完成' }}</b>
+            <p>{{ audit.next?.missing[0] || '十步内容已齐，可进入审核或交付。' }}</p>
+          </div>
+          <div class="sfc-guide-actions">
+            <button v-if="audit.next" type="button" class="sfc-action" @click="emit('select', audit.next.target)">去看看</button>
+            <button v-if="audit.next && editableSteps.includes(audit.next.target)" type="button" class="sfc-action is-primary" @click="fixAudit(audit.next.target)">智能补齐</button>
+            <button v-if="!audit.next" type="button" class="sfc-action is-primary" @click="emit('review')">发起审核</button>
+          </div>
+        </div>
+        <ul v-if="visibleAudit.length" class="sfc-guide-list">
+          <li v-for="row in visibleAudit" :key="row.key">
+            <button type="button" @click="fixAudit(row.target)">
+              <span class="sfc-guide-name">{{ row.label }}</span>
+              <small>{{ row.missing[0] || '还有内容待补' }}</small>
+              <em>{{ row.score }}/{{ row.total }}</em>
+            </button>
+          </li>
+        </ul>
+        <p v-else class="sfc-empty">当前十步内容均已完整，可以发起审核或生成交付。</p>
+      </article>
+
       <div class="sfc-kpis">
         <article v-for="item in taskKpis" :key="item.label" class="sfc-kpi">
           <small>{{ item.label }}</small>
@@ -543,7 +577,7 @@
     <CreationEditor
       :open="editorOpen"
       :mode="editorMode"
-      :step="step"
+      :step="editorStep || step"
       :project="project"
       :briefs="briefs"
       :chosen-plan="chosenPlan"
@@ -568,6 +602,7 @@ import type { Row } from '../../../../mock/db'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import CreationEditor from '../components/CreationEditor.vue'
+import { auditScriptFlow, type FlowAudit } from '../audit'
 import { creationEntries, creationEntryOf, creationTemplates, secondsOf } from '../helpers'
 
 const props = defineProps<{
@@ -590,6 +625,7 @@ const props = defineProps<{
   briefs: Row[]
   timeline?: Row
   deliveryCount: number
+  audit?: FlowAudit
 }>()
 
 const emit = defineEmits<{
@@ -658,7 +694,9 @@ const flowTarget = computed(() => currentEntry.value.flow.find((item) => !flowDo
 const flowCta = computed(() => (currentFlowIndex.value === -1 ? '查看启动流程' : `从「${flowTarget.value.label}」开始`))
 const flowSummary = computed(() =>
   currentFlowIndex.value === -1
-    ? '当前方式所需内容均已具备，可直接进入分集剧本或审核定稿。'
+    ? audit.value.next
+      ? `启动流程已就绪；主线还有 ${audit.value.items.filter((row) => row.state !== 'done').length} 步待补，下一步：${audit.value.next.label}。`
+      : '当前方式所需内容均已具备，可进入审核或定稿。'
     : `共 ${currentEntry.value.flow.length} 步，已完成 ${currentEntry.value.flow.filter((item) => flowDone(item.doneKey)).length} 步；点击任一步可进入对应工作区。`,
 )
 
@@ -670,11 +708,22 @@ function startEntryFlow() {
 /** 手动编辑与智能生成共用同一个右侧面板。 */
 const editorOpen = ref(false)
 const editorMode = ref<'manual' | 'ai'>('manual')
+const editorStep = ref('')
 const editableSteps = ['idea', 'story', 'cast', 'plot', 'episode']
 
-function openEditor(mode: 'manual' | 'ai') {
+function openEditor(mode: 'manual' | 'ai', target = props.step) {
+  editorStep.value = target
   editorMode.value = mode
   editorOpen.value = true
+}
+
+/** 引导面板：能直接编辑的步骤打开智能补齐，其余跳到对应工作区。 */
+function fixAudit(target: string) {
+  if (editableSteps.includes(target)) {
+    openEditor('ai', target)
+    return
+  }
+  emit('select', target)
 }
 
 function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai'; values: Record<string, string> }) {
@@ -722,6 +771,24 @@ const epScenes = computed(() => {
 const lineCount = computed(() => props.shots.filter((shot) => String(shot.line ?? '').trim()).length)
 const episodeSeconds = computed(() => epScenes.value.reduce((total, scene) => total + scene.seconds, 0))
 const epCast = computed(() => [...new Set(props.shots.flatMap((shot) => String(shot.chars ?? '').split('、')).filter(Boolean))])
+
+const audit = computed<FlowAudit>(() =>
+  props.audit ??
+  auditScriptFlow({
+    project: props.project,
+    briefs: props.briefs,
+    creativePlans: props.creativePlans,
+    characters: props.characters,
+    episodeRows: props.episodeRows,
+    states: props.states,
+    reviews: props.reviews,
+    script: props.script,
+    deliveryCount: props.deliveryCount,
+    content: props.content,
+    ep: props.ep,
+  }),
+)
+const visibleAudit = computed(() => audit.value.items.filter((row) => row.state !== 'done').slice(0, 4))
 
 const taskKpis = computed(() => [
   { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
@@ -797,6 +864,26 @@ function pickEpisode(no: number) {
 .sfc-hint { font-size: 10px; color: var(--ds-text-disabled); }
 .sfc-board { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-height: 0; }
 .sfc-board.is-script { gap: 8px; }
+.sfc-guide { gap: 10px; }
+.sfc-guide-top { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.2fr) auto; align-items: center; gap: 12px; }
+.sfc-guide-score { display: grid; gap: 4px; }
+.sfc-guide-score b { font-size: 26px; line-height: 1; color: var(--ds-text-primary); }
+.sfc-guide-score b em { font-size: 11px; font-style: normal; color: var(--ds-text-muted); }
+.sfc-guide-score small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-guide-bar { display: block; height: 4px; overflow: hidden; background: var(--ds-surface-2); border-radius: 999px; }
+.sfc-guide-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--ds-interactive), var(--ds-warning)); border-radius: inherit; }
+.sfc-guide-next { display: grid; gap: 2px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--ds-border); }
+.sfc-guide-next small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-guide-next b { font-size: 13px; color: var(--ds-text-primary); }
+.sfc-guide-next p { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-guide-actions { display: flex; flex-direction: column; gap: 5px; }
+.sfc-guide-list { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 0; padding: 0; }
+.sfc-guide-list li { min-width: 0; }
+.sfc-guide-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 7px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-guide-list button:hover { border-color: var(--ds-border-strong); }
+.sfc-guide-name { font-size: 11px; color: var(--ds-text-primary); }
+.sfc-guide-list small { grid-column: 1; font-size: 9.5px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfc-guide-list em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 9.5px; font-style: normal; color: var(--ds-text-disabled); }
 .sfc-entry-panel { gap: 9px; background: linear-gradient(180deg, var(--ds-surface-1), var(--ds-surface-2)); }
 .sfc-entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .sfc-entry-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
