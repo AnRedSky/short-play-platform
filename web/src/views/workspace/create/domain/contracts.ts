@@ -23,6 +23,15 @@ export interface StoryPlan {
   relations: string
 }
 
+export interface StoryRelation {
+  id: string
+  from: string
+  to: string
+  type: string
+  startEp: string
+  change: string
+}
+
 export interface EpisodePlan {
   no: number
   title: string
@@ -75,18 +84,64 @@ function listOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object') : []
 }
 
-/** 故事方案按固定字段读取，缺字段时返回空串，避免页面各取各的默认值。 */
-export function readStoryPlan(content: ContentStore): StoryPlan {
+/** 结构化人物关系；旧版纯文本关系仍保留，作为迁移与兜底来源。 */
+export function readStoryRelations(content: ContentStore): StoryRelation[] {
+  const raw = text(content['story.relationships']?.items)
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      const rows = listOf(parsed)
+        .map((row, index) => ({
+          id: text(row.id) || `relation-${index + 1}`,
+          from: text(row.from),
+          to: text(row.to),
+          type: text(row.type),
+          startEp: text(row.startEp),
+          change: text(row.change),
+        }))
+        .filter((row) => row.from || row.to)
+      if (rows.length) return rows
+    } catch {
+      // 解析失败时继续使用旧文本。
+    }
+  }
+  return text(content.story?.relations)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, index) => {
+      const match = line.match(/^(.+?)\s*(?:→|->|—)\s*(.+?)(?:：|:)\s*(.*)$/)
+      return {
+        id: `relation-${index + 1}`,
+        from: text(match?.[1] ?? line),
+        to: text(match?.[2] ?? ''),
+        type: text(match?.[3] ?? ''),
+        startEp: '',
+        change: '',
+      }
+    })
+}
+
+export function relationSummary(relations: StoryRelation[]): string {
+  return relations
+    .map((row) => `${row.from || '人物甲'} → ${row.to || '人物乙'}：${row.type || '关系待补'}${row.startEp ? `；第 ${row.startEp} 集起` : ''}${row.change ? `：${row.change}` : ''}`)
+    .join('\n')
+}
+
+/** 故事方案按固定字段读取；页面已展示的上游方案可作为兜底，缺字段仍返回空串。 */
+export function readStoryPlan(content: ContentStore, fallback: Partial<StoryPlan> = {}): StoryPlan {
   const story = content.story ?? {}
+  const idea = content.idea ?? {}
+  const structuredRelations = relationSummary(readStoryRelations(content))
   return {
-    oneLine: text(story.oneLine),
-    synopsis: text(story.synopsis),
-    theme: text(story.theme),
-    background: text(story.background),
-    mainline: text(story.mainline),
-    conflict: text(story.conflict),
-    ending: text(story.ending),
-    relations: text(story.relations),
+    oneLine: text(story.oneLine) || text(idea.selling) || text(fallback.oneLine),
+    synopsis: text(story.synopsis) || text(idea.premise) || text(fallback.synopsis),
+    theme: text(story.theme) || text(idea.theme) || text(fallback.theme),
+    background: text(story.background) || text(fallback.background),
+    mainline: text(story.mainline) || text(fallback.mainline),
+    conflict: text(story.conflict) || text(fallback.conflict),
+    ending: text(story.ending) || text(fallback.ending),
+    relations: structuredRelations || text(story.relations) || text(fallback.relations),
   }
 }
 

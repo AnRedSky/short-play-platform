@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { checkFinalGate, checkHandoffGate, checkReviewGate } from '../../src/views/workspace/create/domain/gates'
-import { readEpisodePlans, readScriptDocument, readStoryPlan, structuredEpisodeSet } from '../../src/views/workspace/create/domain/contracts'
+import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../../src/views/workspace/create/domain/gates'
+import {
+  readStoryPlan,
+  readStoryRelations,
+  relationSummary,
+  readEpisodePlans,
+  readScriptDocument,
+  structuredEpisodeSet,
+} from '../../src/views/workspace/create/domain/contracts'
 import type { ReviewIssue } from '../../src/views/workspace/create/review'
 
 const completeStory = {
@@ -68,6 +75,38 @@ describe('剧本工作台门禁', () => {
     expect(gate.blockers.join(' ')).toContain('人物与关系可审')
   })
 
+  it('故事七字段、核心人物、关系与关键事件齐全才允许确认方案', () => {
+    const ready = checkStoryGate({
+      story: {
+        oneLine: '一句话',
+        synopsis: '梗概',
+        theme: '主题',
+        background: '背景',
+        mainline: '主线',
+        conflict: '冲突',
+        ending: '结局',
+        relations: '主角 → 对手：旧友',
+      },
+      characterCount: 2,
+      relationCount: 1,
+      eventCount: 2,
+    })
+    expect(ready.ok).toBe(true)
+    expect(ready.blockers).toEqual([])
+
+    const blocked = checkStoryGate({
+      story: { ...completeStory, ending: '', relations: '' },
+      characterCount: 1,
+      relationCount: 0,
+      eventCount: 1,
+    })
+    expect(blocked.ok).toBe(false)
+    expect(blocked.blockers.join(' ')).toContain('结局方向')
+    expect(blocked.blockers.join(' ')).toContain('核心人物')
+    expect(blocked.blockers.join(' ')).toContain('人物关系')
+    expect(blocked.blockers.join(' ')).toContain('关键事件')
+  })
+
   it('正文、审核或锁定状态任一不足都不能确认定稿', () => {
     const ready = checkFinalGate({
       hasScript: true,
@@ -125,6 +164,27 @@ describe('剧本工作台本地契约', () => {
     expect(story.oneLine).toBe('一句话')
     expect(story.mainline).toBe('主线')
     expect(story.ending).toBe('')
+  })
+
+  it('结构化人物关系优先于旧文本，并可回写摘要', () => {
+    const rows = [
+      { id: 'r1', from: '林默', to: '周岚', type: '旧友', startEp: '1', change: '第 8 集反目' },
+      { id: 'r2', from: '周岚', to: '陈叔', type: '上下级', startEp: '3', change: '' },
+    ]
+    const content = {
+      'story.relationships': { items: JSON.stringify(rows) },
+      story: { relations: '旧文本关系' },
+    }
+    expect(readStoryRelations(content)).toHaveLength(2)
+    expect(readStoryRelations(content)[0].type).toBe('旧友')
+    expect(readStoryPlan(content).relations).toContain('林默 → 周岚')
+    expect(readStoryPlan(content).relations).not.toContain('旧文本关系')
+    expect(relationSummary(rows)).toContain('第 1 集起')
+  })
+
+  it('结构化关系缺失或损坏时回退旧文本关系', () => {
+    expect(readStoryRelations({ story: { relations: '林默 → 周岚：旧友' } })[0].from).toBe('林默')
+    expect(readStoryRelations({ 'story.relationships': { items: '不是数组' } })).toEqual([])
   })
 
   it('解析数组与对象两种结构化正文，并统计已写集数', () => {

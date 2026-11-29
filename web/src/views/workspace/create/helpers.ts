@@ -31,7 +31,9 @@ export const stages: StageDef[] = [
       { key: 'idea', label: '故事概述', hint: '一句话、主题与卖点' },
       { key: 'story', label: '故事主线', hint: '背景、主线与结局' },
       { key: 'cast', label: '人物体系', hint: '档案、动机与关系' },
+      { key: 'relations', label: '人物关系', hint: '关系类型与变化时间' },
       { key: 'plot', label: '关键事件', hint: '事件、反转与高潮' },
+      { key: 'ending', label: '结局', hint: '收束、回扣与余味' },
       { key: 'state', label: '创作规划', hint: '集数、节奏与连续性' },
       { key: 'episode', label: '分集规划', hint: '每集目标与悬念' },
       { key: 'script', label: '分集剧本', hint: '场次、动作与对白' },
@@ -125,7 +127,7 @@ export interface ScriptNavGroup {
 
 export const scriptNavGroups: ScriptNavGroup[] = [
   { key: 'home', label: '创作首页', hint: '作品概览、进度与下一步', defaultStep: 'task', steps: ['task'] },
-  { key: 'story', label: '故事创作', hint: '概述、人物、事件与规划', defaultStep: 'story', steps: ['idea', 'story', 'cast', 'plot', 'state'] },
+  { key: 'story', label: '故事创作', hint: '概述、人物、事件与规划', defaultStep: 'idea', steps: ['idea', 'story', 'cast', 'relations', 'plot', 'ending', 'state'] },
   { key: 'episode', label: '分集规划', hint: '每集目标与悬念', defaultStep: 'episode', steps: ['episode'] },
   { key: 'script', label: '分集剧本', hint: '场次、动作与对白', defaultStep: 'script', steps: ['script'] },
   { key: 'review', label: '剧本审核', hint: '全剧与单集问题', defaultStep: 'review', steps: ['review'] },
@@ -137,7 +139,7 @@ export function scriptNavGroupOf(step: string): ScriptNavGroup {
 }
 
 /** 故事创作在同一个工作区里按内容分区，不再把每个要素拆成独立步骤。 */
-export const storyCreationSteps = ['idea', 'story', 'cast', 'plot', 'state']
+export const storyCreationSteps = ['idea', 'story', 'cast', 'relations', 'plot', 'ending', 'state']
 
 /** 两个创作入口：从创意开始、从已有内容开始；每个入口下再选两种方式。 */
 export type CreationEntryKey = 'idea' | 'import'

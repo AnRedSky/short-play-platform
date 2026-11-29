@@ -1,5 +1,5 @@
 <template>
-  <section class="script-flow-canvas">
+  <section class="script-flow-canvas" :class="{ 'is-story-mode': storyGroupActive }">
     <header class="sfc-head">
       <div class="sfc-head-main">
         <h2 class="sfc-title">{{ pageTitle }}</h2>
@@ -24,18 +24,20 @@
       </div>
     </header>
 
-    <nav v-if="storyGroupActive" class="sfc-story-tabs" aria-label="故事创作内容页签">
-      <span class="sfc-story-label">故事创作</span>
+    <nav v-if="storyGroupActive" class="sfc-story-tabs" aria-label="故事方案目录">
+      <span class="sfc-story-label">故事方案</span>
       <button
-        v-for="item in storyTabs"
+        v-for="(item, index) in storyTabs"
         :key="item.key"
         type="button"
         :class="{ 'is-on': item.key === step }"
         @click="emit('select', item.key)"
       >
+        <span class="sfc-story-no">{{ String(index + 1).padStart(2, '0') }}</span>
         <b>{{ item.label }}</b>
         <small>{{ storyTabState(item.key) }}</small>
       </button>
+      <button type="button" class="sfc-story-back" @click="emit('select', 'task')">← 返回六区总览</button>
     </nav>
 
 
@@ -428,7 +430,7 @@
     </div>
 
     <!-- 02 故事构思 -->
-    <div v-else-if="step === 'idea'" class="sfc-board">
+    <div v-else-if="step === 'idea'" class="sfc-board is-story">
       <div class="sfc-cols">
         <article class="sfc-card">
           <header class="sfc-card-head">
@@ -493,15 +495,20 @@
     </div>
 
     <!-- 03 故事方案 -->
-    <div v-else-if="step === 'story'" class="sfc-board">
+    <div v-else-if="step === 'story'" class="sfc-board is-story">
       <article v-if="chosenPlan" class="sfc-card is-focus">
         <header class="sfc-card-head">
           <div><b>{{ chosenPlan.title }}</b><small>当前采用的创意方案 · 评分 {{ chosenPlan.score }}</small></div>
           <div class="sfc-actions">
             <span class="sfc-badge">{{ content['story.confirm']?.confirmed ? '方案已确认' : '待确认' }}</span>
-            <button type="button" class="sfc-action is-primary" @click="confirmStory">确认故事方案</button>
+            <button type="button" class="sfc-action is-primary" :disabled="!storyGate.ok" :title="storyGate.blockers.join('；')" @click="emit('story-confirm')">{{ content['story.confirm']?.confirmed ? '重新确认故事方案' : '确认故事方案' }}</button>
           </div>
         </header>
+        <div class="sfc-story-gate">
+          <span v-for="check in storyGate.checks" :key="check.key" :class="{ 'is-ok': check.ok }">
+            {{ check.label }} · {{ check.note }}
+          </span>
+        </div>
         <div class="sfc-facts">
           <div class="is-wide"><span>一句话故事</span><b>{{ storyValues.oneLine || ideaValues.selling || chosenPlan.selling }}</b></div>
           <div class="is-wide"><span>故事梗概</span><b>{{ storyValues.synopsis || storyValues.background || '待补故事梗概。' }}</b></div>
@@ -558,43 +565,52 @@
         </article>
       </div>
     </div>
-    <div v-else-if="step === 'cast'" class="sfc-board">
+    <div v-else-if="step === 'cast'" class="sfc-board is-story">
       <div class="sfc-cols">
         <article class="sfc-card">
           <header class="sfc-card-head">
             <div><b>人物档案</b><small>外观、服装与一致性约束</small></div>
-            <span class="sfc-tag">{{ displayCharacters.length }} 人</span>
+            <div class="sfc-actions">
+              <span class="sfc-tag">{{ displayCharacters.length }} 人</span>
+              <button type="button" class="sfc-mini is-primary" @click="emit('cast-create')">+ 新增人物</button>
+            </div>
           </header>
           <div class="sfc-cast-grid">
-            <button
+            <article
               v-for="person in displayCharacters"
               :key="person.id"
-              type="button"
               class="sfc-cast"
+              role="button"
+              tabindex="0"
               @click="emit('cast', String(person.id))"
+              @keydown.enter="emit('cast', String(person.id))"
             >
               <header><b>{{ person.name }}</b><span class="pill">{{ content[`cast.${person.id}`]?.identity || person.role || person.status }}</span></header>
               <p>{{ content[`cast.${person.id}`]?.personality || person.look }}</p>
               <small>目标：{{ content[`cast.${person.id}`]?.goal || content[`cast.${person.id}`]?.motivation || '待补充' }}</small>
               <small>{{ person.costume }} · {{ person.version }}</small>
-              <footer><span>{{ person.reuse }}</span><span>{{ person.refs }} 张参考</span></footer>
-            </button>
+              <footer>
+                <span>{{ person.reuse }}</span>
+                <span>{{ person.refs }} 张参考</span>
+                <button type="button" class="sfc-cast-del" @click.stop="emit('cast-delete', String(person.id))">删除</button>
+              </footer>
+            </article>
           </div>
-          <p v-if="!displayCharacters.length" class="sfc-empty">还没有人物档案，先在素材设定中建立角色。</p>
+          <p v-if="!displayCharacters.length" class="sfc-empty">还没有人物档案，点击「新增人物」建立主角与核心关系人物。</p>
         </article>
 
         <article class="sfc-card">
           <header class="sfc-card-head">
             <div><b>人物关系</b><small>按关系变化的时间顺序保留，不只记录当前状态</small></div>
-            <button type="button" class="sfc-mini" @click="openEditor('manual', 'relations')">维护关系</button>
+            <button type="button" class="sfc-mini" @click="emit('select', 'relations')">打开关系编辑器</button>
           </header>
           <div v-if="storyRelations.length" class="sfc-relations">
-            <div v-for="(relation, index) in storyRelations" :key="relation">
+            <div v-for="(relation, index) in storyRelations" :key="relation.id">
               <span>{{ String(index + 1).padStart(2, '0') }}</span>
-              <p>{{ relation }}</p>
+              <p>{{ relation.from }} → {{ relation.to }}：{{ relation.type || '关系待补' }}<em v-if="relation.startEp"> · 第 {{ relation.startEp }} 集起</em></p>
             </div>
           </div>
-          <p v-else class="sfc-empty">还没有人物关系。按「人物甲 → 人物乙：关系；从第几集开始变化」逐行记录。</p>
+          <p v-else class="sfc-empty">还没有人物关系。进入「人物关系」按双方、类型与起始集次建立关系。</p>
         </article>
       </div>
 
@@ -610,8 +626,49 @@
       </article>
     </div>
 
+    <!-- 04 人物关系 -->
+    <div v-else-if="step === 'relations'" class="sfc-board is-story">
+      <article class="sfc-card">
+        <header class="sfc-card-head">
+          <div><b>关系结构</b><small>关系类型、起始集次与变化节点共同构成连续性依据</small></div>
+          <div class="sfc-actions">
+            <span class="sfc-tag">{{ storyRelations.length }} 条</span>
+            <button type="button" class="sfc-mini is-primary" @click="addRelation">+ 新增关系</button>
+          </div>
+        </header>
+        <div v-if="storyRelations.length" class="sfc-relation-list">
+          <article v-for="(row, index) in storyRelations" :key="row.id" class="sfc-relation-card">
+            <header>
+              <span class="sfc-relation-no">关系 {{ String(index + 1).padStart(2, '0') }}</span>
+              <button type="button" class="sfc-link is-danger" @click="removeRelation(index)">删除</button>
+            </header>
+            <div class="sfc-relation-grid">
+              <label><span>人物甲</span><input :value="row.from" placeholder="例如 林默" @input="onRelationInput(index, 'from', $event)" /></label>
+              <label><span>人物乙</span><input :value="row.to" placeholder="例如 周岚" @input="onRelationInput(index, 'to', $event)" /></label>
+              <label><span>关系类型</span><input :value="row.type" placeholder="例如 旧友 / 对手" @input="onRelationInput(index, 'type', $event)" /></label>
+              <label><span>起始集次</span><input :value="row.startEp" placeholder="例如 3" @input="onRelationInput(index, 'startEp', $event)" /></label>
+              <label class="is-wide"><span>变化节点</span><input :value="row.change" placeholder="例如 第 8 集反目，第 15 集和解" @input="onRelationInput(index, 'change', $event)" /></label>
+            </div>
+            <p class="sfc-relation-summary">{{ row.from || '人物甲' }} → {{ row.to || '人物乙' }} · {{ row.type || '关系待补' }}{{ row.startEp ? ` · 第 ${row.startEp} 集起` : '' }}{{ row.change ? ` · ${row.change}` : '' }}</p>
+          </article>
+        </div>
+        <p v-else class="sfc-empty">还没有人物关系。新增后按关系类型、起始集次与变化节点记录，后续审核会直接引用。</p>
+      </article>
+
+      <article class="sfc-card">
+        <header class="sfc-card-head"><div><b>关系图</b><small>以人物为节点、关系为连线，快速检查关系闭环</small></div></header>
+        <div v-if="relationNodes.length" class="sfc-relation-map">
+          <div v-for="node in relationNodes" :key="node" class="sfc-relation-node">{{ node }}</div>
+          <div v-for="row in storyRelations" :key="`edge-${row.id}`" class="sfc-relation-edge">
+            <span>{{ row.from || '人物甲' }}</span><i aria-hidden="true">— {{ row.type || '关系' }} —</i><span>{{ row.to || '人物乙' }}</span>
+          </div>
+        </div>
+        <p v-else class="sfc-empty">建立至少一条关系后，这里会生成人物节点与关系连线。</p>
+      </article>
+    </div>
+
     <!-- 05 剧情设计 -->
-    <div v-else-if="step === 'plot'" class="sfc-board">
+    <div v-else-if="step === 'plot'" class="sfc-board is-story">
       <div class="sfc-cols">
         <article class="sfc-card">
           <header class="sfc-card-head">
@@ -645,8 +702,47 @@
       </div>
     </div>
 
-    <!-- 06 创作规划 -->
-    <div v-else-if="step === 'state'" class="sfc-board">
+    <!-- 06 结局 -->
+    <div v-else-if="step === 'ending'" class="sfc-board is-story">
+      <article class="sfc-card is-focus">
+        <header class="sfc-card-head">
+          <div><b>结局方向</b><small>收束人物关系、回答核心悬念并回扣开场钩子</small></div>
+          <span class="sfc-badge">{{ storyValues.ending ? '已定方向' : '待确定' }}</span>
+        </header>
+        <div class="sfc-facts">
+          <div class="is-wide"><span>结局</span><b>{{ storyValues.ending || '尚未确定结局。先写清最后一场谁做了什么选择，再回扣开场。' }}</b></div>
+          <div><span>结局集</span><b>{{ storyValues.finalEpisode || `${episodeRows.length} 集` }}</b></div>
+          <div><span>收束方式</span><b>{{ storyValues.closingMode || '待补充' }}</b></div>
+          <div class="is-wide"><span>回扣开场</span><b>{{ storyValues.closingHook || storyValues.hook || '待补充与开场钩子的呼应。' }}</b></div>
+          <div class="is-wide"><span>余味</span><b>{{ storyValues.aftertaste || '待补充结局留给观众的问题或情绪。' }}</b></div>
+        </div>
+      </article>
+
+      <div class="sfc-cols">
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>结局检查</b><small>确认结局与人物目标、核心矛盾一致</small></div></header>
+          <ul class="sfc-checks">
+            <li :class="{ 'is-ok': Boolean(storyValues.ending) }"><span class="sfc-check-dot" aria-hidden="true" /><b>结局已写</b><small>{{ storyValues.ending ? '已确定收束方向' : '待补最后一场与人物选择' }}</small></li>
+            <li :class="{ 'is-ok': storyRelations.length > 0 }"><span class="sfc-check-dot" aria-hidden="true" /><b>关系有收束</b><small>{{ storyRelations.length ? '可从关系变化推导结局' : '人物关系尚未建立' }}</small></li>
+            <li :class="{ 'is-ok': storyEvents.length >= 2 }"><span class="sfc-check-dot" aria-hidden="true" /><b>事件能升级到结局</b><small>{{ storyEvents.length }} 件关键事件</small></li>
+          </ul>
+        </article>
+
+        <article class="sfc-card">
+          <header class="sfc-card-head"><div><b>最后三场</b><small>以当前分集结构的末段作为结局落点参考</small></div></header>
+          <ol v-if="epScenes.length" class="sfc-beats">
+            <li v-for="(scene, index) in epScenes.slice(-3)" :key="scene.no">
+              <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
+              <div><b>第 {{ scene.no }} 场 · {{ scene.slug }}</b><p>{{ scene.ending || scene.keyAction }}</p></div>
+            </li>
+          </ol>
+          <p v-else class="sfc-empty">本集还没有场次，结局落点将在分集剧本中确定。</p>
+        </article>
+      </div>
+    </div>
+
+    <!-- 07 创作规划 -->
+    <div v-else-if="step === 'state'" class="sfc-board is-story">
       <div class="sfc-kpis">
         <article class="sfc-kpi"><small>目标集数</small><b>{{ storyValues.targetEpisodes || episodeRows.length }}<em>集</em></b><span>单集 {{ storyValues.targetDuration || project?.duration || '待定' }}</span></article>
         <article class="sfc-kpi"><small>已写正文</small><b>{{ writtenEpisodes }}<em>集</em></b><span>有待补场次的集</span></article>
@@ -961,8 +1057,8 @@ import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
-import { readStoryPlan } from '../domain/contracts'
-import { checkFinalGate, checkHandoffGate, checkReviewGate } from '../domain/gates'
+import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
+import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../domain/gates'
 import type { ScriptVersionRecord } from '../versions'
 import {
   analyzeImport,
@@ -1017,6 +1113,9 @@ const emit = defineEmits<{
   (event: 'entry-submit', payload: EntrySubmitPayload): void
   (event: 'start', key: string): void
   (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }): void
+  (event: 'story-confirm'): void
+  (event: 'cast-create'): void
+  (event: 'cast-delete', id: string): void
   (event: 'review'): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
@@ -1034,7 +1133,9 @@ const VIEWS: Record<string, { title: string; desc: string }> = {
   idea: { title: '剧本创作 · 故事概述', desc: '用一句话、梗概、主题与背景确定故事要讲什么。' },
   story: { title: '剧本创作 · 故事主线', desc: '把主线、支线、冲突、转折与结局写成可分集的完整结构。' },
   cast: { title: '剧本创作 · 人物体系', desc: '人物档案、动机、关系变化与出场范围集中管理。' },
+  relations: { title: '剧本创作 · 人物关系', desc: '按关系类型、起始集次与变化节点维护可追踪的人物关系。' },
   plot: { title: '剧本创作 · 关键事件', desc: '按事件时间顺序梳理关键动作、转折与高潮。' },
+  ending: { title: '剧本创作 · 结局', desc: '确定收束方式、最后一场与回扣开场的余味。' },
   state: { title: '剧本创作 · 创作规划', desc: '确定集数、单集时长、整体节奏与人物发展节点。' },
   episode: { title: '剧本创作 · 分集规划', desc: '逐集确认集名、剧情目标、核心冲突与结尾悬念。' },
   script: { title: '剧本创作 · 分集剧本', desc: '按集 → 场次 → 动作与对白组织正文，改动进入保存队列。' },
@@ -1287,6 +1388,8 @@ function submitImport() {
 
 /** 故事创作二级页签的状态同样取统一审计，避免页签与引导各算一套。 */
 function storyTabState(key: string): string {
+  if (key === 'relations') return storyRelations.value.length ? '已成稿' : '待开始'
+  if (key === 'ending') return storyValues.value.ending ? '已成稿' : '待开始'
   const item = audit.value.items.find((row) => row.key === key)
   if (!item) return '待开始'
   if (item.state === 'done') return '已成稿'
@@ -1351,7 +1454,7 @@ function startEntryFlow() {
 const editorOpen = ref(false)
 const editorMode = ref<'manual' | 'ai'>('manual')
 const editorStep = ref('')
-const editableSteps = ['idea', 'story', 'cast', 'plot', 'state', 'episode']
+const editableSteps = ['idea', 'story', 'cast', 'relations', 'plot', 'ending', 'state', 'episode']
 
 function openEditor(mode: 'manual' | 'ai', target = props.step) {
   editorStep.value = target
@@ -1482,11 +1585,24 @@ const storyEvents = computed(() =>
     .map((row) => row.trim())
     .filter(Boolean),
 )
-const storyRelations = computed(() =>
-  String(storyValues.value.relations ?? '')
-    .split('\n')
-    .map((row) => row.trim())
-    .filter(Boolean),
+const storyRelations = computed<StoryRelation[]>(() => readStoryRelations(props.content))
+const relationNodes = computed(() => [...new Set(storyRelations.value.flatMap((row) => [row.from, row.to]).filter(Boolean))])
+const storyFallback = computed<Partial<StoryPlan>>(() => ({
+  oneLine: String(chosenPlan.value?.selling ?? ''),
+  synopsis: String(props.briefs[0]?.note ?? ''),
+  theme: String(chosenPlan.value?.theme ?? ''),
+  background: String(props.briefs[0]?.note ?? ''),
+  mainline: storyMainline.value.startsWith('尚未') ? '' : storyMainline.value,
+  conflict: String(chosenPlan.value?.risk ?? ''),
+  ending: storyEnding.value.startsWith('尚未') ? '' : storyEnding.value,
+}))
+const storyGate = computed(() =>
+  checkStoryGate({
+    story: readStoryPlan(props.content, storyFallback.value),
+    characterCount: props.characters.length,
+    relationCount: storyRelations.value.filter((row) => row.from && row.to).length,
+    eventCount: storyEvents.value.length,
+  }),
 )
 
 const blockedEpisodes = computed(() => props.states.filter((row) => row.blocked).length)
@@ -1612,12 +1728,27 @@ function handleIssue(row: ReviewIssue, status: 'fixed' | 'ignored' | 'open') {
   })
 }
 
-function confirmStory() {
-  emit('apply', {
-    scope: 'story.confirm',
-    source: 'manual',
-    values: { confirmed: new Date().toLocaleString('zh-CN', { hour12: false }) },
-  })
+function saveRelations(rows: StoryRelation[]) {
+  const summary = relationSummary(rows)
+  emit('apply', { scope: 'story.relationships', source: 'auto', values: { items: JSON.stringify(rows) } })
+  emit('apply', { scope: 'story', source: 'auto', values: { relations: summary } })
+}
+
+function addRelation() {
+  const rows: StoryRelation[] = [
+    ...storyRelations.value,
+    { id: `relation-${Date.now()}`, from: '', to: '', type: '', startEp: '1', change: '' },
+  ]
+  saveRelations(rows)
+}
+
+function onRelationInput(index: number, key: keyof StoryRelation, event: Event) {
+  const rows = storyRelations.value.map((row, at) => (at === index ? { ...row, [key]: (event.target as HTMLInputElement).value } : row))
+  saveRelations(rows)
+}
+
+function removeRelation(index: number) {
+  saveRelations(storyRelations.value.filter((_, at) => at !== index))
 }
 
 function confirmFinal() {
@@ -1662,7 +1793,44 @@ function moveEpisode(delta: number) {
 .sfc-head-main { min-width: 0; }
 .sfc-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ds-text-primary); }
 .sfc-sub { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ds-text-muted); }
+/* 故事创作：左侧编号目录 + 中央编辑区，右侧助手由外层工作区提供，形成三栏。 */
+.script-flow-canvas.is-story-mode { display: grid; grid-template-columns: 186px minmax(0, 1fr); gap: var(--space-2) 14px; align-items: start; }
+.script-flow-canvas.is-story-mode > .sfc-head { grid-column: 1 / -1; }
+.script-flow-canvas.is-story-mode > .sfc-story-tabs { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 150px); overflow: auto; }
+/* 故事页中央区在目录让位后变窄，内部卡片改为单列，避免人物与关系被压成竖排。 */
+.script-flow-canvas.is-story-mode .sfc-board.is-story .sfc-cols { grid-template-columns: minmax(0, 1fr); }
+.script-flow-canvas.is-story-mode .sfc-cast-grid { grid-template-columns: minmax(0, 1fr); }
+.script-flow-canvas.is-story-mode .sfc-cast header b { font-size: 14px; }
 .sfc-story-tabs { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 7px; overflow-x: auto; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+@media (min-width: 861px) {
+  .sfc-story-tabs { flex-direction: column; align-items: stretch; gap: 2px; padding: 8px; overflow: visible; }
+  .sfc-story-label { padding: 3px 8px 7px; }
+  .sfc-story-tabs button { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; gap: 4px 8px; padding: 8px; text-align: left; }
+  .sfc-story-tabs button small { grid-column: 2; }
+  .sfc-story-tabs button.is-on { border-color: var(--ds-interactive-line); box-shadow: inset 2px 0 0 var(--ds-interactive); }
+}
+.sfc-story-no { font-family: var(--mono); font-size: 9.5px; color: var(--ds-text-disabled); }
+.sfc-story-tabs button.sfc-story-back { display: block; margin-top: 4px; padding: 7px 8px; font-size: 10.5px; color: var(--ds-text-muted); text-align: left; cursor: pointer; background: transparent; border: 0; border-top: 1px solid var(--ds-border); }
+.sfc-story-tabs button.sfc-story-back:hover { color: var(--ds-interactive); }
+.sfc-story-gate { display: flex; flex-wrap: wrap; gap: 5px 10px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
+.sfc-story-gate span { font-size: 10px; color: var(--ds-warning); }
+.sfc-story-gate span.is-ok { color: var(--ds-success); }
+.sfc-cast-del { padding: 2px 7px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-danger-line, var(--ds-border)); border-radius: var(--radius-s); }
+.sfc-cast-del:hover { background: var(--ds-danger-soft); }
+.sfc-relation-list { display: flex; flex-direction: column; gap: 8px; }
+.sfc-relation-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-relation-card header { display: flex; align-items: center; justify-content: space-between; }
+.sfc-relation-no { font-size: 10px; color: var(--ds-text-disabled); }
+.sfc-relation-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sfc-relation-grid label { display: grid; gap: 3px; }
+.sfc-relation-grid label.is-wide { grid-column: 1 / -1; }
+.sfc-relation-grid span { font-size: 10px; color: var(--ds-text-muted); }
+.sfc-relation-grid input { height: 28px; padding: 0 8px; font-size: 11px; color: var(--ds-text-primary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-relation-summary { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-relation-map { display: flex; flex-wrap: wrap; gap: 8px; }
+.sfc-relation-node { padding: 6px 12px; font-size: 11.5px; color: var(--ds-text-primary); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
+.sfc-relation-edge { display: flex; align-items: center; gap: 6px; padding: 5px 9px; font-size: 10.5px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-relation-edge i { font-style: normal; color: var(--ds-interactive); }
 .sfc-story-label { flex: none; padding: 0 6px; font-size: 9.5px; color: var(--ds-text-disabled); white-space: nowrap; }
 .sfc-story-tabs button { display: flex; align-items: baseline; gap: 5px; flex: none; padding: 5px 9px; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: var(--radius-s); }
 .sfc-story-tabs button:hover { background: var(--ds-surface-1); border-color: var(--ds-border); }
@@ -1965,6 +2133,13 @@ function moveEpisode(delta: number) {
 .sfc-zone-progress small { font-size: 9px; line-height: 1.4; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfc-zone-progress button.is-done small { color: var(--ds-success); }
 
+@media (max-width: 1100px) {
+  /* 中等宽度把七项目录收回横向，中央编辑区优先保留可读宽度。 */
+  .script-flow-canvas.is-story-mode { grid-template-columns: minmax(0, 1fr); }
+  .script-flow-canvas.is-story-mode > .sfc-story-tabs { position: static; flex-direction: row; align-items: center; max-height: none; overflow-x: auto; }
+  .script-flow-canvas.is-story-mode .sfc-story-tabs button { display: flex; align-items: baseline; gap: 5px; padding: 5px 9px; }
+  .script-flow-canvas.is-story-mode .sfc-story-tabs button small { grid-column: auto; }
+}
 @media (max-width: 1100px) {
   .sfc-review-layout { grid-template-columns: 140px minmax(0, 1fr); }
   .sfc-issue-detail { grid-column: 2; }

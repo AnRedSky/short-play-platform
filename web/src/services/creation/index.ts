@@ -20,4 +20,6 @@ export const creationApi = {
   reviews: (project: string) => http.list<Row>('/reviews', { project }),
   reviewChecklist: () => http.list<Row>('/review-checklist'),
   reviewScript: (scriptId: string, payload: Record<string, unknown>) => http.post(`/scripts/${scriptId}/review`, payload),
+  createCharacter: (payload: Record<string, unknown>) => http.post<Row>('/characters', payload),
+  deleteCharacter: (id: string) => http.del(`/characters/${id}`),
 }

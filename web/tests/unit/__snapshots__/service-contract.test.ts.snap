@@ -104,6 +104,9 @@ exports[`B-14 service contract > runs every service function against mock and re
   "creation.createBrief": {
     "kind": "object",
   },
+  "creation.createCharacter": {
+    "kind": "object",
+  },
   "creation.createScript": {
     "kind": "object",
   },
@@ -121,6 +124,9 @@ exports[`B-14 service contract > runs every service function against mock and re
         "string",
       ],
     ],
+  },
+  "creation.deleteCharacter": {
+    "kind": "object",
   },
   "creation.generateCreativePlans": {
     "kind": "array",

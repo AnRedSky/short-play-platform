@@ -26,6 +26,13 @@ export interface ReviewGateInput {
   issues: ReviewIssue[]
 }
 
+export interface StoryGateInput {
+  story: StoryPlan
+  characterCount: number
+  relationCount: number
+  eventCount: number
+}
+
 export interface FinalGateInput {
   hasScript: boolean
   totalEpisodes: number
@@ -55,6 +62,37 @@ const STORY_FIELDS: Array<{ key: keyof StoryPlan; label: string }> = [
 function summarize(checks: GateCheck[]): GateResult {
   const blockers = checks.filter((check) => !check.ok).map((check) => `${check.label}：${check.note}`)
   return { ok: blockers.length === 0, checks, blockers }
+}
+
+/** 故事方案确认门禁：字段、人物、关系与关键事件都要能支撑后续分集。 */
+export function checkStoryGate(input: StoryGateInput): GateResult {
+  const missingStory = STORY_FIELDS.filter((field) => !input.story[field.key]).map((field) => field.label)
+  return summarize([
+    {
+      key: 'story',
+      label: '故事字段完整',
+      ok: missingStory.length === 0,
+      note: missingStory.length ? `缺少${missingStory.join('、')}` : '七项故事字段已齐备',
+    },
+    {
+      key: 'cast',
+      label: '核心人物建立',
+      ok: input.characterCount >= 2,
+      note: `${input.characterCount} 个核心人物`,
+    },
+    {
+      key: 'relations',
+      label: '人物关系可追踪',
+      ok: input.relationCount > 0,
+      note: input.relationCount ? `${input.relationCount} 条关系` : '尚未建立人物关系',
+    },
+    {
+      key: 'events',
+      label: '关键事件支撑主线',
+      ok: input.eventCount >= 2,
+      note: `${input.eventCount} 件关键事件`,
+    },
+  ])
 }
 
 /** 审核提交门禁：结构完整、人物可审、全剧有正文、严重问题已处理。 */

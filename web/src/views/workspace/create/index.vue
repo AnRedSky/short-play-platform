@@ -2,7 +2,14 @@
   <div class="create-page">
     <StageTabs :items="navItems" :active="stage" @select="switchStage" />
 
-    <div class="create-body" :class="{ 'is-panel-open': panelOpen, 'is-script': stage === 'script' }">
+    <div
+      class="create-body"
+      :class="{
+        'is-panel-open': panelOpen,
+        'is-script': stage === 'script',
+        'is-story-mode': stage === 'script' && storyCreationSteps.includes(step),
+      }"
+    >
       <ProjectBar
         class="work-topbar"
         :project="project"
@@ -75,6 +82,9 @@
             @entry-submit="submitEntry"
             @start="startEntry"
             @apply="applyContent"
+            @story-confirm="confirmStory"
+            @cast-create="openCastCreate"
+            @cast-delete="deleteCast"
             @review="runReview"
             @episode="switchEpisode"
             @cast="openCast"
@@ -281,6 +291,7 @@ import {
   stageOf,
   stages,
   statusTone,
+  storyCreationSteps,
   type AiParams,
   type CreationChoiceKey,
   type CreationEntryKey,
@@ -290,8 +301,8 @@ import {
 import type { EntrySubmitPayload } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
-import { readStoryPlan } from './domain/contracts'
-import { checkReviewGate } from './domain/gates'
+import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
+import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -395,13 +406,42 @@ const reviewGateIssues = computed(() =>
     totalEpisodes: totalEpisodes.value,
   }).filter((issue) => issue.id !== 'review-coverage'),
 )
+const chosenPlan = computed<Row | undefined>(() => creativePlans.value.find((row) => row.chosen))
+/** 故事页已展示的上游方案与分集骨架，作为门禁的同一份可见内容，避免“看得到却判定缺失”。 */
+const storyPlanFallback = computed<Partial<StoryPlan>>(() => {
+  const titles = episodeRows.value
+    .slice(0, 8)
+    .map((row) => String(row.title ?? '').trim())
+    .filter(Boolean)
+  const last = episodeRows.value.at(-1)
+  return {
+    oneLine: String(chosenPlan.value?.selling ?? ''),
+    synopsis: String(briefs.value[0]?.note ?? ''),
+    theme: String(chosenPlan.value?.theme ?? ''),
+    background: String(briefs.value[0]?.note ?? ''),
+    mainline: titles.length ? `前八集依次铺开：${titles.join('、')}；后续按分集规划推进。` : '',
+    conflict: String(chosenPlan.value?.risk ?? ''),
+    ending: last ? `第 ${last.no} 集《${last.title}》收束全剧，回扣开场钩子。` : '',
+  }
+})
 const reviewGate = computed(() =>
   checkReviewGate({
-    story: readStoryPlan(content.value),
+    story: readStoryPlan(content.value, storyPlanFallback.value),
     characterCount: characters.value.length,
     totalEpisodes: totalEpisodes.value,
     writtenCount: writtenEpisodeSet({ episodes: episodeRows.value, shots: allShots.value, content: content.value }).length,
     issues: reviewGateIssues.value,
+  }),
+)
+const storyGate = computed(() =>
+  checkStoryGate({
+    story: readStoryPlan(content.value, storyPlanFallback.value),
+    characterCount: characters.value.length,
+    relationCount: readStoryRelations(content.value).filter((row) => row.from && row.to).length,
+    eventCount: String(content.value.story?.events ?? '')
+      .split(/\n|；|;/)
+      .map((row) => row.trim())
+      .filter(Boolean).length,
   }),
 )
 const baseShots = computed(() => allShots.value.filter((shot) => Number(shot.ep) === ep.value))
@@ -728,6 +768,10 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
     ...content.value,
     [key]: { ...(content.value[key] ?? {}), ...payload.values },
   }
+  /** 手动改写纯文本关系时，清掉结构化副本，避免两套关系数据各说各话。 */
+  if (payload.source !== 'auto' && payload.scope === 'story' && 'relations' in payload.values) {
+    delete current['story.relationships']
+  }
   content.value = current
   persistWorkspace()
   savedAt.value = '刚刚'
@@ -762,6 +806,94 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   }
 
   if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
+}
+
+/** 故事方案确认：先过统一门禁，再留确认前快照与正式版本，避免覆盖上一版。 */
+async function confirmStory() {
+  const projectId = currentProjectId()
+  if (!projectId) return
+  const gate = storyGate.value
+  if (!gate.ok) {
+    switchStep('story')
+    ui.toast(`故事方案未确认：${gate.blockers.slice(0, 3).join('；')}`, 'bad')
+    return
+  }
+  const confirmed = await ui.confirm(
+    '确认故事方案',
+    `将通过 ${gate.checks.length} 项检查：${gate.checks.map((check) => check.label).join('、')}。确认后生成正式故事版本，后续修改会形成新版本。`,
+  )
+  if (!confirmed) return
+  recordVersion('故事方案确认前快照', '确认故事方案前自动保存')
+  content.value = {
+    ...content.value,
+    'story.confirm': {
+      confirmed: new Date().toLocaleString('zh-CN', { hour12: false }),
+      by: String(project.value?.owner ?? '当前用户'),
+      note: gate.checks.map((check) => `${check.label}（${check.note}）`).join('；'),
+    },
+  }
+  persistWorkspace()
+  recordVersion('故事方案正式版本', '用户确认故事方案，生成可追溯的正式版本')
+  ui.toast('故事方案已确认，并生成正式版本', 'ok')
+}
+
+/** 新增人物走正式角色接口，创建后刷新工作区；身份、外观与服装字段同时写入人物档案。 */
+function openCastCreate() {
+  const projectId = currentProjectId()
+  if (!projectId) return
+  ui.openDialog({
+    title: '新增人物',
+    subtitle: '先建立可被分集、场次与生产需求引用的人物档案。',
+    submitLabel: '创建人物',
+    fields: [
+      { key: 'name', label: '姓名', required: true, placeholder: '例如 林默' },
+      { key: 'role', label: '身份与角色定位', placeholder: '例如 主角 / 对手 / 关键配角' },
+      { key: 'age', label: '年龄', placeholder: '例如 29' },
+      { key: 'look', label: '外观与气质', type: 'textarea', rows: 3, placeholder: '脸型、身形、标志性细节。' },
+      { key: 'costume', label: '服装与造型', type: 'textarea', rows: 2, placeholder: '默认服装、配饰与变化。' },
+      { key: 'goal', label: '人物目标', type: 'textarea', rows: 2, placeholder: '这一季最想得到什么。' },
+    ],
+    onSubmit: async (values) => {
+      await creationApi.createCharacter({
+        project: projectId,
+        name: String(values.name ?? '').trim(),
+        role: String(values.role ?? '').trim() || '配角',
+        age: String(values.age ?? '').trim(),
+        look: String(values.look ?? '').trim(),
+        costume: String(values.costume ?? '').trim(),
+        goal: String(values.goal ?? '').trim(),
+        status: '草稿',
+        refs: 0,
+        version: 'v1',
+        reuse: '待定',
+      })
+      await refreshWorkflow()
+      ui.toast(`人物「${String(values.name ?? '').trim()}」已建立`, 'ok')
+    },
+  })
+}
+
+/** 删除人物前提示影响范围，同时清掉该人物在本工作区的本地补充字段。 */
+async function deleteCast(id: string) {
+  const person = characters.value.find((row) => String(row.id) === id)
+  if (!person) return
+  const confirmed = await ui.confirm(
+    '删除人物',
+    `将删除「${String(person.name ?? '该人物')}」及其本地补充字段。已写的场次、台词与生产需求不会被自动改写，请后续复核。`,
+    true,
+  )
+  if (!confirmed) return
+  try {
+    await creationApi.deleteCharacter(id)
+    const next = { ...content.value }
+    delete next[`cast.${id}`]
+    content.value = next
+    persistWorkspace()
+    await refreshWorkflow()
+    ui.toast(`人物「${String(person.name ?? '')}」已删除`, 'ok')
+  } catch (err) {
+    ui.toast(err instanceof Error ? err.message : '人物删除失败', 'bad')
+  }
 }
 
 /** 审核提交先过统一门禁，再让用户确认检查范围；未通过时只提示阻断项，不写审核记录。 */
@@ -1001,6 +1133,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
   grid-template-rows: auto minmax(0, 1fr) 28px;
 }
 .create-body.is-script { grid-template-columns: 264px minmax(0, 1fr) 320px; }
+/* 故事创作的三栏：六区导航收为顶部横条，左七项目录、中央编辑、右侧助手。 */
+.create-body.is-story-mode { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto auto minmax(0, 1fr) 28px; }
+.create-body.is-story-mode .work-nav { display: block; grid-column: 1 / -1; grid-row: 2; }
+.create-body.is-story-mode .canvas-area { grid-column: 1; grid-row: 3; }
+.create-body.is-story-mode .stage-assistant,
+.create-body.is-story-mode .resource-panel { grid-column: 2; grid-row: 3; }
+.create-body.is-story-mode .stage-status { grid-column: 1 / -1; grid-row: 4; }
+.create-body.is-story-mode :deep(.script-flow-nav) { flex-direction: row; align-items: center; gap: 10px; height: auto; padding: 5px 10px; border-right: 0; border-bottom: 1px solid var(--ds-border); }
+.create-body.is-story-mode :deep(.sf-head),
+.create-body.is-story-mode :deep(.sf-progress),
+.create-body.is-story-mode :deep(.sf-foot) { display: none; }
+.create-body.is-story-mode :deep(.sf-flow-scroll) { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-x: auto; overflow-y: hidden; }
+.create-body.is-story-mode :deep(.sf-flow-main) { flex-direction: row; gap: 4px; }
+.create-body.is-story-mode :deep(.sf-flow-main > li) { flex: 1; min-width: 120px; }
+.create-body.is-story-mode :deep(.sf-step-btn) { grid-template-columns: auto minmax(0, 1fr) auto; padding: 4px 8px; }
+.create-body.is-story-mode :deep(.sf-text small) { display: none; }
 .work-topbar { grid-column: 1 / -1; grid-row: 1; }
 .work-nav { grid-column: 1; grid-row: 2; }
 .stage-assistant, .resource-panel { grid-column: 3; grid-row: 2; }
@@ -1088,6 +1236,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
   .stage-status .ss-selection, .stage-status .ss-hint { display: none; }
   .stage-status .ss-ai { display: none; }
   .panel-backdrop { display: block; position: absolute; inset: 0; z-index: 19; background: var(--ds-overlay); }
+  .create-body.is-story-mode {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-rows: auto auto minmax(0, 1fr) 28px;
+  }
+  .create-body.is-story-mode .work-nav { grid-column: 1 / -1; grid-row: 2; }
+  .create-body.is-story-mode .canvas-area { grid-column: 1; grid-row: 3; }
+  .create-body.is-story-mode .stage-assistant { grid-column: 2; grid-row: 3; }
+  .create-body.is-story-mode .stage-status { grid-column: 1 / -1; grid-row: 4; }
 }
 
 @media (max-width: 860px) {
@@ -1107,6 +1263,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeydown))
   .stage-status .ss-selection,
   .stage-status .ss-hint { display: none; }
   .canvas-area :deep(.edit-timeline) { height: 156px; }
+  .create-body.is-story-mode {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) 28px;
+  }
+  .create-body.is-story-mode .work-nav { grid-column: 1; grid-row: 2; }
+  .create-body.is-story-mode .canvas-area { grid-column: 1; grid-row: 3; }
+  .create-body.is-story-mode .stage-status { grid-column: 1; grid-row: 4; }
 }
 
 @media (max-width: 720px) {

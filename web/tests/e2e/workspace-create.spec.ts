@@ -69,8 +69,8 @@ test.describe('项目工作台制作流程', () => {
 
     await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
     await expect(page.locator('.sfc-title')).toContainText('故事创作')
-    await expect(page.locator('.sfc-story-tabs button')).toHaveCount(5)
-    for (const label of ['故事概述', '故事主线', '人物体系', '关键事件', '创作规划']) {
+    await expect(page.locator('.sfc-story-tabs button:not(.sfc-story-back)')).toHaveCount(7)
+    for (const label of ['故事概述', '故事主线', '人物体系', '人物关系', '关键事件', '结局', '创作规划']) {
       await page.locator('.sfc-story-tabs button', { hasText: label }).click()
       await expect(page.locator('.sfc-story-tabs button.is-on')).toContainText(label)
     }
@@ -204,8 +204,53 @@ test.describe('项目工作台制作流程', () => {
     await expect(page.locator('.toast').last()).toContainText('已生成创作简报')
   })
 
-  test('人物与关键事件都能手动修改并回写当前视图', async ({ page }) => {
+  test('故事方案补齐事件与关系后过门禁，确认即生成正式版本', async ({ page }) => {
     await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '故事主线' }).click()
+    await expect(page.locator('.sfc-action.is-primary', { hasText: '确认故事方案' })).toBeDisabled()
+
+    await page.locator('.sfc-action', { hasText: '手动编辑' }).click()
+    await page.locator('.ce-field').filter({ hasText: '关键事件' }).locator('textarea').fill('第 1 集：雨夜错认。\n第 6 集：信件与旧案对上。')
+    await page.locator('.ce-btn.is-primary', { hasText: '应用修改' }).click()
+
+    await page.locator('.sfc-story-tabs button', { hasText: '人物关系' }).click()
+    await page.locator('.sfc-mini', { hasText: '新增关系' }).click()
+    const relation = page.locator('.sfc-relation-card').first().locator('input')
+    await relation.nth(0).fill('林默')
+    await relation.nth(1).fill('周岚')
+    await relation.nth(2).fill('旧友 / 对手')
+    await relation.nth(3).fill('3')
+
+    await page.locator('.sfc-story-tabs button', { hasText: '故事主线' }).click()
+    const confirm = page.locator('.sfc-action.is-primary', { hasText: '确认故事方案' })
+    await expect(confirm).toBeEnabled()
+    await confirm.click()
+    await page.getByRole('button', { name: '确认', exact: true }).click()
+    await expect(page.locator('.sfc-badge')).toContainText('方案已确认')
+    await expect(page.locator('.toast').last()).toContainText('故事方案已确认')
+    await expect(page.locator('.sfc-action.is-primary', { hasText: '重新确认故事方案' })).toBeVisible()
+  })
+
+  test('人物可新增与删除，档案与工作区同步刷新', async ({ page }) => {
+    await page.goto(ENTRY)
+    await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
+    await page.locator('.sfc-story-tabs button', { hasText: '人物体系' }).click()
+    await page.locator('.sfc-mini', { hasText: '新增人物' }).click()
+    await page.locator('#dlg-name').fill('回归测试人物')
+    await page.locator('#dlg-role').fill('关键配角')
+    await page.locator('#dlg-goal').fill('找回被销毁的名单')
+    await page.locator('.modal .btn.primary').click()
+    await expect(page.locator('.toast').last()).toContainText('人物「回归测试人物」已建立')
+    await expect(page.locator('.sfc-cast', { hasText: '回归测试人物' })).toBeVisible()
+
+    await page.locator('.sfc-cast', { hasText: '回归测试人物' }).locator('.sfc-cast-del').click()
+    await page.getByRole('button', { name: '确认', exact: true }).click()
+    await expect(page.locator('.toast').last()).toContainText('人物「回归测试人物」已删除')
+    await expect(page.locator('.sfc-cast', { hasText: '回归测试人物' })).toHaveCount(0)
+  })
+
+  test('人物与关键事件都能手动修改并回写当前视图', async ({ page }) => {    await page.goto(ENTRY)
     await page.locator('.sf-step-btn', { hasText: '故事创作' }).click()
     await page.locator('.sfc-story-tabs button', { hasText: '人物体系' }).click()
     await page.locator('.sfc-action', { hasText: '手动编辑' }).click()

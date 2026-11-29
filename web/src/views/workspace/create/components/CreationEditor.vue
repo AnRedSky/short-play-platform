@@ -104,6 +104,7 @@ const titles: Record<string, string> = {
   story: '编辑故事方案',
   cast: '编辑人物档案',
   relations: '维护人物关系',
+  ending: '编辑结局',
   plot: '编辑关键事件',
   state: '编辑创作规划',
   episode: '编辑本集规划',
@@ -115,6 +116,7 @@ const panelHint = computed(() => {
   if (props.step === 'story') return '把背景、主线、冲突、关键事件与结局写成可直接指导分集的标准方案。'
   if (props.step === 'cast') return '补齐人物的身份、性格、目标与成长方向，外观约束继续供分镜与生成使用。'
   if (props.step === 'relations') return '逐行记录人物关系与变化时间，关系图与连续性检查共用这一份数据。'
+  if (props.step === 'ending') return '确定最后一场的人物选择、收束方式与回扣开场钩子。'
   if (props.step === 'plot') return '修改当前集某一场的关键动作、转折与收尾，场次顺序不变。'
   if (props.step === 'state') return '确定目标集数、单集时长、整体节奏与人物发展阶段。'
   return '补齐本集标题、剧情目标、核心冲突、关键事件与结尾悬念。'
@@ -147,6 +149,15 @@ const fields = computed<FieldDef[]>(() => {
   if (props.step === 'relations') {
     return [
       { key: 'relations', label: '人物关系与变化', rows: 9, placeholder: '每行一条：人物甲 → 人物乙：关系；从第几集开始变化。' },
+    ]
+  }
+  if (props.step === 'ending') {
+    return [
+      { key: 'ending', label: '结局方向', rows: 5, placeholder: '最后一场谁做了什么选择，故事如何收束。' },
+      { key: 'finalEpisode', label: '结局集', rows: 1, placeholder: '例如 24' },
+      { key: 'closingMode', label: '收束方式', rows: 2, placeholder: '例如 关系和解 / 公开真相 / 留白。' },
+      { key: 'closingHook', label: '回扣开场', rows: 3, placeholder: '结局如何回应开场的钩子。' },
+      { key: 'aftertaste', label: '余味', rows: 3, placeholder: '结局留给观众的问题或情绪。' },
     ]
   }
   if (props.step === 'cast') {
@@ -213,6 +224,7 @@ function baseValue(key: string): string {
     if (key === 'ending') return props.content.story?.ending ?? props.storyEnding
   }
   if (props.step === 'relations') return props.content.story?.relations ?? ''
+  if (props.step === 'ending') return props.content.story?.[key] ?? (key === 'ending' ? props.storyEnding : '')
   if (props.step === 'state') return props.content.story?.[key] ?? ''
   if (props.step === 'cast') {
     const person = props.characters.find((item) => String(item.id) === targetId.value)
@@ -278,6 +290,14 @@ function generateDraft() {
         `${rival} → ${cast[2] ?? '配角'}：上下级；第 18 集出现一次公开的保护动作，关系发生反转。`,
       ].join('\n'),
     }
+  } else if (props.step === 'ending') {
+    draft.value = {
+      ending: `${lead}在最后一场公开所有证据，但没有把${rival}推上审判席，而是把选择权交回给${rival}；两人在最初相遇的空间完成最后一次对话。`,
+      finalEpisode: String(props.project?.episodes ?? 24),
+      closingMode: `以一次公开选择收束主线，同时闭合${lead}与${rival}的关系：不是和解，而是各自承担代价后重新划定边界。`,
+      closingHook: `回扣开场三秒的异常细节：同一个动作再次出现，但这次由${lead}主动完成，观众才看懂开场的真正含义。`,
+      aftertaste: `结局不解释${rival}的最终去向，只留下一个仍可被下一季接住的物件与一句未说完的话。`,
+    }
   } else if (props.step === 'state') {
     const total = Number(props.project?.episodes ?? 24)
     draft.value = {
@@ -340,7 +360,7 @@ function apply() {
   const values = Object.fromEntries(
     Object.entries(draft.value).filter(([, value]) => String(value ?? '').trim().length > 0),
   )
-  const scope = ['relations', 'state'].includes(props.step) ? 'story' : props.step
+  const scope = ['relations', 'ending', 'state'].includes(props.step) ? 'story' : props.step
   emit('apply', {
     scope,
     id: props.step === 'cast' || props.step === 'plot' ? targetId.value : props.step === 'episode' ? String(props.ep) : undefined,

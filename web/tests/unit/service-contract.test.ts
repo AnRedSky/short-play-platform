@@ -209,6 +209,32 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'creation.createCharacter',
+    invoke: (s) => s.creation.createCharacter({
+      project: PROJECT_CODE,
+      name: '契约人物',
+      role: '配角',
+      age: '28',
+      look: '短发、深色外套',
+      costume: '雨衣',
+      goal: '找出真相',
+      status: '草稿',
+      refs: 0,
+      version: 'v1',
+      reuse: '待定',
+    }),
+    mock: request('POST', '/characters'),
+    real: request('POST', '/characters'),
+    kind: 'object',
+  },
+  {
+    name: 'creation.deleteCharacter',
+    invoke: (s) => s.creation.deleteCharacter('CH-01'),
+    mock: request('DELETE', '/characters/CH-01'),
+    real: request('DELETE', '/characters/CH-01'),
+    kind: 'object',
+  },
+  {
     name: 'creation.createBlankScript',
     invoke: (s) => s.creation.createBlankScript({
       project: PROJECT_CODE,
