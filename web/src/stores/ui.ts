@@ -5,7 +5,7 @@ export interface FieldOption { value: string; label: string }
 export interface DialogField {
   key: string
   label: string
-  type?: 'text' | 'number' | 'textarea' | 'select' | 'checkbox' | 'date'
+  type?: 'text' | 'number' | 'textarea' | 'select' | 'checkbox' | 'date' | 'file'
   options?: FieldOption[]
   value?: string | number | boolean
   required?: boolean

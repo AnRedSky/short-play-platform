@@ -70,6 +70,8 @@ export function toAssetRow(raw: Row): Row {
     project: String(raw.project_id ?? ''),
     /** 后端素材种类：成片输出只能挂视频类素材，页面据它筛选。 */
     kind: String(raw.kind ?? ''),
+    /** 归属分集：0 表示未绑定分集，成片输出只会优先匹配本集与未归属素材。 */
+    ep: Number(raw.episode_number ?? 0) || 0,
     name: String(raw.title ?? ''),
     cat: KIND_CATEGORY[String(raw.kind ?? '')] ?? String(raw.kind ?? '未分类'),
     type: String(raw.mime_type ?? ''),

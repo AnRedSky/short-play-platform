@@ -31,6 +31,8 @@ interface ContractSpec {
   realData?: unknown
   /** 只有 mock 传输层提供的能力：真实模式必须显式拒绝。 */
   mockOnly?: boolean
+  /** 只有真实后端提供的能力（如文件上传）：演示模式必须显式拒绝而不是伪造成功。 */
+  realOnly?: boolean
 }
 
 interface RecordedCall {
@@ -107,6 +109,19 @@ const specs: ContractSpec[] = [
     mock: request('POST', '/assets'),
     real: request('POST', '/assets'),
     kind: 'object',
+  },
+  {
+    name: 'assets.upload',
+    invoke: (s) =>
+      s.assets.upload(
+        PROJECT_CODE,
+        new File([new Uint8Array([1, 2, 3])], 'episode-2.mp4', { type: 'video/mp4' }),
+        { title: '第 2 集成片', episodeNumber: 2 },
+      ),
+    mock: request('POST', `/projects/${PROJECT_RECORD}/assets`),
+    real: request('POST', `/projects/${PROJECT_RECORD}/assets`),
+    kind: 'object',
+    realOnly: true,
   },
   {
     name: 'assets.references',
@@ -721,10 +736,19 @@ async function exercise(mode: Mode) {
       shapes[spec.name] = { kind: 'mock-only' }
       continue
     }
+    if (spec.realOnly && mode === 'mock') {
+      await expect(async () => spec.invoke(services, mode)).rejects.toThrow()
+      shapes[spec.name] = { kind: 'real-only' }
+      continue
+    }
     const result = await spec.invoke(services, mode)
     assertRequest(mode === 'mock' ? spec.mock : spec.real, calls[0])
     assertResult(spec, result)
-    shapes[spec.name] = spec.mockOnly ? { kind: 'mock-only' } : contractShape(spec, result)
+    shapes[spec.name] = spec.mockOnly
+      ? { kind: 'mock-only' }
+      : spec.realOnly
+        ? { kind: 'real-only' }
+        : contractShape(spec, result)
   }
   api.configureApiMock(undefined)
   const covered = Object.keys(shapes).sort()

@@ -42,6 +42,11 @@ export const http = {
     })
     return envelope.data
   },
+  /** 文件上传：表单体不做 JSON 序列化，浏览器自行补齐分界符。 */
+  async postForm<T>(path: string, form: FormData): Promise<T> {
+    const envelope = await apiRequest<ApiEnvelope<T>>(path, { method: 'POST', body: form })
+    return envelope.data
+  },
   async patch<T>(path: string, body: unknown = {}, headers?: Record<string, string>): Promise<T> {
     const envelope = await apiRequest<ApiEnvelope<T>>(path, {
       method: 'PATCH',

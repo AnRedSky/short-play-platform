@@ -29,6 +29,10 @@
         <option value="ready">可进入生产</option>
         <option value="blocked">需处理授权 / 质检</option>
       </select>
+      <select v-model="query.ep" class="filter">
+        <option value="">分集 · 全部</option>
+        <option v-for="item in episodeOptions" :key="item" :value="item">{{ epText(Number(item)) }}</option>
+      </select>
       <span class="filter-count">{{ visible.length }} / {{ assets.length }} 个资产</span>
     </div>
 
@@ -47,7 +51,7 @@
         <div class="card-head">
           <div>
             <h3 class="card-title">{{ asset.name }}</h3>
-            <p class="card-sub">{{ asset.cat }} · {{ asset.type }}</p>
+            <p class="card-sub">{{ asset.cat }} · {{ asset.type }} · {{ epText(asset.ep) }}</p>
           </div>
           <StatusPill :status="asset.status" />
         </div>
@@ -89,6 +93,7 @@
           <dt>资产</dt><dd>{{ activeAsset.id }}</dd>
           <dt>项目</dt><dd>{{ activeAsset.project || '未归属项目' }}</dd>
           <dt>分类 / 类型</dt><dd>{{ activeAsset.cat }} / {{ activeAsset.type }}</dd>
+          <dt>归属分集</dt><dd>{{ epText(activeAsset.ep) }}</dd>
           <dt>版本</dt><dd>{{ activeAsset.version }}（共 {{ activeAsset.versions }} 版）</dd>
           <dt>来源</dt><dd>{{ activeAsset.origin }}</dd>
           <dt>创建 / 执行</dt><dd>{{ activeAsset.creator }} / {{ activeAsset.executor }}</dd>
@@ -125,6 +130,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { assetApi } from '../../services/assets'
+import { isMockMode } from '../../api'
 import { assetRegisterBlockReason, assetRightsBlockReason } from '../../composables/assetGate'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useTableQuery } from '../../composables/useTableQuery'
@@ -148,10 +154,11 @@ const references = ref<Row[]>([])
 const refsLoading = ref(false)
 const panel = useRoutePanel('asset')
 const { search, filters: query, visible } = useTableQuery(assets, {
-  search: (row) => `${row.name}${row.id}${row.type}`,
+  search: (row) => `${row.name}${row.id}${row.type}${epText(row.ep)}`,
   filter: (row, filters) => {
     if (filters.cat && row.cat !== filters.cat) return false
     if (filters.qc && row.qc !== filters.qc) return false
+    if (filters.ep && Number(row.ep ?? 0) !== Number(filters.ep)) return false
     if (filters.gate === 'ready' && assetRightsBlockReason(row)) return false
     if (filters.gate === 'blocked' && !assetRightsBlockReason(row)) return false
     return true
@@ -160,12 +167,21 @@ const { search, filters: query, visible } = useTableQuery(assets, {
 query.cat = ''
 query.qc = ''
 query.gate = ''
+query.ep = ''
 
 const categories = computed(() => {
   const list = [...new Set(assets.value.map((row) => String(row.cat ?? '')).filter(Boolean))]
   return list.length ? list : ['人物资产', '场景资产', '道具资产', '音频资产', '成片与交付资产']
 })
 const qcOptions = computed(() => [...new Set(assets.value.map((row) => String(row.qc ?? '')).filter(Boolean))])
+/** 分集筛选只列真实出现过的集号，避免给出空结果的下拉项。 */
+const episodeOptions = computed(() =>
+  [...new Set(assets.value.map((row) => Number(row.ep ?? 0)))].sort((a, b) => a - b).map(String),
+)
+function epText(value: unknown) {
+  const ep = Number(value ?? 0)
+  return ep > 0 ? `第 ${ep} 集` : '未归属分集'
+}
 const QC_TEXT: Record<string, string> = {
   PASS: '通过',
   'FAIL（合规）': '未通过（合规）',
@@ -208,7 +224,40 @@ function copy(row: Row) {
   navigator.clipboard?.writeText(String(row.id)).then(() => ui.toast('已复制资产编号'), () => ui.toast('复制失败', 'bad'))
 }
 
+/** 真实模式的入库是文件上传：后端按文件类型判定素材种类，并记录归属分集。 */
+function uploadReal() {
+  ui.openDialog({
+    title: '登记资产',
+    subtitle: '上传文件后由后端识别素材种类并写入项目素材库；填写集号可让该素材参与对应集的成片输出匹配。',
+    wide: true,
+    fields: [
+      { key: 'file', label: '素材文件', type: 'file', required: true, hint: '图片、视频、音频与文档分别归入对应类别。' },
+      { key: 'title', label: '资产名', required: true, placeholder: '例如：第 2 集成片 v3' },
+      { key: 'episode', label: '归属分集', type: 'number', hint: '留空表示未绑定分集；成片输出只会优先匹配本集素材。' },
+    ],
+    submitLabel: '上传并登记',
+    onSubmit: async (values) => {
+      const file = values.file instanceof File ? values.file : null
+      if (!file) throw new Error('请选择要上传的素材文件')
+      const episode = Number(values.episode ?? 0)
+      if (values.episode && (!Number.isInteger(episode) || episode < 1)) {
+        throw new Error('归属分集必须是大于 0 的整数')
+      }
+      await assetApi.upload(projectStore.currentId, file, {
+        title: String(values.title ?? '').trim() || file.name,
+        episodeNumber: episode > 0 ? episode : undefined,
+      })
+      ui.toast('资产已上传并登记，进入待检队列')
+      await load()
+    },
+  })
+}
+
 function upload() {
+  if (!isMockMode) {
+    uploadReal()
+    return
+  }
   ui.openDialog({
     title: '登记资产',
     subtitle: '登记后进入待检队列；授权不明确、已到期或质检未通过的资产会被阻断进入生产。',

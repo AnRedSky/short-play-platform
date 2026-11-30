@@ -145,11 +145,22 @@ async function outputWithAsset(row: Row, timeline: Row | null) {
     ui.toast(`第 ${row.no} 集缺少时间线记录编号，无法提交输出`, 'bad')
     return
   }
-  const assets = (await assetApi.list(projectId.value, 100)).rows.filter(
+  const ep = Number(row.no)
+  const videos = (await assetApi.list(projectId.value, 100)).rows.filter(
     (item) => String(item.kind ?? '') === 'video',
   )
+  // 素材可按集归属：本集成片优先，其次才是未绑定分集的通用成片。
+  const assets = [
+    ...videos.filter((item) => Number(item.ep ?? 0) === ep),
+    ...videos.filter((item) => !Number(item.ep ?? 0)),
+  ]
   if (!assets.length) {
-    ui.toast('本项目还没有成片素材，请先在素材库登记渲染产物后再输出', 'bad')
+    ui.toast(
+      videos.length
+        ? `本项目没有第 ${ep} 集或未归属分集的成片素材，请先在素材库上传该集成片`
+        : '本项目还没有成片素材，请先在素材库登记渲染产物后再输出',
+      'bad',
+    )
     return
   }
   ui.openDialog({
@@ -163,7 +174,7 @@ async function outputWithAsset(row: Row, timeline: Row | null) {
         required: true,
         options: assets.map((item) => ({
           value: String(item.id),
-          label: `${item.name} · ${item.size} · ${item.status}`,
+          label: `${item.name} · ${Number(item.ep ?? 0) ? `第 ${item.ep} 集` : '未归属分集'} · ${item.size} · ${item.status}`,
         })),
       },
       { key: 'note', label: '输出说明', type: 'textarea', rows: 2, placeholder: '可选：说明合成基准或替换原因' },

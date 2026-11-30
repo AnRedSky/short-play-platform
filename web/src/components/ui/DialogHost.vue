@@ -26,6 +26,7 @@
               </select>
               <textarea v-else-if="field.type === 'textarea'" :id="`dlg-${field.key}`" v-model="values[field.key]" :rows="field.rows || 3" class="field" :placeholder="field.placeholder" :aria-invalid="invalidKey === field.key"></textarea>
               <input v-else-if="field.type === 'checkbox'" :id="`dlg-${field.key}`" v-model="values[field.key]" type="checkbox" />
+              <input v-else-if="field.type === 'file'" :id="`dlg-${field.key}`" type="file" class="field" :aria-invalid="invalidKey === field.key" @change="onFileChange(field.key, $event)" />
               <input v-else :id="`dlg-${field.key}`" v-model="values[field.key]" :type="field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'" class="field" :placeholder="field.placeholder" :aria-invalid="invalidKey === field.key" />
               <small v-if="field.hint" class="field-hint">{{ field.hint }}</small>
             </div>
@@ -76,6 +77,12 @@ const submitting = ref(false)
 let previousFocus: HTMLElement | null = null
 let previousBodyOverflow = ''
 let ownsScrollLock = false
+
+function onFileChange(key: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  values[key] = input.files?.[0] ?? null
+  if (invalidKey.value === key) invalidKey.value = ''
+}
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
@@ -142,6 +149,16 @@ watch(
 async function submit() {
   if (!ui.dialog) return
   for (const field of ui.dialog.fields || []) {
+    if (field.type === 'file') {
+      if (field.required && !(values[field.key] instanceof File)) {
+        invalidKey.value = field.key
+        error.value = `「${field.label}」为必填项`
+        await nextTick()
+        document.getElementById(`dlg-${field.key}`)?.focus()
+        return
+      }
+      continue
+    }
     if (field.required && !String(values[field.key] ?? '').trim()) {
       invalidKey.value = field.key
       error.value = `「${field.label}」为必填项`

@@ -67,6 +67,9 @@ exports[`B-14 service contract > runs every service function against mock and re
       ],
     ],
   },
+  "assets.upload": {
+    "kind": "real-only",
+  },
   "creation.createBlankScript": {
     "kind": "object",
   },
