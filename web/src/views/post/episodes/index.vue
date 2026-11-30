@@ -58,6 +58,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { postApi } from '../../../services/post'
+import { assetApi } from '../../../services/assets'
 import { useProjectScope } from '../../../composables/useProjectScope'
 import { useRoutePanel } from '../../../composables/useRoutePanel'
 import {
@@ -122,14 +123,62 @@ async function output(row: Row) {
     ui.toast(blocked, 'bad')
     return
   }
+  const timeline = timelineFor(row)
+  // 真实后端的时间线带记录编号，输出时必须把它和成片素材一起提交；演示数据只有业务版本号。
+  if (timeline?.record_id) {
+    await outputWithAsset(row, timeline)
+    return
+  }
   const yes = await ui.confirm(
     '输出第 ' + row.no + ' 集成片',
-    `将按 ${timelineFor(row)?.version || row.timeline || '当前时间线'} 生成第 ${row.no} 集成片，已有输出不会被覆盖；失败可回到时间线重新合成。`,
+    `将按 ${timeline?.version || row.timeline || '当前时间线'} 生成第 ${row.no} 集成片，已有输出不会被覆盖；失败可回到时间线重新合成。`,
   )
   if (!yes) return
   await postApi.outputEpisode(projectId.value, String(row.no))
   ui.toast(`第 ${row.no} 集已输出`)
   await load()
+}
+
+/** 真实后端要求输出绑定成片素材：渲染产物必须先登记在素材库，不能只报一个集号。 */
+async function outputWithAsset(row: Row, timeline: Row | null) {
+  if (!timeline || !timeline.record_id) {
+    ui.toast(`第 ${row.no} 集缺少时间线记录编号，无法提交输出`, 'bad')
+    return
+  }
+  const assets = (await assetApi.list(projectId.value, 100)).rows.filter(
+    (item) => String(item.kind ?? '') === 'video',
+  )
+  if (!assets.length) {
+    ui.toast('本项目还没有成片素材，请先在素材库登记渲染产物后再输出', 'bad')
+    return
+  }
+  ui.openDialog({
+    title: `输出第 ${row.no} 集成片`,
+    subtitle: `绑定时间线 ${timeline.version} 与该集渲染产物；同一时间线只能输出一次，重新输出需先冻结新版本。`,
+    fields: [
+      {
+        key: 'assetId',
+        label: '成片素材',
+        type: 'select',
+        required: true,
+        options: assets.map((item) => ({
+          value: String(item.id),
+          label: `${item.name} · ${item.size} · ${item.status}`,
+        })),
+      },
+      { key: 'note', label: '输出说明', type: 'textarea', rows: 2, placeholder: '可选：说明合成基准或替换原因' },
+    ],
+    submitLabel: '输出',
+    onSubmit: async (values) => {
+      await postApi.outputEpisode(projectId.value, String(row.no), {
+        timelineId: String(timeline.record_id),
+        assetId: String(values.assetId ?? ''),
+        note: String(values.note ?? ''),
+      })
+      ui.toast(`第 ${row.no} 集已输出`)
+      await load()
+    },
+  })
 }
 
 async function qc(row: Row) {
@@ -153,6 +202,10 @@ async function outputAll() {
   const blocked = batchOutputBlockReason(episodes.value, timelines.value, projectStore.current)
   if (blocked) {
     ui.toast(`批量输出被阻断：${blocked}`, 'bad')
+    return
+  }
+  if (timelines.value.some((item) => item.record_id)) {
+    ui.toast('真实数据模式下批量输出需逐集绑定成片素材，请按集输出', 'bad')
     return
   }
   const pending = episodes.value.filter((row) => row.status !== '已输出')

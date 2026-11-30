@@ -68,6 +68,8 @@ export function toAssetRow(raw: Row): Row {
   return {
     id: String(raw.id ?? ''),
     project: String(raw.project_id ?? ''),
+    /** 后端素材种类：成片输出只能挂视频类素材，页面据它筛选。 */
+    kind: String(raw.kind ?? ''),
     name: String(raw.title ?? ''),
     cat: KIND_CATEGORY[String(raw.kind ?? '')] ?? String(raw.kind ?? '未分类'),
     type: String(raw.mime_type ?? ''),
@@ -84,5 +86,27 @@ export function toAssetRow(raw: Row): Row {
     checksum: String(raw.checksum ?? ''),
     note: String(raw.qc_note ?? ''),
     formal: Boolean(raw.formal_version_id),
+  }
+}
+
+/** 引用关系：真实后端把引用装在 `items` 里，且只回传类型与对象编号。 */
+const REF_TYPE_TEXT: Record<string, string> = {
+  episode_output: '单集输出',
+  export_job: '导出任务',
+}
+
+export function toAssetReferenceRow(raw: Row): Row {
+  const type = String(raw.ref_type ?? '')
+  const refId = String(raw.ref_id ?? '')
+  const label = REF_TYPE_TEXT[type] ?? type
+  return {
+    // 引用接口按素材所属项目查询，项目维度不必后端回传。
+    project: String(raw.project_id ?? ''),
+    projectName: '本项目',
+    object: `${label} ${refId.slice(0, 8)}`,
+    kind: label,
+    detail: String(raw.note ?? '') || refId,
+    status: '已引用',
+    refId,
   }
 }

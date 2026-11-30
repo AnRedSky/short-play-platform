@@ -283,9 +283,14 @@ const specs: ContractSpec[] = [
   },
   {
     name: 'post.outputEpisode',
-    invoke: (s) => s.post.outputEpisode(PROJECT_CODE, '1'),
+    invoke: (s) =>
+      s.post.outputEpisode(PROJECT_CODE, '1', {
+        timelineId: '7c1d2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f',
+        assetId: '8d2e3f40-5b6c-7d8e-9f0a-1b2c3d4e5f60',
+        note: '契约输出',
+      }),
     mock: request('POST', '/episodes/1/output'),
-    real: request('POST', '/episodes/1/output'),
+    real: request('POST', `/projects/${PROJECT_RECORD}/episodes/1/outputs`),
     kind: 'object',
   },
   {

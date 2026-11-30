@@ -19,7 +19,15 @@ export const postApi = {
     )
     return isMockMode ? page : { ...page, rows: page.rows.map(toEpisodeRow) }
   },
-  outputEpisode: (project: string, no: string) => http.post(`/episodes/${no}/output`, { project }),
+  outputEpisode: (project: string, no: string, refs?: { timelineId: string; assetId: string; note?: string }) => {
+    if (isMockMode) return http.post(`/episodes/${no}/output`, { project })
+    if (!refs) throw new Error('真实模式输出必须绑定时间线记录与成片素材')
+    return http.post(`/projects/${projectRef(project)}/episodes/${no}/outputs`, {
+      timeline_version_id: refs.timelineId,
+      asset_id: refs.assetId,
+      note: refs.note ?? '',
+    })
+  },
   rebuildTimeline: (version: string, project: string) => http.post(`/timelines/${encodeURIComponent(version)}/rebuild`, { project }),
   runQuality: (payload: Record<string, unknown>) => http.post('/quality/run', payload),
   /** 终审记录在真实后端按项目归属，避免跨项目读到别人的审核。 */
