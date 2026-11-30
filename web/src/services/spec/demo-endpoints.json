@@ -1,12 +1,7 @@
 {
   "demo": [
-    { "method": "GET", "path": "/invocations", "note": "供应商调用明细" },
     { "method": "GET", "path": "/locations", "note": "场地与景别字典" },
-    { "method": "GET", "path": "/orgs/grants", "note": "跨项目授权视图" },
-    { "method": "GET", "path": "/orgs/handovers", "note": "交接单台账" },
-    { "method": "GET", "path": "/risks", "note": "合规风险清单" },
-    { "method": "GET", "path": "/storyboard-plans", "note": "镜头计划版本" },
-    { "method": "GET", "path": "/video-capabilities", "note": "视频能力矩阵" }
+    { "method": "GET", "path": "/storyboard-plans", "note": "镜头计划版本" }
   ],
   "scoped": {
     "/shots": "/projects/{project}/shots",

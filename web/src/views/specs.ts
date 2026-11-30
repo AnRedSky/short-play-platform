@@ -1620,7 +1620,7 @@ export const SPECS: Record<string, PageSpec> = {
     desc: '项目级成员与角色；授权与回收必须立即可见，不允许延迟生效。',
     table: {
       endpoint: '/orgs/grants',
-      rowKey: 'project',
+      rowKey: 'id',
       columns: [col('project', '项目', { mono: true }), col('projectName', '项目名'), col('userId', '成员', { mono: true }), col('role', '项目角色')],
     },
     side: () => [{ title: '授权口径', type: 'checklist', items: [{ label: '项目 owner 不可移除', on: true }, { label: '回收即时生效', on: true }, { label: '跨部门授权留审计', on: true }] }],

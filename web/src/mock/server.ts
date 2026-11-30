@@ -3353,7 +3353,7 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'GET', pattern: /^\/ops\/logs$/, handler: () => ok(rows('audits')) },
   { method: 'GET', pattern: /^\/ops\/config$/, handler: () => opsConfig() },
   { method: 'GET', pattern: /^\/costs\/summary$/, handler: () => costsSummary() },
-  { method: 'GET', pattern: /^\/orgs\/grants$/, handler: () => ok(rows('projects').flatMap((project) => (project.members ?? []).map((member: Row) => ({ project: project.id, projectName: project.name, ...member })))) },
+  { method: 'GET', pattern: /^\/orgs\/grants$/, handler: () => ok(rows('projects').flatMap((project) => (project.members ?? []).map((member: Row) => ({ id: `${project.id}:${member.userId}`, project: project.id, projectName: project.name, ...member })))) },
   { method: 'GET', pattern: /^\/identities$/, handler: () => ok(rows('identities').map((identity) => ({ ...identity, permissions: permissionsOf(String(identity.id)) }))) },
   { method: 'GET', pattern: /^\/orgs\/enterprise$/, handler: () => ok(store.dicts.enterprise ?? {}) },
   { method: 'GET', pattern: /^\/orgs\/handovers$/, handler: () => ok([]) },
