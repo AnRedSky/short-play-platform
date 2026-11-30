@@ -51,10 +51,7 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/quality-reports/{param}/accept": "质检报告人工确认",
     "/rework": "返工单创建（真实分支同样无对应接口）",
     "/projects/{param}/quality/reworks": "返工单创建（后端未提供）",
-    # 项目聚合：摘要、工作流与阶段字典没有对应接口。
-    "/projects/{param}/workflow": "项目工作流编排",
-    "/project-states": "项目状态字典",
-    "/stage-pipeline": "阶段流水线字典",
+    # 项目聚合已由后端提供（摘要与工作流自带阶段链、状态定义与可执行动作）。
     # 视频：mock 分支路径与全局任务接口，真实后端只有项目级任务。
     "/generation/tasks": "生成任务创建的 mock 分支（真实为 /projects/{id}/generation/tasks）",
     "/generation-tasks": "全局生成任务列表与改单",

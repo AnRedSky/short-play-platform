@@ -10,6 +10,7 @@ from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
 from app.domains.projects import service as projects_service
+from app.domains.projects import summary as summary_service
 from app.domains.projects.schemas import (
     ProjectCreate,
     ProjectMemberAdd,
@@ -96,6 +97,40 @@ def read_project(
         permission_needed="project.read",
     )
     return envelope(projects_service.serialize_project(project))
+
+
+@router.get("/{project_id}/summary")
+def read_project_summary(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """项目概览聚合：一次往返拿齐实体、计数、阶段、指标与最近产出。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    return envelope(summary_service.build_summary(db, project))
+
+
+@router.get("/{project_id}/workflow")
+def read_project_workflow(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """项目工作流聚合：阶段链与当前身份可执行的治理动作。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    return envelope(summary_service.build_workflow(db, project, principal.permissions))
 
 
 @router.patch("/{project_id}")
