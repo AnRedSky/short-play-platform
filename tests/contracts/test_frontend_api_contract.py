@@ -34,28 +34,17 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/asset-categories": "素材分类字典",
     # 创作：故事、创意方案与剧本编辑闭环后端尚未建。
     "/briefs": "创意简报",
-    "/briefs/{param}": "创意简报更新",
-    "/brief-modes": "创意入口模式字典",
-    "/creative-plans": "创意方案候选",
     "/creative-plans/generate": "创意方案生成",
     "/creative-plans/{param}/select": "创意方案选定",
-    "/scripts": "剧本列表与创建（真实为 /episodes/{id}/scripts）",
-    "/script-diffs": "剧本版本差异",
     "/scripts/blank": "空白剧本创建",
-    "/scripts/adapt": "小说改编剧本",
-    "/scripts/generate": "剧本生成",
-    "/scripts/{param}": "剧本更新",
     "/scripts/{param}/review": "剧本审核（真实为 /script-versions/{id}/reviews）",
-    "/reviews": "审核记录创建（真实为 /projects/{id}/reviews）",
-    "/review-checklist": "审核检查项字典",
+    "/reviews": "创作域审核列表（真实为 /scripts/{id}/reviews 或项目级终审）",
     "/characters": "角色创建（真实为 /projects/{id}/characters）",
     # 导演与视频：镜头清单与任务尝试列表后端未建。
     "/shots": "项目镜头清单（真实为 /storyboards/{id}/shots）",
     "/generation/tasks/{param}/attempts": "任务尝试列表（真实随任务详情返回）",
     # 后期：时间线、分集与质检执行仍是 mock 契约。
-    "/timelines": "时间线列表（真实为 /projects/{id}/timelines）",
     "/tracks": "时间线轨道字典",
-    "/episodes": "分集列表（真实为 /projects/{id}/episodes）",
     "/episodes/{param}/output": "单集输出（真实为 /projects/{id}/episodes/{n}/outputs）",
     "/timelines/{param}/rebuild": "时间线片段重建",
     "/quality/run": "质检执行（真实为 /projects/{id}/quality/runs）",
@@ -64,7 +53,6 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/projects/{param}/quality/reworks": "返工单创建（后端未提供）",
     # 项目聚合：摘要、工作流与阶段字典没有对应接口。
     "/projects/{param}/workflow": "项目工作流编排",
-    "/projects/{param}/timeline": "项目时间线聚合",
     "/project-states": "项目状态字典",
     "/stage-pipeline": "阶段流水线字典",
     # 视频：mock 分支路径与全局任务接口，真实后端只有项目级任务。
