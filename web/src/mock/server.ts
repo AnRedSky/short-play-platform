@@ -1874,6 +1874,26 @@ function listProjectCharacters(ref: string): Envelope {
   return ok(sliceRows('characters', list), { total: list.length })
 }
 
+/** 场地页取数：真实后端返回场景档案，演示层按同路径回放同类行。 */
+function listProjectLocations(ref: string): Envelope {
+  const project = projectOf(ref)
+  const list = rows('locations').filter((row) => row.project === project.id)
+  const shaped = list.map((row) => ({
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    layout: row.layout,
+    light: row.light,
+    color: row.color,
+    props: row.props,
+    refs: row.refs,
+    version: row.version,
+    rights: row.rights,
+    status: row.status,
+  }))
+  return ok(shaped, { total: shaped.length })
+}
+
 /** 人物外观版本：后端只收外观要点与提示词，版本号由演示层按已有版本递增。 */
 function createCharacterVersion(id: string, body: Row): Envelope {
   const character = rows('characters').find((row) => String(row.id) === id)
@@ -3315,6 +3335,7 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'GET', pattern: /^\/generation\/tasks\/([^/]+)$/, handler: ({ id }) => taskDetail(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/shots$/, handler: ({ id, query }) => projectShots(decodeURIComponent(id), Number(query.get('limit') ?? 200)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id }) => listProjectCharacters(decodeURIComponent(id)) },
+  { method: 'GET', pattern: /^\/projects\/([^/]+)\/locations$/, handler: ({ id }) => listProjectLocations(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
   { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },

@@ -1,11 +1,11 @@
 {
   "demo": [
-    { "method": "GET", "path": "/locations", "note": "场地与景别字典" },
     { "method": "GET", "path": "/storyboard-plans", "note": "镜头计划版本" }
   ],
   "scoped": {
     "/shots": "/projects/{project}/shots",
-    "/characters": "/projects/{project}/characters"
+    "/characters": "/projects/{project}/characters",
+    "/locations": "/projects/{project}/locations"
   },
   "renamed": {
     "/departments": "/organizations/departments"
