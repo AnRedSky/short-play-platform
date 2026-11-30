@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -58,14 +57,9 @@ def check_demo_boundary() -> list[str]:
         for marker in DEMO_MARKERS:
             if marker in text:
                 problems.append(f"生产构建产物含演示数据：{file.relative_to(ROOT)} ← {marker}")
-    entry = next(iter(dist.glob("assets/index-*.js")), None)
+    entry = next(iter(dist.glob("assets/demo-*.js")), None)
     if entry is not None:
-        text = entry.read_text(encoding="utf-8", errors="ignore")
-        mode = re.search(r'/api/v1[\s\S]{0,160}?=(\s*)"(mock|real)"', text)
-        if mode is None:
-            problems.append("生产构建未找到数据源常量：确认 dataMode 仍在入口依赖链上")
-        elif mode.group(2) == "mock":
-            problems.append("生产构建的数据源常量仍是 mock")
+        problems.append(f"生产构建出现演示块：{entry.relative_to(ROOT)}")
     return problems
 
 
@@ -89,4 +83,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 

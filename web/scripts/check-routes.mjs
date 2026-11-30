@@ -23,7 +23,10 @@ const legacyRedirects = [
 /** 工作台化之后新增的入口，尚未回填到原型 routes.json。 */
 const workspaceRoutes = ['home', 'plugins', 'settings']
 
-const known = new Set([...routes, ...legacyRedirects, ...workspaceRoutes, 'no-access'])
+/** 真实后端登录页：不属于业务路由，没有权限要求，也不进菜单。 */
+const authRoutes = ['login']
+
+const known = new Set([...routes, ...legacyRedirects, ...workspaceRoutes, ...authRoutes, 'no-access'])
 const missing = routes.filter((path) => !defined.includes(path))
 const extra = [...new Set(defined.filter((path) => path && !known.has(path) && !path.includes(':')))]
 

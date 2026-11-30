@@ -130,7 +130,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { assetApi } from '../../services/assets'
-import { isMockMode } from '../../api'
 import { assetRightsBlockReason } from '../../composables/assetGate'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useTableQuery } from '../../composables/useTableQuery'
@@ -254,12 +253,7 @@ function uploadReal() {
 }
 
 function upload() {
-  if (!isMockMode) {
-    uploadReal()
-    return
-  }
-  // 素材入库以文件为凭据，演示数据没有文件体，不伪造登记成功。
-  ui.toast('演示模式不支持素材入库，切换真实数据后可上传文件登记', 'info')
+  uploadReal()
 }
 
 watch(() => panel.activeId.value, (id) => {

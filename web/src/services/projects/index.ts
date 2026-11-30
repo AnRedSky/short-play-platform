@@ -1,4 +1,3 @@
-import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../types.ts'
 import {
@@ -19,13 +18,13 @@ export const projectApi = {
     return { ...result, rows: result.rows.map(toProjectRow) }
   },
   create: async (payload: Record<string, unknown>) => {
-    const body = isMockMode ? payload : toCreateDto(payload)
+    const body = toCreateDto(payload)
     const dto = await http.post<ProjectDto>('/projects', body)
     rememberProject(dto)
     return toProjectRow(dto)
   },
   update: async (id: string, patch: Record<string, unknown>) => {
-    const body = isMockMode ? patch : toUpdateDto(patch)
+    const body = toUpdateDto(patch)
     const dto = await http.patch<ProjectDto>(`/projects/${projectRef(id)}`, body)
     rememberProject(dto)
     return toProjectRow(dto)
@@ -44,6 +43,6 @@ export const projectApi = {
       ),
     )
   },
-  departments: () => http.list<Row>(isMockMode ? '/departments' : '/organizations/departments'),
+  departments: () => http.list<Row>('/organizations/departments'),
   users: () => http.list<Row>('/users'),
 }

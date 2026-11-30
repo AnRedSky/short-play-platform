@@ -1,4 +1,3 @@
-import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
@@ -12,14 +11,8 @@ const LEVEL_OBJECT: Record<string, string> = {
 
 /** 质检域：页面走“质检执行”，两个数据源共用项目子资源路径。 */
 export const qualityApi = {
-  reports: (limit = 60) => {
-    if (isMockMode) return http.list<Row>('/quality-reports', { limit })
-    return http.list<Row>('/quality-reports', { page: 1, page_size: limit })
-  },
-  issues: () => {
-    if (isMockMode) return http.list<Row>('/quality-issues')
-    return http.list<Row>('/quality-issues', { page: 1, page_size: 100 })
-  },
+  reports: (limit = 60) => http.list<Row>('/quality-reports', { page: 1, page_size: limit }),
+  issues: () => http.list<Row>('/quality-issues', { page: 1, page_size: 100 }),
   levels: () => http.list<Row>('/quality-levels'),
   run: (payload: Record<string, unknown>) => {
     const level = String(payload.level ?? '单集级')

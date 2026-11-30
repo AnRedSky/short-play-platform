@@ -17,31 +17,13 @@ export class ApiError extends Error {
 }
 
 export interface ApiRequestOptions extends RequestInit {
-  /** Force the development mock adapter for this call. */
-  mock?: boolean
   /** Attach the bearer token (default true). */
   auth?: boolean
 }
 
-type MockHandler = (path: string, init: RequestInit) => Promise<unknown>
-
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '')
 
-/**
- * 数据源开关：默认走真实后端；仅单元测试与端到端夹具沿用演示传输层。
- */
-export type DataMode = 'mock' | 'real'
-// 端到端出包由 scripts/build-e2e.mjs 注入 VITE_DATA_MODE=mock；其余场景默认真实后端。
-const configuredMode = (import.meta.env.VITE_DATA_MODE ?? 'real') as DataMode
-export const dataMode: DataMode = configuredMode === 'real' ? 'real' : 'mock'
-export const isMockMode = dataMode === 'mock'
-
-let mockHandler: MockHandler | undefined
 let tokenProvider: (() => string | null) | undefined
-
-export function configureApiMock(handler?: MockHandler) {
-  mockHandler = handler
-}
 
 export function configureApiTokenProvider(provider?: () => string | null) {
   tokenProvider = provider
@@ -69,13 +51,7 @@ async function parseError(response: Response) {
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { mock = isMockMode, auth = true, ...init } = options
-  if (mock) {
-    if (!mockHandler) throw new Error('Mock mode was requested but no mock adapter is configured.')
-    const result = await mockHandler(path, init)
-    if (init.signal?.aborted) throw new DOMException('The request was aborted.', 'AbortError')
-    return result as T
-  }
+  const { auth = true, ...init } = options
   const response = await fetch(`${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`, {
     ...init,
     headers: buildHeaders(init, auth),

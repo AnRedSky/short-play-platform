@@ -1,4 +1,3 @@
-import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
@@ -12,11 +11,7 @@ export const assetApi = {
   /** 分类字典：种类、来源、状态、质检与授权口径由后端下发。 */
   catalog: () => http.get<Row>('/assets/catalog'),
   list: async (project: string, limit = 100) => {
-    const page = await http.list<Row>(
-      isMockMode ? '/assets' : `/projects/${projectRef(project)}/assets`,
-      isMockMode ? { project, limit } : { page_size: limit },
-    )
-    if (isMockMode) return page
+    const page = await http.list<Row>(`/projects/${projectRef(project)}/assets`, { page_size: limit })
     if (!kindLabelsCache) {
       kindLabelsCache = assetApi
         .catalog()
@@ -29,11 +24,10 @@ export const assetApi = {
   references: async (id: string) => {
     const data = await http.get<Row[] | { items?: Row[] }>(`/assets/${encodeURIComponent(id)}/references`)
     const rows = Array.isArray(data) ? data : data.items ?? []
-    return isMockMode ? rows : rows.map(toAssetReferenceRow)
+    return rows.map(toAssetReferenceRow)
   },
-  /** 真实后端的素材入库是项目级文件上传；演示模式没有文件体，拒绝伪造成功。 */
+  /** 素材入库是项目级文件上传，必须带真实文件体。 */
   upload: async (project: string, file: File, options: { title?: string; episodeNumber?: number } = {}) => {
-    if (isMockMode) throw new Error('演示模式不支持真实文件上传，请切换真实数据后登记素材')
     const form = new FormData()
     form.append('file', file)
     if (options.title) form.append('title', options.title)
@@ -41,3 +35,4 @@ export const assetApi = {
     return http.postForm<Row>(`/projects/${projectRef(project)}/assets`, form)
   },
 }
+

@@ -2,9 +2,9 @@
 /**
  * 门禁：生产构建产物不得携带演示数据。
  *
- * 演示传输层只能出现在端到端专用出包（vite build --mode e2e）里；面向部署的
- * 生产包一旦把演示数据、演示身份或"未实现接口"的兜底文案打进去，就说明某条
- * 引用链又把演示层拉回了主包。这里用产物字符串做黑名单校验，比看代码更直接。
+ * 演示传输层（`src/mock`）已整体下线，这里守的是"别被重新引回来"：
+ * 产物里出现演示项目编号、演示持久化键、演示兜底文案或演示处理器特征串，
+ * 就说明某条引用链又把演示数据打进了主包。
  *
  *   node scripts/check-demo-boundary.mjs            # dist 不存在时跳过
  *   node scripts/check-demo-boundary.mjs --require  # dist 不存在视为失败（发布前用）
@@ -24,6 +24,7 @@ const FORBIDDEN = [
   'mock 未实现接口',
   'MockHttpError',
   'demo-endpoints',
+  'sp_studio_identity',
 ]
 
 function collect(dir) {
@@ -54,19 +55,14 @@ for (const file of files) {
   }
 }
 
-const modePattern = /\/api\/v1[\s\S]{0,160}?=(\s*)"(mock|real)"/
-const modes = new Set()
-for (const file of files) {
-  const found = modePattern.exec(readFileSync(file, 'utf8'))
-  if (found) modes.add(found[2])
-}
-if (modes.size === 0) hits.push('数据源常量未找到：确认 api/index.ts 的 dataMode 仍在入口依赖链上')
-else if (modes.has('mock')) hits.push('数据源常量含 mock：生产包必须固定为 real')
+// 演示层曾经单独成块（chunk 名 demo）；重新出现说明构建又把它打了进来。
+const demoChunks = files.filter((file) => /[\\/]assets[\\/]demo-.*\.js$/.test(file))
+if (demoChunks.length > 0) hits.push(`产物出现演示块：${demoChunks.map((file) => file.slice(root.length + 1)).join(', ')}`)
 
 if (hits.length > 0) {
-  console.error('[demo-boundary] 生产包含演示数据或未切真实后端：')
+  console.error('[demo-boundary] 生产包含演示数据：')
   for (const hit of hits) console.error(`  - ${hit}`)
   process.exit(1)
 }
 
-console.log(`[demo-boundary] 通过：${files.length} 个产物文件无演示标记，数据源 real`)
+console.log(`[demo-boundary] 通过：${files.length} 个产物文件无演示标记，也没有演示块`)
