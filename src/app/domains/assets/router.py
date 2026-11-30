@@ -88,6 +88,14 @@ def list_assets(
     return envelope([assets_service.serialize_asset(db, asset) for asset in assets])
 
 
+@router.get("/assets/catalog")
+def read_asset_catalog(
+    principal: Principal = Depends(require_permission("project.read")),
+) -> dict:
+    """素材分类字典：种类、来源、状态、质检与授权口径。"""
+    return envelope(assets_service.asset_catalog())
+
+
 @router.get("/assets/{asset_id}")
 def read_asset(
     asset_id: UUID,
@@ -103,7 +111,7 @@ def read_asset(
     detail = AssetDetailRead(
         **assets_service.serialize_asset(db, asset),
         versions=versions,
-        references=assets_service.list_references(db, asset),
+        references=assets_service.list_reference_projection(db, asset),
         quality_checks=assets_service.list_quality_checks(db, asset),
     )
     return envelope(detail.model_dump(mode="json"))
@@ -303,15 +311,13 @@ def list_asset_references(
 ) -> dict:
     asset = assets_service.get_asset_or_404(db, asset_id)
     _project(db, principal, asset.project_id)
-    references = assets_service.list_references(db, asset)
+    references = assets_service.list_reference_projection(db, asset)
     return envelope(
         {
             "asset_id": str(asset.id),
+            "asset_code": asset.code,
             "reference_count": asset.reference_count,
-            "items": [
-                AssetReferenceRead.model_validate(item).model_dump(mode="json")
-                for item in references
-            ],
+            "items": references,
         }
     )
 

@@ -20,12 +20,19 @@ from app.domains.assets.constants import (
     AUTHORIZATION_CLEARED,
     AUTHORIZATION_PENDING,
     AUTHORIZATION_RESTRICTED,
+    AUTHORIZATION_STATUS_LABELS,
     DEFAULT_MIME_TYPE,
+    EXPORT_STATUS_LABELS,
+    KIND_LABELS,
     MIME_KIND_MAP,
     PROBED_KINDS,
     QC_FAILED,
     QC_PASSED,
     QC_PENDING,
+    QC_STATUS_LABELS,
+    REF_TYPE_LABELS,
+    SOURCE_LABELS,
+    STATUS_LABELS,
     UPLOAD_COMPLETED,
     UPLOAD_PENDING,
     UPLOAD_UPLOADED,
@@ -180,6 +187,71 @@ def add_version(
 
 def list_references(db: Session, asset: MediaAsset) -> list[AssetReference]:
     return assets_repo.list_references(db, asset.id)
+
+
+def _describe_reference(db: Session, reference: AssetReference) -> tuple[str, str, bool]:
+    """返回（类型中文名、对象中文描述、对象是否仍然存在）。"""
+    from app.domains.delivery.models import EpisodeOutput
+
+    label = REF_TYPE_LABELS.get(reference.ref_type, reference.ref_type)
+    if reference.ref_type == "episode_output":
+        output = db.get(EpisodeOutput, reference.ref_id)
+        if output is None:
+            return label, f"第 {reference.ref_id.hex[:8]} 号成片（已缺失）", False
+        detail = f"第 {output.episode_number} 集成片"
+        if output.status:
+            detail = f"{detail} · {output.status}"
+        return label, detail, True
+    if reference.ref_type == "export_job":
+        job = db.get(ExportJob, reference.ref_id)
+        if job is None:
+            return label, f"导出任务 {reference.ref_id.hex[:8]}（已缺失）", False
+        status = EXPORT_STATUS_LABELS.get(job.status, job.status)
+        return label, f"导出任务 · {status}", True
+    return label, str(reference.ref_id), True
+
+
+def list_reference_projection(db: Session, asset: MediaAsset) -> list[dict]:
+    """引用关系投影：项目归属、类型与对象中文标签、引用状态一并回传。"""
+    from app.domains.projects.models import Project
+
+    project = db.get(Project, asset.project_id)
+    rows: list[dict] = []
+    for reference in assets_repo.list_references(db, asset.id):
+        label, object_label, alive = _describe_reference(db, reference)
+        rows.append(
+            {
+                "id": reference.id,
+                "asset_id": reference.asset_id,
+                "ref_type": reference.ref_type,
+                "ref_type_label": label,
+                "ref_id": reference.ref_id,
+                "object_label": object_label,
+                "reference_status": "有效" if alive else "对象已缺失",
+                "project_id": asset.project_id,
+                "project_code": project.code if project is not None else "",
+                "project_name": project.title if project is not None else "",
+                "note": reference.note,
+                "created_at": reference.created_at,
+            }
+        )
+    return rows
+
+
+def asset_catalog() -> dict:
+    """素材分类字典：种类、来源、素材状态、质检与授权口径。"""
+    return {
+        "kinds": [{"value": value, "label": label} for value, label in KIND_LABELS],
+        "sources": [{"value": value, "label": label} for value, label in SOURCE_LABELS],
+        "statuses": [{"value": value, "label": label} for value, label in STATUS_LABELS],
+        "qc_statuses": [
+            {"value": value, "label": label} for value, label in QC_STATUS_LABELS
+        ],
+        "authorization_statuses": [
+            {"value": value, "label": label}
+            for value, label in AUTHORIZATION_STATUS_LABELS
+        ],
+    }
 
 
 def list_quality_checks(db: Session, asset: MediaAsset) -> list[AssetQualityCheck]:

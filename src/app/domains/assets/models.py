@@ -18,6 +18,8 @@ class MediaAsset(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     project_id: Mapped[UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # 业务编号：入库时按序列生成，用于页面与台账对齐（如 素材-000123）
+    code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True, default="")
     kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     episode_number: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)

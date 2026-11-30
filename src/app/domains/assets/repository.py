@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.domains.assets.models import (
@@ -56,7 +56,14 @@ def count_versions(db: Session, asset_id: UUID) -> int:
     )
 
 
+def next_asset_code(db: Session) -> str:
+    """按库内序列取业务编号：并发入库不重号，删除后不复用。"""
+    value = db.execute(text("SELECT nextval('asset_code_seq')")).scalar_one()
+    return f"素材-{int(value):06d}"
+
+
 def create_asset_row(db: Session, **fields) -> MediaAsset:
+    fields.setdefault("code", next_asset_code(db))
     asset = MediaAsset(**fields)
     db.add(asset)
     db.flush()

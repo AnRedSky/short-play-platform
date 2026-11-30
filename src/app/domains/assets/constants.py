@@ -32,3 +32,51 @@ VERSION_SUPERSEDED = "superseded"
 UPLOAD_PENDING = "pending"
 UPLOAD_UPLOADED = "uploaded"
 UPLOAD_COMPLETED = "completed"
+
+# 分类字典：页面筛选与展示统一由此下发，避免前后端各写一份中文标签。
+KIND_LABELS = (
+    ("image", "图片资产"),
+    ("video", "成片与交付资产"),
+    ("audio", "音频资产"),
+    ("subtitle", "字幕资产"),
+    ("document", "文档资产"),
+    ("archive", "归档包"),
+)
+
+SOURCE_LABELS = (
+    ("upload", "人工上传"),
+    ("direct_upload", "直传上传"),
+    ("render", "渲染产出"),
+)
+
+STATUS_LABELS = (
+    (ASSET_REGISTERED, "待检"),
+    (ASSET_QC_PASSED, "已质检"),
+    (ASSET_REJECTED, "阻断"),
+    (ASSET_FORMAL, "正式"),
+)
+
+QC_STATUS_LABELS = (
+    (QC_PENDING, "待检"),
+    (QC_PASSED, "通过"),
+    (QC_FAILED, "不通过"),
+)
+
+AUTHORIZATION_STATUS_LABELS = (
+    (AUTHORIZATION_PENDING, "待授权"),
+    (AUTHORIZATION_CLEARED, "已授权"),
+    (AUTHORIZATION_RESTRICTED, "授权受限"),
+)
+
+# 引用对象类型：未知类型按原值展示，不猜测中文名。
+REF_TYPE_LABELS = {
+    "episode_output": "单集输出",
+    "export_job": "导出任务",
+}
+
+EXPORT_STATUS_LABELS = {
+    "running": "执行中",
+    "succeeded": "已完成",
+    "failed": "失败",
+}
+

@@ -325,3 +325,61 @@ def test_asset_can_be_scoped_to_an_episode_and_filtered(client, admin, tmp_path)
         data={"title": "集号非法", "episode_number": "0"},
     )
     assert invalid.status_code == 422, invalid.text
+
+
+def test_upload_assigns_readable_business_code(client, admin, tmp_path):
+    project = _project(client, admin)
+    first = _upload(client, admin, project["record_id"], _png(tmp_path, "c1.png")).json()["data"]
+    second = _upload(client, admin, project["record_id"], _png(tmp_path, "c2.png")).json()["data"]
+
+    assert first["code"].startswith("素材-")
+    assert len(first["code"]) == len("素材-000000")
+    assert first["code"].replace("素材-", "").isdigit()
+    assert second["code"] != first["code"]
+    # 编号随入库单调递增，便于与线下台账对号
+    assert int(second["code"].split("-")[1]) > int(first["code"].split("-")[1])
+
+    listing = client.get(
+        f"/api/v1/projects/{project['record_id']}/assets", headers=admin["headers"]
+    ).json()["data"]
+    assert {row["code"] for row in listing} == {first["code"], second["code"]}
+
+
+def test_reference_projection_carries_project_and_object_labels(client, admin, tmp_path):
+    project = _project(client, admin)
+    first = _upload(client, admin, project["record_id"], _png(tmp_path, "r1.png")).json()["data"]
+    response = client.post(
+        f"/api/v1/projects/{project['record_id']}/exports",
+        headers=admin["headers"],
+        json={"asset_ids": [first["id"]], "width": 320, "height": 240, "seconds_per_image": 1.0},
+    )
+    assert response.status_code == 201, response.text
+    video = response.json()["data"]["asset"]
+
+    refs = client.get(f"/api/v1/assets/{video['id']}/references", headers=admin["headers"])
+    assert refs.status_code == 200, refs.text
+    body = refs.json()["data"]
+    assert body["asset_code"] == video["code"]
+    item = body["items"][0]
+    assert item["ref_type"] == "export_job"
+    assert item["ref_type_label"] == "导出任务"
+    assert item["object_label"] == "导出任务 · 已完成"
+    assert item["reference_status"] == "有效"
+    # 项目在页面上的编号即项目列表返回的 id
+    assert item["project_code"] == project["id"]
+    assert item["project_name"] == "Asset Pilot"
+
+    detail = client.get(f"/api/v1/assets/{video['id']}", headers=admin["headers"]).json()["data"]
+    assert detail["references"][0]["object_label"] == "导出任务 · 已完成"
+
+
+def test_asset_catalog_publishes_category_dictionary(client, admin):
+    response = client.get("/api/v1/assets/catalog", headers=admin["headers"])
+    assert response.status_code == 200, response.text
+    catalog = response.json()["data"]
+    kinds = {item["value"]: item["label"] for item in catalog["kinds"]}
+    assert kinds["image"] == "图片资产"
+    assert kinds["video"] == "成片与交付资产"
+    assert {item["value"] for item in catalog["qc_statuses"]} == {"pending", "passed", "failed"}
+    statuses = {item["value"]: item["label"] for item in catalog["statuses"]}
+    assert statuses["formal"] == "正式"

@@ -11,6 +11,8 @@ class AssetRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    # 业务编号：页面与台账对齐用的可读编号
+    code: str = ""
     project_id: UUID
     kind: str
     title: str
@@ -63,6 +65,18 @@ class AssetReferenceRead(BaseModel):
     note: str | None = None
 
 
+class AssetReferenceDetailRead(AssetReferenceRead):
+    """引用关系投影：补项目归属、对象中文标签与引用状态，页面不再自行拼名字。"""
+
+    ref_type_label: str = ""
+    object_label: str = ""
+    reference_status: str = ""
+    project_id: UUID | None = None
+    project_code: str = ""
+    project_name: str = ""
+    created_at: datetime | None = None
+
+
 class AssetQCCheckRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -78,8 +92,23 @@ class AssetQCCheckRead(BaseModel):
 
 class AssetDetailRead(AssetRead):
     versions: list[AssetVersionRead] = Field(default_factory=list)
-    references: list[AssetReferenceRead] = Field(default_factory=list)
+    references: list[AssetReferenceDetailRead] = Field(default_factory=list)
     quality_checks: list[AssetQCCheckRead] = Field(default_factory=list)
+
+
+class DictItem(BaseModel):
+    value: str
+    label: str
+
+
+class AssetCatalogRead(BaseModel):
+    """素材分类字典：种类、来源、状态、质检与授权口径一次下发。"""
+
+    kinds: list[DictItem] = Field(default_factory=list)
+    sources: list[DictItem] = Field(default_factory=list)
+    statuses: list[DictItem] = Field(default_factory=list)
+    qc_statuses: list[DictItem] = Field(default_factory=list)
+    authorization_statuses: list[DictItem] = Field(default_factory=list)
 
 
 class DirectUploadCreate(BaseModel):
