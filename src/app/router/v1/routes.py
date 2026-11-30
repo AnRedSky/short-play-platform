@@ -14,6 +14,7 @@ from app.domains.models.router import router as models_router
 from app.domains.notifications.router import router as notifications_router
 from app.domains.ops.router import router as ops_router
 from app.domains.organizations.router import router as organizations_router
+from app.domains.overview.router import router as overview_router
 from app.domains.projects.router import router as projects_router
 from app.domains.quality.router import router as quality_router
 from app.domains.roles.router import router as roles_router
@@ -28,6 +29,7 @@ for domain_router in (
     users_router,
     roles_router,
     organizations_router,
+    overview_router,
     projects_router,
     creation_router,
     generation_router,

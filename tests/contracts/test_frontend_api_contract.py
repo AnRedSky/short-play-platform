@@ -56,10 +56,9 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/generation/tasks": "生成任务创建的 mock 分支（真实为 /projects/{id}/generation/tasks）",
     "/generation-tasks": "全局生成任务列表与改单",
     "/generation-tasks/{param}": "生成任务手工改单（真实为调度一次）",
-    # 平台：企业主体、业务配置与工作台首页聚合未建。
+    # 平台：企业主体与业务配置未建（首页聚合已由后端提供）。
     "/orgs/enterprise": "企业主体详情（真实为 /organizations）",
     "/ops/config": "平台业务配置",
-    "/workspace/home": "工作台首页聚合",
     # 开发态：演示数据重置只在 mock 服务里存在，真实模式由 service 直接拒绝。
     "/mock/reset": "演示数据重置（仅 mock 传输层）",
 }

@@ -108,7 +108,7 @@ def _count(db: Session, model: Any, project_id: UUID, *conditions: Any) -> int:
     return int(db.scalar(query) or 0)
 
 
-def _stage_chain(status: str) -> list[dict[str, str]]:
+def stage_chain(status: str) -> list[dict[str, str]]:
     current_key = PHASE_TO_STAGE.get(status, "script")
     keys = [stage["key"] for stage in STAGE_PIPELINE]
     current_index = keys.index(current_key) if current_key in keys else 0
@@ -255,7 +255,7 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "phase": STATUS_PHASE.get(status, status),
         "counts": counts,
         "progress": progress,
-        "stages": _stage_chain(status),
+        "stages": stage_chain(status),
         "kpis": _kpis(project, counts, progress),
         "recent": {
             "outputs": _recent_outputs(db, project),
@@ -275,9 +275,10 @@ def build_workflow(
         "project": serialize_project(project),
         "status": status,
         "phase": STATUS_PHASE.get(status, status),
-        "stages": _stage_chain(status),
+        "stages": stage_chain(status),
         "states": _status_catalog(),
         "allowed_actions": allowed_actions(status, permissions),
         "progress": progress,
         "kpis": _kpis(project, counts, progress),
     }
+
