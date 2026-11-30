@@ -3,7 +3,7 @@ import { useSessionStore } from '../stores/session'
 import routeMeta from '../mock/routes.json'
 
 /**
- * 页面按需加载：48 条业务路由与原型 routes.json 一一对应；合并/弹窗化后的旧地址保留重定向。
+ * 页面按需加载：47 条业务路由与原型 routes.json 一一对应；合并/弹窗化后的旧地址保留重定向。
  * 约定：每个业务页是独立目录，主入口统一为 views/<domain>/<page>/index.vue；
  * 规格驱动的页面共用 views/SpecPage.vue。
  */

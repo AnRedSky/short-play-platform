@@ -13,6 +13,7 @@ const legacyRedirects = [
   'projects/workflow',
   'studio/projects',
   'creation/brief',
+  'creation/studio',
   'creation/plan',
   'creation/script',
   'creation/review',
@@ -20,7 +21,7 @@ const legacyRedirects = [
 ]
 
 /** 工作台化之后新增的入口，尚未回填到原型 routes.json。 */
-const workspaceRoutes = ['home', 'plugins', 'settings', 'workspace/create']
+const workspaceRoutes = ['home', 'plugins', 'settings']
 
 const known = new Set([...routes, ...legacyRedirects, ...workspaceRoutes, 'no-access'])
 const missing = routes.filter((path) => !defined.includes(path))
