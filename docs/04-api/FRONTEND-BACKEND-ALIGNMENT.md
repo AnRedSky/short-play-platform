@@ -90,6 +90,15 @@
 3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 34/64）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
+6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
+
+### 本轮修掉的校验缺陷
+
+| 缺陷 | 后果 | 处理 |
+|---|---|---|
+| 权限矩阵测试硬编码「56 条路由 / 336 次判定」 | 页面合并后路由降到 47 条，后端域级测试长期红 | 数量从 `routes.json` 推导，并额外断言快照路径集合与路由表完全一致 |
+| 权限矩阵用例用 `history.pushState` 后立刻读地址 | 守卫是异步的，拦截尚未完成就记成「放行」，快照把无权限页记成可达 | 改为逐条整页进入目标地址，等地址稳定后再判定 |
+| 剧本工作台的权限声明挂在旧别名 `/creation/studio` 上 | 别名重定向后守卫不再评估，实际页面 `/workspace/create` 对所有身份开放 | 权限声明移到真实页面路径，别名退回纯重定向，快照重算后只有项目负责人与制作员工可达 |
 
 ## 六、验证结果
 
@@ -100,6 +109,7 @@
 | 前端单测 | `cd web && npm test` | 218 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 202 passed（用临时容器库，迁移到 `0019_model_config`） |
 | 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 114 paths / 61 tables / 34/64 调用命中 |
 
 ## 七、后续路线（按投入产出排序）
