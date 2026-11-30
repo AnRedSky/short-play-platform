@@ -267,6 +267,54 @@ def test_plan_versions_can_be_compared(client, admin, db_session) -> None:
     assert mismatch.json()["error"]["code"] == "plan_version_mismatch"
 
 
+def test_contracts_can_be_backfilled_from_the_previous_version(client, admin) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 8)
+    base_id = _storyboard(client, admin, episode_id, 1)
+    first = _shot(client, admin, base_id, 1)
+    second = _shot(client, admin, base_id, 2)
+    _contract(client, admin, first)
+    _contract(client, admin, second)
+    assert (
+        client.post(f"/api/v1/storyboards/{base_id}/freeze", headers=admin["headers"]).status_code
+        == 200
+    )
+
+    next_version = _storyboard(client, admin, episode_id, 2)
+    _shot(client, admin, next_version, 1)
+    _shot(client, admin, next_version, 9)
+
+    backfilled = client.post(
+        f"/api/v1/storyboards/{next_version}/contracts/backfill", headers=admin["headers"]
+    )
+    assert backfilled.status_code == 200, backfilled.text
+    data = backfilled.json()["data"]
+    assert data["created"] == 2
+    assert data["from_previous"] == 1
+    assert data["drafted"] == 1
+    assert data["remaining"] == "—"
+
+    plan = client.get(
+        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
+    ).json()["data"]
+    row = next(r for r in plan if r["record_id"] == next_version)
+    assert row["contracted"] == 2
+    assert row["missing"] == "—"
+
+    assert (
+        client.post(
+            f"/api/v1/storyboards/{next_version}/freeze", headers=admin["headers"]
+        ).status_code
+        == 200
+    )
+    frozen = client.post(
+        f"/api/v1/storyboards/{next_version}/contracts/backfill", headers=admin["headers"]
+    )
+    assert frozen.status_code == 409
+    assert frozen.json()["error"]["code"] == "plan_already_frozen"
+
+
 def test_plan_lists_every_storyboard_version(client, admin) -> None:
     project = _project(client, admin)
     project_id = project["record_id"]

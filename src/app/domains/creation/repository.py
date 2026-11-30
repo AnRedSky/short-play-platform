@@ -170,6 +170,19 @@ def list_project_storyboards(
     return [(storyboard, episode) for storyboard, episode in rows]
 
 
+def previous_storyboard(db: Session, episode_id: UUID, version_number: int) -> Storyboard | None:
+    """同集里版本号小于当前值的最近一版，用于补齐契约时借用上一版载荷。"""
+    return db.scalars(
+        select(Storyboard)
+        .where(
+            Storyboard.episode_id == episode_id,
+            Storyboard.version_number < version_number,
+        )
+        .order_by(Storyboard.version_number.desc())
+        .limit(1)
+    ).first()
+
+
 def storyboard_shot_stats(
     db: Session, storyboard_ids: list[UUID]
 ) -> dict[UUID, tuple[int, int]]:

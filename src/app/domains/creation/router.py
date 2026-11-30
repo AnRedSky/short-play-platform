@@ -780,6 +780,49 @@ def create_storyboard_version(
     )
 
 
+@router.post("/storyboards/{storyboard_id}/contracts/backfill")
+def backfill_shot_contracts(
+    storyboard_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission("production.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """给缺契约的镜头批量补草稿，优先沿用同集上一版同镜头号的契约载荷。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="production.write",
+    )
+    result = creation_service.backfill_shot_contracts(
+        db, storyboard_id=storyboard_id, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="storyboard.contracts_backfilled",
+        resource_type="storyboard",
+        resource_id=str(storyboard_id),
+        request_id=_request_id(request),
+        details={
+            "created": result["created"],
+            "from_previous": result["from_previous"],
+            "drafted": result["drafted"],
+        },
+    )
+    db.commit()
+    remaining = "、".join(str(number) for number in result["remaining"][:8]) or "—"
+    return envelope(
+        {
+            "id": str(storyboard_id),
+            "created": result["created"],
+            "from_previous": result["from_previous"],
+            "drafted": result["drafted"],
+            "remaining": remaining,
+        }
+    )
+
+
 @router.post("/storyboards/{storyboard_id}/freeze")
 def freeze_storyboard(
     storyboard_id: UUID,

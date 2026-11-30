@@ -410,6 +410,71 @@ def freeze_storyboard(
     return storyboard
 
 
+def backfill_shot_contracts(
+    db: Session, *, storyboard_id: UUID, actor_user_id: UUID
+) -> dict:
+    """给缺契约的镜头补草稿：优先沿用同集上一版同镜头号的最新契约载荷。"""
+    storyboard = get_storyboard_or_404(db, storyboard_id)
+    if storyboard.locked_at is not None:
+        raise ConflictError(
+            "A frozen plan version cannot gain new contracts",
+            code="plan_already_frozen",
+        )
+    shots = creation_repo.list_shots(db, storyboard.id)
+    existing = creation_repo.shot_ids_with_contracts(db, [shot.id for shot in shots])
+    missing = [shot for shot in shots if shot.id not in existing]
+    if not missing:
+        return {"created": 0, "from_previous": 0, "drafted": 0, "remaining": []}
+
+    previous = creation_repo.previous_storyboard(
+        db, storyboard.episode_id, storyboard.version_number
+    )
+    previous_by_number: dict[int, ShotContract] = {}
+    if previous is not None:
+        previous_shots = creation_repo.list_shots(db, previous.id)
+        previous_contracts = creation_repo.latest_contracts_by_shot(
+            db, [shot.id for shot in previous_shots]
+        )
+        previous_by_number = {
+            shot.shot_number: previous_contracts[shot.id]
+            for shot in previous_shots
+            if shot.id in previous_contracts
+        }
+
+    from_previous = 0
+    drafted = 0
+    for shot in missing:
+        borrowed = previous_by_number.get(shot.shot_number)
+        if borrowed is not None:
+            payload = dict(borrowed.payload)
+            from_previous += 1
+        else:
+            payload = {
+                "duration_seconds": shot.duration_seconds,
+                "camera_angle": shot.camera_angle,
+                "camera_move": shot.camera_move,
+            }
+            drafted += 1
+        db.add(
+            ShotContract(
+                shot_id=shot.id,
+                version_number=1,
+                payload=payload,
+                status="draft",
+                created_by=actor_user_id,
+            )
+        )
+    db.flush()
+    covered = creation_repo.shot_ids_with_contracts(db, [shot.id for shot in shots])
+    remaining = [shot.shot_number for shot in shots if shot.id not in covered]
+    return {
+        "created": len(missing),
+        "from_previous": from_previous,
+        "drafted": drafted,
+        "remaining": remaining,
+    }
+
+
 def clone_storyboard_version(
     db: Session, *, storyboard_id: UUID, actor_user_id: UUID
 ) -> Storyboard:
