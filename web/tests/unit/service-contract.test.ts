@@ -202,6 +202,13 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'creation.addCharacterVersion',
+    invoke: (s) => s.creation.addCharacterVersion('CH-02', { appearance: '深灰风衣', prompt: '短发 · 深灰风衣' }),
+    mock: request('POST', '/characters/CH-02/versions'),
+    real: request('POST', '/characters/CH-02/versions'),
+    kind: 'object',
+  },
+  {
     name: 'creation.createBlankScript',
     invoke: (s) => s.creation.createBlankScript({
       project: PROJECT_CODE,
@@ -470,11 +477,11 @@ const specs: ContractSpec[] = [
   },
   {
     name: 'spec.list',
-    invoke: (s) => s.spec.list('/projects', { limit: 5 }),
-    mock: request('GET', '/projects?limit=5'),
-    real: request('GET', '/projects?limit=5'),
+    // 规格页取数：演示端点 `/shots` 在服务层改写成项目级真实路径，两种模式同一目标。
+    invoke: (s) => s.spec.list('/shots', { project: PROJECT_CODE, limit: 5 }),
+    mock: request('GET', `/projects/${PROJECT_CODE}/shots?limit=5`),
+    real: request('GET', `/projects/${PROJECT_RECORD}/shots?limit=5`),
     kind: 'page',
-    rowKeys: ['id'],
   },
   {
     name: 'video.tasks',

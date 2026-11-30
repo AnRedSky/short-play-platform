@@ -24,4 +24,7 @@ export const creationApi = {
     return toCharacterRow(created)
   },
   deleteCharacter: (id: string) => http.del(`/characters/${encodeURIComponent(id)}`),
+  /** 人物外观版本：后端只存外观要点与提示词，版本号由后端递增。 */
+  addCharacterVersion: (id: string, payload: { appearance: string; prompt: string }) =>
+    http.post(`/characters/${encodeURIComponent(id)}/versions`, payload),
 }

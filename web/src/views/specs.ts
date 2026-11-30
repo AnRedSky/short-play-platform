@@ -1,8 +1,12 @@
 /**
- * 二级页面规格：以数据契约驱动，一页一表 + 右侧洞察卡，动作统一走 mock API。
- * 核心闭环页面（项目/剧本/镜头/生产/后期/质检/交付）另有专用组件，见 views/core。
+ * 二级页面规格：以数据契约驱动，一页一表 + 右侧洞察卡。
+ * 动作优先走服务层真实接口；后端尚未建的能力集中在 audio、版权、调用明细等页面，
+ * 由 `services/spec` 显式登记，真实模式给出可读提示而不是静默 404。
  */
 import { http } from '../api/client'
+import { creationApi } from '../services/creation'
+import { directorApi } from '../services/director'
+import { videoApi } from '../services/video'
 import { findShotContractIssues, formatShotContractIssue } from '../composables/breakdownGate'
 import { budgetText, budgetUsedUp, findActiveTask } from '../composables/videoGate'
 import {
@@ -19,6 +23,7 @@ import {
 } from '../composables/modelGate'
 import { reworkCreateBlockReason } from '../composables/qualityGate'
 import { qualityApi } from '../services/quality'
+import { specApi } from '../services/spec'
 import {
   audioAssetBlockReason,
   dialogueBatchBlockReason,
@@ -155,7 +160,7 @@ const invocationDetailPanel: SpecRowPanel = {
 
 async function loadTaskAttempts(id: string): Promise<Row[]> {
   try {
-    return await http.get<Row[]>(`/generation/tasks/${id}/attempts`)
+    return await videoApi.attempts(id)
   } catch {
     return []
   }
@@ -171,7 +176,7 @@ async function retryTask(row: Row, ctx: SpecContext) {
   const cost = taskCostTotal(row, attempts)
   const yes = await ctx.ui.confirm('重试任务', taskRetryImpact(row, cost), true)
   if (!yes) return
-  await http.post(`/generation/tasks/${row.id}/retry`)
+  await videoApi.retry(String(row.id))
   ctx.ui.toast(`任务 ${row.id} 已重试（第 ${Number(row.attempt) + 1} 次尝试）`)
   await ctx.reload()
 }
@@ -187,7 +192,7 @@ async function cancelTask(row: Row, ctx: SpecContext) {
   const downstream = taskDownstreamCount(row, ctx.rows)
   const yes = await ctx.ui.confirm('取消任务', taskCancelImpact(row, cost, downstream), true)
   if (!yes) return
-  await http.post(`/generation/tasks/${row.id}/cancel`)
+  await videoApi.cancel(String(row.id))
   ctx.ui.toast(`任务 ${row.id} 已取消`)
   await ctx.reload()
 }
@@ -203,31 +208,6 @@ function nextVersion(version: unknown): string {
   return match ? `v${Number(match[1]) + 1}` : 'v1'
 }
 
-function versionedId(row: Row, version: string): string {
-  const base = String(row.id ?? '').replace(/-(v\d+)$/i, '')
-  return `${base}-${version}`
-}
-
-function nowStamp(): string {
-  const date = new Date()
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function characterSnapshot(row: Row): Record<string, unknown> {
-  return {
-    project: row.project,
-    name: row.name,
-    age: row.age,
-    look: row.look,
-    build: row.build,
-    hair: row.hair,
-    forbid: row.forbid,
-    rights: row.rights,
-    reuse: row.reuse,
-  }
-}
-
 function openCostumeDialog(row: Row, ctx: SpecContext) {
   const version = nextVersion(row.version)
   ctx.ui.openDialog({
@@ -240,16 +220,9 @@ function openCostumeDialog(row: Row, ctx: SpecContext) {
       { key: 'note', label: '换装原因', type: 'textarea', required: true, rows: 3, placeholder: '写清剧情节点与换装依据' },
     ],
     onSubmit: async (values) => {
-      await http.post('/characters', {
-        ...characterSnapshot(row),
-        id: versionedId(row, version),
-        parent: row.id,
-        costume: String(values.costume ?? ''),
-        reuse: String(values.scope ?? ''),
-        note: String(values.note ?? ''),
-        version,
-        refs: 0,
-        status: '待确认',
+      await creationApi.addCharacterVersion(String(row.id), {
+        appearance: String(values.costume ?? ''),
+        prompt: [row.look, values.costume].filter(Boolean).join(' · '),
       })
       ctx.ui.toast(`已为 ${row.name} 创建服装版本 ${version}`)
       await ctx.reload()
@@ -272,64 +245,14 @@ function openCharacterVersionDialog(row: Row, ctx: SpecContext) {
       { key: 'note', label: '版本原因', type: 'textarea', required: true, rows: 2, placeholder: '写清为何需要新版本，以及适用集数' },
     ],
     onSubmit: async (values) => {
-      await http.post('/characters', {
-        ...characterSnapshot(row),
-        id: versionedId(row, version),
-        parent: row.id,
-        look: String(values.look ?? ''),
-        build: String(values.build ?? ''),
-        hair: String(values.hair ?? ''),
-        forbid: String(values.forbid ?? ''),
-        note: String(values.note ?? ''),
-        version,
-        refs: 0,
-        status: '待确认',
+      await creationApi.addCharacterVersion(String(row.id), {
+        appearance: String(values.look ?? ''),
+        prompt: [values.build, values.hair, values.forbid].filter(Boolean).join(' · '),
       })
       ctx.ui.toast(`已为 ${row.name} 创建版本 ${version}`)
       await ctx.reload()
     },
   })
-}
-
-let planFreezeBusy = false
-
-async function freezePlan(ctx: SpecContext) {
-  if (planFreezeBusy) return
-  planFreezeBusy = true
-  try {
-    const latest = ctx.rows[0]
-    const version = nextVersion(latest?.version)
-    const scope = String(latest?.scope ?? '全片')
-    const yes = await ctx.ui.confirm(
-      '固化镜头计划',
-      `将基于当前拆解结果新建 ${version} 固化计划（${scope}）。固化后下游任务可派发，已有计划保留。`,
-    )
-    if (!yes) return
-    const all = await http.list<Row>('/shots', { project: ctx.project.currentId, limit: 999 })
-    const issues = findShotContractIssues(all.rows)
-    if (issues.length) {
-      ctx.ui.toast(`固化被阻断：${formatShotContractIssue(issues[0])}；全量共 ${issues.length} 条`, 'bad')
-      return
-    }
-    const planPrefix = String(latest?.id ?? '').replace(/-v\d+$/i, '') || ctx.project.currentId
-    await http.post('/storyboard-plans', {
-      id: `${planPrefix}-${version.toUpperCase()}`,
-      project: ctx.project.currentId,
-      version,
-      scope,
-      shots: Number(latest?.shots) || all.rows.length,
-      tasks: Number(latest?.tasks) || 0,
-      frozen: nowStamp(),
-      status: '已固化',
-      note: `由 ${latest?.version ?? '当前拆解'} 派生；固化后下游可派发。`,
-    })
-    ctx.ui.toast(`${version} 镜头计划已固化，下游任务可派发`)
-    await ctx.reload()
-  } catch {
-    ctx.ui.toast('固化前校验或写入失败，请稍后重试', 'bad')
-  } finally {
-    planFreezeBusy = false
-  }
 }
 
 async function regenerateShot(row: Row, ctx: SpecContext) {
@@ -343,7 +266,7 @@ async function regenerateShot(row: Row, ctx: SpecContext) {
     ctx.ui.toast(formatShotContractIssue(issues[0]), 'bad')
     return
   }
-  const tasks = await http.list<Row>('/generation-tasks', { project: ctx.project.currentId, limit: 100 })
+  const tasks = await videoApi.tasks(ctx.project.currentId, 100)
   const active = findActiveTask(tasks.rows, row.ep, row.no)
   if (active) {
     ctx.ui.toast(`镜头 ${row.no} 已有进行中的视频生成任务 ${active.id}，不能重复提交`, 'bad')
@@ -355,7 +278,7 @@ async function regenerateShot(row: Row, ctx: SpecContext) {
     `将为第 ${row.ep} 集 ${row.no} 新建一次视频生成任务，预估 ${est} 秒；当前预算占用 ${budgetText(project)}。旧版本保留，可对比后再选定。`,
   )
   if (!yes) return
-  await http.post('/generation/tasks', {
+  await videoApi.createTask({
     project: ctx.project.currentId,
     ep: row.ep,
     scene: row.scene,
@@ -370,9 +293,18 @@ async function regenerateShot(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
-async function audioRows(endpoint: string, project: string, limit = 200): Promise<Row[]> {
-  const result = await http.list<Row>(endpoint, { project, limit })
+/** 音频、字幕、音色这些数据源后端尚未建，取数统一经 `services/spec` 的登记表，真实模式会给出可读提示。 */
+async function pendingRows(endpoint: string, project: string, limit = 200): Promise<Row[]> {
+  const result = await specApi.list(endpoint, { project, limit })
   return result.rows
+}
+
+async function projectTasks(project: string, limit = 100): Promise<Row[]> {
+  return (await videoApi.tasks(project, limit)).rows
+}
+
+async function projectShots(project: string, limit = 999): Promise<Row[]> {
+  return (await directorApi.shots(project, limit)).rows
 }
 
 function todayIso(): string {
@@ -384,9 +316,9 @@ function todayIso(): string {
 async function openDialogueBatch(ctx: SpecContext) {
   const project = ctx.project.currentId
   const [profiles, tasks, shots] = await Promise.all([
-    audioRows('/voice-profiles', project),
-    audioRows('/generation-tasks', project, 200),
-    audioRows('/shots', project, 999),
+    pendingRows('/voice-profiles', project),
+    projectTasks(project, 200),
+    projectShots(project, 999),
   ])
   const pending = dialogueScopeRows(shots, 'pending')
   ctx.ui.openDialog({
@@ -412,7 +344,7 @@ async function openDialogueBatch(ctx: SpecContext) {
         byEpisode.set(ep, [...(byEpisode.get(ep) ?? []), row])
       }
       for (const [ep, list] of byEpisode) {
-        await http.post('/generation/tasks', {
+        await videoApi.createTask({
           project,
           ep,
           scene: list[0]?.scene,
@@ -436,8 +368,8 @@ async function openDialogueBatch(ctx: SpecContext) {
 
 async function submitDialogueForShot(row: Row, ctx: SpecContext) {
   const project = ctx.project.currentId
-  const profiles = await audioRows('/voice-profiles', project)
-  const tasks = await audioRows('/generation-tasks', project, 100)
+  const profiles = await pendingRows('/voice-profiles', project)
+  const tasks = await projectTasks(project, 100)
   const profileId = extractVoiceProfileId(row.voice)
   const matches = profileId
     ? profiles.filter((item) => String(item.id) === profileId)
@@ -466,7 +398,7 @@ async function submitDialogueForShot(row: Row, ctx: SpecContext) {
     `将为第 ${row.ep} 集 ${row.no} 使用音色 ${profile.id} 生成对白，预估 8 秒；当前预算占用 ${budgetText(ctx.project.current)}。已有音频版本保留。`,
   )
   if (!yes) return
-  await http.post('/generation/tasks', {
+  await videoApi.createTask({
     project,
     ep: row.ep,
     scene: row.scene,
@@ -530,8 +462,8 @@ function openAssetRenewal(row: Row, ctx: SpecContext) {
 
 async function submitLipSync(ep: unknown, ctx: SpecContext) {
   const project = ctx.project.currentId
-  const subtitles = await audioRows('/subtitles', project, 40)
-  const tasks = await audioRows('/generation-tasks', project, 100)
+  const subtitles = await pendingRows('/subtitles', project, 40)
+  const tasks = await projectTasks(project, 100)
   const blocked = lipSyncBlockReason(subtitles, tasks, ep, ctx.project.current)
   if (blocked) {
     ctx.ui.toast(blocked, 'bad')
@@ -542,7 +474,7 @@ async function submitLipSync(ep: unknown, ctx: SpecContext) {
     `将为第 ${ep} 集提交口型校验，预估 60 秒；当前预算占用 ${budgetText(ctx.project.current)}。校验失败会阻断该镜头交付。`,
   )
   if (!yes) return
-  await http.post('/generation/tasks', {
+  await videoApi.createTask({
     project,
     ep,
     kind: '口型校验',
@@ -561,7 +493,7 @@ async function submitLipSync(ep: unknown, ctx: SpecContext) {
 
 async function openLipSyncPicker(ctx: SpecContext) {
   const project = ctx.project.currentId
-  const subtitles = await audioRows('/subtitles', project, 80)
+  const subtitles = await pendingRows('/subtitles', project, 80)
   const episodes = [...new Set(subtitles.filter((row) => Number(row.ep) > 0).map((row) => Number(row.ep)))].sort((a, b) => a - b)
   ctx.ui.openDialog({
     title: '提交口型校验',
@@ -571,11 +503,11 @@ async function openLipSyncPicker(ctx: SpecContext) {
     ],
     submitLabel: '提交校验',
     onSubmit: async (values) => {
-      const subtitlesNow = await audioRows('/subtitles', project, 40)
-      const tasksNow = await audioRows('/generation-tasks', project, 100)
+      const subtitlesNow = await pendingRows('/subtitles', project, 40)
+      const tasksNow = await projectTasks(project, 100)
       const blocked = lipSyncBlockReason(subtitlesNow, tasksNow, values.ep, ctx.project.current)
       if (blocked) throw new Error(blocked)
-      await http.post('/generation/tasks', {
+      await videoApi.createTask({
         project,
         ep: values.ep,
         kind: '口型校验',
@@ -1286,9 +1218,7 @@ export const SPECS: Record<string, PageSpec> = {
         ],
       },
     ],
-    actions: [
-      { label: '固化计划', tone: 'primary', permission: 'director.write', run: (ctx) => { void freezePlan(ctx) } },
-    ],
+    actions: [],
   },
 
   '/director/cast': {
@@ -1588,7 +1518,7 @@ export const SPECS: Record<string, PageSpec> = {
             { key: 'leader', label: '负责人', required: true },
           ],
         },
-        post: async (values) => http.post('/departments', { ...values, members: 0, projects: 0, status: '启用' }),
+        post: async (values) => http.post('/organizations/departments', { ...values, members: 0, projects: 0, status: '启用' }),
         toast: '部门已创建',
       },
     ],
@@ -1990,3 +1920,5 @@ export const FALLBACK: PageSpec = {
 }
 
 SPECS['/fallback'] = FALLBACK
+
+

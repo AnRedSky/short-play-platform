@@ -1,0 +1,28 @@
+{
+  "demo": [
+    { "method": "GET", "path": "/audio-assets", "note": "音频资产台账" },
+    { "method": "GET", "path": "/invocations", "note": "供应商调用明细" },
+    { "method": "GET", "path": "/locations", "note": "场地与景别字典" },
+    { "method": "GET", "path": "/orgs/grants", "note": "跨项目授权视图" },
+    { "method": "GET", "path": "/orgs/handovers", "note": "交接单台账" },
+    { "method": "GET", "path": "/rights", "note": "版权与素材授权台账" },
+    { "method": "GET", "path": "/risks", "note": "合规风险清单" },
+    { "method": "GET", "path": "/storyboard-plans", "note": "镜头计划版本" },
+    { "method": "GET", "path": "/subtitles", "note": "字幕轨" },
+    { "method": "GET", "path": "/video-capabilities", "note": "视频能力矩阵" },
+    { "method": "GET", "path": "/voice-profiles", "note": "音色档案与授权" },
+    { "method": "POST", "path": "/voice-profiles", "note": "新建音色档案" },
+    { "method": "POST", "path": "/audio-assets", "note": "登记音频资产" },
+    { "method": "POST", "path": "/rights", "note": "登记版权授权" },
+    { "method": "PATCH", "path": "/voice-profiles/{param}", "note": "更新音色授权" },
+    { "method": "PATCH", "path": "/audio-assets/{param}", "note": "更新音频资产授权" },
+    { "method": "PATCH", "path": "/budgets/{param}", "note": "调整预算额度" }
+  ],
+  "scoped": {
+    "/shots": "/projects/{project}/shots",
+    "/characters": "/projects/{project}/characters"
+  },
+  "renamed": {
+    "/departments": "/organizations/departments"
+  }
+}

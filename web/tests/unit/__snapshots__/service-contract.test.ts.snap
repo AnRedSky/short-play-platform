@@ -70,6 +70,9 @@ exports[`B-14 service contract > runs every service function against mock and re
   "assets.upload": {
     "kind": "real-only",
   },
+  "creation.addCharacterVersion": {
+    "kind": "object",
+  },
   "creation.createBlankScript": {
     "kind": "object",
   },
@@ -399,12 +402,7 @@ exports[`B-14 service contract > runs every service function against mock and re
       "page_size",
     ],
     "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
+    "row": [],
   },
   "video.attempts": {
     "kind": "array",

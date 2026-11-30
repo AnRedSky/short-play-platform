@@ -1155,11 +1155,11 @@ const COLLECTIONS: Collection[] = [
   { path: '/script-diffs', table: 'scriptDiff', field: 'id' },
   { path: '/episodes', table: 'episodes', field: 'no', limit: 40 },
   { path: '/scenes', table: 'scenes', prefix: 'SC' },
+  // 人物列表与创建走项目级真实路径；这条集合保留人物删除与版本写入所需的按编号寻址。
   { path: '/characters', table: 'characters', prefix: 'CH' },
   { path: '/locations', table: 'locations', prefix: 'LC' },
   { path: '/props', table: 'props', prefix: 'PR' },
   { path: '/storyboard-plans', table: 'plans', prefix: 'PP' },
-  { path: '/shots', table: 'shots', limit: 60 },
   { path: '/dialogues', table: 'dialogues', prefix: 'DL' },
   { path: '/voice-profiles', table: 'voiceProfiles', prefix: 'VO' },
   { path: '/audio-assets', table: 'audioAssets', prefix: 'AU' },
@@ -1668,50 +1668,6 @@ function scriptReview(id: string, body: Row): Envelope {
   return ok({ script, project })
 }
 
-function createTask(body: Row): Envelope {
-  const project = projectOf(String(body.project))
-  const row: Row = {
-    id: nextId('T', 'tasks'),
-    project: project.id,
-    ep: body.ep ?? 1,
-    scene: body.scene ?? '01',
-    shot: body.shot ?? 'SH-01',
-    kind: body.kind ?? '视频生成',
-    stage: body.stage ?? project.phase,
-    status: '排队中',
-    priority: body.priority ?? '中',
-    deps: body.deps ?? [],
-    parallelGroup: body.parallelGroup ?? `${project.id}-G1`,
-    input: body.input ?? '—',
-    output: body.output ?? 'MP4 1080×1920',
-    model: body.model ?? (body.kind === '音频合成' ? '语音模型 V1' : body.kind === '口型校验' ? 'Lip Model L1' : '视频模型 A'),
-    config: body.config ?? 'PRV-01',
-    executor: body.executor ?? '林知远',
-    resourceOwner: body.resourceOwner ?? '林知远',
-    attempt: 1,
-    maxAttempts: body.maxAttempts ?? 3,
-    est: body.est ?? 30,
-    actual: 0,
-    failedCost: 0,
-    submitAt: now().slice(11),
-    failReason: '—',
-    qc: '待检',
-  }
-  rows('tasks').unshift(row)
-  rows('audits').unshift({
-    id: nextId('AUD', 'audits'),
-    time: now(),
-    actor: '林知远',
-    object: `项目 ${project.id} · ${row.shot}`,
-    action: `提交任务 ${row.id}（${row.kind}）`,
-    result: '成功',
-    src: '本地 mock · 桌面端',
-    link: row.id,
-  })
-  store.persist()
-  return ok(row)
-}
-
 const TASK_STATUS_DTO: Record<string, string> = {
   排队中: 'queued',
   执行中: 'running',
@@ -1844,7 +1800,8 @@ function createTaskFromPayload(ref: string, body: Row): Envelope {
 }
 
 /** 推进队列：先结束运行中的任务，没有运行中任务时再启动排队任务。 */
-function dispatchQueue(limit: number): Envelope {  const size = Math.max(1, Math.min(10, Number(limit) || 1))
+function dispatchQueue(limit: number): Envelope {
+  const size = Math.max(1, Math.min(10, Number(limit) || 1))
   const running = rows('tasks').filter((row) => String(row.status ?? '') === '执行中').slice(0, size)
   if (running.length) {
     for (const task of running) {
@@ -1909,6 +1866,32 @@ function createProjectCharacter(ref: string, body: Row): Envelope {
     status: row.status,
     version_count: 1,
   })
+}
+
+function listProjectCharacters(ref: string): Envelope {
+  const project = projectOf(ref)
+  const list = rows('characters').filter((row) => row.project === project.id)
+  return ok(sliceRows('characters', list), { total: list.length })
+}
+
+/** 人物外观版本：后端只收外观要点与提示词，版本号由演示层按已有版本递增。 */
+function createCharacterVersion(id: string, body: Row): Envelope {
+  const character = rows('characters').find((row) => String(row.id) === id)
+  if (!character) throw new MockHttpError(404, 'character_not_found', '人物档案不存在')
+  const versions = rows('characterVersions').filter((row) => row.character === id)
+  const version = `v${versions.length + 2}`
+  const row: Row = {
+    character: id,
+    version,
+    appearance: String(body.appearance ?? ''),
+    prompt: String(body.prompt ?? ''),
+    createdAt: now(),
+  }
+  rows('characterVersions').unshift(row)
+  character.version = version
+  character.look = row.appearance || character.look
+  store.persist()
+  return ok({ ...row, id: `${id}-${version}` })
 }
 
 function runProjectQuality(ref: string, body: Row): Envelope {
@@ -3261,11 +3244,13 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   } },
   { method: 'POST', pattern: /^\/scripts\/generate$/, handler: ({ body }) => generateScript(body) },
   { method: 'POST', pattern: /^\/scripts\/([^/]+)\/review$/, handler: ({ id, body }) => scriptReview(id, body) },
-  { method: 'POST', pattern: /^\/generation\/tasks$/, handler: ({ body }) => createTask(body) },
   { method: 'POST', pattern: /^\/generation\/queue\/dispatch$/, handler: ({ body }) => dispatchQueue(Number(body.limit ?? 1)) },
   { method: 'GET', pattern: /^\/generation\/tasks\/([^/]+)$/, handler: ({ id }) => taskDetail(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/shots$/, handler: ({ id, query }) => projectShots(decodeURIComponent(id), Number(query.get('limit') ?? 200)) },
+  { method: 'GET', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id }) => listProjectCharacters(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
+  { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
+  { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/generation\/tasks$/, handler: ({ id, query }) => listProjectTasks(decodeURIComponent(id), Number(query.get('page_size') ?? query.get('limit') ?? 100)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/generation\/tasks$/, handler: ({ id, body }) => createTaskFromPayload(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/quality\/runs$/, handler: ({ id, body }) => runProjectQuality(decodeURIComponent(id), body) },
@@ -3273,11 +3258,6 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/episodes\/outputs\/batch$/, handler: ({ id, body }) => outputProjectBatch(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/episodes\/([^/]+)\/outputs$/, handler: ({ id, parts, body }) => outputProjectEpisode(decodeURIComponent(id), decodeURIComponent(parts[3]), body) },
   { method: 'POST', pattern: /^\/generation\/tasks\/([^/]+)\/(retry|cancel|pause)$/, handler: ({ id, parts }) => taskAction(id, parts[3] as 'retry' | 'cancel' | 'pause') },
-  { method: 'GET', pattern: /^\/generation\/tasks\/([^/]+)\/attempts$/, handler: ({ id }) => ok(rows('attempts').filter((row) => row.task === id).map((row, index) => ({
-    ...row,
-    n: row.n ?? row.attempt ?? index + 1,
-    fail: row.fail ?? row.reason ?? '—',
-  }))) },
   { method: 'POST', pattern: /^\/quality-reports\/([^/]+)\/accept$/, handler: ({ id, body }) => acceptQualityReport(id, body) },
   { method: 'POST', pattern: /^\/reviews\/([^/]+)\/recheck$/, handler: ({ id, body }) => {
     const issue = byId('qualityIssues', id)
@@ -3351,3 +3331,4 @@ export const mockRuntime = {
   identity: currentIdentity,
   permissions: currentPermissions,
 }
+
