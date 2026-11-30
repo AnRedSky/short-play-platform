@@ -40,6 +40,48 @@ def test_seed_demo_workspace_builds_a_usable_environment(db_session) -> None:
     assert result.project_id == project.id
 
 
+def test_seed_demo_workspace_fills_the_production_line(db_session) -> None:
+    """示例项目要够页面直接看：16 集、一份剧本、8 条镜头且计划已固化、状态在「生产中」。"""
+    from app.domains.creation.models import Character, Episode, Script, Shot, Storyboard
+
+    result = seed_demo_workspace(db_session)
+    db_session.commit()
+
+    assert result.episodes == DEMO_PROJECT["brief"]["episodes"]
+    assert result.shots == 8
+    assert _count(db_session, Episode) == DEMO_PROJECT["brief"]["episodes"]
+    assert _count(db_session, Character) >= 2
+    assert _count(db_session, Script) >= 1
+
+    project = db_session.scalar(select(Project).where(Project.code == DEMO_PROJECT["code"]))
+    assert project is not None and project.status == "生产中"
+
+    storyboard = db_session.scalar(select(Storyboard))
+    assert storyboard is not None and storyboard.locked_at is not None
+    assert _count(db_session, Shot) == 8
+
+
+def test_seed_demo_workspace_keeps_the_production_line_idempotent(db_session) -> None:
+    from app.domains.creation.models import Episode, ScriptVersion, Shot
+
+    seed_demo_workspace(db_session)
+    db_session.commit()
+    snapshot = (
+        _count(db_session, Episode),
+        _count(db_session, ScriptVersion),
+        _count(db_session, Shot),
+    )
+
+    seed_demo_workspace(db_session)
+    db_session.commit()
+
+    assert (
+        _count(db_session, Episode),
+        _count(db_session, ScriptVersion),
+        _count(db_session, Shot),
+    ) == snapshot
+
+
 def test_seeded_accounts_belong_to_the_organization_with_roles(db_session) -> None:
     from app.domains.roles import service as roles_service
 
