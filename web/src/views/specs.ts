@@ -1385,6 +1385,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('contracted', '已备契约'),
         col('missing', '缺契约镜头'),
         col('tasks', '任务数'),
+        col('cost', '本版费用'),
         col('frozen', '固化时间'),
         col('unfreeze', '解冻'),
         col('status', '状态', { pill: true }),

@@ -1904,6 +1904,7 @@ function listProjectStoryboardPlans(ref: string): Envelope {
     shots: row.shots,
     contracted: Number(row.contracted ?? (row.frozen && row.frozen !== '—' ? row.shots : 0)),
     tasks: row.tasks,
+    cost: row.cost ?? '—',
     frozen: row.frozen,
     status: row.status,
   }))
