@@ -123,6 +123,7 @@ def list_budgets(
     else:
         state = BUDGET_STATE_NORMAL
     enterprise = {
+        "id": "enterprise",
         "scope": "企业",
         "name": "企业可见范围 AI 预算",
         "project": "—",

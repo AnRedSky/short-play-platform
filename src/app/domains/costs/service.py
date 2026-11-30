@@ -219,6 +219,7 @@ def serialize_budget(project: Project, *, scope: str | None = None) -> dict:
     used = float(project.actual or 0)
     reserve = float(project.estimated or 0)
     return {
+        "id": f"project:{project.code}",
         "scope": scope or "项目",
         "name": f"{project.code} · {project.title}",
         "project": project.code,

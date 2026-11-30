@@ -16,6 +16,7 @@ from app.domains.assets import models as assets_models  # noqa: F401
 from app.domains.audio import models as audio_models  # noqa: F401
 from app.domains.audit import models as audit_models  # noqa: F401
 from app.domains.auth import models as auth_models  # noqa: F401
+from app.domains.compliance import models as compliance_models  # noqa: F401
 from app.domains.costs import models as costs_models  # noqa: F401
 from app.domains.creation import models as creation_models  # noqa: F401
 from app.domains.delivery import models as delivery_models  # noqa: F401

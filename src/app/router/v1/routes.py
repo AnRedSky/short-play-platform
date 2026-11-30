@@ -7,6 +7,7 @@ from app.domains.assets.router import router as assets_router
 from app.domains.audio.router import router as audio_router
 from app.domains.audit.router import router as audit_router
 from app.domains.auth.router import router as auth_router
+from app.domains.compliance.router import router as compliance_router
 from app.domains.costs.router import router as costs_router
 from app.domains.creation.router import router as creation_router
 from app.domains.delivery.router import router as delivery_router
@@ -39,6 +40,7 @@ for domain_router in (
     creation_router,
     generation_router,
     models_router,
+    compliance_router,
     costs_router,
     quality_router,
     delivery_router,
