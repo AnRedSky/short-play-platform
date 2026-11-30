@@ -1,0 +1,254 @@
+"""B-34 音频域 HTTP 契约：音色档案、音频资产与字幕轨。"""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.orm import Session
+
+from app.dependencies.auth import Principal, require_permission
+from app.dependencies.db import get_db
+from app.dependencies.pagination import PaginationParams, get_pagination
+from app.domains.audio import repository as audio_repo
+from app.domains.audio import service as audio_service
+from app.domains.audio.schemas import (
+    AudioAssetCreate,
+    AudioAssetUpdate,
+    VoiceProfileCreate,
+    VoiceProfileUpdate,
+)
+from app.domains.audit import service as audit_service
+from app.domains.projects import repository as projects_repo
+from app.domains.projects import service as projects_service
+from app.public.exceptions import not_found
+from app.public.schemas import envelope
+
+router = APIRouter(tags=["audio"])
+READ = "project.read"
+WRITE = "production.write"
+
+
+def _accessible_ids(db: Session, principal: Principal) -> list[UUID]:
+    return projects_repo.list_accessible_project_ids(
+        db,
+        principal.organization_id,
+        user_id=principal.user.id,
+        manage="project.manage" in principal.permissions,
+    )
+
+
+def _project_filter(db: Session, principal: Principal, project: str | None) -> UUID | None:
+    if not project:
+        return None
+    try:
+        project_id = UUID(project)
+    except ValueError:
+        row = projects_repo.get_project_by_code(db, principal.organization_id, project)
+        if row is None:
+            raise not_found("Project not found") from None
+        project_id = row.id
+    if project_id not in _accessible_ids(db, principal):
+        raise not_found("Project not found")
+    return project_id
+
+
+def _project_for_write(db: Session, principal: Principal, code: str):
+    """按业务码解析项目并校验写入权限：页面只认项目编号，后端只认实体。"""
+    row = projects_repo.get_project_by_code(db, principal.organization_id, code)
+    if row is None:
+        raise not_found("Project not found")
+    return projects_service.get_accessible_project(
+        db,
+        row.id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=WRITE,
+    )
+
+
+def _voice_or_404(db: Session, principal: Principal, code: str):
+    row = audio_repo.get_voice_profile(db, code)
+    if row is None or row.project_id not in _accessible_ids(db, principal):
+        raise not_found("Voice profile not found")
+    return row
+
+
+def _audio_or_404(db: Session, principal: Principal, code: str):
+    row = audio_repo.get_audio_asset(db, code)
+    if row is None or row.project_id not in _accessible_ids(db, principal):
+        raise not_found("Audio asset not found")
+    return row
+
+
+@router.get("/voice-profiles")
+def list_voice_profiles(
+    project: str | None = None,
+    status: str | None = None,
+    q: str | None = Query(default=None, max_length=60),
+    pagination: PaginationParams = Depends(get_pagination),
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows, total = audio_repo.list_voice_profiles(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=_project_filter(db, principal, project),
+        status=status,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.limit,
+    )
+    return envelope(
+        [audio_service.serialize_voice_profile(row) for row in rows], pagination.meta(total)
+    )
+
+
+@router.post("/voice-profiles", status_code=201)
+def create_voice_profile(
+    payload: VoiceProfileCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _project_for_write(db, principal, payload.project)
+
+    row = audio_service.create_voice_profile(
+        db,
+        project=project,
+        payload=payload.model_dump(exclude={"project"}),
+        created_by=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="voice_profile.created",
+        resource_type="voice_profile",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"code": row.code, "project_id": str(project.id)},
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(audio_service.serialize_voice_profile(row))
+
+
+@router.patch("/voice-profiles/{code}")
+def update_voice_profile(
+    code: str,
+    payload: VoiceProfileUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = _voice_or_404(db, principal, code)
+    row = audio_service.update_voice_profile(
+        db, row=row, payload=payload.model_dump(exclude_none=True)
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="voice_profile.rights_updated",
+        resource_type="voice_profile",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"code": row.code},
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(audio_service.serialize_voice_profile(row))
+
+
+@router.get("/audio-assets")
+def list_audio_assets(
+    project: str | None = None,
+    status: str | None = None,
+    q: str | None = Query(default=None, max_length=60),
+    pagination: PaginationParams = Depends(get_pagination),
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows, total = audio_repo.list_audio_assets(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=_project_filter(db, principal, project),
+        status=status,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.limit,
+    )
+    return envelope(
+        [audio_service.serialize_audio_asset(row) for row in rows], pagination.meta(total)
+    )
+
+
+@router.post("/audio-assets", status_code=201)
+def create_audio_asset(
+    payload: AudioAssetCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _project_for_write(db, principal, payload.project)
+
+    row = audio_service.create_audio_asset(
+        db,
+        project=project,
+        payload=payload.model_dump(exclude={"project"}),
+        created_by=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="audio_asset.created",
+        resource_type="audio_asset",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"code": row.code, "project_id": str(project.id)},
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(audio_service.serialize_audio_asset(row))
+
+
+@router.patch("/audio-assets/{code}")
+def update_audio_asset(
+    code: str,
+    payload: AudioAssetUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = _audio_or_404(db, principal, code)
+    row = audio_service.update_audio_asset(
+        db, row=row, payload=payload.model_dump(exclude_none=True)
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="audio_asset.rights_updated",
+        resource_type="audio_asset",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"code": row.code},
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(audio_service.serialize_audio_asset(row))
+
+
+@router.get("/subtitles")
+def list_subtitles(
+    project: str | None = None,
+    pagination: PaginationParams = Depends(get_pagination),
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows, total = audio_repo.list_subtitles(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=_project_filter(db, principal, project),
+        offset=pagination.offset,
+        limit=pagination.limit,
+    )
+    return envelope([audio_service.serialize_subtitle(row) for row in rows], pagination.meta(total))
+
+

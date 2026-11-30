@@ -1,0 +1,49 @@
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class VoiceProfileCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project: str = Field(min_length=1, max_length=60)
+    character_name: str = Field(min_length=1, max_length=120)
+    language: str = Field(default="普通话", max_length=40)
+    timbre: str = Field(min_length=1, max_length=160)
+    rate: str = Field(default="", max_length=20)
+    emotion_range: str = Field(default="", max_length=120)
+    coverage: str = Field(default="", max_length=160)
+    rights_note: str = Field(min_length=1, max_length=2000)
+    rights_expires_on: date
+
+
+class VoiceProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rights_note: str | None = Field(default=None, min_length=1, max_length=2000)
+    rights_expires_on: date | None = None
+    status: Literal["启用", "停用"] | None = None
+
+
+class AudioAssetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project: str = Field(min_length=1, max_length=60)
+    kind: Literal["配乐", "音效", "底噪"] = "配乐"
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(min_length=1, max_length=160)
+    rights_note: str = Field(min_length=1, max_length=2000)
+    rights_expires_on: date
+    used_in: str = Field(default="", max_length=160)
+    mix_note: str = Field(default="", max_length=160)
+
+
+class AudioAssetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rights_note: str | None = Field(default=None, min_length=1, max_length=2000)
+    rights_expires_on: date | None = None
+    used_in: str | None = Field(default=None, max_length=160)
+    mix_note: str | None = Field(default=None, max_length=160)
+    status: Literal["待审核", "已通过", "已停用"] | None = None

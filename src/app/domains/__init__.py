@@ -10,6 +10,7 @@ of being repeated per entry point.
 """
 
 from app.domains.assets import models as assets_models  # noqa: F401
+from app.domains.audio import models as audio_models  # noqa: F401
 from app.domains.audit import models as audit_models  # noqa: F401
 from app.domains.auth import models as auth_models  # noqa: F401
 from app.domains.costs import models as costs_models  # noqa: F401
@@ -28,6 +29,7 @@ from app.domains.workflow import models as workflow_models  # noqa: F401
 
 MODEL_MODULES = (
     assets_models,
+    audio_models,
     audit_models,
     auth_models,
     costs_models,

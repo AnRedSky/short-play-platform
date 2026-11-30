@@ -1,0 +1,138 @@
+"""音频域查询与编号：业务编号由库内序列生成，并发入库不重号。"""
+
+from uuid import UUID
+
+from sqlalchemy import Select, func, or_, select, text
+from sqlalchemy.orm import Session
+
+from app.domains.audio.models import AudioAsset, SubtitleTrack, VoiceProfile
+
+
+def next_voice_code(db: Session) -> str:
+    value = db.execute(text("SELECT nextval('voice_profile_code_seq')")).scalar_one()
+    return f"VO-{int(value):04d}"
+
+
+def next_audio_code(db: Session) -> str:
+    value = db.execute(text("SELECT nextval('audio_asset_code_seq')")).scalar_one()
+    return f"AU-{int(value):04d}"
+
+
+def _apply_filters(
+    query: Select,
+    model: type,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None,
+    status: str | None,
+    q: str | None,
+    search_fields: tuple[str, ...],
+) -> Select:
+    if project_id is not None:
+        query = query.where(model.project_id == project_id)
+    else:
+        query = query.where(model.project_id.in_(project_ids))
+    if status:
+        query = query.where(model.status == status)
+    if q:
+        pattern = f"%{q.strip()}%"
+        query = query.where(or_(*(getattr(model, field).ilike(pattern) for field in search_fields)))
+    return query
+
+
+def _paginate(db: Session, query: Select, model: type, offset: int, limit: int):
+    total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+    rows = db.scalars(
+        query.order_by(model.created_at.desc(), model.code.desc()).offset(offset).limit(limit)
+    ).all()
+    return list(rows), total
+
+
+def list_voice_profiles(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 200,
+) -> tuple[list[VoiceProfile], int]:
+    query = _apply_filters(
+        select(VoiceProfile),
+        VoiceProfile,
+        project_ids=project_ids,
+        project_id=project_id,
+        status=status,
+        q=q,
+        search_fields=("code", "character_name", "timbre"),
+    )
+    return _paginate(db, query, VoiceProfile, offset, limit)
+
+
+def list_audio_assets(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 200,
+) -> tuple[list[AudioAsset], int]:
+    query = _apply_filters(
+        select(AudioAsset),
+        AudioAsset,
+        project_ids=project_ids,
+        project_id=project_id,
+        status=status,
+        q=q,
+        search_fields=("code", "name", "source"),
+    )
+    return _paginate(db, query, AudioAsset, offset, limit)
+
+
+def list_subtitles(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    offset: int = 0,
+    limit: int = 200,
+) -> tuple[list[SubtitleTrack], int]:
+    query = _apply_filters(
+        select(SubtitleTrack),
+        SubtitleTrack,
+        project_ids=project_ids,
+        project_id=project_id,
+        status=None,
+        q=None,
+        search_fields=(),
+    )
+    total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+    rows = db.scalars(
+        query.order_by(SubtitleTrack.episode_number.asc(), SubtitleTrack.version.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return list(rows), total
+
+
+def get_voice_profile(db: Session, code: str) -> VoiceProfile | None:
+    return db.scalar(select(VoiceProfile).where(VoiceProfile.code == code))
+
+
+def get_audio_asset(db: Session, code: str) -> AudioAsset | None:
+    return db.scalar(select(AudioAsset).where(AudioAsset.code == code))
+
+
+def find_voice_profile(db: Session, project_id: UUID, character_name: str, language: str):
+    return db.scalar(
+        select(VoiceProfile).where(
+            VoiceProfile.project_id == project_id,
+            VoiceProfile.character_name == character_name,
+            VoiceProfile.language == language,
+        )
+    )
+
+

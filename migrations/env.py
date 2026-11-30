@@ -13,6 +13,7 @@ from app.config.settings import get_settings
 
 # Importing every domain model module registers all mapped classes on ``metadata``.
 from app.domains.assets import models as assets_models  # noqa: F401
+from app.domains.audio import models as audio_models  # noqa: F401
 from app.domains.audit import models as audit_models  # noqa: F401
 from app.domains.auth import models as auth_models  # noqa: F401
 from app.domains.costs import models as costs_models  # noqa: F401
