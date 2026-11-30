@@ -47,6 +47,15 @@ def next_version_number(db: Session, asset_id: UUID) -> int:
     return int(latest or 0) + 1
 
 
+def count_versions(db: Session, asset_id: UUID) -> int:
+    return int(
+        db.scalar(
+            select(func.count(AssetVersion.id)).where(AssetVersion.asset_id == asset_id)
+        )
+        or 0
+    )
+
+
 def create_asset_row(db: Session, **fields) -> MediaAsset:
     asset = MediaAsset(**fields)
     db.add(asset)

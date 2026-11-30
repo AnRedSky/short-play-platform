@@ -43,6 +43,10 @@ class MediaAsset(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     authorization_scope: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     authorization_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     authorized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 授权到期日：为空表示长期有效，过期素材由页面阻断进入生产
+    authorization_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     authorized_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -125,6 +129,8 @@ class AssetUploadSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     filename: Mapped[str] = mapped_column(String(200), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(120), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    # 签发时声明归属分集，完成登记后写入素材行，保证直传与同步上传口径一致
+    episode_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="")

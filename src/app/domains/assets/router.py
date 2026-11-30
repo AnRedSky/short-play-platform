@@ -14,7 +14,6 @@ from app.domains.assets.schemas import (
     AssetDetailRead,
     AssetQCCheckRead,
     AssetQCRequest,
-    AssetRead,
     AssetReferenceCreate,
     AssetReferenceRead,
     AssetVersionRead,
@@ -71,7 +70,7 @@ def upload_asset(
         episode_number=episode_number,
     )
     db.commit()
-    return envelope(AssetRead.model_validate(asset).model_dump(mode="json"))
+    return envelope(assets_service.serialize_asset(db, asset))
 
 
 @router.get("/projects/{project_id}/assets")
@@ -86,7 +85,7 @@ def list_assets(
     assets = assets_service.list_assets(
         db, project_id, kind=kind, episode_number=episode_number
     )
-    return envelope([AssetRead.model_validate(asset).model_dump(mode="json") for asset in assets])
+    return envelope([assets_service.serialize_asset(db, asset) for asset in assets])
 
 
 @router.get("/assets/{asset_id}")
@@ -102,7 +101,7 @@ def read_asset(
         for version in assets_service.get_versions(db, asset.id)
     ]
     detail = AssetDetailRead(
-        **AssetRead.model_validate(asset).model_dump(),
+        **assets_service.serialize_asset(db, asset),
         versions=versions,
         references=assets_service.list_references(db, asset),
         quality_checks=assets_service.list_quality_checks(db, asset),
@@ -174,6 +173,7 @@ def create_asset_upload(
             expires_at=session.expires_at,
             max_bytes=session.max_bytes,
             status=session.status,
+            episode_number=session.episode_number,
         ).model_dump(mode="json")
     )
 
@@ -225,7 +225,7 @@ def complete_asset_upload(
         actor_user_id=principal.user.id,
     )
     db.commit()
-    return envelope(AssetRead.model_validate(asset).model_dump(mode="json"))
+    return envelope(assets_service.serialize_asset(db, asset))
 
 
 @router.post("/assets/{asset_id}/qc", status_code=201)
@@ -247,7 +247,7 @@ def run_asset_qc(
     db.commit()
     return envelope(
         {
-            "asset": AssetRead.model_validate(asset).model_dump(mode="json"),
+            "asset": assets_service.serialize_asset(db, asset),
             "check": AssetQCCheckRead.model_validate(check).model_dump(mode="json"),
         }
     )
@@ -269,9 +269,10 @@ def update_asset_authorization(
         scope=payload.scope,
         note=payload.note,
         actor_user_id=principal.user.id,
+        expires_at=payload.expires_at,
     )
     db.commit()
-    return envelope(AssetRead.model_validate(asset).model_dump(mode="json"))
+    return envelope(assets_service.serialize_asset(db, asset))
 
 
 @router.post("/assets/{asset_id}/formalize")
@@ -288,7 +289,7 @@ def formalize_asset(
     db.commit()
     return envelope(
         {
-            "asset": AssetRead.model_validate(asset).model_dump(mode="json"),
+            "asset": assets_service.serialize_asset(db, asset),
             "version": AssetVersionRead.model_validate(version).model_dump(mode="json"),
         }
     )
@@ -381,6 +382,7 @@ def create_export(
     return envelope(
         {
             "job": ExportJobRead.model_validate(job).model_dump(mode="json"),
-            "asset": AssetRead.model_validate(asset).model_dump(mode="json"),
+            "asset": assets_service.serialize_asset(db, asset),
         }
     )
+

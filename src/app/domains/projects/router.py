@@ -103,7 +103,8 @@ def update_project(
     project_id: UUID,
     payload: ProjectUpdate,
     request: Request,
-    principal: Principal = Depends(require_permission("project.read")),
+    # 声明与服务层口径一致：项目信息更新是管理动作，不能只凭只读权限进入
+    principal: Principal = Depends(require_permission("project.manage")),
     db: Session = Depends(get_db),
 ) -> dict:
     project = projects_service.get_accessible_project(

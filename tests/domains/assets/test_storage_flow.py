@@ -305,3 +305,111 @@ def test_complete_rejects_checksum_mismatch_and_replay(client, admin, tmp_path):
     )
     assert replay.status_code == 409, replay.text
     assert replay.json()["error"]["code"] == "UPLOAD_ALREADY_COMPLETED"
+
+
+def _direct_upload_with_episode(client, admin, project_id, data: bytes, episode_number: int):
+    created = client.post(
+        f"/api/v1/projects/{project_id}/asset-uploads",
+        headers=admin["headers"],
+        json={
+            "filename": "episode-reel.png",
+            "mime_type": "image/png",
+            "title": "第 3 集素材",
+            "episode_number": episode_number,
+            "max_bytes": len(data) + 1024,
+        },
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()["data"]
+    parts = urlsplit(session["upload_url"])
+    put = client.put(
+        f"{parts.path}?{parts.query}", content=data, headers={"Content-Type": "image/png"}
+    )
+    assert put.status_code == 200, put.text
+    completed = client.post(
+        f"/api/v1/projects/{project_id}/asset-uploads/{session['upload_id']}/complete",
+        headers=admin["headers"],
+        json={"checksum": put.json()["data"]["checksum"]},
+    )
+    assert completed.status_code == 201, completed.text
+    return session, completed.json()["data"]
+
+
+def test_direct_upload_carries_episode_number_into_the_asset(client, admin, tmp_path):
+    project = _project(client, admin)
+    session, asset = _direct_upload_with_episode(
+        client, admin, project["record_id"], _png(tmp_path, "direct-ep.png", color="green"), 3
+    )
+    assert session["episode_number"] == 3
+    assert asset["episode_number"] == 3
+
+    listing = client.get(
+        f"/api/v1/projects/{project['record_id']}/assets?episode_number=3",
+        headers=admin["headers"],
+    ).json()["data"]
+    assert [row["id"] for row in listing] == [asset["id"]]
+
+    other = client.get(
+        f"/api/v1/projects/{project['record_id']}/assets?episode_number=4",
+        headers=admin["headers"],
+    ).json()["data"]
+    assert other == []
+
+    invalid = client.post(
+        f"/api/v1/projects/{project['record_id']}/asset-uploads",
+        headers=admin["headers"],
+        json={"filename": "bad.png", "mime_type": "image/png", "episode_number": 0},
+    )
+    assert invalid.status_code == 422, invalid.text
+
+
+def test_asset_read_reports_version_count(client, admin, tmp_path):
+    project = _project(client, admin)
+    _, _, asset = _direct_upload(
+        client, admin, project["record_id"], _png(tmp_path, "count.png", color="blue")
+    )
+    assert asset["version_count"] == 1
+
+    _upload_version(client, admin, asset["id"], _png(tmp_path, "count-v2.png", color="purple"))
+
+    detail = client.get(f"/api/v1/assets/{asset['id']}", headers=admin["headers"]).json()["data"]
+    assert detail["version_count"] == 2
+
+    listing = client.get(
+        f"/api/v1/projects/{project['record_id']}/assets", headers=admin["headers"]
+    ).json()["data"]
+    row = next(item for item in listing if item["id"] == asset["id"])
+    assert row["version_count"] == 2
+
+
+def test_authorization_can_record_an_expiry_and_reject_a_past_date(client, admin, tmp_path):
+    project = _project(client, admin)
+    _, _, asset = _direct_upload(
+        client, admin, project["record_id"], _png(tmp_path, "expiry.png", color="red")
+    )
+
+    cleared = client.patch(
+        f"/api/v1/assets/{asset['id']}/authorization",
+        headers=admin["headers"],
+        json={
+            "status": "cleared",
+            "scope": "第三方素材 · 仅限本项目",
+            "note": "授权书已归档",
+            "expires_at": "2099-01-31T00:00:00Z",
+        },
+    )
+    assert cleared.status_code == 200, cleared.text
+    body = cleared.json()["data"]
+    assert body["authorization_expires_at"].startswith("2099-01-31")
+
+    stale = client.patch(
+        f"/api/v1/assets/{asset['id']}/authorization",
+        headers=admin["headers"],
+        json={
+            "status": "cleared",
+            "scope": "第三方素材 · 仅限本项目",
+            "note": "过期授权",
+            "expires_at": "2000-01-01T00:00:00Z",
+        },
+    )
+    assert stale.status_code == 422, stale.text

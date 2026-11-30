@@ -32,8 +32,12 @@ class AssetRead(BaseModel):
     authorization_scope: str = ""
     authorization_note: str = ""
     authorized_at: datetime | None = None
+    # 授权到期日：为空表示长期有效，过期由页面阻断
+    authorization_expires_at: datetime | None = None
     formal_version_id: UUID | None = None
     reference_count: int = 0
+    # 版本数由查询时统计，表内不冗余
+    version_count: int = 0
 
 
 class AssetVersionRead(BaseModel):
@@ -84,6 +88,8 @@ class DirectUploadCreate(BaseModel):
     filename: str = Field(min_length=1, max_length=200)
     mime_type: str = Field(default=DEFAULT_MIME_TYPE, max_length=120)
     title: str = Field(default="", max_length=200)
+    # 归属分集：签发时声明，完成登记后写入素材
+    episode_number: int | None = Field(default=None, ge=1)
     max_bytes: int = Field(default=0, ge=0)
 
 
@@ -96,6 +102,8 @@ class DirectUploadRead(BaseModel):
     expires_at: datetime
     max_bytes: int
     status: str
+    # 回显签发时声明的归属分集，便于前端确认
+    episode_number: int | None = None
 
 
 class DirectUploadComplete(BaseModel):
@@ -118,6 +126,8 @@ class AuthorizationUpdate(BaseModel):
     status: Literal["pending", "cleared", "restricted"]
     scope: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=2000)
+    # 留空表示长期有效；显式传 null 与不传等价
+    expires_at: datetime | None = None
 
 
 class AssetReferenceCreate(BaseModel):

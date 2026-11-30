@@ -3,7 +3,7 @@
 import hashlib
 import hmac
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -41,6 +41,7 @@ from app.domains.assets.models import (
     ExportJob,
     MediaAsset,
 )
+from app.domains.assets.schemas import AssetRead
 from app.infrastructure import media as media_service
 from app.infrastructure import storage
 from app.public.constants import ErrorCode
@@ -261,6 +262,7 @@ def create_direct_upload(
         filename=payload.filename,
         mime_type=payload.mime_type or DEFAULT_MIME_TYPE,
         title=payload.title,
+        episode_number=getattr(payload, "episode_number", None),
         max_bytes=max_bytes,
         status=UPLOAD_PENDING,
         expires_at=utcnow() + timedelta(minutes=settings.direct_upload_ttl_minutes),
@@ -385,6 +387,7 @@ def complete_direct_upload(
         project_id=session.project_id,
         kind=kind,
         title=title or session.title or session.filename,
+        episode_number=session.episode_number,
         storage_key=session.storage_key,
         mime_type=session.mime_type,
         size_bytes=session.size_bytes,
@@ -462,15 +465,26 @@ def update_authorization(
     scope: str,
     note: str,
     actor_user_id: UUID,
+    expires_at: datetime | None = None,
 ) -> MediaAsset:
     asset.authorization_status = status
     asset.authorization_scope = scope
     asset.authorization_note = note
+    if expires_at is not None and expires_at <= utcnow():
+        raise validation_error("Authorization expiry must be in the future")
+    asset.authorization_expires_at = expires_at
     authorized = status in {AUTHORIZATION_CLEARED, AUTHORIZATION_RESTRICTED}
     asset.authorized_at = utcnow() if authorized else None
     asset.authorized_by = actor_user_id if asset.authorized_at is not None else None
     db.flush()
     return asset
+
+
+def serialize_asset(db: Session, asset: MediaAsset) -> dict:
+    """读取投影：素材行 + 版本数（表内不冗余，按查询时统计）。"""
+    data = AssetRead.model_validate(asset).model_dump(mode="json")
+    data["version_count"] = assets_repo.count_versions(db, asset.id)
+    return data
 
 
 def formalize_asset(
