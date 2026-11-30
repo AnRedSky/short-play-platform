@@ -5,31 +5,31 @@
 
 ## 一、结论
 
-1. **后端是当前的事实基线**：114 条 OpenAPI 路径、144 条路由声明、61 张表、迁移头 `0019_model_config`，覆盖认证、组织与权限、项目、创作、资产、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
-2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端已被 54 个调用点覆盖。
-3. **两侧不是“同一套接口的两份实现”，而是两套接口**：前端 service 层 65 个调用点中 30 个指向后端不存在的路径（去重后 29 条路径），创作（创意简报、剧本编辑、创意方案）、后期（时间线重建、分集输出）、平台聚合（工作台首页、企业主体、业务配置）三大块缺口最大。
-4. **此前的“契约校验”实际上已经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`；文档里“15/15 命中”是失效前的旧数字。漂移因此长期无人报警。
-5. **本轮已修复失效门禁并补齐清理**：删除旧垂直切片与空占位包，修正 5 处错位调用，新增后端侧对齐守卫，前端质量门禁从“路由检查形同虚设、分层检查红”恢复为全绿。
+1. **后端是当前的事实基线**：135 条 OpenAPI 路径、166 条路由声明、64 张表、迁移头 `0026_creative_closure`，覆盖认证、组织与权限、项目、创作、资产、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
+2. **前端已把数据源收敛到传输层**：`VITE_DATA_MODE` 默认 `mock`，但页面只认路径，演示层按后端同一组路径回放；切真实后端只改环境变量，不改页面代码。
+3. **对齐已可度量**：前端 71 条调用路径中 64 条命中后端运行时路由；剩余 7 条为演示数据重置与规格页 6 条写操作，逐条登记、逐条有归属。
+4. **此前的“契约校验”曾经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`。本轮把盘点范围扩到 `services` 与规格页，并改为方法 + 路径双重匹配。
+5. **守卫与清理同步落地**：删除旧垂直切片、空占位包与一批演示专用处理器，对齐守卫从 4 条增加到 8 条，前端质量门禁全绿。
 
 ## 二、两侧开发阶段盘点
 
 | 维度 | 后端 | 前端 |
 |---|---|---|
-| 代码量 | `src/app` 约 633 KB（17 个域） | `web/src` 约 1260 KB（45 个页面组件） |
-| 接口/路由 | 114 条路径、144 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
-| 数据 | PostgreSQL + Alembic 19 个迁移 | mock 内存库 + `localStorage` 持久化 |
-| 测试 | 域级接口测试 + 权限矩阵 + 契约表面 | 218 条单测、2 条端到端用例 |
-| 完成度 | 业务闭环按 B-01…B-16 交付 | 页面与交互完整，数据源待切换 |
+| 代码量 | `src/app` 约 640 KB（19 个域） | `web/src` 约 1230 KB（45 个页面组件） |
+| 接口/路由 | 135 条路径、166 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
+| 数据 | PostgreSQL + Alembic 26 个迁移 | mock 内存库 + `localStorage` 持久化，按真实路径回放 |
+| 测试 | 域级接口测试 + 权限矩阵 + 8 条契约守卫 | 216 条单测、32 条端到端用例 |
+| 完成度 | 业务闭环按 B-01…B-36 交付 | 页面、交互与取数通道均已就绪 |
 
-一句话：**后端已具备生产形态的接口与权限体系，前端是“高保真交互 + 假数据”，两端没有完成切流。**
+一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，只剩三块尚未建的后端能力由规格页以演示数据先行。**
 
 ## 三、接口差异矩阵
 
-统计口径：`web/src/services/**` 中的 `http.*` 调用点。演示传输层与真实后端共用同一组路径，一个调用点只算一条路径；路径命中后端运行时路由即算已对齐。
+统计口径：`web/src/services/**` 与 `web/src/views/specs.ts` 中的 `http.*` 调用。演示传输层与真实后端共用同一组路径，一个调用点只算一条路径；**方法与路径同时命中**后端运行时路由才计为已对齐。
 
 | 域 | 调用点 | 已对齐 | 缺口路径数 | 主要缺口 |
 |---|---:|---:|---:|---|
-| creation | 7 | 7 | 0 | 创意简报、方案生成与选定、空白剧本、剧本审核与人物档案全部对齐 |
+| creation | 8 | 8 | 0 | 创意简报、方案生成与选定、空白剧本、剧本审核、人物档案与外观版本全部对齐 |
 | post | 11 | 11 | 0 | 时间线、单集输出、批量输出、终审、交付与交付清单全部对齐 |
 | quality | 8 | 8 | 0 | 报告、问题、等级、质检执行、人工确认与返工单全部对齐 |
 | video | 6 | 6 | 0 | 任务列表、详情与尝试、重试、取消、调度推进与创建全部对齐 |
@@ -41,9 +41,24 @@
 | director | 1 | 1 | 0 | 镜头清单走项目级聚合 |
 | access / analytics | 2 | 2 | 0 | 身份字典与分析聚合已对齐 |
 | dev | 1 | 0 | 1 | 演示数据重置（仅演示传输层，无后端语义） |
-| 合计 | 54 | 53 | 1 | 唯一缺口是演示数据重置 |
+| 规格页 `views/specs.ts` | 16 | 10 | 6 | 音色档案、音频资产、版权台账（写入）、预算调整（写入） |
+| 合计 | 71 | 64 | 7 | 1 条演示专用 + 6 条规格页待建 |
 
-已登记的唯一缺口是 `POST /mock/reset`：它只在演示传输层存在，真实模式由 `services/dev` 直接拒绝，不属于待建后端接口。其余 53 个调用点全部命中后端运行时路由，`MOCK_ONLY_ENDPOINTS` 只剩这一条——演示层已按真实路径回放，页面不再感知数据源。
+演示专用只剩 `POST /mock/reset`：真实模式由 `services/dev` 直接拒绝，不属于待建接口。规格页的 6 条缺口全部是**写操作**，对应页面在演示态可完整走通，真实模式会给出「该页面数据源尚未接入后端」的可读提示，不再静默 404。
+
+### 规格页取数通道（本轮收口）
+
+规格页有 30 个二级页面，早期取数路径直接写演示数据集合。本轮把这条通道白名单化，规则集中在 `web/src/services/spec/index.ts` 与同目录 `demo-endpoints.json`：
+
+| 情况 | 端点 | 处理 |
+|---|---|---|
+| 后端已有、需项目寻址 | `/shots`、`/characters` | 改写成 `/projects/{项目}/shots`、`/projects/{项目}/characters` |
+| 后端前缀不同 | `/departments` | 改写为 `/organizations/departments` |
+| 后端已有、直接可用 | `/projects`、`/providers`、`/capabilities`、`/model-profiles`、`/generation-tasks`、`/budgets`、`/costs`、`/deliveries`、`/audit-logs`、`/quality-reworks`、`/roles`、`/users` | 原样调用 |
+| 后端尚未建（读） | `/voice-profiles`、`/audio-assets`、`/subtitles`、`/rights`、`/risks`、`/invocations`、`/locations`、`/orgs/grants`、`/orgs/handovers`、`/video-capabilities`、`/storyboard-plans` | 登记为演示数据源，真实模式显式提示 |
+| 后端尚未建（写） | 音色授权更新、音频资产登记与授权、版权登记、预算调整 | 登记为待建，见第五节 `demo-endpoints.json` 与第七节路线 |
+
+同一份 `demo-endpoints.json` 由前端取数口与契约守卫共用，登记项一旦后端补齐，守卫会要求删除，避免清单腐化。
 
 ### 本轮修正的错位调用
 
@@ -87,18 +102,24 @@
 | `mock/server.ts` 的 `createAsset` | 处理器删除后成为死函数，一并清理 |
 | `mock/server.ts` 的 `POST /quality/run`、`POST /rework`、`POST /episodes/{n}/output` 三个处理器 | 调用方已改走项目级真实路径，三个演示专用端点零引用；底层构造器保留给新路径复用 |
 | `video` 服务里的 `isMockMode` 路径三元表达式 | 演示与真实共用任务、尝试、调度、创建四组路径，演示层改按同路径回放 |
+| 规格页的 `POST /characters` 与 `POST /storyboard-plans` 写入 | 人物版本改调 `POST /characters/{id}/versions`；镜头计划固化只写演示集合、无任何读取方，功能随之撤下 |
+| 规格页两处 `characterSnapshot` / `versionedId` / `nowStamp` 拼装 | 后端只收外观要点与提示词，版本号由后端递增，前端不再自带一套版本规则 |
+| `mock/server.ts` 的 `createTask`、`POST /generation/tasks` 处理器、`GET /generation/tasks/{id}/attempts` 处理器 | 任务创建统一走项目级路径，尝试明细由任务详情下发，三个演示入口零引用 |
+| `mock` 集合里的 `/shots` 条目 | 规格页镜头清单改走项目级真实路径，演示层由 `projectShots` 回放 |
 
 删除后 `/studio/projects` 保留重定向，旧链接不会 404；权限矩阵快照同步去掉该路由。被删方法的 mock 处理器暂留，待对应后端接口落地时随功能一起接回。
 
 ## 五、本轮新增的对齐门禁
 
-1. **`scripts/frontend_api_scan.py`**：解析 `services` 层调用点，归一化模板串与路径参数；演示与真实同路径时只记一条。
-2. **`tests/contracts/test_frontend_api_contract.py`**（5 条断言）：
-   - 新增未对齐调用必须先登记，否则失败；
-   - 登记项在后端补齐或前端改调真实接口后必须删除，否则失败；
+1. **`scripts/frontend_api_scan.py`**：解析 `services` 层与 `views/specs.ts` 的调用点，归一化模板串与路径参数；演示与真实同路径时只记一条；**方法与路径同时命中**才算对齐，避免“后端只有读接口、前端却在写”的错位混过。
+2. **`tests/contracts/test_frontend_api_contract.py`**（6 条断言）：
+   - `services` 层新增未对齐调用必须先登记，否则失败；
+   - 规格页新增未登记演示接口必须失败，登记项在后端补齐或前端改调真实接口后必须删除；
    - 登记项不得与已存在路由重名；
+   - 规格页 `endpoint:` 取数端点必须落在后端已有接口、演示登记或重写规则上，登记项与页面用途必须双向一致；
+   - 重写目标必须是后端真实路径；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 54 个调用点中 53 个已对齐，唯一缺口是 `/mock/reset`）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点覆盖 `services` 与规格页，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 71 条调用路径中 64 条已对齐，7 条登记）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
@@ -119,10 +140,10 @@
 | 前端质量门禁 | `cd web && npm run check` | 通过（路由 47/47、规格 30/30、分层通过） |
 | 前端单测 | `cd web && npm test` | 216 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
-| 后端对齐守卫 | `pytest tests/contracts` | 4 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 235 passed（用临时容器库，迁移到 `0026_creative_closure`） |
+| 后端对齐守卫 | `pytest tests/contracts` | 8 passed |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 238 passed（用临时容器库，迁移到 `0026_creative_closure`） |
 | 后端静态检查 | `ruff check src tests scripts` | 通过 |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 135 paths / 64 tables / 166 routes / 54 调用点中 53 个已对齐 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 135 paths / 64 tables / 166 routes / 71 条调用路径中 64 条已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -161,12 +182,16 @@
 
 26. 路径统一：创作、导演、质检、后期、生成五个域删掉 `isMockMode ? 演示路径 : 真实路径` 的分支，全部改调后端真实路径——任务列表/详情/尝试/重试/取消/调度推进、镜头清单、人物创建与删除、质检执行与返工单、单集与批量输出。演示服务器 `mock/server.ts` 新增对应真实路径处理器，把演示行转成后端 DTO 回放（任务 `request_payload.parameters` 带业务编号与集号，调度按“先结束运行中、再启动排队”推进），三个已无调用方的演示端点处理器删除。`MOCK_ONLY_ENDPOINTS` 由 10 条压到 1 条。页面无感：`VITE_DATA_MODE` 只切换数据来源，不再改变请求地址。
 
+**P1 规格页通道收口（本轮完成）**
 
-每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
+27. 规格页动作切流：任务尝试/重试/取消改走 `videoApi`，任务列举与发起改走项目级任务接口，镜头清单改走 `directorApi.shots`，人物换装与外观版本改调 `POST /characters/{id}/versions`，部门创建改调 `POST /organizations/departments`；镜头计划“固化”只写演示集合、无读取方，整段撤下。演示层同步补上项目级人物列表、外观版本与部门路径处理器，删掉不再有调用方的任务构造器与尝试明细端点。
+28. 规格页取数白名单：`services/spec` 与 `demo-endpoints.json` 共同承担端点重写与登记，30 个页面的取数目标都能追溯到后端路由或一份显式清单；契约守卫新增端点维度断言，登记项与页面用途双向一致，后端补齐后会自动要求删除。
+
+每完成一项：从登记表删除 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
 ## 八、维护约定
 
 - 新增页面数据必须经 `services/<domain>`；`npm run check:layering` 拦截直连。
-- 新增 service 调用若后端未提供，先登记 `MOCK_ONLY_ENDPOINTS` 并在本文第三节补一行，禁止“先埋路径后补文档”。
+- 新增 service 调用或规格页端点若后端未提供，必须登记到 `MOCK_ONLY_ENDPOINTS` 或 `web/src/services/spec/demo-endpoints.json`，并在本文第三节补一行，禁止“先埋路径后补文档”。
 - 后端新增路由后执行 `pytest tests/contracts`，失败即为“前端可以切流”的信号。
 - mock 只作为开发与端到端测试的传输层，不得再承载只有它能满足的业务规则；`/mock/reset` 属开发态能力，真实模式显式拒绝。
