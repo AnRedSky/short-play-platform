@@ -222,6 +222,52 @@ async function clonePlanVersion(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
+async function comparePlan(row: Row, ctx: SpecContext) {
+  const current = Number(String(row.version ?? '').replace(/\D/g, '')) || 1
+  const previous = ctx.rows.find(
+    (item) =>
+      item.scope === row.scope &&
+      Number(String(item.version ?? '').replace(/\D/g, '')) === current - 1,
+  )
+  if (!previous) {
+    ctx.ui.toast(`计划 ${row.id} 没有同集的上一版可比`, 'bad')
+    return
+  }
+  const diff = await directorApi.diffPlan(String(row.record_id), String(previous.record_id))
+  ctx.ui.toast(`${diff.base_version} → ${diff.version}：${diff.summary}`)
+}
+
+function planRowActions(row: Row) {
+  const actions = []
+  if ((Number(String(row.version ?? '').replace(/\D/g, '')) || 1) > 1) {
+    actions.push({
+      label: '对比上一版',
+      permission: 'project.read',
+      run: (ctx: SpecContext) => {
+        void comparePlan(row, ctx)
+      },
+    })
+  }
+  actions.push(
+    String(row.status).includes('已固化')
+      ? {
+          label: '新建版本',
+          permission: 'production.write',
+          run: (ctx: SpecContext) => {
+            void clonePlanVersion(row, ctx)
+          },
+        }
+      : {
+          label: '固化计划',
+          permission: 'production.write',
+          run: (ctx: SpecContext) => {
+            void freezePlan(row, ctx)
+          },
+        },
+  )
+  return actions
+}
+
 const taskRowActions = (row: Row) => [
   { label: '重试', permission: 'production.write', run: (ctx: SpecContext) => { void retryTask(row, ctx) } },
   { label: '取消', permission: 'production.write', danger: true, run: (ctx: SpecContext) => { void cancelTask(row, ctx) } },
@@ -1259,26 +1305,7 @@ export const SPECS: Record<string, PageSpec> = {
         ],
       },
     ],
-    rowActions: (row) =>
-      String(row.status).includes('已固化')
-        ? [
-            {
-              label: '新建版本',
-              permission: 'production.write',
-              run: (ctx: SpecContext) => {
-                void clonePlanVersion(row, ctx)
-              },
-            },
-          ]
-        : [
-            {
-              label: '固化计划',
-              permission: 'production.write',
-              run: (ctx: SpecContext) => {
-                void freezePlan(row, ctx)
-              },
-            },
-          ],
+    rowActions: planRowActions,
     actions: [],
   },
 

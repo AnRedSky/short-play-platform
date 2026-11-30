@@ -258,6 +258,15 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'director.diffPlan',
+    invoke: (s) => s.director.diffPlan('PP-26031-V3', 'PP-26031-V2'),
+    mock: request('GET', '/storyboards/PP-26031-V3/diff?base=PP-26031-V2'),
+    real: request('GET', '/storyboards/PP-26031-V3/diff?base=PP-26031-V2'),
+    kind: 'object',
+    // 演示种子的计划是历史快照，没有同集多版本镜头明细，对比只在真实后端可用。
+    realOnly: true,
+  },
+  {
     name: 'ops.overview',
     invoke: (s) => s.ops.overview(),
     mock: request('GET', '/ops/overview'),

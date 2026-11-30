@@ -16,4 +16,7 @@ export const directorApi = {
   /** 以已固化版本派生下一版：只复制镜头与契约，不复制任务。 */
   clonePlanVersion: (storyboard: string) =>
     http.post<Row>(`/storyboards/${storyboard}/versions`, {}),
+  /** 对比同集两个计划版本：镜头与契约的增删改由后端计算。 */
+  diffPlan: (storyboard: string, base: string) =>
+    http.get<Row>(`/storyboards/${storyboard}/diff`, { base }),
 }
