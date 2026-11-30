@@ -28,6 +28,7 @@ from app.domains.creation.models import (
     Story,
     StoryBible,
     Storyboard,
+    StoryboardUnfreezeRequest,
 )
 from app.domains.projects import service as projects_service
 from app.domains.projects.models import Project
@@ -475,6 +476,72 @@ def backfill_shot_contracts(
     }
 
 
+def request_storyboard_unfreeze(
+    db: Session, *, storyboard_id: UUID, reason: str, actor_user_id: UUID
+) -> StoryboardUnfreezeRequest:
+    """解冻申请：已固化版本才能申请，同一版本只允许一条待审批申请。"""
+    storyboard = get_storyboard_or_404(db, storyboard_id)
+    if storyboard.locked_at is None:
+        raise ConflictError(
+            "Only a frozen plan version can be unfrozen", code="plan_not_frozen"
+        )
+    reason = reason.strip()
+    if len(reason) < 4:
+        raise ValidationError(
+            "A reason of at least 4 characters is required", code="unfreeze_reason_required"
+        )
+    if creation_repo.pending_unfreeze_request(db, storyboard_id) is not None:
+        raise ConflictError(
+            "An unfreeze request is already pending", code="unfreeze_pending"
+        )
+    request = StoryboardUnfreezeRequest(
+        storyboard_id=storyboard_id,
+        reason=reason,
+        status="待审批",
+        requested_by=actor_user_id,
+    )
+    db.add(request)
+    db.flush()
+    return request
+
+
+def decide_storyboard_unfreeze(
+    db: Session,
+    *,
+    request_id: UUID,
+    approve: bool,
+    note: str,
+    actor_user_id: UUID,
+) -> StoryboardUnfreezeRequest:
+    """审批解冻：通过后清空固化事件、回到编排中；驳回保留固化。"""
+    request = creation_repo.get_unfreeze_request(db, request_id)
+    if request is None:
+        raise not_found("Unfreeze request not found")
+    if request.status != "待审批":
+        raise ConflictError("Request is already decided", code="unfreeze_closed")
+    storyboard = get_storyboard_or_404(db, request.storyboard_id)
+    if storyboard.locked_at is None and approve:
+        raise ConflictError(
+            "Plan version is no longer frozen", code="plan_not_frozen"
+        )
+    request.status = "已通过" if approve else "已驳回"
+    request.decided_by = actor_user_id
+    request.decided_at = datetime.now(UTC)
+    request.decision_note = note.strip()
+    if approve:
+        storyboard.locked_at = None
+        storyboard.locked_by = None
+        storyboard.status = "draft"
+    return request
+
+
+def project_of_unfreeze_request(db: Session, request_id: UUID) -> UUID:
+    request = creation_repo.get_unfreeze_request(db, request_id)
+    if request is None:
+        raise not_found("Unfreeze request not found")
+    return project_of_storyboard(db, request.storyboard_id)
+
+
 def clone_storyboard_version(
     db: Session, *, storyboard_id: UUID, actor_user_id: UUID
 ) -> Storyboard:
@@ -533,6 +600,8 @@ def serialize_storyboard_plan(
     contracted: int,
     missing: list[int],
     tasks: int,
+    unfreeze: str = "—",
+    unfreeze_id: str | None = None,
 ) -> dict:
     """计划行：固化状态以固化事件为准，契约缺口给出具体镜头号。"""
     locked = storyboard.locked_at
@@ -545,6 +614,8 @@ def serialize_storyboard_plan(
         "contracted": contracted,
         "missing": "、".join(str(number) for number in missing[:8]) if missing else "—",
         "tasks": tasks,
+        "unfreeze": unfreeze,
+        "unfreeze_id": unfreeze_id,
         "frozen": locked.strftime("%Y-%m-%d %H:%M") if locked else "—",
         "status": "已固化" if locked else STORYBOARD_STATUS_LABELS.get(
             storyboard.status, storyboard.status
@@ -558,9 +629,11 @@ def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
     stats = creation_repo.storyboard_shot_stats(db, ids)
     task_counts = creation_repo.storyboard_task_counts(db, ids)
     gaps = creation_repo.missing_contract_shot_numbers(db, ids)
+    unfreezes = creation_repo.latest_unfreeze_requests(db, ids)
     plans: list[dict] = []
     for storyboard, episode in rows:
         shots, contracted = stats.get(storyboard.id, (0, 0))
+        request = unfreezes.get(storyboard.id)
         plans.append(
             serialize_storyboard_plan(
                 storyboard,
@@ -569,6 +642,8 @@ def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
                 contracted=contracted,
                 missing=gaps.get(storyboard.id, []),
                 tasks=task_counts.get(storyboard.id, 0),
+                unfreeze=f"解冻{request.status}" if request is not None else "—",
+                unfreeze_id=str(request.id) if request is not None else None,
             )
         )
     return plans

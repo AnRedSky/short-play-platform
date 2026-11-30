@@ -222,6 +222,15 @@ class ShotCreate(BaseModel):
     prompt: str = Field(default="", max_length=5000)
 
 
+class UnfreezeRequestCreate(BaseModel):
+    reason: str = Field(min_length=4, max_length=2000)
+
+
+class UnfreezeDecision(BaseModel):
+    approve: bool
+    note: str = Field(default="", max_length=200)
+
+
 class ShotRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

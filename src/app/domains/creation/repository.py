@@ -25,6 +25,7 @@ from app.domains.creation.models import (
     Story,
     StoryBible,
     Storyboard,
+    StoryboardUnfreezeRequest,
 )
 from app.domains.generation.models import GenerationTask
 
@@ -168,6 +169,40 @@ def list_project_storyboards(
         .order_by(Episode.episode_number.asc(), Storyboard.version_number.desc())
     ).all()
     return [(storyboard, episode) for storyboard, episode in rows]
+
+
+def get_unfreeze_request(
+    db: Session, request_id: UUID
+) -> StoryboardUnfreezeRequest | None:
+    return db.get(StoryboardUnfreezeRequest, request_id)
+
+
+def latest_unfreeze_requests(
+    db: Session, storyboard_ids: list[UUID]
+) -> dict[UUID, StoryboardUnfreezeRequest]:
+    """每个计划版本取最近一条解冻申请，供计划行展示审批状态。"""
+    if not storyboard_ids:
+        return {}
+    rows = db.scalars(
+        select(StoryboardUnfreezeRequest)
+        .where(StoryboardUnfreezeRequest.storyboard_id.in_(storyboard_ids))
+        .order_by(StoryboardUnfreezeRequest.created_at)
+    ).all()
+    latest: dict[UUID, StoryboardUnfreezeRequest] = {}
+    for request in rows:
+        latest[request.storyboard_id] = request
+    return latest
+
+
+def pending_unfreeze_request(
+    db: Session, storyboard_id: UUID
+) -> StoryboardUnfreezeRequest | None:
+    return db.scalars(
+        select(StoryboardUnfreezeRequest).where(
+            StoryboardUnfreezeRequest.storyboard_id == storyboard_id,
+            StoryboardUnfreezeRequest.status == "待审批",
+        )
+    ).first()
 
 
 def previous_storyboard(db: Session, episode_id: UUID, version_number: int) -> Storyboard | None:

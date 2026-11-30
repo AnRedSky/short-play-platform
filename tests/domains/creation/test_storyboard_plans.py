@@ -315,6 +315,106 @@ def test_contracts_can_be_backfilled_from_the_previous_version(client, admin) ->
     assert frozen.json()["error"]["code"] == "plan_already_frozen"
 
 
+def test_unfreeze_needs_reason_and_approval(client, admin) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 9)
+    storyboard_id = _storyboard(client, admin, episode_id, 1)
+    shot_id = _shot(client, admin, storyboard_id, 1)
+    _contract(client, admin, shot_id)
+    assert (
+        client.post(
+            f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+        ).status_code
+        == 200
+    )
+
+    short_reason = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/unfreeze-requests",
+        headers=admin["headers"],
+        json={"reason": "改"},
+    )
+    assert short_reason.status_code == 422
+
+    created = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/unfreeze-requests",
+        headers=admin["headers"],
+        json={"reason": "第 1 镜机位与剧本不符，需要重新排"},
+    )
+    assert created.status_code == 201, created.text
+    request_id = created.json()["data"]["id"]
+    assert created.json()["data"]["status"] == "待审批"
+
+    duplicate = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/unfreeze-requests",
+        headers=admin["headers"],
+        json={"reason": "再提一次"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "unfreeze_pending"
+
+    plan = client.get(
+        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
+    ).json()["data"][0]
+    assert plan["unfreeze"] == "解冻待审批"
+    assert plan["status"] == "已固化"
+
+    approved = client.post(
+        f"/api/v1/storyboard-unfreeze-requests/{request_id}/decision",
+        headers=admin["headers"],
+        json={"approve": True, "note": "同意重排"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["data"]["status"] == "已通过"
+
+    reopened = client.get(
+        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
+    ).json()["data"][0]
+    assert reopened["status"] == "编排中"
+    assert reopened["frozen"] == "—"
+    assert reopened["unfreeze"] == "解冻已通过"
+
+    again = client.post(
+        f"/api/v1/storyboard-unfreeze-requests/{request_id}/decision",
+        headers=admin["headers"],
+        json={"approve": True},
+    )
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "unfreeze_closed"
+
+
+def test_rejected_unfreeze_keeps_the_plan_frozen(client, admin) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 10)
+    storyboard_id = _storyboard(client, admin, episode_id, 1)
+    shot_id = _shot(client, admin, storyboard_id, 1)
+    _contract(client, admin, shot_id)
+    assert (
+        client.post(
+            f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+        ).status_code
+        == 200
+    )
+    request_id = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/unfreeze-requests",
+        headers=admin["headers"],
+        json={"reason": "想调整节奏"},
+    ).json()["data"]["id"]
+    rejected = client.post(
+        f"/api/v1/storyboard-unfreeze-requests/{request_id}/decision",
+        headers=admin["headers"],
+        json={"approve": False, "note": "先按现版推进"},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["data"]["status"] == "已驳回"
+    plan = client.get(
+        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
+    ).json()["data"][0]
+    assert plan["status"] == "已固化"
+    assert plan["unfreeze"] == "解冻已驳回"
+
+
 def test_plan_lists_every_storyboard_version(client, admin) -> None:
     project = _project(client, admin)
     project_id = project["record_id"]

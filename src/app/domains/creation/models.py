@@ -237,6 +237,24 @@ class Storyboard(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
 
 
+class StoryboardUnfreezeRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "storyboard_unfreeze_requests"
+
+    storyboard_id: Mapped[UUID] = mapped_column(
+        ForeignKey("storyboards.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="待审批")
+    requested_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+
+
 class Shot(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "shots"
     __table_args__ = (

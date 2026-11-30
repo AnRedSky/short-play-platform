@@ -44,6 +44,8 @@ from app.domains.creation.schemas import (
     StoryboardRead,
     StoryCreate,
     StoryRead,
+    UnfreezeDecision,
+    UnfreezeRequestCreate,
 )
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
@@ -819,6 +821,88 @@ def backfill_shot_contracts(
             "from_previous": result["from_previous"],
             "drafted": result["drafted"],
             "remaining": remaining,
+        }
+    )
+
+
+@router.post("/storyboards/{storyboard_id}/unfreeze-requests", status_code=201)
+def request_storyboard_unfreeze(
+    storyboard_id: UUID,
+    payload: UnfreezeRequestCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission("production.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """对已固化版本提出解冻申请：留理由，等有管理权限的人审批。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="production.write",
+    )
+    record = creation_service.request_storyboard_unfreeze(
+        db,
+        storyboard_id=storyboard_id,
+        reason=payload.reason,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="storyboard.unfreeze_requested",
+        resource_type="storyboard",
+        resource_id=str(storyboard_id),
+        request_id=_request_id(request),
+        details={"request": str(record.id), "reason": record.reason},
+    )
+    db.commit()
+    return envelope(
+        {
+            "id": str(record.id),
+            "storyboard_id": str(storyboard_id),
+            "status": record.status,
+            "reason": record.reason,
+        }
+    )
+
+
+@router.post("/storyboard-unfreeze-requests/{request_id}/decision")
+def decide_storyboard_unfreeze(
+    request_id: UUID,
+    payload: UnfreezeDecision,
+    request: Request,
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """审批解冻：通过则清空固化事件回到编排中，驳回保留固化。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_unfreeze_request(db, request_id),
+        need="project.manage",
+    )
+    record = creation_service.decide_storyboard_unfreeze(
+        db,
+        request_id=request_id,
+        approve=payload.approve,
+        note=payload.note,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="storyboard.unfreeze_decided",
+        resource_type="storyboard",
+        resource_id=str(record.storyboard_id),
+        request_id=_request_id(request),
+        details={"request": str(record.id), "status": record.status},
+    )
+    db.commit()
+    return envelope(
+        {
+            "id": str(record.id),
+            "storyboard_id": str(record.storyboard_id),
+            "status": record.status,
         }
     )
 
