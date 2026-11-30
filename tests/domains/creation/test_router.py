@@ -490,3 +490,134 @@ def test_project_shot_list_takes_latest_storyboard(client, admin):
         f"/api/v1/projects/{project_id}/shots?status=draft", headers=_headers(admin)
     )
     assert len(filtered.json()["data"]) == 2
+
+
+def _transition(client: TestClient, admin: dict, project_id: str, action: str) -> dict:
+    response = client.post(
+        f"/api/v1/projects/{project_id}/transitions",
+        headers=_headers(admin),
+        json={"action": action},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def test_creative_brief_and_plans_feed_project_summary(client, admin):
+    project = _create_project(client, admin)
+    project_id = project["record_id"]
+
+    brief = client.post(
+        "/api/v1/briefs",
+        headers=_headers(admin),
+        json={
+            "project": project["id"],
+            "genre": "都市复仇",
+            "audience": "女性向",
+            "style": "冷色调悬疑",
+            "constraints": "单集两分钟，首集必须完成身份反转",
+            "duration": "2 分钟",
+            "ratio": "9:16",
+            "language": "中文",
+            "mode": "原始创意",
+            "note": "从一句创意扩写",
+        },
+    )
+    assert brief.status_code == 201, brief.text
+    brief_data = brief.json()["data"]
+    assert brief_data["id"] == f"BR-{project['id']}-001"
+    assert brief_data["status"] == "已确认"
+
+    generated = client.post(
+        "/api/v1/creative-plans/generate",
+        headers=_headers(admin),
+        json={"project": project["id"], "idea": "被顶替身份的女主回到婚礼现场", "count": 3},
+    )
+    assert generated.status_code == 201, generated.text
+    payload = generated.json()
+    assert payload["meta"]["engine"] == "规则拼装"
+    plans = payload["data"]
+    assert len(plans) == 3
+    assert [row["id"] for row in plans] == [
+        f"CP-{project['id']}-001",
+        f"CP-{project['id']}-002",
+        f"CP-{project['id']}-003",
+    ]
+    assert plans[0]["title"].startswith("被顶替身份的女主回到婚礼现场")
+    assert plans[0]["score"] > plans[1]["score"] > plans[2]["score"]
+    assert all(row["chosen"] is False for row in plans)
+
+    # 摘要一次下发方案，创作工作台不再单独取一次。
+    summary = client.get(f"/api/v1/projects/{project_id}/summary", headers=_headers(admin))
+    assert summary.status_code == 200, summary.text
+    listed = summary.json()["data"]["creativePlans"]
+    assert [row["id"] for row in listed] == [row["id"] for row in plans]
+
+    chosen = client.post(
+        f"/api/v1/creative-plans/{plans[1]['id']}/select",
+        headers=_headers(admin),
+        json={"project": project["id"]},
+    )
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["data"]["chosen"] is True
+
+    # 换选后旧方案自动作废，项目内只保留一个已选定。
+    again = client.post(
+        "/api/v1/creative-plans/generate",
+        headers=_headers(admin),
+        json={"project": project_id, "idea": "同一创意再生成一批", "count": 2},
+    )
+    assert again.status_code == 201, again.text
+    new_code = again.json()["data"][0]["id"]
+    switched = client.post(
+        f"/api/v1/creative-plans/{new_code}/select",
+        headers=_headers(admin),
+        json={"project": project_id},
+    )
+    assert switched.status_code == 200, switched.text
+    summary_after = client.get(
+        f"/api/v1/projects/{project_id}/summary", headers=_headers(admin)
+    ).json()["data"]["creativePlans"]
+    assert [row["id"] for row in summary_after if row["chosen"]] == [new_code]
+
+    missing = client.post(
+        "/api/v1/creative-plans/CP-UNKNOWN-999/select",
+        headers=_headers(admin),
+        json={"project": project["id"]},
+    )
+    assert missing.status_code == 404
+
+
+def test_blank_script_is_created_and_reviewed_in_one_call(client, admin):
+    project = _create_project(client, admin)
+    for action in ("start", "confirmBrief", "submitScript"):
+        _transition(client, admin, project["record_id"], action)
+
+    blank = client.post(
+        "/api/v1/scripts/blank",
+        headers=_headers(admin),
+        json={"project": project["id"], "note": "第一场：雨夜，天台。"},
+    )
+    assert blank.status_code == 201, blank.text
+    data = blank.json()["data"]
+    assert data["title"] == "第 1 集 剧本"
+    assert data["version"]["version_number"] == 1
+    assert data["version"]["content"] == "第一场：雨夜，天台。"
+    assert data["project"] == project["id"]
+
+    reviewed = client.post(
+        f"/api/v1/scripts/{data['id']}/review",
+        headers=_headers(admin),
+        json={"result": "通过", "note": "全剧审核门禁通过"},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    result = reviewed.json()["data"]
+    assert result["review"]["decision"] == "approve"
+    assert result["transition"]["project"]["status"] == "生产准备中"
+
+    # 同一剧本只允许审核一次，重复提交返回 409。
+    repeated = client.post(
+        f"/api/v1/scripts/{data['id']}/review",
+        headers=_headers(admin),
+        json={"result": "退回", "note": "重复审核"},
+    )
+    assert repeated.status_code == 409

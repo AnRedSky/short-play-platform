@@ -10,6 +10,8 @@ from app.domains.creation import repository as creation_repo
 from app.domains.creation.models import (
     Character,
     CharacterVersion,
+    CreativeBrief,
+    CreativePlan,
     Episode,
     ProductionScene,
     Prop,
@@ -553,3 +555,188 @@ def review_script_version(
     )
     db.flush()
     return review, transition
+
+# --- creative briefs & plans --------------------------------------------------
+
+# 规则拼装的三套可比方向：可复现、零外部依赖，回执里用 engine 标注生成方式。
+_PLAN_TEMPLATES: tuple[tuple[str, str, str, str, str], ...] = (
+    (
+        "强钩子反转",
+        "开场即冲突，第一分钟完成身份反转",
+        "反转",
+        "冷开场抛出无法解释的证据",
+        "反转密度过高会削弱人物动机",
+    ),
+    (
+        "情绪共鸣",
+        "用真实处境换取代入感与转发意愿",
+        "共鸣",
+        "一次被误解的选择作为开场",
+        "情绪铺陈偏慢，前两集留存承压",
+    ),
+    (
+        "悬念追更",
+        "每集结尾留可验证的悬念钩子",
+        "悬念",
+        "给出物件特写但暂不解释来源",
+        "悬念兑现延迟容易引发弃剧",
+    ),
+)
+
+PLAN_ENGINE = "规则拼装"
+
+
+def _digest(text: str, fallback: str) -> str:
+    """取创意的第一小段作为方案标题基座，保证同一输入得到同一结果。"""
+    cleaned = (text or "").strip()
+    for separator in ("，", "。", "；", "、", "\n", " ", ","):
+        cleaned = cleaned.split(separator)[0]
+    return cleaned[:14] or fallback or "本项目"
+
+
+def serialize_brief(brief: Any) -> dict:
+    return {
+        "id": brief.code,
+        "record": str(brief.id),
+        "project": str(brief.project_id),
+        "genre": brief.genre,
+        "audience": brief.audience,
+        "style": brief.style,
+        "constraints": brief.constraints,
+        "duration": brief.duration,
+        "ratio": brief.ratio,
+        "language": brief.language,
+        "mode": brief.mode,
+        "note": brief.note,
+        "status": brief.status,
+        "at": brief.created_at.isoformat() if brief.created_at else None,
+    }
+
+
+def serialize_plan(plan: Any) -> dict:
+    return {
+        "id": plan.code,
+        "record": str(plan.id),
+        "title": plan.title,
+        "selling": plan.selling,
+        "theme": plan.theme,
+        "hook": plan.hook,
+        "risk": plan.risk,
+        "score": plan.score,
+        "chosen": plan.status == "已选定",
+        "status": plan.status,
+        "engine": plan.engine,
+    }
+
+
+def create_brief(
+    db: Session, project: Project, payload: dict, *, actor_user_id: UUID | None
+) -> Any:
+    """写入一份创意简报，编号在项目内递增，便于人工追溯。"""
+    sequence = creation_repo.count_rows(db, CreativeBrief, project.id) + 1
+    brief = CreativeBrief(
+        project_id=project.id,
+        code=f"BR-{project.code}-{sequence:03d}",
+        genre=payload.get("genre", ""),
+        audience=payload.get("audience", ""),
+        style=payload.get("style", ""),
+        constraints=payload.get("constraints", ""),
+        duration=payload.get("duration", ""),
+        ratio=payload.get("ratio", ""),
+        language=payload.get("language", ""),
+        mode=payload.get("mode", ""),
+        note=payload.get("note", ""),
+        status=payload.get("status", "已确认"),
+        created_by=actor_user_id,
+    )
+    return creation_repo.add_row(db, brief)
+
+
+def generate_plans(
+    db: Session,
+    project: Project,
+    *,
+    idea: str,
+    brief_code: str | None,
+    count: int,
+    actor_user_id: UUID | None,
+) -> list[Any]:
+    """按简报与创意生成可比方向；重复调用会追加一批新的候选。"""
+    brief = None
+    if brief_code:
+        brief = creation_repo.get_brief_by_code(db, brief_code)
+        if brief is None or brief.project_id != project.id:
+            raise not_found("Creative brief not found")
+    else:
+        brief = creation_repo.latest_brief(db, project.id)
+    seed = _digest(idea, brief.genre if brief else "")
+    existing = creation_repo.count_rows(db, CreativePlan, project.id)
+    rows: list[Any] = []
+    for index in range(count):
+        name, selling, theme, hook, risk = _PLAN_TEMPLATES[index % len(_PLAN_TEMPLATES)]
+        round_no = index // len(_PLAN_TEMPLATES)
+        suffix = f"·方案{round_no + 1}" if round_no else ""
+        plan = CreativePlan(
+            project_id=project.id,
+            brief_id=brief.id if brief else None,
+            code=f"CP-{project.code}-{existing + index + 1:03d}",
+            title=f"{seed}·{name}{suffix}",
+            selling=selling,
+            theme=theme,
+            hook=hook,
+            risk=risk,
+            score=max(60, 86 - index * 3),
+            engine=PLAN_ENGINE,
+            status="候选",
+            created_by=actor_user_id,
+        )
+        rows.append(creation_repo.add_row(db, plan))
+    return rows
+
+
+def select_plan(db: Session, project: Project, code: str, *, actor_user_id: UUID | None) -> Any:
+    """选定一套方向，其余已选定方案自动作废，保证唯一基准。"""
+    plan = creation_repo.get_plan_by_code(db, code)
+    if plan is None or plan.project_id != project.id:
+        raise not_found("Creative plan not found")
+    for other in creation_repo.list_plans(db, project.id):
+        if other.id != plan.id and other.status == "已选定":
+            other.status = "已作废"
+    plan.status = "已选定"
+    db.flush()
+    return plan
+
+
+def latest_script_version(db: Session, script_id: UUID) -> ScriptVersion | None:
+    versions = creation_repo.list_script_versions(db, script_id)
+    return versions[-1] if versions else None
+
+
+def create_blank_script(
+    db: Session,
+    project: Project,
+    *,
+    episode_number: int | None,
+    title: str | None,
+    note: str,
+    actor_user_id: UUID | None,
+) -> tuple[Script, ScriptVersion]:
+    """空白剧本落在指定集，未指定则用第一集，项目还没有分集时自动建第一集。"""
+    episodes = creation_repo.list_episodes(db, project.id)
+    episode = next(
+        (row for row in episodes if row.episode_number == episode_number), None
+    ) if episode_number else (episodes[0] if episodes else None)
+    if episode is None:
+        number = episode_number or 1
+        episode = create_episode(
+            db, project_id=project.id, episode_number=number, title=f"第 {number} 集"
+        )
+    script = create_script(
+        db,
+        episode_id=episode.id,
+        title=(title or "").strip() or f"{episode.title} 剧本",
+    )
+    version = create_script_version(
+        db, script_id=script.id, content=(note or "").strip(), created_by=actor_user_id
+    )
+    return script, version

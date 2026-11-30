@@ -242,3 +242,48 @@ class ShotContractRead(BaseModel):
     version_number: int
     payload: dict
     status: str
+
+
+class CreativeBriefCreate(BaseModel):
+    """创意简报入参：项目可用业务编号或 UUID，其余字段与创作工作台一致。"""
+
+    project: str = Field(min_length=1, max_length=60)
+    genre: str = Field(default="", max_length=60)
+    audience: str = Field(default="", max_length=60)
+    style: str = Field(default="", max_length=60)
+    constraints: str = Field(default="", max_length=2000)
+    duration: str = Field(default="", max_length=40)
+    ratio: str = Field(default="", max_length=40)
+    language: str = Field(default="", max_length=40)
+    mode: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=2000)
+    status: Literal["草稿", "已确认", "已导入"] = "已确认"
+
+
+class CreativePlanGenerate(BaseModel):
+    """创意方案生成入参：不给简报时取项目最近一份。"""
+
+    project: str = Field(min_length=1, max_length=60)
+    idea: str = Field(default="", max_length=2000)
+    brief: str | None = Field(default=None, max_length=40)
+    count: int = Field(default=3, ge=1, le=5)
+
+
+class CreativePlanSelect(BaseModel):
+    project: str = Field(min_length=1, max_length=60)
+
+
+class BlankScriptCreate(BaseModel):
+    """空白剧本入参：未指定集号时落在项目第一集，缺失则自动建集。"""
+
+    project: str = Field(min_length=1, max_length=60)
+    episode: int | None = Field(default=None, ge=1, le=999)
+    title: str | None = Field(default=None, max_length=200)
+    note: str = Field(default="", max_length=5000)
+
+
+class ScriptReviewQuick(BaseModel):
+    """工作台审核入参：通过/退回映射到既有审核决策值。"""
+
+    result: Literal["通过", "退回"]
+    note: str = Field(default="", max_length=2000)

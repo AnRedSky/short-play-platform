@@ -15,7 +15,11 @@ from app.domains.creation.schemas import (
     AssetRead,
     AssetVersionCreate,
     AssetVersionRead,
+    BlankScriptCreate,
     CharacterCreate,
+    CreativeBriefCreate,
+    CreativePlanGenerate,
+    CreativePlanSelect,
     EpisodeCreate,
     EpisodeRead,
     ScriptCreate,
@@ -23,6 +27,7 @@ from app.domains.creation.schemas import (
     ScriptDialogueRead,
     ScriptRead,
     ScriptReviewCreate,
+    ScriptReviewQuick,
     ScriptReviewRead,
     ScriptSceneCreate,
     ScriptSceneRead,
@@ -39,7 +44,9 @@ from app.domains.creation.schemas import (
     StoryCreate,
     StoryRead,
 )
+from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
+from app.public.exceptions import not_found
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["creation"])
@@ -59,6 +66,32 @@ def _access(
 
 def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
+
+
+def _project_ref(
+    db: Session,
+    principal: Principal,
+    ref: str,
+    *,
+    need: str = "project.read",
+    for_update: bool = False,
+):
+    """创作入口统一按业务编号或 UUID 解析项目，并一次完成访问校验。"""
+    try:
+        project_id = UUID(ref)
+    except ValueError:
+        row = projects_repo.get_project_by_code(db, principal.organization_id, ref)
+        if row is None:
+            raise not_found("Project not found") from None
+        project_id = row.id
+    return projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=need,
+        for_update=for_update,
+    )
 
 
 # --- episodes -----------------------------------------------------------------
@@ -342,6 +375,184 @@ def review_script_version(
             },
         )
         # One commit for review row, script/version status, project transition and audit.
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return envelope(
+        {
+            "review": ScriptReviewRead.model_validate(review).model_dump(mode="json"),
+            "transition": transition,
+        }
+    )
+
+
+# --- creative briefs, plans & quick script entry -------------------------------
+
+
+@router.post("/briefs", status_code=201)
+def create_brief(
+    payload: CreativeBriefCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _project_ref(db, principal, payload.project, need="creation.write")
+    brief = creation_service.create_brief(
+        db,
+        project,
+        payload.model_dump(exclude={"project"}),
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="creative_brief.created",
+        resource_type="creative_brief",
+        resource_id=str(brief.id),
+        request_id=_request_id(request),
+        details={"project_id": str(project.id), "code": brief.code, "mode": brief.mode},
+    )
+    db.commit()
+    return envelope(creation_service.serialize_brief(brief))
+
+
+@router.post("/creative-plans/generate", status_code=201)
+def generate_creative_plans(
+    payload: CreativePlanGenerate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _project_ref(db, principal, payload.project, need="creation.write")
+    rows = creation_service.generate_plans(
+        db,
+        project,
+        idea=payload.idea,
+        brief_code=payload.brief,
+        count=payload.count,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="creative_plan.generated",
+        resource_type="creative_plan",
+        resource_id=str(project.id),
+        request_id=_request_id(request),
+        details={"project_id": str(project.id), "count": len(rows)},
+    )
+    db.commit()
+    return envelope(
+        [creation_service.serialize_plan(row) for row in rows],
+        meta={"engine": creation_service.PLAN_ENGINE, "count": len(rows)},
+    )
+
+
+@router.post("/creative-plans/{code}/select")
+def select_creative_plan(
+    code: str,
+    payload: CreativePlanSelect,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _project_ref(db, principal, payload.project, need="creation.write")
+    plan = creation_service.select_plan(
+        db, project, code, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="creative_plan.selected",
+        resource_type="creative_plan",
+        resource_id=str(plan.id),
+        request_id=_request_id(request),
+        details={"project_id": str(project.id), "code": plan.code},
+    )
+    db.commit()
+    return envelope(creation_service.serialize_plan(plan))
+
+
+@router.post("/scripts/blank", status_code=201)
+def create_blank_script(
+    payload: BlankScriptCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _project_ref(db, principal, payload.project, need="creation.write")
+    script, version = creation_service.create_blank_script(
+        db,
+        project,
+        episode_number=payload.episode,
+        title=payload.title,
+        note=payload.note,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="script.blank_created",
+        resource_type="script",
+        resource_id=str(script.id),
+        request_id=_request_id(request),
+        details={"project_id": str(project.id), "title": script.title},
+    )
+    db.commit()
+    data = ScriptRead.model_validate(script).model_dump(mode="json")
+    data["version"] = ScriptVersionRead.model_validate(version).model_dump(mode="json")
+    data["project"] = project.code
+    return envelope(data)
+
+
+@router.post("/scripts/{script_id}/review")
+def review_script(
+    script_id: UUID,
+    payload: ScriptReviewQuick,
+    request: Request,
+    principal: Principal = Depends(require_permission("script.review")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """工作台一键审核：通过/退回映射为既有审核决策，走同一状态机。"""
+    project_id = creation_service.project_of_script(db, script_id)
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="script.review",
+        for_update=True,
+    )
+    version = creation_service.latest_script_version(db, script_id)
+    if version is None:
+        raise not_found("Script version not found")
+    decision = "approve" if payload.result == "通过" else "reject"
+    try:
+        review, transition = creation_service.review_script_version(
+            db,
+            version,
+            project=project,
+            decision=decision,
+            reason=payload.note,
+            actor_user_id=principal.user.id,
+            permissions=principal.permissions,
+            request_id=_request_id(request),
+        )
+        audit_service.record(
+            db,
+            actor_user_id=principal.user.id,
+            action="script.reviewed",
+            resource_type="script_review",
+            resource_id=str(review.id),
+            request_id=_request_id(request),
+            details={
+                "script_id": str(script_id),
+                "script_version_id": str(version.id),
+                "decision": review.decision,
+                "project_id": str(project.id),
+            },
+        )
         db.commit()
     except Exception:
         db.rollback()

@@ -26,15 +26,7 @@ from frontend_api_scan import backend_routes, classify, scan  # noqa: E402  # is
 
 # 后端尚未提供、前端仍保留 mock 实现的接口。路径为归一化后的形式。
 MOCK_ONLY_ENDPOINTS: dict[str, str] = {
-    # 素材：真实后端只有项目级素材上传与版本，没有全局素材库与分类字典。
-    "/assets": "全局素材创建（真实为 /projects/{id}/assets 上传 + 登记）",
-    # 创作：故事、创意方案与剧本编辑闭环后端尚未建。
-    "/briefs": "创意简报",
-    "/creative-plans/generate": "创意方案生成",
-    "/creative-plans/{param}/select": "创意方案选定",
-    "/scripts/blank": "空白剧本创建",
-    "/scripts/{param}/review": "剧本审核（真实为 /script-versions/{id}/reviews）",
-    "/reviews": "创作域审核列表（真实为 /scripts/{id}/reviews 或项目级终审）",
+    # 创作：故事与人物档案的演示分支，真实分支已改调项目级接口。
     "/characters": "角色创建（真实为 /projects/{id}/characters）",
     # 导演与视频：镜头清单的演示分支，真实分支改调 /projects/{id}/shots；
     # 任务尝试列表同样随任务详情返回。

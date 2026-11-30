@@ -7,7 +7,7 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.domains.assets.models import MediaAsset
-from app.domains.creation.models import Character, CharacterVersion, Episode
+from app.domains.creation.models import Character, CharacterVersion, CreativePlan, Episode
 from app.domains.delivery.models import (
     DeliveryPackage,
     EpisodeOutput,
@@ -279,6 +279,31 @@ def _characters(db: Session, project: Project) -> list[dict[str, Any]]:
     ]
 
 
+def _creative_plans(db: Session, project: Project) -> list[dict[str, Any]]:
+    """创意方向：创作工作台的方案对比直接消费摘要，不再单独取一次。"""
+    rows = db.scalars(
+        select(CreativePlan)
+        .where(CreativePlan.project_id == project.id)
+        .order_by(CreativePlan.code)
+    ).all()
+    return [
+        {
+            "id": row.code,
+            "record": str(row.id),
+            "title": row.title,
+            "selling": row.selling,
+            "theme": row.theme,
+            "hook": row.hook,
+            "risk": row.risk,
+            "score": row.score,
+            "chosen": row.status == "已选定",
+            "status": row.status,
+            "engine": row.engine,
+        }
+        for row in rows
+    ]
+
+
 def build_summary(db: Session, project: Project) -> dict[str, Any]:
     """项目概览：实体、计数、阶段链、指标与最近产出，避免前端并发拼装。"""
     status = normalize_status(project.status)
@@ -292,6 +317,7 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "stages": stage_chain(status),
         "kpis": _kpis(project, counts, progress),
         "characters": _characters(db, project),
+        "creativePlans": _creative_plans(db, project),
         "recent": {
             "outputs": _recent_outputs(db, project),
             "deliveries": _recent_deliveries(db, project),

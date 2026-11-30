@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.domains.creation.models import (
     Character,
     CharacterVersion,
+    CreativeBrief,
+    CreativePlan,
     Episode,
     ProductionScene,
     Prop,
@@ -270,5 +272,50 @@ def list_script_reviews(db: Session, script_id: UUID) -> list[ScriptReview]:
             select(ScriptReview)
             .where(ScriptReview.script_id == script_id)
             .order_by(ScriptReview.created_at.desc())
+        ).all()
+    )
+
+
+def count_rows(db: Session, model: type, project_id: UUID) -> int:
+    """项目内计数，用于生成可读业务编号。"""
+    statement = select(func.count()).select_from(model).where(model.project_id == project_id)
+    return int(db.scalar(statement) or 0)
+
+
+def get_brief_by_code(db: Session, code: str) -> CreativeBrief | None:
+    return db.scalar(select(CreativeBrief).where(CreativeBrief.code == code))
+
+
+def latest_brief(db: Session, project_id: UUID) -> CreativeBrief | None:
+    return db.scalar(
+        select(CreativeBrief)
+        .where(CreativeBrief.project_id == project_id)
+        .order_by(CreativeBrief.created_at.desc())
+        .limit(1)
+    )
+
+
+def get_plan_by_code(db: Session, code: str) -> CreativePlan | None:
+    return db.scalar(select(CreativePlan).where(CreativePlan.code == code))
+
+
+def list_plans(db: Session, project_id: UUID) -> list[CreativePlan]:
+    """项目内创意方案，按编号升序保证页面展示顺序稳定。"""
+    return list(
+        db.scalars(
+            select(CreativePlan)
+            .where(CreativePlan.project_id == project_id)
+            .order_by(CreativePlan.code)
+        ).all()
+    )
+
+
+def list_scripts_in_project(db: Session, project_id: UUID) -> list[Script]:
+    return list(
+        db.scalars(
+            select(Script)
+            .join(Episode, Episode.id == Script.episode_id)
+            .where(Episode.project_id == project_id)
+            .order_by(Episode.episode_number, Script.created_at)
         ).all()
     )

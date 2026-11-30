@@ -277,3 +277,52 @@ class ShotContract(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     created_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class CreativeBrief(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """创意简报：一次创作入口的约束快照，方案生成以它为基准。"""
+
+    __tablename__ = "creative_briefs"
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
+    genre: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    audience: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    style: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    constraints: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    duration: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    ratio: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    language: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    mode: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="已确认")
+    created_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class CreativePlan(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """创意方案：按简报生成的可比方向，同一项目同时只保留一个已选定。"""
+
+    __tablename__ = "creative_plans"
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    brief_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("creative_briefs.id", ondelete="SET NULL"), nullable=True
+    )
+    code: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    selling: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    theme: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    hook: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    risk: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    engine: Mapped[str] = mapped_column(String(40), nullable=False, default="规则拼装")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="候选")
+    created_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
