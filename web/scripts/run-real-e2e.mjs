@@ -5,6 +5,9 @@ import path from 'node:path'
 /**
  * 真实后端端到端：数据库 → 迁移 → 种子 → 接口服务 → 前端开发服务器 → 浏览器用例。
  * 每一步都按端口探活，失败立即退出并打印最后一段日志，避免"端到端跑在旧包上"。
+ *
+ * 真实供应商冒烟默认不跑：`node scripts/run-real-e2e.mjs provider` 会把
+ * `E2E_PROVIDER_SMOKE=1` 传给用例，配合 `PROVIDER_SMOKE_CODE` 指向已登记的供应商。
  */
 
 const REPO = path.resolve('..')
@@ -109,9 +112,15 @@ async function main() {
     throw new Error(`前端开发服务器未能在 127.0.0.1:${WEB_PORT} 启动`)
   }
 
-  await run('npx', ['playwright', 'test', '--config', 'playwright.real.config.ts', ...process.argv.slice(2)], {
+  const extra = process.argv.slice(2)
+  const providerSmoke = extra.includes('provider')
+  await run('npx', ['playwright', 'test', '--config', 'playwright.real.config.ts', ...extra], {
     cwd: WEB,
-    env: { ...process.env, E2E_PORT: String(WEB_PORT) },
+    env: {
+      ...process.env,
+      E2E_PORT: String(WEB_PORT),
+      ...(providerSmoke ? { E2E_PROVIDER_SMOKE: '1' } : {}),
+    },
     shell: true,
   })
 }

@@ -29,8 +29,9 @@ function watchServerErrors(page: Page) {
 test('种子项目出现在顶栏项目下拉与首页', async ({ page }) => {
   await login(page)
   const select = page.locator('.tb-project select')
-  await expect(select).toHaveValue(PROJECT)
-  await expect(page.locator('.tb-project option').first()).toContainText(TITLE)
+  // 流水线用例会新建立项，顶栏默认选最新一个；这里只要求种子项目在列表里可选。
+  await expect(select).not.toHaveValue('')
+  await expect(page.locator(`.tb-project option[value="${PROJECT}"]`)).toContainText(TITLE)
 })
 
 test('工作台项目页加载真实项目，接口无 5xx', async ({ page }) => {
