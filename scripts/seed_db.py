@@ -1,33 +1,45 @@
-"""Seed reference data: permission catalog and role templates per organization.
+"""把空库补成一份可用的真实环境。
 
-Idempotent: re-running only refreshes what is missing.
+两种粒度，都幂等，可反复执行：
 
-    uv run python scripts/seed_db.py
+    uv run python scripts/seed_db.py          # 只同步权限目录与角色模板
+    uv run python scripts/seed_db.py --demo   # 再补齐组织、部门、账号、供应商与示例项目
+
+``--demo`` 写入的是真实业务表里的正常数据（组织/部门/用户/角色/项目/供应商），
+不是演示专用的旁路数据；生产环境如果已有同名组织与账号，脚本只会补齐缺失项。
 """
 
+import argparse
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from app.bootstrap.demo_seed import seed_demo_workspace  # noqa: E402
 from app.domains.organizations import repository as organizations_repo  # noqa: E402
 from app.domains.roles import service as roles_service  # noqa: E402
 from app.infrastructure.db import session_scope  # noqa: E402
 
 
-def seed() -> dict[str, int]:
+def seed(demo: bool = False) -> dict[str, int | str | None]:
     with session_scope() as db:
         permissions = roles_service.sync_permission_catalog(db)
         organizations = organizations_repo.list_organizations(db)
         for organization in organizations:
             for template_code in roles_service.ROLE_TEMPLATES:
                 roles_service.provision_role_template(db, organization.id, template_code)
-        return {
+        result: dict[str, int | str | None] = {
             "permissions": len(permissions),
             "organizations": len(organizations),
             "role_templates": len(roles_service.ROLE_TEMPLATES),
         }
+        if demo:
+            result["demo"] = seed_demo_workspace(db).as_dict()  # type: ignore[assignment]
+        return result
 
 
 if __name__ == "__main__":
-    print(seed())
+    parser = argparse.ArgumentParser(description="同步权限目录与角色模板，可选补齐示例环境")
+    parser.add_argument("--demo", action="store_true", help="同时创建组织、部门、账号与示例项目")
+    arguments = parser.parse_args()
+    print(seed(demo=arguments.demo))
