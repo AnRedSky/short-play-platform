@@ -117,6 +117,47 @@ def get_character_or_404(db: Session, character_id: UUID) -> Character:
     return get_asset_or_404(db, "character", character_id)
 
 
+def create_character(db: Session, *, project_id: UUID, payload: Any) -> Character:
+    """角色创建：同一项目下人物重名直接拒绝，档案字段逐项落库。"""
+    if creation_repo.project_asset_name_exists(db, Character, project_id, payload.name):
+        raise conflict("同一项目下已有人物同名", {"name": payload.name})
+    row = Character(
+        project_id=project_id,
+        name=payload.name,
+        description=payload.description,
+        role=payload.role,
+        age=payload.age,
+        appearance=payload.appearance,
+        costume=payload.costume,
+        goal=payload.goal,
+        status=payload.status,
+    )
+    return creation_repo.add_row(db, row)
+
+
+def delete_character(db: Session, character: Character) -> None:
+    """删除人物档案：版本随外键级联删除，场次与台词按姓名引用，不回写。"""
+    db.delete(character)
+    db.flush()
+
+
+def serialize_character(db: Session, character: Character) -> dict:
+    versions = creation_repo.list_character_versions(db, character.id)
+    return {
+        "id": str(character.id),
+        "project_id": str(character.project_id),
+        "name": character.name,
+        "role": character.role,
+        "age": character.age,
+        "appearance": character.appearance,
+        "costume": character.costume,
+        "goal": character.goal,
+        "description": character.description,
+        "status": character.status,
+        "version_count": len(versions),
+    }
+
+
 def get_scene_asset_or_404(db: Session, scene_id: UUID) -> ProductionScene:
     return get_asset_or_404(db, "scene", scene_id)
 

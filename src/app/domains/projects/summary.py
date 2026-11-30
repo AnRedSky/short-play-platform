@@ -7,7 +7,7 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.domains.assets.models import MediaAsset
-from app.domains.creation.models import Episode
+from app.domains.creation.models import Character, CharacterVersion, Episode
 from app.domains.delivery.models import (
     DeliveryPackage,
     EpisodeOutput,
@@ -245,6 +245,40 @@ def _status_catalog() -> list[dict[str, str]]:
     return catalog
 
 
+def _characters(db: Session, project: Project) -> list[dict[str, Any]]:
+    """人物档案：创作工作台直接用摘要里的人物列表，不再单独取一次。"""
+    rows = db.scalars(
+        select(Character)
+        .where(Character.project_id == project.id)
+        .order_by(Character.created_at)
+    ).all()
+    counts: dict[UUID, int] = {}
+    if rows:
+        counts = {
+            character_id: int(total)
+            for character_id, total in db.execute(
+                select(CharacterVersion.character_id, func.count(CharacterVersion.id))
+                .where(CharacterVersion.character_id.in_([row.id for row in rows]))
+                .group_by(CharacterVersion.character_id)
+            ).all()
+        }
+    return [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "role": row.role,
+            "age": row.age,
+            "appearance": row.appearance,
+            "costume": row.costume,
+            "goal": row.goal,
+            "description": row.description,
+            "status": row.status,
+            "version_count": int(counts.get(row.id, 0)),
+        }
+        for row in rows
+    ]
+
+
 def build_summary(db: Session, project: Project) -> dict[str, Any]:
     """项目概览：实体、计数、阶段链、指标与最近产出，避免前端并发拼装。"""
     status = normalize_status(project.status)
@@ -257,6 +291,7 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "progress": progress,
         "stages": stage_chain(status),
         "kpis": _kpis(project, counts, progress),
+        "characters": _characters(db, project),
         "recent": {
             "outputs": _recent_outputs(db, project),
             "deliveries": _recent_deliveries(db, project),

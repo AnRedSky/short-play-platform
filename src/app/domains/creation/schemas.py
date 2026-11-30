@@ -167,6 +167,37 @@ class AssetDetailRead(AssetRead):
     versions: list[AssetVersionRead] = Field(default_factory=list)
 
 
+class CharacterCreate(BaseModel):
+    """角色创建：字段与人物档案表单一一对应，不再复用素材创建字段。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
+    role: str = Field(default="配角", max_length=60)
+    age: str = Field(default="", max_length=20)
+    appearance: str = Field(default="", max_length=5000)
+    costume: str = Field(default="", max_length=2000)
+    goal: str = Field(default="", max_length=2000)
+    description: str = Field(default="", max_length=5000)
+    status: Literal["草稿", "已确认", "已停用"] = "草稿"
+
+
+class CharacterRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    project_id: UUID
+    name: str
+    role: str
+    age: str
+    appearance: str
+    costume: str
+    goal: str
+    description: str
+    status: str
+    version_count: int = 0
+
+
 class StoryboardCreate(BaseModel):
     version_number: int = Field(default=1, ge=1, le=999)
 

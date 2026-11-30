@@ -345,3 +345,96 @@ def test_shot_cannot_reference_scene_from_another_project(client, admin):
     )
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "PERMISSION_DENIED"
+
+
+def test_character_profile_is_created_listed_and_deleted(client, admin):
+    project = _create_project(client, admin)
+    project_id = project["record_id"]
+
+    created = client.post(
+        f"/api/v1/projects/{project_id}/characters",
+        headers=_headers(admin),
+        json={
+            "name": "顾沉",
+            "role": "主角",
+            "age": "29",
+            "appearance": "窄脸、短发、右眉浅疤",
+            "costume": "深灰风衣",
+            "goal": "查清港口旧案",
+        },
+    )
+    assert created.status_code == 201, created.text
+    character = created.json()["data"]
+    assert character["role"] == "主角"
+    assert character["age"] == "29"
+    assert character["appearance"] == "窄脸、短发、右眉浅疤"
+    assert character["costume"] == "深灰风衣"
+    assert character["goal"] == "查清港口旧案"
+    assert character["status"] == "草稿"
+    assert character["version_count"] == 0
+
+    duplicate = client.post(
+        f"/api/v1/projects/{project_id}/characters",
+        headers=_headers(admin),
+        json={"name": "顾沉", "role": "配角"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "CONFLICT"
+
+    listing = client.get(f"/api/v1/projects/{project_id}/characters", headers=_headers(admin))
+    assert listing.status_code == 200, listing.text
+    assert [row["id"] for row in listing.json()["data"]] == [character["id"]]
+
+    # 摘要聚合直接带人物档案，创作工作台不必再单独取一次
+    summary = client.get(f"/api/v1/projects/{project_id}/summary", headers=_headers(admin))
+    assert summary.status_code == 200, summary.text
+    names = [row["name"] for row in summary.json()["data"]["characters"]]
+    assert names == ["顾沉"]
+
+    removed = client.delete(f"/api/v1/characters/{character['id']}", headers=_headers(admin))
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["data"]["deleted"] is True
+    detail = client.get(f"/api/v1/characters/{character['id']}", headers=_headers(admin))
+    assert detail.status_code == 404
+
+    again = client.delete(f"/api/v1/characters/{character['id']}", headers=_headers(admin))
+    assert again.status_code == 404
+
+
+def test_character_delete_is_denied_for_non_project_members(client, admin):
+    project = _create_project(client, admin)
+    character = client.post(
+        f"/api/v1/projects/{project['record_id']}/characters",
+        headers=_headers(admin),
+        json={"name": "苏眠", "role": "对手"},
+    ).json()["data"]
+
+    role = client.post(
+        "/api/v1/roles",
+        headers=_headers(admin),
+        json={
+            "code": f"char-reader-{uuid.uuid4().hex[:6]}",
+            "name": "Reader",
+            "permissions": ["project.read", "creation.write"],
+        },
+    ).json()["data"]
+    email = f"char-outsider-{uuid.uuid4().hex[:8]}@example.com"
+    password = "MemberPassword1"
+    client.post(
+        "/api/v1/users",
+        headers=_headers(admin),
+        json={
+            "email": email,
+            "full_name": "Outsider",
+            "password": password,
+            "role_ids": [role["id"]],
+        },
+    )
+    token = client.post("/api/v1/auth/login", json={"email": email, "password": password}).json()[
+        "data"
+    ]["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    denied = client.delete(f"/api/v1/characters/{character['id']}", headers=headers)
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "PERMISSION_DENIED"

@@ -15,6 +15,7 @@ from app.domains.creation.schemas import (
     AssetRead,
     AssetVersionCreate,
     AssetVersionRead,
+    CharacterCreate,
     EpisodeCreate,
     EpisodeRead,
     ScriptCreate,
@@ -408,7 +409,7 @@ def list_characters(
     _access(db, principal, project_id)
     return envelope(
         [
-            AssetRead.model_validate(row).model_dump(mode="json")
+            creation_service.serialize_character(db, row)
             for row in creation_service.list_project_assets(db, "character", project_id)
         ]
     )
@@ -417,12 +418,48 @@ def list_characters(
 @router.post("/projects/{project_id}/characters", status_code=201)
 def create_character(
     project_id: UUID,
-    payload: AssetCreate,
+    payload: CharacterCreate,
     request: Request,
     principal: Principal = Depends(require_permission("creation.write")),
     db: Session = Depends(get_db),
 ) -> dict:
-    return _create_asset(db, principal, project_id, payload, "character", request)
+    """角色创建：档案字段逐项落库，重名在服务层直接拒绝。"""
+    _access(db, principal, project_id, need="creation.write")
+    character = creation_service.create_character(db, project_id=project_id, payload=payload)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="character.created",
+        resource_type="character",
+        resource_id=str(character.id),
+        request_id=_request_id(request),
+        details={"name": character.name, "role": character.role},
+    )
+    db.commit()
+    return envelope(creation_service.serialize_character(db, character))
+
+
+@router.delete("/characters/{character_id}")
+def delete_character(
+    character_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """删除人物档案：只删档案与版本，场次与台词按姓名引用，不回写。"""
+    character = creation_service.get_character_or_404(db, character_id)
+    _access(db, principal, character.project_id, need="creation.write")
+    creation_service.delete_character(db, character)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="character.deleted",
+        resource_type="character",
+        resource_id=str(character_id),
+        request_id=_request_id(request),
+    )
+    db.commit()
+    return envelope({"id": str(character_id), "deleted": True})
 
 
 @router.post("/characters/{character_id}/versions", status_code=201)

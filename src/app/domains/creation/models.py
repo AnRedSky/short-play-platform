@@ -120,6 +120,13 @@ class Character(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 角色档案：创建表单的结构化字段，避免挤进 description 后无法筛选与回显
+    role: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    age: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    appearance: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    costume: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    goal: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="草稿", index=True)
 
 
 class CharacterVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
