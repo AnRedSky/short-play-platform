@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 // back to the documented API_PORT default, so no second hardcoded port exists.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
-  const proxyTarget = env.VITE_API_PROXY_TARGET ?? 'http://localhost:8000'
+  const proxyTarget = env.VITE_API_PROXY_TARGET ?? 'http://localhost:8100'
 
   return {
     plugins: [vue()],
