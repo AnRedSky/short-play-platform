@@ -1,5 +1,6 @@
 """Creation business rules: episodes, story, script, production assets, shots."""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -32,7 +33,14 @@ from app.domains.projects import service as projects_service
 from app.domains.projects.models import Project
 from app.domains.projects.state_machine import normalize_status
 from app.public.constants import ErrorCode
-from app.public.exceptions import AppError, conflict, not_found, permission_denied
+from app.public.exceptions import (
+    AppError,
+    ConflictError,
+    ValidationError,
+    conflict,
+    not_found,
+    permission_denied,
+)
 
 # kind -> (row model, version model, version owner column, "not found" label)
 _ASSET_SPEC: dict[str, tuple[type, type, Any, str]] = {
@@ -276,25 +284,50 @@ STORYBOARD_STATUS_LABELS = {
 }
 
 
+def freeze_storyboard(
+    db: Session, *, storyboard_id: UUID, actor_user_id: UUID
+) -> Storyboard:
+    """固化一次计划版本：镜头契约必须齐备，重复固化拒绝。"""
+    storyboard = get_storyboard_or_404(db, storyboard_id)
+    if storyboard.locked_at is not None:
+        raise ConflictError("Plan version already frozen", code="storyboard_already_locked")
+    shots = creation_repo.list_shots(db, storyboard_id)
+    if not shots:
+        raise ValidationError("Plan has no shots to freeze", code="storyboard_empty")
+    contracted = creation_repo.shot_ids_with_contracts(db, [shot.id for shot in shots])
+    missing = [shot for shot in shots if shot.id not in contracted]
+    if missing:
+        raise ValidationError(
+            "Every shot needs a contract before freezing",
+            code="shot_contract_incomplete",
+            details={"missing": len(missing), "total": len(shots)},
+        )
+    storyboard.locked_at = datetime.now(UTC)
+    storyboard.locked_by = actor_user_id
+    storyboard.status = "approved"
+    return storyboard
+
+
 def serialize_storyboard_plan(
     storyboard: Storyboard,
     episode: Episode,
     *,
     shots: int,
     contracted: int,
-    frozen_at: str | None,
     tasks: int,
 ) -> dict:
-    """计划行：固化以「全量镜头契约齐备」为准，固化时间取最晚契约时间。"""
-    frozen = shots > 0 and contracted >= shots
+    """计划行：固化状态以固化事件为准，契约齐备度单独作为准入提示。"""
+    locked = storyboard.locked_at
     return {
         "id": f"PP-{episode.episode_number}-v{storyboard.version_number}",
+        "record_id": str(storyboard.id),
         "version": f"v{storyboard.version_number}",
         "scope": f"第 {episode.episode_number} 集",
         "shots": shots,
+        "contracted": contracted,
         "tasks": tasks,
-        "frozen": frozen_at if frozen and frozen_at else "—",
-        "status": "已固化" if frozen else STORYBOARD_STATUS_LABELS.get(
+        "frozen": locked.strftime("%Y-%m-%d %H:%M") if locked else "—",
+        "status": "已固化" if locked else STORYBOARD_STATUS_LABELS.get(
             storyboard.status, storyboard.status
         ),
     }
@@ -307,14 +340,13 @@ def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
     task_counts = creation_repo.storyboard_task_counts(db, ids)
     plans: list[dict] = []
     for storyboard, episode in rows:
-        shots, contracted, latest = stats.get(storyboard.id, (0, 0, None))
+        shots, contracted, _ = stats.get(storyboard.id, (0, 0, None))
         plans.append(
             serialize_storyboard_plan(
                 storyboard,
                 episode,
                 shots=shots,
                 contracted=contracted,
-                frozen_at=latest,
                 tasks=task_counts.get(storyboard.id, 0),
             )
         )

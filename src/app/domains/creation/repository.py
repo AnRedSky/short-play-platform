@@ -215,6 +215,15 @@ def storyboard_task_counts(
     return {storyboard_id: int(total or 0) for storyboard_id, total in rows}
 
 
+def shot_ids_with_contracts(db: Session, shot_ids: list[UUID]) -> set[UUID]:
+    if not shot_ids:
+        return set()
+    rows = db.scalars(
+        select(ShotContract.shot_id).where(ShotContract.shot_id.in_(shot_ids)).distinct()
+    ).all()
+    return set(rows)
+
+
 def latest_scene_versions(db: Session, scene_ids: list[UUID]) -> dict[UUID, int]:
     if not scene_ids:
         return {}

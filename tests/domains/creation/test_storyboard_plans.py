@@ -1,4 +1,4 @@
-"""B-38 验收：镜头计划按分镜版本列出，固化以全量镜头契约齐备为准。"""
+"""B-38 验收：镜头计划按分镜版本列出，固化需契约齐备并留下固化事件。"""
 
 import uuid
 from uuid import UUID
@@ -55,7 +55,7 @@ def _contract(client, admin, shot_id: str) -> None:
     assert response.status_code == 201, response.text
 
 
-def test_plan_freezes_only_when_every_shot_has_contract(client, admin, db_session) -> None:
+def test_freeze_requires_full_contracts_and_records_the_event(client, admin, db_session) -> None:
     project = _project(client, admin)
     project_id = project["record_id"]
     episode_id = _episode(client, admin, project_id)
@@ -63,31 +63,46 @@ def test_plan_freezes_only_when_every_shot_has_contract(client, admin, db_sessio
     first_shot = _shot(client, admin, storyboard_id, 1)
     second_shot = _shot(client, admin, storyboard_id, 2)
 
-    payload = client.get(
+    plan = client.get(
         f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
-    ).json()
-    assert payload["meta"]["total"] == 1
-    plan = payload["data"][0]
+    ).json()["data"][0]
     assert plan["id"] == "PP-1-v1"
-    assert plan["version"] == "v1"
+    assert plan["record_id"] == storyboard_id
     assert plan["scope"] == "第 1 集"
     assert plan["shots"] == 2
+    assert plan["contracted"] == 0
     assert plan["tasks"] == 0
     assert plan["frozen"] == "—"
     assert plan["status"] == "编排中"
 
     _contract(client, admin, first_shot)
-    partial = client.get(
-        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
-    ).json()
-    assert partial["data"][0]["status"] == "编排中"
+    incomplete = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+    )
+    assert incomplete.status_code == 422
+    assert incomplete.json()["error"]["code"] == "shot_contract_incomplete"
+    assert incomplete.json()["error"]["details"]["missing"] == 1
 
     _contract(client, admin, second_shot)
-    frozen = client.get(
+    frozen = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+    )
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()["data"]["status"] == "已固化"
+    assert frozen.json()["data"]["locked_at"]
+
+    listed = client.get(
         f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
-    ).json()
-    assert frozen["data"][0]["status"] == "已固化"
-    assert frozen["data"][0]["frozen"] != "—"
+    ).json()["data"][0]
+    assert listed["status"] == "已固化"
+    assert listed["frozen"] != "—"
+    assert listed["contracted"] == 2
+
+    repeated = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+    )
+    assert repeated.status_code == 409
+    assert repeated.json()["error"]["code"] == "storyboard_already_locked"
 
     db_session.add(
         GenerationTask(
@@ -100,24 +115,33 @@ def test_plan_freezes_only_when_every_shot_has_contract(client, admin, db_sessio
     db_session.commit()
     counted = client.get(
         f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
-    ).json()
-    assert counted["data"][0]["tasks"] == 1
+    ).json()["data"][0]
+    assert counted["tasks"] == 1
 
 
-def test_plan_lists_each_storyboard_version_and_rejects_unknown_project(client, admin) -> None:
+def test_empty_plan_and_unknown_project_are_refused(client, admin) -> None:
     project = _project(client, admin)
     project_id = project["record_id"]
     episode_id = _episode(client, admin, project_id, 2)
+    empty_storyboard = _storyboard(client, admin, episode_id, 1)
+    empty = client.post(
+        f"/api/v1/storyboards/{empty_storyboard}/freeze", headers=admin["headers"]
+    )
+    assert empty.status_code == 422
+    assert empty.json()["error"]["code"] == "storyboard_empty"
+
+    missing = "00000000-0000-0000-0000-000000000000"
+    denied = client.post(f"/api/v1/storyboards/{missing}/freeze", headers=admin["headers"])
+    assert denied.status_code == 404
+
+
+def test_plan_lists_every_storyboard_version(client, admin) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 3)
     _storyboard(client, admin, episode_id, 1)
     _storyboard(client, admin, episode_id, 2)
-
     payload = client.get(
         f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
     ).json()
-    assert [row["id"] for row in payload["data"]] == ["PP-2-v2", "PP-2-v1"]
-
-    missing = "00000000-0000-0000-0000-000000000000"
-    denied = client.get(
-        f"/api/v1/projects/{missing}/storyboard-plans", headers=admin["headers"]
-    )
-    assert denied.status_code == 404
+    assert [row["id"] for row in payload["data"]] == ["PP-3-v2", "PP-3-v1"]

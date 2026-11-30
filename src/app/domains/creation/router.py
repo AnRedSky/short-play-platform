@@ -717,6 +717,42 @@ def read_character(
     )
 
 
+@router.post("/storyboards/{storyboard_id}/freeze")
+def freeze_storyboard(
+    storyboard_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission("production.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """固化计划版本：镜头契约齐备才允许，固化时间与操作人落库并写审计。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="production.write",
+    )
+    storyboard = creation_service.freeze_storyboard(
+        db, storyboard_id=storyboard_id, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="storyboard.frozen",
+        resource_type="storyboard",
+        resource_id=str(storyboard.id),
+        request_id=_request_id(request),
+        details={"locked_at": storyboard.locked_at.isoformat() if storyboard.locked_at else None},
+    )
+    db.commit()
+    return envelope(
+        {
+            "id": str(storyboard.id),
+            "status": "已固化",
+            "locked_at": storyboard.locked_at.isoformat() if storyboard.locked_at else None,
+        }
+    )
+
+
 @router.get("/projects/{project_id}/storyboard-plans")
 def list_project_storyboard_plans(
     project_id: UUID,
