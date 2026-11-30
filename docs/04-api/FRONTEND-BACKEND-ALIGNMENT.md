@@ -18,7 +18,7 @@
 | 代码量 | `src/app` 约 640 KB（19 个域） | `web/src` 约 1230 KB（45 个页面组件） |
 | 接口/路由 | 155 条路径、189 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
 | 数据 | PostgreSQL + Alembic 28 个迁移 | 默认真实后端；演示传输层仅用于开发与端到端夹具 |
-| 测试 | 域级接口测试 269 条 + 权限矩阵 + 7 条契约守卫 | 217 条单测、32 条端到端用例 |
+| 测试 | 域级接口测试 269 条 + 权限矩阵 + 7 条契约守卫 | 199 条单测、9 条真实后端端到端 |
 | 完成度 | 业务闭环按 B-01…B-44 交付 | 页面、交互与取数通道均已就绪 |
 
 一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，规格页取数已全部指向真实接口，演示登记清零。**
@@ -121,7 +121,7 @@
    - 规格页 `endpoint:` 取数端点必须落在后端已有接口或重写规则上，重写规则不得残留无页面使用的端点；
    - 重写目标必须是后端真实路径；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点覆盖 `services` 与规格页，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 79 条调用路径全部对齐，演示专用接口为 0）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点覆盖 `services` 与规格页，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 77 条调用路径全部对齐，演示层已整体下线）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
@@ -132,10 +132,10 @@
 
 | 门禁 | 命令 | 判定内容 |
 | --- | --- | --- |
-| 生产包不含演示数据 | `cd web && npm run check`（含 `check-demo-boundary`）；发布前 `npm run check:demo` | 扫描 `dist` 中的演示项目编号、演示持久化键、演示兜底文案与演示错误类型；再按压缩产物里的 `/api/v1` 常量确认数据源为 `real`；发布模式要求 `dist` 必须存在 |
+| 生产包不含演示数据 | `cd web && npm run check`（含 `check-demo-boundary`）；发布前 `npm run check:demo` | 扫描 `dist` 中的演示项目编号、演示持久化键、演示兜底文案与演示错误类型，并拦截重新出现的演示块；发布模式要求 `dist` 必须存在 |
 | 前端调用与后端全量对齐 | `PYTHONPATH=src python scripts/verify_release_gate.py` | 逐条比对前端调用与后端运行时路由，输出未对齐调用与重复方法路径；`dist` 存在时同时复查演示标记 |
 
-两条门禁实跑结果：107 个产物文件无演示标记、79/79 调用对齐、无重复方法路径。
+两条门禁实跑结果：108 个产物文件无演示标记、77/77 调用对齐、无重复方法路径。
 
 ### 本轮修掉的校验缺陷
 
@@ -151,12 +151,12 @@
 |---|---|---|
 | 前端类型检查 | `cd web && npm run typecheck` | 通过 |
 | 前端质量门禁 | `cd web && npm run check` | 通过（路由 47/47、规格 30/30、分层通过） |
-| 前端单测 | `cd web && npm test` | 217 passed |
+| 前端单测 | `cd web && npm test` | 199 passed |
 | 前端端到端 | `cd web && E2E_PORT=3100 npm run test:e2e` | 32 passed（构建走 `--mode e2e`，显式启用演示夹具） |
 | 后端对齐守卫 | `pytest tests/contracts` | 7 passed |
 | 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 263 passed（用临时容器库，迁移到 `0032_storyboard_unfreeze`） |
 | 后端静态检查 | `ruff check src tests scripts` | 通过 |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 155 paths / 69 tables / 189 routes / 79 条调用路径全部对齐 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 155 paths / 69 tables / 189 routes / 77 条调用路径全部对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
