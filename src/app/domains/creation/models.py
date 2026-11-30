@@ -275,6 +275,16 @@ class Shot(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     camera_move: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    # 当前采用的生成产物：指向成功任务，选中后下游剪辑只认这一条。
+    selected_task_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("generation_tasks.id", ondelete="SET NULL"), nullable=True
+    )
+    selected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    selected_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class ScriptReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):

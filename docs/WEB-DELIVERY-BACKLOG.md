@@ -82,3 +82,6 @@
 
 
 
+
+- B-53 候选产物选中（前端待接）：`GET /shots/{id}/candidates`、`POST /shots/{id}/candidates/{task_id}/select` 已可用，视频生成页「候选版本」步骤可从纯文案换成真实列表与选中动作。
+- B-54 工作台集合取数（已可用）：`pickSummary` 现在带 `scripts/dialogues/audioAssets/voiceProfiles/subtitles/timelines`，页面直接读，不必再拼接多域请求。

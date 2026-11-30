@@ -90,6 +90,19 @@ def test_summary_aggregates_counts_progress_and_stage_chain(client, admin):
     labels = [item["label"] for item in data["kpis"]]
     assert labels == ["集数", "预算占用", "预算总额", "成片素材", "质量"]
     assert data["recent"] == {"outputs": [], "deliveries": []}
+    # 工作台七阶段的集合一次往返拿齐，缺键就会让剧本、配音、剪辑页空转。
+    for key in (
+        "scripts",
+        "dialogues",
+        "audioAssets",
+        "voiceProfiles",
+        "subtitles",
+        "timelines",
+        "shots",
+        "episodes",
+    ):
+        assert isinstance(data[key], list), key
+    assert len(data["episodes"]) == 2
 
 
 def test_workflow_returns_stage_chain_and_allowed_actions(client, admin):

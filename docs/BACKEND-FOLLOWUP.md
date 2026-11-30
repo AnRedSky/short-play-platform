@@ -81,3 +81,7 @@ B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每�
 - 规格页读接口不再走演示态：30 个页面的取数目标全部落在后端路由或项目级重写上，`spec-endpoints.json` 只剩 5 条路径重写；新增缺口由契约守卫强制拦截。
 
 
+
+- B-54 工作台其余阶段取数（完成）：项目汇总接口一次返回 `scripts`、`dialogues`、`audioAssets`、`voiceProfiles`、`subtitles`、`timelines` 六个集合，全部按项目范围截断（剧本取每集最新版本、对白只取最新版本场次、音频与时间线复用域内既有序列化），剧本页、配音页、剪辑页不再靠空数组空转。
+- B-53 候选与产物选中（半程完成）：新增迁移 `0033_shot_candidate`，`shots` 记 `selected_task_id/selected_at/selected_by`；`GET /shots/{id}/candidates` 与 `POST /shots/{id}/candidates/{task_id}/select` 落地，候选是否可选由「任务成功 + 文件真实存在」双条件决定，mock 的空头 `storage_key` 一律不可选，重复选中同一产物按幂等返回。真实供应商的「最小视频任务产出可入库资产」仍缺一个支持 `video_generation` 的端点：内置 OpenAI 兼容适配器目前只覆盖文本、图像与语音，尚未实现视频接口，验收需要一条可用的视频网关。
+- B-55 幂等与并发压测（未开始）：`confirmPlan`、出片、交付三处的单次重放已有覆盖，并发同键与跨进程重放尚无自动化用例，审计台账 `Idempotency-Key` 是否齐全也待逐项核对。

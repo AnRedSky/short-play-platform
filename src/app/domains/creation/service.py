@@ -1207,3 +1207,93 @@ def create_blank_script(
         db, script_id=script.id, content=(note or "").strip(), created_by=actor_user_id
     )
     return script, version
+
+def _candidate_rows(db: Session, shot: Shot, capability: str | None) -> list:
+    """镜头候选：只认真正属于这个镜头的生成任务，按时间倒序给最近尝试。"""
+    from app.domains.generation.models import GenerationTask
+
+    query = select(GenerationTask).where(
+        GenerationTask.request_payload["shot_id"].astext == str(shot.id)
+    )
+    if capability:
+        query = query.where(GenerationTask.capability == capability)
+    return list(
+        db.scalars(query.order_by(GenerationTask.created_at.desc()).limit(50))
+    )
+
+
+def serialize_shot_candidate(task: Any, shot: Shot) -> dict[str, Any]:
+    """候选产物口径：能不能入库、能不能选中，都在这一条里说清。"""
+    from app.infrastructure import storage
+
+    output = task.result_payload or {}
+    storage_key = str(output.get("storage_key") or "")
+    # 库里记了 key 不等于有产物：mock 与失败重试都会留下空头，只有文件真在才算可入库。
+    has_file = bool(storage_key) and storage.exists(storage_key)
+    return {
+        "task_id": str(task.id),
+        "id": f"GN-{str(task.id)[:8].upper()}",
+        "capability": task.capability,
+        "status": task.status,
+        "provider": task.provider_code,
+        "model": task.model_code,
+        "attempts": task.attempt_count,
+        "storage_key": storage_key,
+        "checksum": str(output.get("checksum") or ""),
+        "size_bytes": int(output.get("size_bytes") or 0),
+        "mime_type": str(output.get("mime_type") or ""),
+        "duration_seconds": output.get("duration_seconds"),
+        "materialized": has_file,
+        "selectable": task.status == "succeeded" and has_file,
+        "selected": shot.selected_task_id == task.id,
+        "created_at": task.created_at.isoformat() if task.created_at else "",
+        "finished_at": task.finished_at.isoformat() if task.finished_at else "",
+    }
+
+
+def list_shot_candidates(
+    db: Session, shot_id: UUID, capability: str | None = None
+) -> list[dict[str, Any]]:
+    shot = get_shot_or_404(db, shot_id)
+    return [
+        serialize_shot_candidate(task, shot)
+        for task in _candidate_rows(db, shot, capability)
+    ]
+
+
+def select_shot_candidate(
+    db: Session, shot_id: UUID, task_id: UUID, actor_user_id: UUID | None
+) -> dict[str, Any]:
+    """选中候选：要求任务成功且产物已落盘，重复选中同一任务视为幂等成功。"""
+    from app.domains.generation.models import GenerationTask
+    from app.infrastructure import storage
+
+    shot = get_shot_or_404(db, shot_id)
+    task = db.scalar(
+        select(GenerationTask).where(
+            GenerationTask.id == task_id,
+            GenerationTask.request_payload["shot_id"].astext == str(shot.id),
+        )
+    )
+    if task is None:
+        raise not_found("Generation candidate not found for this shot")
+    output = task.result_payload or {}
+    materialized_key = str(output.get("storage_key") or "")
+    if task.status != "succeeded":
+        raise ConflictError(
+            "Candidate task has not succeeded yet",
+            code="CANDIDATE_NOT_READY",
+            details={"task": str(task.id), "status": task.status},
+        )
+    if not materialized_key or not storage.exists(materialized_key):
+        raise ConflictError(
+            "Candidate task produced no materialized artifact",
+            code="CANDIDATE_NOT_MATERIALIZED",
+            details={"task": str(task.id)},
+        )
+    if shot.selected_task_id != task.id:
+        shot.selected_task_id = task.id
+        shot.selected_at = datetime.now(UTC)
+        shot.selected_by = actor_user_id
+        db.flush()
+    return serialize_shot_candidate(task, shot)

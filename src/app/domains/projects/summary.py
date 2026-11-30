@@ -329,8 +329,107 @@ def _project_shots(db: Session, project: Project) -> list[dict[str, Any]]:
     return creation_service.list_project_shots(db, project=project, limit=400)
 
 
+def _script_rows(db: Session, project: Project) -> list[dict[str, Any]]:
+    """剧本页要「一集一份、带最新版本」：这里给最新版本摘要，场次单独给。"""
+    from app.domains.creation.models import Script, ScriptVersion
+
+    rows = db.execute(
+        select(Script, Episode, ScriptVersion)
+        .join(Episode, Script.episode_id == Episode.id)
+        .outerjoin(ScriptVersion, ScriptVersion.script_id == Script.id)
+        .where(Episode.project_id == project.id)
+        .order_by(Episode.episode_number, ScriptVersion.version_number)
+    ).all()
+    latest: dict[UUID, tuple[Script, Episode, ScriptVersion | None]] = {}
+    for script, episode, version in rows:
+        current = latest.get(script.id)
+        if current is None or (
+            version is not None
+            and (current[2] is None or version.version_number >= current[2].version_number)
+        ):
+            latest[script.id] = (script, episode, version)
+    return [
+        {
+            "id": f"SC-{project.code}-E{episode.episode_number:02d}",
+            "record_id": str(script.id),
+            "ep": episode.episode_number,
+            "title": script.title,
+            "version": f"v{version.version_number}" if version else "—",
+            "version_id": str(version.id) if version else "",
+            "status": version.status if version else script.status,
+            "words": len(version.content) if version else 0,
+        }
+        for script, episode, version in latest.values()
+    ]
+
+
+def _dialogue_rows(db: Session, project: Project) -> list[dict[str, Any]]:
+    """配音页按集列对白：只取每集最新剧本版本，避免同一句出现多次。"""
+    from app.domains.creation.models import (
+        Script,
+        ScriptDialogue,
+        ScriptScene,
+        ScriptVersion,
+    )
+
+    rows = db.execute(
+        select(ScriptDialogue, ScriptScene, ScriptVersion, Episode)
+        .join(ScriptScene, ScriptDialogue.script_scene_id == ScriptScene.id)
+        .join(ScriptVersion, ScriptScene.script_version_id == ScriptVersion.id)
+        .join(Script, ScriptVersion.script_id == Script.id)
+        .join(Episode, Script.episode_id == Episode.id)
+        .where(Episode.project_id == project.id)
+        .order_by(Episode.episode_number, ScriptVersion.version_number, ScriptDialogue.order_number)
+    ).all()
+    newest: dict[UUID, int] = {}
+    for _, _, version, episode in rows:
+        newest[episode.id] = max(newest.get(episode.id, 0), version.version_number)
+    return [
+        {
+            "id": f"DL-{project.code}-E{episode.episode_number:02d}-{dialogue.order_number:02d}",
+            "record_id": str(dialogue.id),
+            "ep": episode.episode_number,
+            "scene": f"SC-{scene.scene_number:02d}",
+            "no": f"D{dialogue.order_number:02d}",
+            "character": dialogue.character_name,
+            "text": dialogue.content,
+            "status": "待配音",
+        }
+        for dialogue, scene, version, episode in rows
+        if version.version_number == newest.get(episode.id, 0)
+    ]
+
+
+def _audio_rows(db: Session, project: Project) -> dict[str, list[dict[str, Any]]]:
+    from app.domains.audio import repository as audio_repo
+    from app.domains.audio import service as audio_service
+
+    assets, _ = audio_repo.list_audio_assets(db, project_ids=[project.id], limit=200)
+    voices, _ = audio_repo.list_voice_profiles(db, project_ids=[project.id], limit=100)
+    subtitles, _ = audio_repo.list_subtitles(db, project_ids=[project.id], limit=100)
+    return {
+        "audioAssets": [audio_service.serialize_audio_asset(row) for row in assets],
+        "voiceProfiles": [audio_service.serialize_voice_profile(row) for row in voices],
+        "subtitles": [audio_service.serialize_subtitle(row) for row in subtitles],
+    }
+
+
+def _timeline_rows(db: Session, project: Project) -> list[dict[str, Any]]:
+    from app.domains.delivery import repository as delivery_repo
+    from app.domains.delivery import service as delivery_service
+
+    return [
+        delivery_service.serialize_timeline(row)
+        for row in delivery_repo.list_timelines(db, project.id, None)
+    ]
+
+
 def build_summary(db: Session, project: Project) -> dict[str, Any]:
-    """项目概览：实体、计数、阶段链、指标、分集与镜头，避免前端并发拼装。"""
+    """项目概览：实体、计数、阶段链、指标，以及工作台七阶段直接要用的集合。
+
+    工作台一次往返拿齐分集、镜头、剧本、对白、音频与时间线，页面不再为空转；
+    集合都按项目范围截断，避免大项目把响应撑大。
+    """
     status = normalize_status(project.status)
     counts = _counts(db, project)
     progress = _progress(project, counts)
@@ -347,6 +446,10 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "episodes": episodes,
         "episodeStates": episodes,
         "shots": _project_shots(db, project),
+        "scripts": _script_rows(db, project),
+        "dialogues": _dialogue_rows(db, project),
+        **_audio_rows(db, project),
+        "timelines": _timeline_rows(db, project),
         "recent": {
             "outputs": _recent_outputs(db, project),
             "deliveries": _recent_deliveries(db, project),

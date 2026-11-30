@@ -1241,3 +1241,40 @@ def create_shot_contract(
     )
     db.commit()
     return envelope(ShotContractRead.model_validate(contract).model_dump(mode="json"))
+
+
+@router.get("/shots/{shot_id}/candidates")
+def list_shot_candidates(
+    shot_id: UUID,
+    capability: str | None = Query(default=None, max_length=40),
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    _access(db, principal, creation_service.project_of_shot(db, shot_id), need="project.read")
+    rows = creation_service.list_shot_candidates(db, shot_id, capability)
+    return envelope(rows, {"total": len(rows)})
+
+
+@router.post("/shots/{shot_id}/candidates/{task_id}/select")
+def select_shot_candidate(
+    shot_id: UUID,
+    task_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    _access(db, principal, creation_service.project_of_shot(db, shot_id), need="creation.write")
+    candidate = creation_service.select_shot_candidate(
+        db, shot_id, task_id, principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="shot.candidate_selected",
+        resource_type="shot",
+        resource_id=str(shot_id),
+        request_id=_request_id(request),
+        details={"task_id": str(task_id), "storage_key": candidate["storage_key"]},
+    )
+    db.commit()
+    return envelope(candidate)
