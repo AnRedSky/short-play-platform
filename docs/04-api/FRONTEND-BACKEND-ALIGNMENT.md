@@ -25,24 +25,25 @@
 
 ## 三、接口差异矩阵
 
-统计口径：`web/src/services/**` 中的 `http.*` 调用点（一个调用点可同时包含 mock 与 real 两条路径，任一路径命中后端即算已对齐）。
+统计口径：`web/src/services/**` 中的 `http.*` 调用点。演示传输层与真实后端共用同一组路径，一个调用点只算一条路径；路径命中后端运行时路由即算已对齐。
 
 | 域 | 调用点 | 已对齐 | 缺口路径数 | 主要缺口 |
 |---|---:|---:|---:|---|
-| creation | 7 | 7 | 0 | 创意简报、方案生成与选定、空白剧本、剧本审核全部落地 |
-| post | 14 | 11 | 3 | 单集输出演示分支、质检执行演示分支、返工单演示分支（时间线、轨道字典、时间线重建均已对齐） |
-| quality | 10 | 8 | 2 | 质检执行与返工单的演示分支（报告确认、返工单创建已对齐） |
-| video | 10 | 7 | 3 | 任务尝试列表演示分支、手工改单演示分支、创建任务演示分支（全局任务列表已对齐） |
+| creation | 7 | 7 | 0 | 创意简报、方案生成与选定、空白剧本、剧本审核与人物档案全部对齐 |
+| post | 11 | 11 | 0 | 时间线、单集输出、批量输出、终审、交付与交付清单全部对齐 |
+| quality | 8 | 8 | 0 | 报告、问题、等级、质检执行、人工确认与返工单全部对齐 |
+| video | 6 | 6 | 0 | 任务列表、详情与尝试、重试、取消、调度推进与创建全部对齐 |
 | projects | 6 | 6 | 0 | 摘要与工作流聚合已落地 |
 | assets | 3 | 3 | 0 | 素材列表、分类字典、引用关系与文件上传全部对齐 |
 | workspace | 4 | 4 | 0 | 首页聚合已落地 |
 | orgs | 3 | 3 | 0 | 企业主体详情已对齐 |
 | ops | 2 | 2 | 0 | 平台参数已对齐 |
-| director | 2 | 1 | 1 | 镜头清单一期演示分支（真实分支已改调项目级聚合） |
-| access / analytics / dev | 3 | 2 | 1 | 身份字典与分析聚合已对齐，仅剩演示数据重置 |
-| 合计 | 65 | 54 | 11 | 唯一缺口路径 10 条 |
+| director | 1 | 1 | 0 | 镜头清单走项目级聚合 |
+| access / analytics | 2 | 2 | 0 | 身份字典与分析聚合已对齐 |
+| dev | 1 | 0 | 1 | 演示数据重置（仅演示传输层，无后端语义） |
+| 合计 | 54 | 53 | 1 | 唯一缺口是演示数据重置 |
 
-已登记的唯一缺口路径共 10 条（对 11 处调用），全部是**演示传输层分支**：后端已有真实对应，前端按 `isMockMode` 保留演示路径，另加一条仅演示层存在的演示数据重置。真正待建后端为 0 条。逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是演示分支的权威清单。
+已登记的唯一缺口是 `POST /mock/reset`：它只在演示传输层存在，真实模式由 `services/dev` 直接拒绝，不属于待建后端接口。其余 53 个调用点全部命中后端运行时路由，`MOCK_ONLY_ENDPOINTS` 只剩这一条——演示层已按真实路径回放，页面不再感知数据源。
 
 ### 本轮修正的错位调用
 
@@ -84,18 +85,20 @@
 | `composables/assetGate` 的 `assetRegisterBlockReason` 及两条单测 | 唯一调用方是已删除的演示登记弹窗，校验口径随表单一并下线 |
 | `services/creation.reviews` 与 `/reviews` 登记项 | 全仓零调用；后续需要审核清单时走项目级终审或剧本级审核接口，不再保留假契约 |
 | `mock/server.ts` 的 `createAsset` | 处理器删除后成为死函数，一并清理 |
+| `mock/server.ts` 的 `POST /quality/run`、`POST /rework`、`POST /episodes/{n}/output` 三个处理器 | 调用方已改走项目级真实路径，三个演示专用端点零引用；底层构造器保留给新路径复用 |
+| `video` 服务里的 `isMockMode` 路径三元表达式 | 演示与真实共用任务、尝试、调度、创建四组路径，演示层改按同路径回放 |
 
 删除后 `/studio/projects` 保留重定向，旧链接不会 404；权限矩阵快照同步去掉该路由。被删方法的 mock 处理器暂留，待对应后端接口落地时随功能一起接回。
 
 ## 五、本轮新增的对齐门禁
 
-1. **`scripts/frontend_api_scan.py`**：解析 `services` 层调用点（含三元表达式里 mock / real 两条路径），归一化模板串与路径参数。
+1. **`scripts/frontend_api_scan.py`**：解析 `services` 层调用点，归一化模板串与路径参数；演示与真实同路径时只记一条。
 2. **`tests/contracts/test_frontend_api_contract.py`**（5 条断言）：
    - 新增未对齐调用必须先登记，否则失败；
    - 登记项在后端补齐或前端改调真实接口后必须删除，否则失败；
    - 登记项不得与已存在路由重名；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 65 个调用点中 54 个已对齐）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 54 个调用点中 53 个已对齐，唯一缺口是 `/mock/reset`）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
@@ -119,7 +122,7 @@
 | 后端对齐守卫 | `pytest tests/contracts` | 4 passed |
 | 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 235 passed（用临时容器库，迁移到 `0026_creative_closure`） |
 | 后端静态检查 | `ruff check src tests scripts` | 通过 |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 135 paths / 64 tables / 166 routes / 65 调用点中 54 个已对齐 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 135 paths / 64 tables / 166 routes / 54 调用点中 53 个已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -153,6 +156,10 @@
 23. 创意简报与创意方案：新增 `creative_briefs`、`creative_plans` 两张表（迁移 `0026_creative_closure`），`POST /briefs` 按项目编号递增业务号，`POST /creative-plans/generate` 按简报与创意规则拼装三套方向（回执 `meta.engine` 明示“规则拼装”，同一输入结果可复现），`POST /creative-plans/{code}/select` 换选时把旧方案置为已作废；项目摘要一并下发 `creativePlans`，创作工作台的方向对比直接消费摘要，`chosen` 与评分由后端补齐。
 24. 剧本编辑闭环：`POST /scripts/blank` 在指定集（缺省第一集、无分集时自动建集）创建剧本与首个版本；`POST /scripts/{id}/review` 把工作台的“通过/退回”映射为既有审核决策，复用 `review_script_version` 的审核行、版本状态与项目状态迁移，重复审核仍 409。
 25. 全局素材创建 `/assets`：确认为死代码，删 `assetApi.create`、登记项、演示处理器与随表单下线的校验器；素材入库统一走项目级文件上传。`creationApi.reviews` 零调用，一并删除。
+
+**P1 演示传输层收敛（本轮完成）**
+
+26. 路径统一：创作、导演、质检、后期、生成五个域删掉 `isMockMode ? 演示路径 : 真实路径` 的分支，全部改调后端真实路径——任务列表/详情/尝试/重试/取消/调度推进、镜头清单、人物创建与删除、质检执行与返工单、单集与批量输出。演示服务器 `mock/server.ts` 新增对应真实路径处理器，把演示行转成后端 DTO 回放（任务 `request_payload.parameters` 带业务编号与集号，调度按“先结束运行中、再启动排队”推进），三个已无调用方的演示端点处理器删除。`MOCK_ONLY_ENDPOINTS` 由 10 条压到 1 条。页面无感：`VITE_DATA_MODE` 只切换数据来源，不再改变请求地址。
 
 
 每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。

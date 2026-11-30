@@ -40,8 +40,8 @@
 真实 API 待办独立登记在 `docs/BACKEND-FOLLOWUP.md`（B-01 契约 → B-02 状态机 → B-03 权限 → 生成/成本/质检/交付/资产/组织/通知/运维 → 数据源切换）。前端只在 service 内部替换实现，页面不改。
 
 - B-16 模型配置后端已就绪（`/providers`、`/model-profiles`、`/capabilities`，见 `docs/04-api/MODEL-CONFIG.md`）；前端待补 `services/models` 真实分支，把 `/models/providers|profiles|capabilities` 三页从 mock 切到真实 API，并补契约测试。
-- B-17 前后端对齐审计（完成，本轮更新）：前端 65 个调用点中 54 个已对齐真实路由，剩余 11 处集中在 10 条登记路径，全部是演示传输层分支；真正待建后端为 0 条。
-- B-33 创作闭环（前端已切）：创意简报、方案生成、方案选定、空白剧本与剧本审核五条路径改调真实接口，方案对比改由项目摘要的 `creativePlans` 驱动；素材页「登记资产」在演示模式不再伪造登记，真实模式直接上传文件；同时删除零调用的 `assetApi.create`、`creationApi.reviews` 与随之失效的登记校验器、演示处理器。
+- B-17 前后端对齐审计（完成，本轮更新）：前端 54 个调用点中 53 个已对齐真实路由；唯一未对齐的是演示数据重置 `/mock/reset`。演示层按真实路径回放，页面不再感知数据源，真正待建后端为 0 条。
+- B-33 创作闭环与传输层收敛（前端已切）：创意简报、方案生成、方案选定、空白剧本与剧本审核五条路径改调真实接口，方案对比改由项目摘要的 `creativePlans` 驱动；素材页「登记资产」在演示模式不再伪造登记，真实模式直接上传文件；同时删除零调用的 `assetApi.create`、`creationApi.reviews` 与随之失效的登记校验器、演示处理器；创作、导演、质检、后期、生成五域的演示专用路径改为与真实后端同路径，演示服务器按路径回放，`MOCK_ONLY_ENDPOINTS` 只剩 `/mock/reset`。
 - B-26/B-28 至 B-32 平台、质检与导演后期（前端已切）：身份字典、企业主体、平台参数、产能分析、项目镜头清单、轨道字典、时间线重建、跨项目任务列表全部改调真实路由；镜头清单在真实模式走 `/projects/{id}/shots`，规格页返工台账端点改为 `/quality-reworks`（演示层同步补同路径集合，两端共用一份取数口径），服务契约用例的镜头真实路径一并更新。
 - B-20/B-23 素材编号、分类字典与引用投影（前端已切）：素材卡片、详情、搜索与复制改用后端业务编号（`code`），卡片上的内部标识只用于跳转；分类标签改从 `GET /assets/catalog` 取，失败退回内置表且不阻断列表；引用区块直接用后端的项目编号与名称、类型中文名、对象中文描述与引用状态，`services/assets` 新增字典调用并纳入服务契约用例。
 - B-24/B-25 批量输出与人物档案（前端已切）：后期分集页「批量输出」改为一次提交全部未输出分集，后端按集配对时间线与成片素材，页面只展示成功集数与未输出集的原因；创作工作台的建人、删人与人物画像改用项目级人物接口，人物列表随项目摘要一并下发，字段差异（`appearance ↔ look`）收敛在 `services/creation/contract.ts`。
@@ -58,4 +58,5 @@
 - 全链路：`cd web && npm run test:e2e`，由 `scripts/run-e2e.mjs` 构建后启动 4173 预览并在结束时回收，不留下常驻进程。若本机 4173 落在 Hyper-V 保留端口段（Windows 上 `listen EACCES`），用 `E2E_PORT=3000` 覆盖，配置与脚本会一起切换。
 - 权限基线：`tests/e2e/__snapshots__/permission-matrix.spec.ts/permission-matrix.json`；仅权限规则有意变更时执行 `npx playwright test tests/e2e/permission-matrix.spec.ts --update-snapshots`，并在提交说明中解释差异，CI 禁止自动更新。
 - E2E 只依赖 mock；新增页面若改权限或主流程，必须同步更新快照或用例断言。
+
 
