@@ -21,6 +21,9 @@ export interface TaskAttemptDto {
   error_code?: string | null
   started_at?: string | null
   finished_at?: string | null
+  /** 演示传输层补充的展示字段；真实后端不返回时按错误码与开始时间兜底。 */
+  id?: string
+  at?: string
 }
 
 const PAGE_STATUS: Record<string, string> = {
@@ -87,8 +90,10 @@ function clock(iso?: string | null): string {
 
 export function toTaskRow(task: GenerationTaskDto, projectCode: string): Row {
   const params = paramsOf(task)
-  const displayId = `T-${task.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`
-  taskIds.set(displayId, task.id)
+  const rawId = String(task.id ?? '')
+  // 演示层用可读业务号；真实后端只给 UUID，按前八位生成稳定展示号。
+  const displayId = String(params.display_id ?? `T-${rawId.replace(/-/g, '').slice(0, 8).toUpperCase()}`)
+  taskIds.set(displayId, rawId)
   const kind = String(params.kind_label ?? CAPABILITY_LABEL[task.capability] ?? task.capability)
   const result = task.result_payload ?? {}
   return {
@@ -123,9 +128,9 @@ export function toTaskRow(task: GenerationTaskDto, projectCode: string): Row {
 
 export function toAttemptRow(attempt: TaskAttemptDto, taskId: string): Row {
   return {
-    id: `AT-${taskId}-${attempt.attempt_number}`,
+    id: attempt.id ?? `AT-${taskId}-${attempt.attempt_number}`,
     n: attempt.attempt_number,
-    at: clock(attempt.started_at),
+    at: attempt.at ?? clock(attempt.started_at),
     status: attempt.status === 'succeeded' ? '成功' : attempt.status === 'failed' ? '失败' : '执行中',
     fail: attempt.error_code || '—',
   }

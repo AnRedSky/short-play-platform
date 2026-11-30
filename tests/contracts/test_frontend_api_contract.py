@@ -24,25 +24,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from frontend_api_scan import backend_routes, classify, scan  # noqa: E402  # isort: skip
 
-# 后端尚未提供、前端仍保留 mock 实现的接口。路径为归一化后的形式。
+# 后端不承载、只能由演示传输层提供的接口。路径为归一化后的形式。
+#
+# 除下列一项外，`services/**` 已全部调用真实后端路径；演示传输层按同一路径回放数据，
+# 因此不再需要“演示专用路径”登记。新增登记项必须是后端确实不打算提供的能力。
 MOCK_ONLY_ENDPOINTS: dict[str, str] = {
-    # 创作：故事与人物档案的演示分支，真实分支已改调项目级接口。
-    "/characters": "角色创建（真实为 /projects/{id}/characters）",
-    # 导演与视频：镜头清单的演示分支，真实分支改调 /projects/{id}/shots；
-    # 任务尝试列表同样随任务详情返回。
-    "/shots": "项目镜头清单的演示分支（真实为 /projects/{id}/shots）",
-    "/generation/tasks/{param}/attempts": "任务尝试列表（真实随任务详情返回）",
-    # 后期：分集输出与质检执行仍是演示分支，真实分支已改调项目级接口。
-    "/episodes/{param}/output": "单集输出的演示传输层分支（真实走项目级成片输出）",
-    "/quality/run": "质检执行（真实为 /projects/{id}/quality/runs）",
-    "/rework": "返工单创建（真实为 /projects/{id}/quality/reworks）",
-    # 项目聚合已由后端提供（摘要与工作流自带阶段链、状态定义与可执行动作）。
-    # 视频：mock 分支路径，真实分支已改调项目级任务接口；手工改单在真实模式下
-    # 语义落到“推进一次调度”，后端不允许人工改写任务终态。
-    "/generation/tasks": "生成任务创建的 mock 分支（真实为 /projects/{id}/generation/tasks）",
-    "/generation-tasks/{param}": "生成任务手工改单（真实为调度一次，不允许改写终态）",
-    # 开发态：演示数据重置只在 mock 服务里存在，真实模式由 service 直接拒绝。
-    "/mock/reset": "演示数据重置（仅 mock 传输层）",
+    "/mock/reset": "演示数据重置（仅演示传输层，真实模式由 service 直接拒绝）",
 }
 
 

@@ -1,4 +1,3 @@
-import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../../mock/db'
 import { projectRef } from '../projects/registry'
@@ -18,13 +17,11 @@ export const creationApi = {
   reviewScript: (scriptId: string, payload: Record<string, unknown>) => http.post(`/scripts/${scriptId}/review`, payload),
   /** 人物档案挂在项目下：创建后由后端回传档案字段，页面不用自己补。 */
   createCharacter: async (payload: Record<string, unknown>) => {
-    if (isMockMode) return http.post<Row>('/characters', payload)
     const created = await http.post<Row>(
       `/projects/${projectRef(String(payload.project ?? ''))}/characters`,
       toCharacterBody(payload),
     )
     return toCharacterRow(created)
   },
-  deleteCharacter: (id: string) =>
-    http.del(isMockMode ? `/characters/${id}` : `/characters/${encodeURIComponent(id)}`),
+  deleteCharacter: (id: string) => http.del(`/characters/${encodeURIComponent(id)}`),
 }

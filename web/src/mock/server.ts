@@ -1712,6 +1712,237 @@ function createTask(body: Row): Envelope {
   return ok(row)
 }
 
+const TASK_STATUS_DTO: Record<string, string> = {
+  排队中: 'queued',
+  执行中: 'running',
+  已完成: 'succeeded',
+  失败: 'failed',
+}
+
+const CAPABILITY_BY_KIND: Record<string, string> = {
+  视频生成: 'video_generation',
+  音频合成: 'tts',
+  语音合成: 'tts',
+  口型校验: 'video_generation',
+  参考资产校验: 'image_generation',
+  视觉理解: 'image_generation',
+  推理: 'text_generation',
+  媒体转码: 'video_generation',
+}
+
+/** 演示任务转真实后端 DTO：页面映射层只认一种结构，两种数据源共用同一段代码。 */
+function taskDto(task: Row): Row {
+  const reason = String(task.failReason ?? '—')
+  return {
+    id: task.id,
+    project_id: task.project,
+    capability: CAPABILITY_BY_KIND[String(task.kind ?? '')] ?? 'video_generation',
+    provider_code: 'mock',
+    model_code: String(task.model ?? ''),
+    status: TASK_STATUS_DTO[String(task.status ?? '')] ?? 'queued',
+    attempt_count: Number(task.attempt ?? 1),
+    max_attempts: Number(task.maxAttempts ?? 3),
+    error_message: reason === '—' ? null : reason,
+    request_payload: {
+      parameters: {
+        display_id: task.id,
+        episode_number: task.ep,
+        scene_label: task.scene,
+        shot_label: task.shot,
+        kind_label: task.kind,
+        stage: task.stage,
+        priority: task.priority,
+        input: task.input,
+        output: task.output,
+        executor: task.executor,
+        resource_owner: task.resourceOwner,
+        est_seconds: task.est,
+        qc: task.qc,
+      },
+    },
+    result_payload: { duration_seconds: Number(task.actual ?? 0) },
+    created_at: new Date().toISOString(),
+  }
+}
+
+function attemptDto(attempt: Row): Row {
+  const reason = String(attempt.reason ?? '—')
+  const status = String(attempt.status ?? '')
+  return {
+    id: attempt.id,
+    attempt_number: Number(attempt.n ?? 1),
+    status: status === '成功' ? 'succeeded' : status === '失败' ? 'failed' : 'running',
+    error_code: reason === '—' ? null : reason,
+    at: String(attempt.at ?? ''),
+    started_at: null,
+    finished_at: null,
+  }
+}
+
+/** 项目级任务列表：演示层按真实路径回放，返回与后端一致的 DTO。 */
+function listProjectTasks(ref: string, limit: number): Envelope {
+  const project = projectOf(ref)
+  const list = rows('tasks').filter((row) => row.project === project.id)
+  return ok(list.slice(0, limit).map(taskDto), {
+    page: 1,
+    page_size: limit,
+    total: list.length,
+  })
+}
+
+function taskDetail(id: string): Envelope {
+  return ok({
+    ...taskDto(byId('tasks', id)),
+    attempts: rows('attempts').filter((row) => row.task === id).map(attemptDto),
+  })
+}
+
+/** 按后端创建契约落库：参数来自真实 payload，演示字段只作为展示补充。 */
+function createTaskFromPayload(ref: string, body: Row): Envelope {
+  const project = projectOf(ref)
+  const parameters = (body.parameters ?? {}) as Row
+  const row: Row = {
+    id: nextId('T', 'tasks'),
+    project: project.id,
+    ep: parameters.episode_number ?? 1,
+    scene: parameters.scene_label ?? '01',
+    shot: parameters.shot_label ?? 'SH-01',
+    kind: parameters.kind_label ?? '视频生成',
+    stage: parameters.stage ?? project.phase,
+    status: '排队中',
+    priority: parameters.priority ?? '中',
+    deps: [],
+    parallelGroup: `${project.id}-G1`,
+    input: parameters.input ?? '—',
+    output: parameters.output ?? 'MP4 1080×1920',
+    model: body.model_code ?? '视频模型 A',
+    config: body.provider_code ?? 'mock',
+    executor: parameters.executor ?? '林知远',
+    resourceOwner: parameters.resource_owner ?? '林知远',
+    attempt: 1,
+    maxAttempts: Number(body.max_attempts ?? 3),
+    est: parameters.est_seconds ?? 30,
+    actual: 0,
+    failedCost: 0,
+    submitAt: now().slice(11),
+    failReason: '—',
+    qc: parameters.qc ?? '待检',
+  }
+  rows('tasks').unshift(row)
+  rows('audits').unshift({
+    id: nextId('AUD', 'audits'),
+    time: now(),
+    actor: '林知远',
+    object: `项目 ${project.id} · ${row.shot}`,
+    action: `提交任务 ${row.id}（${row.kind}）`,
+    result: '成功',
+    src: '本地 mock · 桌面端',
+    link: row.id,
+  })
+  store.persist()
+  return ok(taskDto(row))
+}
+
+/** 推进队列：先结束运行中的任务，没有运行中任务时再启动排队任务。 */
+function dispatchQueue(limit: number): Envelope {  const size = Math.max(1, Math.min(10, Number(limit) || 1))
+  const running = rows('tasks').filter((row) => String(row.status ?? '') === '执行中').slice(0, size)
+  if (running.length) {
+    for (const task of running) {
+      task.status = '已完成'
+      task.actual = task.est ?? 0
+      task.qc = 'PASS'
+    }
+  } else {
+    const queued = rows('tasks').filter((row) => String(row.status ?? '') === '排队中').slice(0, size)
+    for (const task of queued) task.status = '执行中'
+  }
+  store.persist()
+  const affected = running.length ? running : rows('tasks').filter((row) => row.status === '执行中')
+  return ok({
+    dispatched: Math.min(size, affected.length || size),
+    tasks: affected.map(taskDto),
+  })
+}
+
+/** 项目级镜头清单：演示层按真实路径回放，字段与后端聚合口径一致。 */
+function projectShots(ref: string, limit: number): Envelope {
+  const project = projectOf(ref)
+  const list = rows('shots')
+    .filter((row) => row.project === project.id)
+    .sort((a, b) => Number(a.ep ?? 0) - Number(b.ep ?? 0) || Number(a.order ?? 0) - Number(b.order ?? 0))
+  return ok(list.slice(0, limit), { page: 1, page_size: limit, total: list.length })
+}
+
+/** 项目级人物创建：入参是后端字段，回执也按后端 DTO 给出，页面只做一次投影。 */
+function createProjectCharacter(ref: string, body: Row): Envelope {
+  const project = projectOf(ref)
+  const name = String(body.name ?? '').trim()
+  if (!name) throw new MockHttpError(422, 'character_name_required', '请填写人物姓名')
+  if (rows('characters').some((row) => row.project === project.id && String(row.name ?? '') === name)) {
+    throw new MockHttpError(409, 'character_name_exists', `项目内已存在人物「${name}」`)
+  }
+  const row: Row = {
+    id: nextId('CH', 'characters'),
+    project: project.id,
+    name,
+    role: String(body.role ?? '配角'),
+    age: String(body.age ?? ''),
+    look: String(body.appearance ?? ''),
+    costume: String(body.costume ?? ''),
+    goal: String(body.goal ?? ''),
+    status: String(body.status ?? '草稿'),
+    refs: 0,
+    version: 'v1',
+    reuse: '待定',
+  }
+  rows('characters').unshift(row)
+  store.persist()
+  return ok({
+    id: row.id,
+    project_id: project.id,
+    name: row.name,
+    role: row.role,
+    age: row.age,
+    appearance: row.look,
+    costume: row.costume,
+    goal: row.goal,
+    status: row.status,
+    version_count: 1,
+  })
+}
+
+function runProjectQuality(ref: string, body: Row): Envelope {
+  const project = projectOf(ref)
+  return runQuality({ ...body, project: project.id })
+}
+
+function createProjectRework(ref: string, body: Row): Envelope {
+  const project = projectOf(ref)
+  return createRework({ ...body, project: project.id })
+}
+
+function outputProjectEpisode(ref: string, no: string, body: Row): Envelope {
+  const project = projectOf(ref)
+  return outputEpisode({ ...body, project: project.id, episode: no })
+}
+
+/** 批量输出：逐集复用单集输出，回执与后端一致给出成功与失败明细。 */
+function outputProjectBatch(ref: string, body: Row): Envelope {
+  const items = Array.isArray(body.items) ? (body.items as Row[]) : []
+  const failed: Row[] = []
+  let created = 0
+  for (const item of items) {
+    const no = String(item.episode_number ?? '')
+    try {
+      outputProjectEpisode(ref, no, { note: body.note ?? '' })
+      created += 1
+    } catch (error) {
+      failed.push({ episode_number: no, reason: error instanceof Error ? error.message : '输出失败' })
+    }
+  }
+  return ok({ requested: items.length, created, failed })
+}
+
 function taskAction(id: string, kind: 'retry' | 'cancel' | 'pause'): Envelope {
   const task = byId('tasks', id)
   if (kind === 'retry') {
@@ -3031,22 +3262,29 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/scripts\/generate$/, handler: ({ body }) => generateScript(body) },
   { method: 'POST', pattern: /^\/scripts\/([^/]+)\/review$/, handler: ({ id, body }) => scriptReview(id, body) },
   { method: 'POST', pattern: /^\/generation\/tasks$/, handler: ({ body }) => createTask(body) },
+  { method: 'POST', pattern: /^\/generation\/queue\/dispatch$/, handler: ({ body }) => dispatchQueue(Number(body.limit ?? 1)) },
+  { method: 'GET', pattern: /^\/generation\/tasks\/([^/]+)$/, handler: ({ id }) => taskDetail(decodeURIComponent(id)) },
+  { method: 'GET', pattern: /^\/projects\/([^/]+)\/shots$/, handler: ({ id, query }) => projectShots(decodeURIComponent(id), Number(query.get('limit') ?? 200)) },
+  { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
+  { method: 'GET', pattern: /^\/projects\/([^/]+)\/generation\/tasks$/, handler: ({ id, query }) => listProjectTasks(decodeURIComponent(id), Number(query.get('page_size') ?? query.get('limit') ?? 100)) },
+  { method: 'POST', pattern: /^\/projects\/([^/]+)\/generation\/tasks$/, handler: ({ id, body }) => createTaskFromPayload(decodeURIComponent(id), body) },
+  { method: 'POST', pattern: /^\/projects\/([^/]+)\/quality\/runs$/, handler: ({ id, body }) => runProjectQuality(decodeURIComponent(id), body) },
+  { method: 'POST', pattern: /^\/projects\/([^/]+)\/quality\/reworks$/, handler: ({ id, body }) => createProjectRework(decodeURIComponent(id), body) },
+  { method: 'POST', pattern: /^\/projects\/([^/]+)\/episodes\/outputs\/batch$/, handler: ({ id, body }) => outputProjectBatch(decodeURIComponent(id), body) },
+  { method: 'POST', pattern: /^\/projects\/([^/]+)\/episodes\/([^/]+)\/outputs$/, handler: ({ id, parts, body }) => outputProjectEpisode(decodeURIComponent(id), decodeURIComponent(parts[3]), body) },
   { method: 'POST', pattern: /^\/generation\/tasks\/([^/]+)\/(retry|cancel|pause)$/, handler: ({ id, parts }) => taskAction(id, parts[3] as 'retry' | 'cancel' | 'pause') },
   { method: 'GET', pattern: /^\/generation\/tasks\/([^/]+)\/attempts$/, handler: ({ id }) => ok(rows('attempts').filter((row) => row.task === id).map((row, index) => ({
     ...row,
     n: row.n ?? row.attempt ?? index + 1,
     fail: row.fail ?? row.reason ?? '—',
   }))) },
-  { method: 'POST', pattern: /^\/quality\/run$/, handler: ({ body }) => runQuality(body) },
   { method: 'POST', pattern: /^\/quality-reports\/([^/]+)\/accept$/, handler: ({ id, body }) => acceptQualityReport(id, body) },
-  { method: 'POST', pattern: /^\/rework$/, handler: ({ body }) => createRework(body) },
   { method: 'POST', pattern: /^\/reviews\/([^/]+)\/recheck$/, handler: ({ id, body }) => {
     const issue = byId('qualityIssues', id)
     issue.status = body.status ?? '已修复'
     store.persist()
     return ok(issue)
   } },
-  { method: 'POST', pattern: /^\/episodes\/([^/]+)\/output$/, handler: ({ id, body }) => outputEpisode({ ...body, no: decodeURIComponent(id) }) },
   { method: 'POST', pattern: /^\/timelines\/([^/]+)\/rebuild$/, handler: ({ id, body }) => rebuildTimeline({ ...body, version: decodeURIComponent(id) }) },
   { method: 'POST', pattern: /^\/reviews$/, handler: ({ body }) => finalReview(body) },
   { method: 'POST', pattern: /^\/deliveries$/, handler: ({ body }) => delivery(body) },

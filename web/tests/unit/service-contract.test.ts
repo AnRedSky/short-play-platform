@@ -113,7 +113,7 @@ const specs: ContractSpec[] = [
         new File([new Uint8Array([1, 2, 3])], 'episode-2.mp4', { type: 'video/mp4' }),
         { title: '第 2 集成片', episodeNumber: 2 },
       ),
-    mock: request('POST', `/projects/${PROJECT_RECORD}/assets`),
+    mock: request('POST', `/projects/${PROJECT_CODE}/assets`),
     real: request('POST', `/projects/${PROJECT_RECORD}/assets`),
     kind: 'object',
     realOnly: true,
@@ -178,7 +178,7 @@ const specs: ContractSpec[] = [
       version: 'v1',
       reuse: '待定',
     }),
-    mock: request('POST', '/characters'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/characters`),
     real: request('POST', `/projects/${PROJECT_RECORD}/characters`),
     kind: 'object',
     realData: {
@@ -222,7 +222,7 @@ const specs: ContractSpec[] = [
   {
     name: 'director.shots',
     invoke: (s) => s.director.shots(PROJECT_CODE, 5),
-    mock: request('GET', `/shots?project=${PROJECT_CODE}&limit=5`),
+    mock: request('GET', `/projects/${PROJECT_CODE}/shots?limit=5`),
     real: request('GET', `/projects/${PROJECT_RECORD}/shots?limit=5`),
     kind: 'page',
     rowKeys: ['id'],
@@ -230,7 +230,7 @@ const specs: ContractSpec[] = [
   {
     name: 'director.createTask',
     invoke: (s) => s.director.createTask({ project: PROJECT_CODE, kind: '视频生成' }),
-    mock: request('POST', '/generation/tasks'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/generation/tasks`, ['Idempotency-Key']),
     real: request('POST', `/projects/${PROJECT_RECORD}/generation/tasks`, ['Idempotency-Key']),
     kind: 'object',
   },
@@ -303,14 +303,14 @@ const specs: ContractSpec[] = [
         assetId: '8d2e3f40-5b6c-7d8e-9f0a-1b2c3d4e5f60',
         note: '契约输出',
       }),
-    mock: request('POST', '/episodes/1/output'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/episodes/1/outputs`),
     real: request('POST', `/projects/${PROJECT_RECORD}/episodes/1/outputs`),
     kind: 'object',
   },
   {
     name: 'post.outputEpisodes',
     invoke: (s) => s.post.outputEpisodes(PROJECT_CODE, ['1', '2']),
-    mock: request('POST', '/episodes/1/output'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/episodes/outputs/batch`),
     real: request('POST', `/projects/${PROJECT_RECORD}/episodes/outputs/batch`),
     kind: 'object',
     realData: { requested: 2, created: 1, failed: [{ episode_number: 2, code: 'CONFLICT' }] },
@@ -325,8 +325,8 @@ const specs: ContractSpec[] = [
   {
     name: 'post.runQuality',
     invoke: (s) => s.post.runQuality({ project: PROJECT_CODE, level: '单集级' }),
-    mock: request('POST', '/quality/run'),
-    real: request('POST', '/quality/run'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/quality/runs`),
+    real: request('POST', `/projects/${PROJECT_RECORD}/quality/runs`),
     kind: 'object',
   },
   {
@@ -450,7 +450,7 @@ const specs: ContractSpec[] = [
   {
     name: 'quality.run',
     invoke: (s) => s.quality.run({ project: PROJECT_CODE, level: '单集级' }),
-    mock: request('POST', '/quality/run'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/quality/runs`),
     real: request('POST', `/projects/${PROJECT_RECORD}/quality/runs`),
     kind: 'object',
   },
@@ -464,7 +464,7 @@ const specs: ContractSpec[] = [
   {
     name: 'quality.createRework',
     invoke: (s) => s.quality.createRework({ project: PROJECT_CODE, target: 'SH-26031-E17-06', type: '人物不一致' }),
-    mock: request('POST', '/rework'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/quality/reworks`),
     real: request('POST', `/projects/${PROJECT_RECORD}/quality/reworks`),
     kind: 'object',
   },
@@ -479,7 +479,7 @@ const specs: ContractSpec[] = [
   {
     name: 'video.tasks',
     invoke: (s) => s.video.tasks(PROJECT_CODE, 5),
-    mock: request('GET', `/generation-tasks?project=${PROJECT_CODE}&limit=5`),
+    mock: request('GET', `/projects/${PROJECT_CODE}/generation/tasks?page=1&page_size=5`),
     real: request('GET', `/projects/${PROJECT_RECORD}/generation/tasks?page=1&page_size=5`),
     kind: 'page',
     rowKeys: ['id', 'status', 'kind'],
@@ -487,7 +487,7 @@ const specs: ContractSpec[] = [
   {
     name: 'video.attempts',
     invoke: (s, mode) => s.video.attempts(mode === 'mock' ? 'T-8842' : TASK_RECORD),
-    mock: request('GET', '/generation/tasks/T-8842/attempts'),
+    mock: request('GET', '/generation/tasks/T-8842'),
     real: request('GET', `/generation/tasks/${TASK_RECORD}`),
     kind: 'array',
     rowKeys: ['id', 'n', 'status', 'fail'],
@@ -520,17 +520,29 @@ const specs: ContractSpec[] = [
   },
   {
     name: 'video.updateTask',
-    invoke: (s, mode) => s.video.updateTask(mode === 'mock' ? 'T-8842' : TASK_RECORD, { status: '排队中' }),
-    mock: request('PATCH', '/generation-tasks/T-8842'),
+    invoke: (s) => s.video.updateTask(),
+    mock: request('POST', '/generation/queue/dispatch'),
     real: request('POST', '/generation/queue/dispatch'),
     kind: 'object',
   },
   {
     name: 'video.createTask',
     invoke: (s) => s.video.createTask({ project: PROJECT_CODE, kind: '视频生成', ep: 1 }),
-    mock: request('POST', '/generation/tasks'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/generation/tasks`, ['Idempotency-Key']),
     real: request('POST', `/projects/${PROJECT_RECORD}/generation/tasks`, ['Idempotency-Key']),
     kind: 'object',
+    realData: {
+      id: TASK_RECORD,
+      project_id: PROJECT_RECORD,
+      capability: 'video_generation',
+      provider_code: 'mock',
+      model_code: 'mock-video-1',
+      status: 'queued',
+      attempt_count: 0,
+      max_attempts: 3,
+      request_payload: { parameters: { episode_number: 1 } },
+      result_payload: {},
+    },
   },
   {
     name: 'workspace.home',
@@ -571,7 +583,7 @@ const specs: ContractSpec[] = [
   {
     name: 'workspace.createTask',
     invoke: (s) => s.workspace.createTask({ project: PROJECT_CODE, kind: '视频生成' }),
-    mock: request('POST', '/generation/tasks'),
+    mock: request('POST', `/projects/${PROJECT_CODE}/generation/tasks`, ['Idempotency-Key']),
     real: request('POST', `/projects/${PROJECT_RECORD}/generation/tasks`, ['Idempotency-Key']),
     kind: 'object',
   },
@@ -775,3 +787,4 @@ describe('B-14 service contract', () => {
     expect(result.data).toMatchObject({ id: 'N-4412', unread: false })
   })
 })
+

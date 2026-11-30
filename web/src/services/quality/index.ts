@@ -10,7 +10,7 @@ const LEVEL_OBJECT: Record<string, string> = {
   整剧级: '跨集连续性、总规格与合规终审',
 }
 
-/** 质检域：页面走“质检执行”，真实后端挂在项目子资源下。 */
+/** 质检域：页面走“质检执行”，两个数据源共用项目子资源路径。 */
 export const qualityApi = {
   reports: (limit = 60) => {
     if (isMockMode) return http.list<Row>('/quality-reports', { limit })
@@ -22,7 +22,6 @@ export const qualityApi = {
   },
   levels: () => http.list<Row>('/quality-levels'),
   run: (payload: Record<string, unknown>) => {
-    if (isMockMode) return http.post('/quality/run', payload)
     const level = String(payload.level ?? '单集级')
     return http.post(
       `/projects/${projectRef(String(payload.project ?? ''))}/quality/runs`,
@@ -41,16 +40,13 @@ export const qualityApi = {
     { note: payload.note ? String(payload.note) : undefined },
   ),
   /** 返工单由服务端计算轮次与成本，避免前端重复计数。 */
-  createRework: (payload: Record<string, unknown>) => {
-    if (isMockMode) return http.post('/rework', payload)
-    return http.post(
-      `/projects/${projectRef(String(payload.project ?? ''))}/quality/reworks`,
-      {
-        target: String(payload.target ?? ''),
-        type: String(payload.type ?? ''),
-        report: payload.report ? String(payload.report) : undefined,
-        note: payload.note ? String(payload.note) : undefined,
-      },
-    )
-  },
+  createRework: (payload: Record<string, unknown>) => http.post(
+    `/projects/${projectRef(String(payload.project ?? ''))}/quality/reworks`,
+    {
+      target: String(payload.target ?? ''),
+      type: String(payload.type ?? ''),
+      report: payload.report ? String(payload.report) : undefined,
+      note: payload.note ? String(payload.note) : undefined,
+    },
+  ),
 }

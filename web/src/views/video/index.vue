@@ -231,9 +231,10 @@ async function cancel(task: Row) {
 async function advance() {
   const queued = tasks.value.filter((row) => row.status === '排队中').slice(0, 2)
   const running = tasks.value.filter((row) => row.status === '执行中').slice(0, 2)
-  for (const task of running) await videoApi.updateTask(String(task.id), { status: '已完成', actual: task.est, qc: 'PASS' })
-  for (const task of queued) await videoApi.updateTask(String(task.id), { status: '执行中' })
-  ui.toast(`队列已推进：完成 ${running.length}，启动 ${queued.length}（mock 模拟）`)
+  // 后端没有手工改状态：每次推进都是一次调度，先结束运行中任务，没有则启动排队任务。
+  const steps = Math.max(1, running.length + queued.length)
+  for (let index = 0; index < steps; index += 1) await videoApi.updateTask()
+  ui.toast(`队列已推进：完成 ${running.length}，启动 ${queued.length}`)
   await load()
 }
 
