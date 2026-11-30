@@ -476,6 +476,75 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'audio.voiceProfiles',
+    invoke: (s) => s.audio.voiceProfiles(PROJECT_CODE, 5),
+    mock: request('GET', `/voice-profiles?project=${PROJECT_CODE}&limit=5`),
+    real: request('GET', `/voice-profiles?project=${PROJECT_RECORD}&limit=5`),
+    kind: 'page',
+    rowKeys: ['id', 'char', 'status'],
+  },
+  {
+    name: 'audio.createVoiceProfile',
+    invoke: (s) =>
+      s.audio.createVoiceProfile({
+        project: PROJECT_CODE,
+        char: '契约音色',
+        lang: '普通话',
+        timbre: '低沉男声',
+        validUntil: '2028-12-31',
+        rights: '授权书 CT-001',
+      }),
+    mock: request('POST', '/voice-profiles'),
+    real: request('POST', '/voice-profiles'),
+    kind: 'object',
+  },
+  {
+    name: 'audio.updateVoiceProfile',
+    invoke: (s) => s.audio.updateVoiceProfile('VO-01', { rights: '续签', validUntil: '2028-12-31' }),
+    mock: request('PATCH', '/voice-profiles/VO-01'),
+    real: request('PATCH', '/voice-profiles/VO-01'),
+    kind: 'object',
+  },
+  {
+    name: 'audio.audioAssets',
+    invoke: (s) => s.audio.audioAssets(PROJECT_CODE, 5),
+    mock: request('GET', `/audio-assets?project=${PROJECT_CODE}&limit=5`),
+    real: request('GET', `/audio-assets?project=${PROJECT_RECORD}&limit=5`),
+    kind: 'page',
+    rowKeys: ['id', 'type', 'status'],
+  },
+  {
+    name: 'audio.createAudioAsset',
+    invoke: (s) =>
+      s.audio.createAudioAsset({
+        project: PROJECT_CODE,
+        type: '配乐',
+        name: '契约配乐',
+        source: '版权曲库',
+        validUntil: '2028-12-31',
+        rights: '曲库授权',
+      }),
+    mock: request('POST', '/audio-assets'),
+    real: request('POST', '/audio-assets'),
+    kind: 'object',
+  },
+  {
+    name: 'audio.updateAudioAsset',
+    invoke: (s) =>
+      s.audio.updateAudioAsset('AU-26031-BGM-07', { rights: '续签', validUntil: '2028-12-31' }),
+    mock: request('PATCH', '/audio-assets/AU-26031-BGM-07'),
+    real: request('PATCH', '/audio-assets/AU-26031-BGM-07'),
+    kind: 'object',
+  },
+  {
+    name: 'audio.subtitles',
+    invoke: (s) => s.audio.subtitles(PROJECT_CODE, 5),
+    mock: request('GET', `/subtitles?project=${PROJECT_CODE}&limit=5`),
+    real: request('GET', `/subtitles?project=${PROJECT_RECORD}&limit=5`),
+    kind: 'page',
+    rowKeys: ['id', 'ep', 'version'],
+  },
+  {
     name: 'spec.list',
     // 规格页取数：演示端点 `/shots` 在服务层改写成项目级真实路径，两种模式同一目标。
     invoke: (s) => s.spec.list('/shots', { project: PROJECT_CODE, limit: 5 }),
@@ -606,6 +675,7 @@ async function loadServices(mode: Mode) {
     access: (await import('../../src/services/access')).accessApi,
     analytics: (await import('../../src/services/analytics')).analyticsApi,
     assets: (await import('../../src/services/assets')).assetApi,
+    audio: (await import('../../src/services/audio')).audioApi,
     creation: (await import('../../src/services/creation')).creationApi,
     dev: (await import('../../src/services/dev')).devApi,
     director: (await import('../../src/services/director')).directorApi,

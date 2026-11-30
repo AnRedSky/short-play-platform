@@ -70,6 +70,87 @@ exports[`B-14 service contract > runs every service function against mock and re
   "assets.upload": {
     "kind": "real-only",
   },
+  "audio.audioAssets": {
+    "envelope": [
+      "rows",
+      "total",
+      "page",
+      "page_size",
+    ],
+    "kind": "page",
+    "row": [
+      [
+        "id",
+        "string",
+      ],
+      [
+        "type",
+        "string",
+      ],
+      [
+        "status",
+        "string",
+      ],
+    ],
+  },
+  "audio.createAudioAsset": {
+    "kind": "object",
+  },
+  "audio.createVoiceProfile": {
+    "kind": "object",
+  },
+  "audio.subtitles": {
+    "envelope": [
+      "rows",
+      "total",
+      "page",
+      "page_size",
+    ],
+    "kind": "page",
+    "row": [
+      [
+        "id",
+        "string",
+      ],
+      [
+        "ep",
+        "string",
+      ],
+      [
+        "version",
+        "string",
+      ],
+    ],
+  },
+  "audio.updateAudioAsset": {
+    "kind": "object",
+  },
+  "audio.updateVoiceProfile": {
+    "kind": "object",
+  },
+  "audio.voiceProfiles": {
+    "envelope": [
+      "rows",
+      "total",
+      "page",
+      "page_size",
+    ],
+    "kind": "page",
+    "row": [
+      [
+        "id",
+        "string",
+      ],
+      [
+        "char",
+        "string",
+      ],
+      [
+        "status",
+        "string",
+      ],
+    ],
+  },
   "creation.addCharacterVersion": {
     "kind": "object",
   },

@@ -4,6 +4,7 @@
  * 由 `services/spec` 显式登记，真实模式给出可读提示而不是静默 404。
  */
 import { http } from '../api/client'
+import { audioApi } from '../services/audio'
 import { creationApi } from '../services/creation'
 import { directorApi } from '../services/director'
 import { videoApi } from '../services/video'
@@ -293,10 +294,12 @@ async function regenerateShot(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
-/** 音频、字幕、音色这些数据源后端尚未建，取数统一经 `services/spec` 的登记表，真实模式会给出可读提示。 */
-async function pendingRows(endpoint: string, project: string, limit = 200): Promise<Row[]> {
-  const result = await specApi.list(endpoint, { project, limit })
-  return result.rows
+/** 音频三页统一走音频域接口，回执由 `services/audio` 投影成页面行字段。 */
+async function audioRows(endpoint: string, project: string, limit = 200): Promise<Row[]> {
+  if (endpoint === '/voice-profiles') return (await audioApi.voiceProfiles(project, limit)).rows
+  if (endpoint === '/audio-assets') return (await audioApi.audioAssets(project, limit)).rows
+  if (endpoint === '/subtitles') return (await audioApi.subtitles(project, limit)).rows
+  return (await specApi.list(endpoint, { project, limit })).rows
 }
 
 async function projectTasks(project: string, limit = 100): Promise<Row[]> {
@@ -316,7 +319,7 @@ function todayIso(): string {
 async function openDialogueBatch(ctx: SpecContext) {
   const project = ctx.project.currentId
   const [profiles, tasks, shots] = await Promise.all([
-    pendingRows('/voice-profiles', project),
+    audioRows('/voice-profiles', project),
     projectTasks(project, 200),
     projectShots(project, 999),
   ])
@@ -368,7 +371,7 @@ async function openDialogueBatch(ctx: SpecContext) {
 
 async function submitDialogueForShot(row: Row, ctx: SpecContext) {
   const project = ctx.project.currentId
-  const profiles = await pendingRows('/voice-profiles', project)
+  const profiles = await audioRows('/voice-profiles', project)
   const tasks = await projectTasks(project, 100)
   const profileId = extractVoiceProfileId(row.voice)
   const matches = profileId
@@ -432,7 +435,7 @@ function openVoiceRenewal(row: Row, ctx: SpecContext) {
       if (String(values.validUntil) <= todayIso()) throw new Error('授权到期日必须晚于今天')
       const blocked = voiceBlockReason({ ...row, ...values })
       if (blocked) throw new Error(blocked)
-      await http.patch(`/voice-profiles/${encodeURIComponent(String(row.id))}`, values)
+      await audioApi.updateVoiceProfile(String(row.id), values)
       ctx.ui.toast(`音色 ${row.id} 的授权已更新`)
       await ctx.reload()
     },
@@ -453,7 +456,7 @@ function openAssetRenewal(row: Row, ctx: SpecContext) {
       if (String(values.validUntil) <= todayIso()) throw new Error('授权到期日必须晚于今天')
       const blocked = audioAssetBlockReason({ ...row, ...values, status: String(values.status) })
       if (blocked) throw new Error(blocked)
-      await http.patch(`/audio-assets/${encodeURIComponent(String(row.id))}`, values)
+      await audioApi.updateAudioAsset(String(row.id), values)
       ctx.ui.toast(`音频资产 ${row.id} 的授权已更新`)
       await ctx.reload()
     },
@@ -462,7 +465,7 @@ function openAssetRenewal(row: Row, ctx: SpecContext) {
 
 async function submitLipSync(ep: unknown, ctx: SpecContext) {
   const project = ctx.project.currentId
-  const subtitles = await pendingRows('/subtitles', project, 40)
+  const subtitles = await audioRows('/subtitles', project, 40)
   const tasks = await projectTasks(project, 100)
   const blocked = lipSyncBlockReason(subtitles, tasks, ep, ctx.project.current)
   if (blocked) {
@@ -493,7 +496,7 @@ async function submitLipSync(ep: unknown, ctx: SpecContext) {
 
 async function openLipSyncPicker(ctx: SpecContext) {
   const project = ctx.project.currentId
-  const subtitles = await pendingRows('/subtitles', project, 80)
+  const subtitles = await audioRows('/subtitles', project, 80)
   const episodes = [...new Set(subtitles.filter((row) => Number(row.ep) > 0).map((row) => Number(row.ep)))].sort((a, b) => a - b)
   ctx.ui.openDialog({
     title: '提交口型校验',
@@ -503,7 +506,7 @@ async function openLipSyncPicker(ctx: SpecContext) {
     ],
     submitLabel: '提交校验',
     onSubmit: async (values) => {
-      const subtitlesNow = await pendingRows('/subtitles', project, 40)
+      const subtitlesNow = await audioRows('/subtitles', project, 40)
       const tasksNow = await projectTasks(project, 100)
       const blocked = lipSyncBlockReason(subtitlesNow, tasksNow, values.ep, ctx.project.current)
       if (blocked) throw new Error(blocked)
@@ -878,7 +881,7 @@ export const SPECS: Record<string, PageSpec> = {
           if (String(values.validUntil) <= todayIso()) throw new Error('授权到期日必须晚于今天')
           const blocked = voiceBlockReason({ id: '新音色', status: '启用', rights: values.rights, validUntil: values.validUntil })
           if (blocked) throw new Error(blocked)
-          return http.post('/voice-profiles', { ...values, project: ctx.project.currentId, status: '启用' })
+          return audioApi.createVoiceProfile({ ...values, project: ctx.project.currentId })
         },
         toast: '音色档案已创建',
       },
@@ -956,7 +959,7 @@ export const SPECS: Record<string, PageSpec> = {
           if (String(values.validUntil) <= todayIso()) throw new Error('授权到期日必须晚于今天')
           const blocked = audioAssetBlockReason({ id: '新资产', status: '待审核', rights: values.rights, validUntil: values.validUntil })
           if (blocked) throw new Error(blocked)
-          return http.post('/audio-assets', { ...values, project: ctx.project.currentId, status: '待审核', mix: '待混音' })
+          return audioApi.createAudioAsset({ ...values, project: ctx.project.currentId })
         },
         toast: '音频资产已登记',
       },
@@ -1920,5 +1923,6 @@ export const FALLBACK: PageSpec = {
 }
 
 SPECS['/fallback'] = FALLBACK
+
 
 

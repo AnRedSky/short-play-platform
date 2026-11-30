@@ -1,6 +1,7 @@
 import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../../mock/db'
+import { toAudioAssetRow, toSubtitleRow, toVoiceProfileRow } from '../audio/contract'
 import { projectRef } from '../projects/registry'
 import endpoints from './demo-endpoints.json'
 
@@ -18,6 +19,19 @@ export const SPEC_DEMO_ENDPOINTS: readonly string[] = endpoints.demo
 const SCOPED_ENDPOINTS: Record<string, string> = endpoints.scoped
 const RENAMED_ENDPOINTS: Record<string, string> = endpoints.renamed
 
+/** 真实回执与页面列名不同构的接口，取数后投影成页面行字段。 */
+const ROW_MAPPERS: Record<string, (row: unknown) => Row> = {
+  '/voice-profiles': toVoiceProfileRow,
+  '/audio-assets': toAudioAssetRow,
+  '/subtitles': toSubtitleRow,
+}
+
+function shape<T extends { rows: Row[] }>(endpoint: string, result: T): T {
+  const mapper = ROW_MAPPERS[endpoint]
+  if (!mapper) return result
+  return { ...result, rows: result.rows.map((row) => mapper(row)) }
+}
+
 export const specApi = {
   list: async (endpoint: string, params: Record<string, unknown> = {}) => {
     if (SPEC_DEMO_ENDPOINTS.includes(endpoint) && !isMockMode) {
@@ -30,6 +44,7 @@ export const specApi = {
       const { project: _project, ...rest } = params
       return http.list<Row>(scoped.replace('{project}', projectRef(project)), rest)
     }
-    return http.list<Row>(RENAMED_ENDPOINTS[endpoint] ?? endpoint, params)
+    const result = await http.list<Row>(RENAMED_ENDPOINTS[endpoint] ?? endpoint, params)
+    return shape(endpoint, result)
   },
 }
