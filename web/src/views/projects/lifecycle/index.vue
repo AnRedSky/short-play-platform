@@ -4,6 +4,8 @@
       <HeadActions><button class="btn" @click="$router.push('/workspace/create')">进入创作工作台</button></HeadActions>
     </PageHeader>
 
+    <StatCards :items="kpis" />
+
     <div class="card" style="margin-bottom: 16px">
       <div class="card-head">
         <div>
@@ -15,6 +17,7 @@
         </div>
       </div>
       <StageRail :stages="stages" />
+      <p class="card-sub" style="margin-top: 8px">成片进度 {{ progress.done }} / {{ progress.total }} 集（{{ progress.percent }}%）；最近输出 {{ recentOutputs.length }} 条。</p>
     </div>
 
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr)">
@@ -62,6 +65,7 @@ import PageHeader from '../../../components/ui/PageHeader.vue'
 import HeadActions from '../../../components/ui/HeadActions.vue'
 import EmptyState from '../../../components/ui/EmptyState.vue'
 import StageRail from '../../../components/ui/StageRail.vue'
+import StatCards from '../../../components/ui/StatCards.vue'
 import DataTable, { type Column } from '../../../components/ui/DataTable.vue'
 
 const projectStore = useProjectStore()
@@ -71,6 +75,10 @@ const pipeline = ref<Row[]>([])
 const stages = ref<StageRow[]>([])
 const allowed = ref<GateAction[]>([])
 const selectedState = ref<Row | null>(null)
+// 概览卡消费摘要聚合的指标与进度，工作流聚合负责阶段与可执行动作。
+const kpis = ref<{ label: string; value: string }[]>([])
+const progress = ref({ done: 0, total: 0, percent: 0 })
+const recentOutputs = ref<Row[]>([])
 
 const current = computed(() => projectStore.current)
 
@@ -101,16 +109,23 @@ const { run } = useGateActionRunner({
 })
 
 async function load() {
-  const [stateRows, pipelineRows, workflow] = await Promise.all([
-    projectApi.states(),
-    projectApi.pipeline(),
+  // 概览与工作流各取一次：前者给指标与进度，后者给阶段链、状态定义与可执行动作。
+  const [summary, workflow] = await Promise.all([
+    projectApi.summary(projectStore.currentId),
     projectApi.workflow(projectStore.currentId),
   ])
-  states.value = stateRows.rows
-  pipeline.value = pipelineRows.rows
+  kpis.value = (summary.kpis ?? []) as { label: string; value: string }[]
+  progress.value = (summary.progress ?? { done: 0, total: 0, percent: 0 }) as {
+    done: number
+    total: number
+    percent: number
+  }
+  recentOutputs.value = ((summary.recent as Row | undefined)?.outputs ?? []) as Row[]
+  pipeline.value = (workflow.stages ?? []) as Row[]
+  states.value = (workflow.states ?? []) as Row[]
   stages.value = (workflow.stages ?? []) as StageRow[]
   allowed.value = (workflow.allowed_actions ?? []) as GateAction[]
-  selectedState.value = stateRows.rows.find((row) => row.name === workflow.project?.status) ?? null
+  selectedState.value = states.value.find((row) => row.name === workflow.project?.status) ?? null
 }
 
 onMounted(load)

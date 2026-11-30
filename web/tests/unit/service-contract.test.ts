@@ -401,22 +401,6 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
-    name: 'projects.states',
-    invoke: (s) => s.projects.states(),
-    mock: request('GET', '/project-states'),
-    real: request('GET', '/project-states'),
-    kind: 'page',
-    rowKeys: ['id'],
-  },
-  {
-    name: 'projects.pipeline',
-    invoke: (s) => s.projects.pipeline(),
-    mock: request('GET', '/stage-pipeline'),
-    real: request('GET', '/stage-pipeline'),
-    kind: 'page',
-    rowKeys: ['id'],
-  },
-  {
     name: 'projects.departments',
     invoke: (s) => s.projects.departments(),
     mock: request('GET', '/departments'),

@@ -1147,7 +1147,6 @@ interface Collection {
 
 const COLLECTIONS: Collection[] = [
   { path: '/projects', table: 'projects', prefix: 'SP', search: ['name', 'id', 'genre', 'owner'] },
-  { path: '/project-states', table: 'projectStates', field: 'name' },
   { path: '/stage-pipeline', table: 'stagePipeline', field: 'key' },
   { path: '/briefs', table: 'briefs', prefix: 'BR' },
   { path: '/brief-modes', table: 'briefModes', field: 'key' },
@@ -2989,8 +2988,48 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
     const states = ensureEpisodeStates(id).sort((a, b) => Number(a.ep) - Number(b.ep))
     ensurePlanSnapshots(id, states)
     syncProjectStatus(project, states)
+    const deliveries = rows('deliveries').filter((row) => row.project === id)
+    const outputs = timelines.filter((row) => String(row.status ?? '') === '已输出')
+    const deliveredEpisodes = states.filter((state) => Boolean(state.delivered)).length
+    const totalEpisodes = Math.max(Number(project.episodes ?? 0), states.length)
+    const assets = rows('assets').filter((row) => row.project === id)
     return ok({
       project,
+      counts: {
+        episodes: states.length,
+        timelines: timelines.length,
+        outputs: outputs.length,
+        delivered_episodes: deliveredEpisodes,
+        assets: assets.length,
+        reviews: rows('reviews').filter((row) => row.project === id).length,
+        deliveries: deliveries.length,
+        quality_reports: reports.length,
+      },
+      progress: {
+        done: deliveredEpisodes,
+        total: totalEpisodes,
+        percent: totalEpisodes > 0 ? Math.round((deliveredEpisodes * 100) / totalEpisodes) : 0,
+      },
+      kpis: [
+        { label: '集数', value: `${project.done ?? 0} / ${project.episodes ?? 0}` },
+        { label: '预算占用', value: `¥${Number(project.actual ?? 0).toLocaleString('zh-CN')}` },
+        { label: '预算总额', value: `¥${Number(project.budget ?? 0).toLocaleString('zh-CN')}` },
+        { label: '成片素材', value: String(assets.filter((row) => row.kind === 'video').length) },
+        { label: '质量', value: String(project.quality ?? '未开始') },
+      ],
+      recent: {
+        outputs: outputs.slice(0, 5).map((row) => ({
+          episode_number: Number(row.ep ?? 0),
+          status: String(row.status ?? ''),
+          created_at: String(row.at ?? ''),
+        })),
+        deliveries: deliveries.slice(0, 3).map((row) => ({
+          code: String(row.id ?? ''),
+          status: String(row.status ?? ''),
+          episode_count: Number(row.episodes ?? 0),
+          created_at: String(row.at ?? ''),
+        })),
+      },
       stages: stageChain(project),
       episodeStates: states,
       episodeEvents: rows('episodeEvents').filter((row) => row.project === id).slice(0, 40),
