@@ -3,6 +3,7 @@
 import uuid
 from uuid import UUID
 
+from app.domains.creation.models import Shot
 from app.domains.generation.models import GenerationTask
 
 
@@ -211,7 +212,59 @@ def test_dispatch_requires_a_frozen_plan(client, admin) -> None:
     )
     accepted = enqueue()
     assert accepted.status_code == 201, accepted.text
-    assert accepted.json()["data"]["request_payload"]["shot_id"] == shot_id
+    payload = accepted.json()["data"]["request_payload"]
+    assert payload["shot_id"] == shot_id
+    assert payload["storyboard_id"] == storyboard_id
+    assert payload["plan_version"] == 1
+
+
+def test_plan_versions_can_be_compared(client, admin, db_session) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 6)
+    base_id = _storyboard(client, admin, episode_id, 1)
+    shot_id = _shot(client, admin, base_id, 1)
+    second_base = _shot(client, admin, base_id, 2)
+    _contract(client, admin, shot_id)
+    _contract(client, admin, second_base)
+    assert (
+        client.post(f"/api/v1/storyboards/{base_id}/freeze", headers=admin["headers"]).status_code
+        == 200
+    )
+    clone = client.post(
+        f"/api/v1/storyboards/{base_id}/versions", headers=admin["headers"]
+    ).json()["data"]
+    clone_id = clone["id"]
+
+    clone_shots = client.get(
+        f"/api/v1/storyboards/{clone_id}/shots", headers=admin["headers"]
+    ).json()["data"]
+    first_clone = next(row for row in clone_shots if row["shot_number"] == 1)
+    shot_row = db_session.get(Shot, UUID(first_clone["id"]))
+    shot_row.duration_seconds = 9
+    db_session.commit()
+    _shot(client, admin, clone_id, 3)
+
+    diff = client.get(
+        f"/api/v1/storyboards/{clone_id}/diff?base={base_id}", headers=admin["headers"]
+    )
+    assert diff.status_code == 200, diff.text
+    data = diff.json()["data"]
+    assert data["base_version"] == "v1"
+    assert data["version"] == "v2"
+    assert data["shots"]["added"] == [3]
+    assert data["shots"]["changed"] == [{"shot": 1, "fields": ["时长"]}]
+    assert data["contracts"]["changed"] == 0
+    assert data["contracts"]["missing"] == [3]
+    assert data["summary"].startswith("镜头 +1 −0 改1")
+
+    other_episode = _episode(client, admin, project_id, 7)
+    foreign = _storyboard(client, admin, other_episode, 1)
+    mismatch = client.get(
+        f"/api/v1/storyboards/{clone_id}/diff?base={foreign}", headers=admin["headers"]
+    )
+    assert mismatch.status_code == 422
+    assert mismatch.json()["error"]["code"] == "plan_version_mismatch"
 
 
 def test_plan_lists_every_storyboard_version(client, admin) -> None:

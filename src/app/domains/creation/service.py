@@ -205,7 +205,96 @@ def project_of_shot_contract(db: Session, contract_id: UUID) -> UUID:
     return project_of_shot(db, get_shot_contract_or_404(db, contract_id).shot_id)
 
 
-def assert_shot_dispatchable(db: Session, shot_id: UUID) -> None:
+SHOT_DIFF_FIELDS = (
+    ("shot_size", "景别"),
+    ("description", "画面"),
+    ("duration_seconds", "时长"),
+    ("camera_angle", "机位"),
+    ("camera_move", "运镜"),
+    ("prompt", "提示词"),
+)
+
+
+def diff_storyboard_versions(db: Session, *, storyboard_id: UUID, base_id: UUID) -> dict:
+    """对比同一集两个计划版本：镜头与契约的增删改，供页面核对升级改动。"""
+    current = get_storyboard_or_404(db, storyboard_id)
+    base = get_storyboard_or_404(db, base_id)
+    if current.episode_id != base.episode_id:
+        raise ValidationError(
+            "Both plan versions must belong to the same episode",
+            code="plan_version_mismatch",
+        )
+    current_shots = {shot.shot_number: shot for shot in creation_repo.list_shots(db, current.id)}
+    base_shots = {shot.shot_number: shot for shot in creation_repo.list_shots(db, base.id)}
+
+    added = sorted(set(current_shots) - set(base_shots))
+    removed = sorted(set(base_shots) - set(current_shots))
+    changed: list[dict] = []
+    for number in sorted(set(current_shots) & set(base_shots)):
+        fields = [
+            label
+            for field, label in SHOT_DIFF_FIELDS
+            if getattr(current_shots[number], field) != getattr(base_shots[number], field)
+        ]
+        if fields:
+            changed.append({"shot": number, "fields": fields})
+
+    current_contracts = creation_repo.latest_contracts_by_shot(
+        db, [shot.id for shot in current_shots.values()]
+    )
+    base_contracts = creation_repo.latest_contracts_by_shot(
+        db, [shot.id for shot in base_shots.values()]
+    )
+    by_number_base = {number: base_contracts.get(shot.id) for number, shot in base_shots.items()}
+    contract_added = 0
+    contract_changed = 0
+    contract_removed = 0
+    contract_missing: list[int] = []
+    for number, shot in current_shots.items():
+        now = current_contracts.get(shot.id)
+        before = by_number_base.get(number)
+        if now is None:
+            contract_missing.append(number)
+        elif before is None:
+            contract_added += 1
+        elif dict(now.payload) != dict(before.payload):
+            contract_changed += 1
+    for number, before in by_number_base.items():
+        if before is not None and number not in current_shots:
+            contract_removed += 1
+
+    missing_tail = (
+        f"（缺号 {('、'.join(str(n) for n in contract_missing[:8]))}）"
+        if contract_missing
+        else ""
+    )
+    return {
+        "id": str(current.id),
+        "record_id": str(current.id),
+        "base_id": str(base.id),
+        "version": f"v{current.version_number}",
+        "base_version": f"v{base.version_number}",
+        "shots": {
+            "added": added,
+            "removed": removed,
+            "changed": changed,
+            "unchanged": len(set(current_shots) & set(base_shots)) - len(changed),
+        },
+        "contracts": {
+            "added": contract_added,
+            "changed": contract_changed,
+            "removed": contract_removed,
+            "missing": contract_missing,
+        },
+        "summary": (
+            f"镜头 +{len(added)} −{len(removed)} 改{len(changed)}；"
+            f"契约 +{contract_added} 改{contract_changed} 缺{len(contract_missing)}"
+            f"{missing_tail}"
+        ),
+    }
+
+
+def assert_shot_dispatchable(db: Session, shot_id: UUID) -> Storyboard:
     """派发准入：镜头所属计划版本必须已固化，避免绕过计划直接投产。"""
     shot = get_shot_or_404(db, shot_id)
     storyboard = get_storyboard_or_404(db, shot.storyboard_id)
@@ -215,6 +304,7 @@ def assert_shot_dispatchable(db: Session, shot_id: UUID) -> None:
             code="plan_not_frozen",
             details={"storyboard": str(storyboard.id)},
         )
+    return storyboard
 
 
 def ensure_unique_episode_number(db: Session, project_id: UUID, episode_number: int) -> None:

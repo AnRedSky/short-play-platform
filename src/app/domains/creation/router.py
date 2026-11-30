@@ -718,6 +718,28 @@ def read_character(
     )
 
 
+@router.get("/storyboards/{storyboard_id}/diff")
+def diff_storyboard_version(
+    storyboard_id: UUID,
+    base: UUID = Query(...),
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """对比同集两个计划版本，返回镜头与契约的增删改。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="project.read",
+    )
+    _access(db, principal, creation_service.project_of_storyboard(db, base), need="project.read")
+    return envelope(
+        creation_service.diff_storyboard_versions(
+            db, storyboard_id=storyboard_id, base_id=base
+        )
+    )
+
+
 @router.post("/storyboards/{storyboard_id}/versions", status_code=201)
 def create_storyboard_version(
     storyboard_id: UUID,

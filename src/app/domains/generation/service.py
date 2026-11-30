@@ -158,8 +158,10 @@ def create_task(
             raise permission_denied(
                 "A generation task cannot reference a shot from another project"
             )
-        creation_service.assert_shot_dispatchable(db, shot_id)
+        storyboard = creation_service.assert_shot_dispatchable(db, shot_id)
         payload["shot_id"] = str(shot_id)
+        payload["storyboard_id"] = str(storyboard.id)
+        payload["plan_version"] = storyboard.version_number
 
     task = generation_repo.create_task_row(
         db,
