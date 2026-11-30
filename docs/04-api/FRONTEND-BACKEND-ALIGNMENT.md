@@ -111,7 +111,7 @@
 | 前端单测 | `cd web && npm test` | 218 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 202 passed（用临时容器库，迁移到 `0019_model_config`） |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 203 passed（用临时容器库，迁移到 `0020_asset_episode`） |
 | 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 114 paths / 61 tables / 35/65 调用命中 |
 
 ## 七、后续路线（按投入产出排序）
@@ -124,22 +124,25 @@
 4. 交付包创建：`POST /projects/{id}/deliveries`，只提交接收方与说明，集数由后端按项目聚合。
 5. 素材库列表：`GET /projects/{id}/assets` + 投影；后端没有的字段（授权到期日、版本数）留空而不伪造，质检结论按 `PASS/FAIL` 口径映射，保证页面放行判断照旧生效。
 6. 单集输出：`POST /projects/{id}/episodes/{n}/outputs`，输出前在真实模式弹出成片素材选择，提交时间线记录编号与素材编号；没有渲染产物时直接阻断，批量输出在真实模式提示逐集绑定。
+7. 素材按集归属：后端 `media_assets` 新增 `episode_number`（迁移 `0020_asset_episode`，带索引），上传表单与列表查询都接受该参数并校验为正整数；前端素材库透出「第 N 集 / 未归属分集」，卡片、详情、筛选与搜索均按集消费，单集输出只列「本集 + 未归属」的成片素材并把本集排在前。
+8. 素材真实上传：真实模式下「登记资产」改为选择文件直达 `POST /projects/{id}/assets`，文件类型由后端判定素材种类，集号随表单提交；演示模式没有文件体，服务层显式报错而不是伪造成功。
 
 **P0 打通主链（后端已有接口，仍缺字段或编排）**
 
-7. 素材登记：真实流程是「签发上传 → 直传 → 完成登记」三步，需要把页面的登记表单接到 `POST /projects/{id}/asset-uploads`，并让 `AssetRead` 补编号、版本数、分类与授权到期日。
-8. 素材引用关系投影：上方切流只用了后端已有的类型与编号，页面仍缺「所属项目、对象中文标签、引用状态」，需要后端按引用类型回溯对象后回传。
-9. 项目摘要/工作流/时间线聚合：由前端并发三个真实接口拼装，替代 `/projects/{id}/summary`。
+9. 直传三步链路：`POST /projects/{id}/asset-uploads` → 直传 → 完成登记这条路径尚未接受集号，且需在登记完成后回读素材校验种类与集号一致。
+10. 素材登记字段补齐：真实流程还缺编号、版本数、分类与授权到期日，`AssetRead` 需要补这些字段后页面才能去掉占位。
+11. 素材引用关系投影：上方切流只用了后端已有的类型与编号，页面仍缺「所属项目、对象中文标签、引用状态」，需要后端按引用类型回溯对象后回传。
+12. 项目摘要/工作流/时间线聚合：由前端并发三个真实接口拼装，替代 `/projects/{id}/summary`。
 
 **P1 补齐创作闭环（后端需新建接口）**
 
-10. 创意简报与创意方案列表、剧本列表与编辑、剧本差异、小说改编：页面重构后暂未使用，等接口落地随功能加回。
-11. 镜头清单：`/projects/{id}/shots` 聚合视图（当前只有 storyboard 级）。
+13. 创意简报与创意方案列表、剧本列表与编辑、剧本差异、小说改编：页面重构后暂未使用，等接口落地随功能加回。
+14. 镜头清单：`/projects/{id}/shots` 聚合视图（当前只有 storyboard 级）。
 
 **P2 平台与体验**
 
-12. 工作台首页聚合、企业主体、业务配置、分析报表。
-13. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
+15. 工作台首页聚合、企业主体、业务配置、分析报表。
+16. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
 
 每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
