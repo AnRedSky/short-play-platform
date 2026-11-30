@@ -347,10 +347,16 @@ def test_timeout_recovery_requeues_or_fails_by_budget(client, admin, db_session)
 
 
 def test_unsupported_capability_for_provider_is_rejected(client, admin):
+    """内置适配器不覆盖的能力：任务可以入队，但派发时必须回执失败原因，不得静默成功。"""
     project = _project(client, admin)
     response, _ = _create_task(client, admin, project["record_id"], capability="asr")
-    assert response.status_code == 422
-    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.status_code == 201, response.text
+    task = response.json()["data"]
+
+    _dispatch(client, admin)
+    detail = _task_detail(client, admin, task["id"])
+    assert detail["status"] == "failed"
+    assert detail["error_code"] == "VALIDATION_ERROR"
 
 
 def test_generation_is_denied_for_non_project_members(client, admin):

@@ -166,10 +166,8 @@ def create_generation_task(
         permission_needed="creation.write",
     )
     capability = generation_service.resolve_capability(payload.capability)
-    generation_service.assert_provider_supports(
-        _registry_for(db, principal), capability, payload.provider_code
-    )
-
+    # 供应商与模型是否可用由模型服务统一裁决：那里会区分「未登记」「未验证」
+    # 「能力不匹配」，回执里带能照着做的下一步；此处不再用注册表做重复判断。
     task, created = generation_service.create_task(
         db,
         project_id=project_id,

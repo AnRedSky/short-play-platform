@@ -192,8 +192,14 @@ class Settings(BaseSettings):
 
     @property
     def mock_providers_enabled(self) -> bool:
-        """Mock adapters exist for CI and explicit demos, never in production."""
-        return self.provider_mock_enabled and not self.is_production
+        """内置适配器只在测试与显式开启的开发环境可用，生产恒关。
+
+        测试环境默认开启，是为了让排班、重试、回调这类与真实网关无关的
+        编排逻辑可以离线跑；它绝不会成为生产里的默认成功路径。
+        """
+        if self.is_production:
+            return False
+        return self.provider_mock_enabled or self.app_env.is_test
 
     @property
     def private_provider_networks_allowed(self) -> bool:

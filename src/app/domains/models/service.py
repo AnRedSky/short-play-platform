@@ -64,6 +64,9 @@ RESERVED_PROVIDER_PREFIXES = ("mock",)
 
 ACTIVE_TASK_STATUSES = ("queued", "running", "retry_wait", "paused", "cancel_requested")
 
+# 内置适配器的保留编号：只在测试与显式开启的环境参与路由。
+BUILTIN_PROVIDER_CODE = "mock"
+
 
 # --------------------------------------------------------------------- serialization
 
@@ -686,14 +689,18 @@ def _ensure_profile_usable(profile: ModelProfile) -> dict:
             {"code": ErrorCode.MODEL_NOT_ROUTABLE, "profile": profile.code},
         )
     if provider is None or provider.status != PROVIDER_STATUS_ENABLED:
-        raise validation_error(
-            "所选模型的供应商已停用",
-            {"code": ErrorCode.PROVIDER_NOT_CONFIGURED, "profile": profile.code},
+        raise AppError(
+            "所选模型的供应商已停用：请在企业设置里重新启用该供应商后再派发",
+            code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+            status_code=409,
+            details={"profile": profile.code},
         )
     if provider.verify_status != VERIFY_STATUS_VERIFIED:
-        raise validation_error(
-            "所选模型的供应商尚未通过连通性验证",
-            {"code": ErrorCode.PROVIDER_NOT_CONFIGURED, "profile": profile.code},
+        raise AppError(
+            "所选模型的供应商尚未通过连通性验证：请先在企业设置里对该供应商执行一次验证后再派发",
+            code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+            status_code=409,
+            details={"profile": profile.code},
         )
     return _snapshot(profile)
 
@@ -708,25 +715,32 @@ def resolve_generation_target(
 ) -> dict | None:
     """Resolve the immutable model snapshot for a new generation task.
 
-    ``provider + model`` defaults are treated as "未指定": the capability route
-    decides. Explicit choices must match a registered profile. A caller that
-    still relies on the built-in mock adapter (CI/demo only) passes through
-    untouched so the mock contract keeps working.
+    ``provider + model`` 留空即"未指定"，由该能力的主模型路由决定。点名了
+    供应商或模型，就必须在企业配置里登记过、且可用；两者都缺时不允许建任务：
+    宁可让调用方看到「还没配置供应商」，也不要悄悄落到内置适配器上。
+
+    唯一例外是持续集成里显式打开的 mock 适配器（``PROVIDER_MOCK_ENABLED``，
+    生产恒关）：此时未指定模型可以放行，用于离线跑通契约。
     """
     families = _families_for(capability)
-    explicit = not (
-        (provider_code or "mock") == "mock" and (model_code or "mock-default") == "mock-default"
-    )
-    if explicit:
+    provider_code = provider_code.strip()
+    model_code = model_code.strip()
+    # 历史上把内置适配器名当参数传的调用方：只有测试与显式开启的环境放行，
+    # 其他环境一律报「供应商未配置」，绝不静默回落到内置适配器。
+    if provider_code == BUILTIN_PROVIDER_CODE or model_code.startswith("mock-"):
+        if get_settings().mock_providers_enabled:
+            return None
+        raise _provider_not_configured(
+            capability=capability, provider=provider_code, reason="内置适配器仅在测试环境可用"
+        )
+    unspecified = not provider_code and not model_code
+    if not unspecified:
         provider = models_repo.get_provider_by_code(
             db, organization_id=organization_id, code=provider_code
         )
         if provider is None:
-            if provider_code == "mock" or (model_code or "").startswith("mock-"):
-                return None
-            raise validation_error(
-                f"供应商 {provider_code} 未配置",
-                {"code": ErrorCode.PROVIDER_NOT_CONFIGURED, "provider": provider_code},
+            raise _provider_not_configured(
+                capability=capability, provider=provider_code, reason="供应商未登记"
             )
         profiles = models_repo.find_profiles_by_model(
             db,
@@ -754,7 +768,27 @@ def resolve_generation_target(
         if profile is None:
             continue
         return _ensure_profile_usable(profile)
-    return None
+    if get_settings().mock_providers_enabled:
+        return None
+    raise _provider_not_configured(capability=capability, provider="", reason="能力没有可用路由")
+
+
+def _provider_not_configured(
+    *, capability: Capability, provider: str, reason: str
+) -> AppError:
+    """统一的「供应商未配置」口径：错误码固定，说明写成能照着做的下一步。"""
+    label = capability_label(capability.value)
+    return AppError(
+        f"「{label}」还没有可用的模型供应商（{reason}）："
+        "请先在企业设置里登记供应商并完成连通性验证，再登记模型档案并把它配成该能力的主模型",
+        code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+        status_code=409,
+        details={
+            "capability": capability.value,
+            "provider": provider,
+            "actions": ["登记供应商", "验证连通性", "登记模型档案", "配置能力主模型"],
+        },
+    )
 
 
 def registry_for_organization(db: Session, *, organization_id: UUID) -> ProviderRegistry:

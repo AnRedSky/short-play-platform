@@ -11,8 +11,9 @@ class GenerationTaskCreate(BaseModel):
     capability: str = Field(min_length=3, max_length=40)
     prompt: str = Field(min_length=1, max_length=8000)
     parameters: dict = Field(default_factory=dict)
-    model_code: str = Field(default="mock-default", max_length=80)
-    provider_code: str = Field(default="mock", max_length=60)
+    # 留空即按该能力的主模型路由取；点名就必须是登记过且可用的模型。
+    model_code: str = Field(default="", max_length=80)
+    provider_code: str = Field(default="", max_length=60)
     shot_id: UUID | None = None
     max_attempts: int = Field(default=3, ge=1, le=10)
 

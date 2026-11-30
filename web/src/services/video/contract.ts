@@ -21,7 +21,7 @@ export interface TaskAttemptDto {
   error_code?: string | null
   started_at?: string | null
   finished_at?: string | null
-  /** 演示传输层补充的展示字段；真实后端不返回时按错误码与开始时间兜底。 */
+  /** 后端按错误码与开始时间回填展示字段；缺失时页面兜底。 */
   id?: string
   at?: string
 }
@@ -58,15 +58,6 @@ const KIND_CAPABILITY: Record<string, string> = {
   '媒体转码': 'video_generation',
 }
 
-const MODEL_BY_CAPABILITY: Record<string, string> = {
-  text_generation: 'mock-text-1',
-  image_generation: 'mock-image-1',
-  video_generation: 'mock-video-1',
-  tts: 'mock-tts-1',
-  asr: 'mock-asr-1',
-  music_generation: 'mock-music-1',
-}
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const taskIds = new Map<string, string>()
 
@@ -91,7 +82,7 @@ function clock(iso?: string | null): string {
 export function toTaskRow(task: GenerationTaskDto, projectCode: string): Row {
   const params = paramsOf(task)
   const rawId = String(task.id ?? '')
-  // 演示层用可读业务号；真实后端只给 UUID，按前八位生成稳定展示号。
+  // 真实后端只给 UUID，按前八位生成稳定展示号。
   const displayId = String(params.display_id ?? `T-${rawId.replace(/-/g, '').slice(0, 8).toUpperCase()}`)
   taskIds.set(displayId, rawId)
   const kind = String(params.kind_label ?? CAPABILITY_LABEL[task.capability] ?? task.capability)
@@ -159,8 +150,9 @@ export function toCreatePayload(payload: Record<string, unknown>) {
       input: String(payload.input ?? `${project} · E${episode} ${shot}`),
       output: String(payload.output ?? (capability === 'video_generation' ? 'MP4 1080×1920' : '—')),
     },
-    model_code: MODEL_BY_CAPABILITY[capability] ?? 'mock-default',
-    provider_code: String(payload.provider ?? 'mock'),
+    // 供应商与模型留空，由后端按该能力的主模型路由决定；指名就必须是登记过的。
+    model_code: '',
+    provider_code: '',
     max_attempts: 3,
   }
 }

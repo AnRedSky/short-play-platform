@@ -304,11 +304,37 @@ def _creative_plans(db: Session, project: Project) -> list[dict[str, Any]]:
     ]
 
 
+def _episode_rows(db: Session, project: Project) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(Episode)
+        .where(Episode.project_id == project.id)
+        .order_by(Episode.episode_number)
+    ).all()
+    return [
+        {
+            "no": row.episode_number,
+            "record_id": str(row.id),
+            "title": row.title,
+            "summary": row.synopsis,
+            "status": row.status,
+        }
+        for row in rows
+    ]
+
+
+def _project_shots(db: Session, project: Project) -> list[dict[str, Any]]:
+    """工作台分镜页要按集铺镜头：这里复用导演页的同一口径，避免两套序列化。"""
+    from app.domains.creation import service as creation_service
+
+    return creation_service.list_project_shots(db, project=project, limit=400)
+
+
 def build_summary(db: Session, project: Project) -> dict[str, Any]:
-    """项目概览：实体、计数、阶段链、指标与最近产出，避免前端并发拼装。"""
+    """项目概览：实体、计数、阶段链、指标、分集与镜头，避免前端并发拼装。"""
     status = normalize_status(project.status)
     counts = _counts(db, project)
     progress = _progress(project, counts)
+    episodes = _episode_rows(db, project)
     return {
         "project": serialize_project(project),
         "phase": STATUS_PHASE.get(status, status),
@@ -318,6 +344,9 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "kpis": _kpis(project, counts, progress),
         "characters": _characters(db, project),
         "creativePlans": _creative_plans(db, project),
+        "episodes": episodes,
+        "episodeStates": episodes,
+        "shots": _project_shots(db, project),
         "recent": {
             "outputs": _recent_outputs(db, project),
             "deliveries": _recent_deliveries(db, project),

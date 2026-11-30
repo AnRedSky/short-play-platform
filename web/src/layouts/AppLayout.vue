@@ -44,6 +44,7 @@ import { useRoute } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import AppTopbar from './AppTopbar.vue'
 import AppIndexDrawer from './AppIndexDrawer.vue'
+import { describeError } from '../api/errors'
 import DialogHost from '../components/ui/DialogHost.vue'
 import InboxDialog from '../components/shell/InboxDialog.vue'
 import { useInboxStore } from '../stores/inbox'
@@ -114,9 +115,8 @@ watch(
 )
 
 function onUnhandledRejection(event: PromiseRejectionEvent) {
-  const reason = event.reason
-  const message = reason instanceof Error ? reason.message : String(reason ?? '未知错误')
-  ui.toast(`操作失败 · ${message}`, 'bad')
+  // 已知失败码补上「下一步去哪儿改」，未知异常只显示原话。
+  ui.toast(`操作失败 · ${describeError(event.reason)}`, 'bad')
 }
 
 let unreadTimer: number | undefined

@@ -63,6 +63,7 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
+import { describeError } from '../../api/errors'
 import { useUiStore } from '../../stores/ui'
 
 const ui = useUiStore()
@@ -174,7 +175,7 @@ async function submit() {
     await ui.dialog.onSubmit?.(values)
     ui.closeDialog()
   } catch (err) {
-    error.value = (err as Error).message || '提交失败'
+    error.value = describeError(err)
   } finally {
     submitting.value = false
   }

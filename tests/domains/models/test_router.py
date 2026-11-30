@@ -273,8 +273,10 @@ def test_rotating_the_key_invalidates_routing_until_retested(client, admin) -> N
         headers={**admin["headers"], "Idempotency-Key": uuid.uuid4().hex},
         json={"capability": "text_generation", "prompt": "写一个十秒冷开场。"},
     )
-    assert response.status_code == 422, response.text
-    assert response.json()["error"]["details"]["code"] == "PROVIDER_NOT_CONFIGURED"
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "PROVIDER_NOT_CONFIGURED"
+    assert "验证" in error["message"]
 
 
 def test_provider_list_is_scoped_to_the_request_organization(

@@ -101,11 +101,6 @@ def resolve_capability(raw: str) -> Capability:
         raise validation_error(f"Unknown capability '{raw}'") from None
 
 
-def assert_provider_supports(registry: ProviderRegistry, capability: Capability, code: str) -> None:
-    if code not in {adapter.code for adapter in registry.candidates(capability)}:
-        raise validation_error(f"Provider '{code}' cannot serve '{capability}'")
-
-
 def create_task(
     db: Session,
     *,
@@ -135,6 +130,20 @@ def create_task(
         raise not_found("Project not found")
     cost_service.assert_budget_available(db, project)
 
+    # 先判顺序性前置（镜头所属计划是否已固化），再判配置：未固化是用户当场
+    # 就能改的，供应商缺失要跳页配置，两者混在一起会让人改错地方。
+    payload: dict = {"prompt": prompt, "parameters": parameters}
+    if shot_id is not None:
+        creation_service.get_shot_or_404(db, shot_id)
+        if creation_service.project_of_shot(db, shot_id) != project_id:
+            raise permission_denied(
+                "A generation task cannot reference a shot from another project"
+            )
+        storyboard = creation_service.assert_shot_dispatchable(db, shot_id)
+        payload["shot_id"] = str(shot_id)
+        payload["storyboard_id"] = str(storyboard.id)
+        payload["plan_version"] = storyboard.version_number
+
     # Resolve the model snapshot before the row is written: a task may only use a
     # model that was registered, verified and routable at the moment it is created.
     from app.domains.models import service as models_service
@@ -147,21 +156,10 @@ def create_task(
         model_code=model_code,
     )
 
-    payload: dict = {"prompt": prompt, "parameters": parameters}
     if target is not None:
         provider_code = str(target["provider"])
         model_code = str(target["model"])
         payload["model_snapshot"] = target
-    if shot_id is not None:
-        creation_service.get_shot_or_404(db, shot_id)
-        if creation_service.project_of_shot(db, shot_id) != project_id:
-            raise permission_denied(
-                "A generation task cannot reference a shot from another project"
-            )
-        storyboard = creation_service.assert_shot_dispatchable(db, shot_id)
-        payload["shot_id"] = str(shot_id)
-        payload["storyboard_id"] = str(storyboard.id)
-        payload["plan_version"] = storyboard.version_number
 
     task = generation_repo.create_task_row(
         db,
@@ -332,12 +330,23 @@ def _run_claimed(
 ) -> GenerationTask:
     try:
         adapter: ProviderAdapter = registry.get(task.provider_code)
-        result = adapter.generate(_provider_request(task))
-    except Exception as error:  # noqa: BLE001 - any adapter crash is a provider failure
+    except Exception:  # noqa: BLE001 - 供应商不在注册表里是配置问题，不是调用失败
+        # 与「调用失败」区分开：这类任务重试多少次都不会成功，只能先补配置。
         result = GenerationResult(
             status="failed",
-            error=ProviderError.unavailable(str(error) or "Provider call crashed"),
+            error=ProviderError.not_configured(
+                f"供应商「{task.provider_code}」未配置或未通过验证："
+                "请在企业设置里登记该供应商、完成连通性验证并配置该能力的主模型后再派发"
+            ),
         )
+    else:
+        try:
+            result = adapter.generate(_provider_request(task))
+        except Exception as error:  # noqa: BLE001 - any adapter crash is a provider failure
+            result = GenerationResult(
+                status="failed",
+                error=ProviderError.unavailable(str(error) or "Provider call crashed"),
+            )
 
     finished_at = utcnow()
     if result.succeeded:

@@ -17,6 +17,7 @@ class Capability(StrEnum):
 RETRYABLE_PROVIDER_ERRORS = frozenset(
     {"PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED"}
 )
+PROVIDER_NOT_CONFIGURED = "PROVIDER_NOT_CONFIGURED"
 
 
 @dataclass(frozen=True)
@@ -37,12 +38,17 @@ class ProviderError:
     def invalid_request(cls, message: str = "Provider rejected the request") -> "ProviderError":
         return cls("VALIDATION_ERROR", message, retryable=False)
 
+    @classmethod
+    def not_configured(cls, message: str) -> "ProviderError":
+        """供应商缺失或未通过验证：重试同一任务不会自愈，必须先补配置。"""
+        return cls(PROVIDER_NOT_CONFIGURED, message, retryable=False)
+
 
 @dataclass(frozen=True)
 class GenerationRequest:
     capability: Capability
     prompt: str
-    model_code: str = "mock-default"
+    model_code: str = ""
     parameters: dict[str, Any] = field(default_factory=dict)
     input_assets: list[dict[str, Any]] = field(default_factory=list)
 
