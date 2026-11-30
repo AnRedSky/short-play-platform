@@ -42,19 +42,9 @@
           <dd>本地身份令牌</dd>
           <dt>会话状态</dt>
           <dd>{{ session.ready ? '已建立' : '未建立' }}</dd>
-          <dt>数据模式</dt>
-          <dd>{{ isMock ? '模拟数据' : '真实后端' }}</dd>
-          <dt>数据说明</dt>
-          <dd>{{ isMock ? '接口契约与真实后端一致，切换数据模式即接真实后端。' : '当前读取真实后端数据。' }}</dd>
+          <dt>数据来源</dt>
+          <dd>真实后端接口</dd>
         </dl>
-
-        <div class="danger-zone">
-          <div>
-            <b>重置验证数据</b>
-            <p>把模拟数据恢复到初始验证状态，当前操作记录会丢失。</p>
-          </div>
-          <AppButton variant="danger" :loading="resetting" @click="resetMock">重置数据</AppButton>
-        </div>
       </AppCard>
 
       <AppCard title="系统偏好配置" subtitle="影响导航与动效，立即生效">
@@ -115,50 +105,28 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
 import AppPage from '../../components/ds/AppPage.vue'
 import AppCard from '../../components/ds/AppCard.vue'
 import AppButton from '../../components/ds/AppButton.vue'
 import AppIndexDrawer from '../../layouts/AppIndexDrawer.vue'
-import { isMockMode } from '../../api'
-import { devApi } from '../../services/dev'
 import { useInboxStore } from '../../stores/inbox'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useProjectStore } from '../../stores/project'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
 
-const router = useRouter()
 const session = useSessionStore()
 const project = useProjectStore()
 const inbox = useInboxStore()
 const prefs = usePreferencesStore()
 const ui = useUiStore()
 
-const isMock = isMockMode
-const resetting = ref(false)
 const indexOpen = ref(false)
 
 async function switchIdentity(event: Event) {
   await session.switchIdentity((event.target as HTMLSelectElement).value)
   ui.toast(`已切换为 ${session.name}`, 'ok')
   await project.load()
-}
-
-async function resetMock() {
-  const yes = await ui.confirm('重置验证数据', '将把全部模拟数据恢复到初始验证状态，当前操作记录会丢失。', true)
-  if (!yes) return
-  resetting.value = true
-  try {
-    await devApi.resetMock()
-    await session.login('i-owner')
-    await project.load()
-    await inbox.load()
-    ui.toast('模拟数据已重置')
-    router.push('/home')
-  } finally {
-    resetting.value = false
-  }
 }
 
 function restorePrefs() {

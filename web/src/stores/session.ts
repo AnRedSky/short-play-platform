@@ -72,7 +72,8 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function switchIdentity(identityId: string) {
-    const me = await http.post<MeResponse>('/mock/identity', { identity_id: identityId })
+    // 切身份与首次登录同一入口，真实后端与演示层都只认 /auth/login。
+    const me = await http.post<MeResponse>('/auth/login', { identity_id: identityId })
     apply(me)
     localStorage.setItem('sp_studio_identity', identityId)
   }

@@ -67,14 +67,6 @@ function projectPath(
 
 const specs: ContractSpec[] = [
   {
-    name: 'dev.resetMock',
-    invoke: (s) => s.dev.resetMock(),
-    mock: request('POST', '/mock/reset'),
-    real: request('POST', '/mock/reset'),
-    kind: 'object',
-    mockOnly: true,
-  },
-  {
     name: 'access.identities',
     invoke: (s) => s.access.identities(),
     mock: request('GET', '/identities'),
@@ -750,7 +742,6 @@ async function loadServices(mode: Mode) {
     compliance: (await import('../../src/services/compliance')).complianceApi,
     costs: (await import('../../src/services/costs')).costsApi,
     creation: (await import('../../src/services/creation')).creationApi,
-    dev: (await import('../../src/services/dev')).devApi,
     director: (await import('../../src/services/director')).directorApi,
     ops: (await import('../../src/services/ops')).opsApi,
     orgs: (await import('../../src/services/orgs')).orgApi,

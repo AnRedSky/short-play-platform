@@ -1,5 +1,4 @@
 {
-  "demo": [],
   "scoped": {
     "/shots": "/projects/{project}/shots",
     "/characters": "/projects/{project}/characters",

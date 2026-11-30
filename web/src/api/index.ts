@@ -28,11 +28,11 @@ type MockHandler = (path: string, init: RequestInit) => Promise<unknown>
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '')
 
 /**
- * 数据源开关：mock = 走本地 mock API；real = 走真实后端。
- * 页面与 api 层代码不区分两者，切换只改环境变量，不需要改任何调用点。
+ * 数据源开关：默认走真实后端；仅单元测试与端到端夹具沿用演示传输层。
  */
 export type DataMode = 'mock' | 'real'
-const configuredMode = (import.meta.env.VITE_DATA_MODE ?? 'mock') as DataMode
+// 端到端出包由 scripts/build-e2e.mjs 注入 VITE_DATA_MODE=mock；其余场景默认真实后端。
+const configuredMode = (import.meta.env.VITE_DATA_MODE ?? 'real') as DataMode
 export const dataMode: DataMode = configuredMode === 'real' ? 'real' : 'mock'
 export const isMockMode = dataMode === 'mock'
 

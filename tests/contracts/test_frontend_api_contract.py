@@ -4,12 +4,8 @@
 两处都直接写路径，因此这里一并盘点，与后端运行时 OpenAPI 逐条比对：
 
 1. 方法 + 路径都命中后端路由的调用点不设白名单，新增即可通过；
-2. 后端尚未提供的接口必须登记，否则测试失败，避免“前端调了一个不存在的路径却无人报警”；
-3. 后端补齐接口后，对应登记项必须删除，否则同样失败，防止清单腐化。
-
-登记分两张表：``MOCK_ONLY_ENDPOINTS`` 是只由演示传输层提供的能力，
-``demo`` 表是规格页先行、后端待建的数据源，权威来源为
-``web/src/services/spec/demo-endpoints.json``（前端取数口读同一份文件）。
+2. 前端不得再保留演示专用接口（如 ``/mock/reset``）或演示登记表；
+3. 规格页端点必须落在后端真实路由，或落在 ``spec-endpoints.json`` 的路径改写规则上。
 """
 
 from __future__ import annotations
@@ -28,12 +24,12 @@ from frontend_api_scan import backend_routes, classify, normalize_path, scan  # 
 
 SERVICE_PREFIX = "web/src/services/"
 SPEC_FILE = "web/src/views/specs.ts"
-DEMO_REGISTRY = ROOT / "web/src/services/spec/demo-endpoints.json"
+SPEC_ENDPOINTS = ROOT / "web/src/services/spec/spec-endpoints.json"
+LEGACY_DEMO_REGISTRY = ROOT / "web/src/services/spec/demo-endpoints.json"
+LEGACY_DEV_SERVICE = ROOT / "web/src/services/dev"
 
-# 后端不承载、只能由演示传输层提供的接口。路径为归一化后的形式。
-MOCK_ONLY_ENDPOINTS: dict[str, str] = {
-    "/mock/reset": "演示数据重置（仅演示传输层，真实模式由 service 直接拒绝）",
-}
+# 后端不承载、只能由演示传输层提供的接口。全部删除后保持为空。
+MOCK_ONLY_ENDPOINTS: dict[str, str] = {}
 
 # 规格页取数端点：`endpoint: '/xxx'` 里的路径必须能找到归属。
 ENDPOINT_PATTERN = re.compile(r"endpoint:\s*'([^']+)'")
@@ -62,19 +58,8 @@ def spec_sites(sites) -> list:
 
 
 @pytest.fixture(scope="module")
-def demo_registry() -> dict:
-    return json.loads(DEMO_REGISTRY.read_text(encoding="utf-8"))
-
-
-def _registered(method: str, path: str, entries: list[dict]) -> bool:
-    """登记项按“方法 + 路径前缀”匹配，允许路径参数归一化后的差异。"""
-    for entry in entries:
-        if entry["method"] != method:
-            continue
-        base = entry["path"].split("/{param}")[0]
-        if path == base or path.startswith(base.rstrip("/") + "/"):
-            return True
-    return False
+def spec_registry() -> dict:
+    return json.loads(SPEC_ENDPOINTS.read_text(encoding="utf-8"))
 
 
 def _unmatched_sites(sites, routes) -> list:
@@ -89,75 +74,55 @@ def test_service_layer_has_no_unregistered_backend_gap(service_sites, routes) ->
     )
     assert not missing, (
         "以下接口后端不存在且未登记为待建："
-        f"{missing}；如属新需求请补齐后端路由，否则登记到 MOCK_ONLY_ENDPOINTS。"
+        f"{missing}；如属新需求请补齐后端路由。"
     )
 
 
-def test_spec_pages_have_no_unregistered_backend_gap(spec_sites, routes, demo_registry) -> None:
-    entries = demo_registry["demo"]
+def test_spec_pages_have_no_unregistered_backend_gap(spec_sites, routes) -> None:
     missing = sorted(
         f"{site.method} {path}"
         for site in _unmatched_sites(spec_sites, routes)
         for path in site.paths
-        if not _registered(site.method, path, entries)
     )
-    assert not missing, (
-        "规格页存在未登记的演示接口："
-        f"{missing}；后端已有请改调真实路径，尚未建则登记到 demo-endpoints.json。"
+    assert not missing, f"规格页存在后端不存在的接口：{missing}；请改调真实路径。"
+
+
+def test_demo_only_entrypoints_are_removed() -> None:
+    assert not LEGACY_DEMO_REGISTRY.exists(), (
+        "演示登记表应已删除：规格页取数全部指向真实路由，缺什么补后端，不再登记演示数据源。"
     )
-
-
-def test_registered_gaps_are_still_missing(spec_sites, routes, demo_registry) -> None:
-    unmatched = [
-        (site.method, path) for site in _unmatched_sites(spec_sites, routes) for path in site.paths
-    ]
-    text = (ROOT / SPEC_FILE).read_text(encoding="utf-8")
-    pages = {normalize_path(item) for item in ENDPOINT_PATTERN.findall(text)}
-    stale: list[str] = []
-    for entry in demo_registry["demo"]:
-        base = entry["path"].split("/{param}")[0]
-        used = any(
-            method == entry["method"] and (path == base or path.startswith(base.rstrip("/") + "/"))
-            for method, path in unmatched
-        )
-        if not used and not (entry["method"] == "GET" and entry["path"] in pages):
-            stale.append(f"{entry['method']} {entry['path']}")
-    assert not stale, (
-        "以下接口已不在未对齐清单内：后端可能已经补齐，或前端已改调真实路由，"
-        f"请从 demo-endpoints.json 删除：{sorted(stale)}"
+    assert not LEGACY_DEV_SERVICE.exists(), (
+        "演示数据重置服务应已删除：真实后端不提供 /mock/reset，页面不应再有该入口。"
     )
+    assert not MOCK_ONLY_ENDPOINTS, "演示专用接口登记表应保持为空。"
+    server = (ROOT / "web/src/mock/server.ts").read_text(encoding="utf-8")
+    assert "/mock/reset" not in server, "演示层不应再提供数据重置接口。"
+    assert "/mock/identity" not in server, "切身份应复用 /auth/login，演示层不应另开接口。"
 
 
-def test_registered_gaps_do_not_shadow_real_routes(routes, demo_registry) -> None:
-    shadowed = sorted(
-        f"{entry['method']} {entry['path']}"
-        for entry in demo_registry["demo"]
-        if (entry["method"], normalize_path(entry["path"])) in routes
-    )
-    shadowed += sorted(f"ANY {path}" for path in set(MOCK_ONLY_ENDPOINTS) & {p for _, p in routes})
-    assert not shadowed, f"登记为待建的接口其实已存在，请改调真实路由：{shadowed}"
-
-
-def test_spec_page_endpoints_are_tracked(routes, demo_registry) -> None:
-    """规格页取数端点必须落在后端已有接口、演示登记，或明确的重写规则上。"""
+def test_spec_page_endpoints_are_tracked(routes, spec_registry) -> None:
+    """规格页取数端点必须落在后端已有接口或明确的重写规则上。"""
     text = (ROOT / SPEC_FILE).read_text(encoding="utf-8")
     endpoints = {normalize_path(item) for item in ENDPOINT_PATTERN.findall(text)}
-    demo = {
-        normalize_path(item["path"]) for item in demo_registry["demo"] if item["method"] == "GET"
-    }
-    rewritten = {normalize_path(item) for item in demo_registry["scoped"]}
-    rewritten |= {normalize_path(item) for item in demo_registry["renamed"]}
+    rewritten = {normalize_path(item) for item in spec_registry["scoped"].values()}
+    rewritten |= {normalize_path(item) for item in spec_registry["renamed"].values()}
+    rewritten |= {normalize_path(item) for item in spec_registry["scoped"]}
+    rewritten |= {normalize_path(item) for item in spec_registry["renamed"]}
     known = {path for method, path in routes if method == "GET"}
-    missing = sorted(endpoints - demo - rewritten - known)
-    assert not missing, f"规格页取数端点既没有后端接口也没有登记：{missing}"
+    missing = sorted(endpoints - rewritten - known)
+    assert not missing, f"规格页取数端点既没有后端接口也没有改写规则：{missing}"
 
-    stale = sorted((demo | rewritten) - endpoints)
-    assert not stale, f"登记表里的端点已无页面使用，请清理：{stale}"
+    stale = sorted(
+        normalize_path(key)
+        for key in spec_registry["scoped"]
+        if normalize_path(key) not in endpoints
+    )
+    assert not stale, f"改写规则里的端点已无页面使用：{stale}"
 
 
-def test_rewritten_endpoints_hit_real_routes(routes, demo_registry) -> None:
-    aligned = {normalize_path(item) for item in demo_registry["renamed"].values()}
-    aligned |= {normalize_path(item) for item in demo_registry["scoped"].values()}
+def test_rewritten_endpoints_hit_real_routes(routes, spec_registry) -> None:
+    aligned = {normalize_path(item) for item in spec_registry["renamed"].values()}
+    aligned |= {normalize_path(item) for item in spec_registry["scoped"].values()}
     known = {path for method, path in routes if method == "GET"}
     missing = sorted(aligned - known)
     assert not missing, f"重写目标不是后端真实路径：{missing}"

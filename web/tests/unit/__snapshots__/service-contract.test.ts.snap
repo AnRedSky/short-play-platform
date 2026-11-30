@@ -195,9 +195,6 @@ exports[`B-14 service contract > runs every service function against mock and re
   "creation.selectCreativePlan": {
     "kind": "object",
   },
-  "dev.resetMock": {
-    "kind": "mock-only",
-  },
   "director.backfillContracts": {
     "kind": "real-only",
   },
