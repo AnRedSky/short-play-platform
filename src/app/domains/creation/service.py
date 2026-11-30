@@ -245,6 +245,30 @@ def list_project_assets(db: Session, kind: str, project_id: UUID) -> list:
     return creation_repo.list_project_assets(db, model, project_id)
 
 
+def serialize_location(scene: ProductionScene, latest_version: int | None) -> dict:
+    """场地页行：编号、内外景、光线色彩、参考图与授权口径。"""
+    urls = scene.reference_urls or []
+    return {
+        "id": scene.code,
+        "name": scene.name,
+        "type": scene.scene_type,
+        "layout": scene.layout,
+        "light": scene.lighting,
+        "color": scene.color_tone,
+        "props": scene.props_note,
+        "refs": len(urls),
+        "version": f"v{latest_version}" if latest_version else "—",
+        "rights": scene.rights_note,
+        "status": scene.status,
+    }
+
+
+def list_project_locations(db: Session, project_id: UUID) -> list[dict]:
+    scenes = creation_repo.list_project_assets(db, ProductionScene, project_id)
+    versions = creation_repo.latest_scene_versions(db, [scene.id for scene in scenes])
+    return [serialize_location(scene, versions.get(scene.id)) for scene in scenes]
+
+
 def list_shots(db: Session, storyboard_id: UUID) -> list[Shot]:
     return creation_repo.list_shots(db, storyboard_id)
 
@@ -418,6 +442,8 @@ def create_production_asset(
     if creation_repo.project_asset_name_exists(db, model, project_id, name):
         raise conflict("Asset name already exists in this project", {"name": name})
     row = model(project_id=project_id, name=name, description=description)
+    if kind == "scene":
+        row.code = creation_repo.next_scene_code(db)
     return creation_repo.add_row(db, row)
 
 

@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.domains.creation.models import (
@@ -150,6 +150,22 @@ def list_character_versions(db: Session, character_id: UUID) -> list[CharacterVe
             .order_by(CharacterVersion.version_number)
         ).all()
     )
+
+
+def next_scene_code(db: Session) -> str:
+    value = db.execute(text("SELECT nextval('scene_code_seq')")).scalar_one()
+    return f"SC-{int(value):04d}"
+
+
+def latest_scene_versions(db: Session, scene_ids: list[UUID]) -> dict[UUID, int]:
+    if not scene_ids:
+        return {}
+    rows = db.execute(
+        select(SceneVersion.scene_id, func.max(SceneVersion.version_number))
+        .where(SceneVersion.scene_id.in_(scene_ids))
+        .group_by(SceneVersion.scene_id)
+    ).all()
+    return {scene_id: int(number) for scene_id, number in rows}
 
 
 def list_scene_versions(db: Session, scene_id: UUID) -> list[SceneVersion]:

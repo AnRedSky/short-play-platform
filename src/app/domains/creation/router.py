@@ -717,6 +717,18 @@ def read_character(
     )
 
 
+@router.get("/projects/{project_id}/locations")
+def list_project_locations(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """场地页取数：场景档案加最新版本号，供导演世界页直接消费。"""
+    _access(db, principal, project_id)
+    rows = creation_service.list_project_locations(db, project_id)
+    return envelope(rows, {"total": len(rows)})
+
+
 @router.get("/projects/{project_id}/scenes")
 def list_production_scenes(
     project_id: UUID,

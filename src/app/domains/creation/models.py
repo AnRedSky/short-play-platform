@@ -151,13 +151,29 @@ class ProductionScene(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """Physical scene location of the production (distinct from script scenes)."""
 
     __tablename__ = "scenes"
-    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_scenes_project_name"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_scenes_project_name"),
+        UniqueConstraint("code", name="uq_scenes_code"),
+    )
 
     project_id: Mapped[UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    scene_type: Mapped[str] = mapped_column(String(20), nullable=False, default="内景")
+    layout: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    lighting: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    color_tone: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    props_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    rights_note: Mapped[str] = mapped_column(
+        String(160), nullable=False, default="AI 生成 · 无需授权"
+    )
+    reference_urls: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="待抽检")
 
 
 class SceneVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
