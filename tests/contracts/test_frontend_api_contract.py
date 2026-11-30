@@ -95,9 +95,9 @@ def test_demo_only_entrypoints_are_removed() -> None:
         "演示数据重置服务应已删除：真实后端不提供 /mock/reset，页面不应再有该入口。"
     )
     assert not MOCK_ONLY_ENDPOINTS, "演示专用接口登记表应保持为空。"
-    server = (ROOT / "web/src/mock/server.ts").read_text(encoding="utf-8")
-    assert "/mock/reset" not in server, "演示层不应再提供数据重置接口。"
-    assert "/mock/identity" not in server, "切身份应复用 /auth/login，演示层不应另开接口。"
+    assert not (ROOT / "web/src/mock").exists(), (
+        "演示传输层目录应整体下线：页面数据只来自真实后端，端到端用真实后端与种子数据。"
+    )
 
 
 def test_spec_page_endpoints_are_tracked(routes, spec_registry) -> None:

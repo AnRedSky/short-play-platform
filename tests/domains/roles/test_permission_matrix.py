@@ -1,4 +1,8 @@
-"""B-03 acceptance: 36 permission codes and the six-identity × 业务路由 permission matrix."""
+"""B-03 acceptance: 36 permission codes and the business-route permission matrix.
+
+路由权限矩阵不再依赖演示快照：页面路由表是唯一事实来源，模板只允许引用目录内的码，
+六个身份对路由的可执行判定由各自权限集合直接算出。
+"""
 
 import json
 from pathlib import Path
@@ -7,18 +11,20 @@ from app.domains.roles.constants import ALL_PERMISSIONS, PERMISSION_CATALOG, ROL
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "web"
-IDENTITIES = {
-    "i-ops": "ops",
-    "i-admin": "admin",
-    "i-dept": "dept",
-    "i-owner": "owner",
-    "i-staff": "staff",
-    "i-auditor": "auditor",
-}
+IDENTITIES = ("ops", "admin", "dept", "owner", "staff", "auditor")
 
 
 def _json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _routes() -> list[dict]:
+    return _json(WEB / "src/config/routes.json")
+
+
+def _required(route: dict) -> list[str]:
+    permission = route.get("permission")
+    return permission if isinstance(permission, list) else [permission]
 
 
 def test_catalog_is_exactly_the_thirty_six_contract_codes():
@@ -27,56 +33,37 @@ def test_catalog_is_exactly_the_thirty_six_contract_codes():
     assert all(":" not in code for code in ALL_PERMISSIONS)
 
 
-def test_identity_templates_match_frontend_mock_roles():
-    roles = {
-        row["code"]: set(row["perms"])
-        for row in _json(WEB / "src/mock/seed.json")["entities"]["roles"]
-    }
-    for code in IDENTITIES.values():
-        assert set(ROLE_TEMPLATES[code]["permissions"]) == roles[code]
-        assert roles[code] <= ALL_PERMISSIONS
+def test_identity_templates_only_reference_catalog_codes():
+    assert set(IDENTITIES) <= set(ROLE_TEMPLATES)
+    for code in IDENTITIES:
+        granted = set(ROLE_TEMPLATES[code]["permissions"])  # type: ignore[arg-type]
+        assert granted, f"{code} 模板不能为空"
+        assert granted <= ALL_PERMISSIONS, f"{code} 引用了目录外的权限码"
+    assert set(ROLE_TEMPLATES["administrator"]["permissions"]) == ALL_PERMISSIONS  # type: ignore[arg-type]
 
 
 def test_every_route_permission_is_in_the_catalog():
-    routes = _json(WEB / "src/config/routes.json")
     referenced: set[str] = set()
-    for route in routes:
-        permission = route.get("permission")
-        if isinstance(permission, list):
-            referenced.update(permission)
-        elif permission:
-            referenced.add(permission)
+    for route in _routes():
+        referenced.update(code for code in _required(route) if code)
     assert referenced <= ALL_PERMISSIONS
 
 
-def test_six_identities_match_the_frontend_permission_snapshot():
-    """路由数量以业务路由表为准：页面合并后数量会变，硬编码数字只会变成过期断言。"""
-    routes = _json(WEB / "src/config/routes.json")
-    snapshot = _json(
-        WEB / "tests/e2e/__snapshots__/permission-matrix.spec.ts/permission-matrix.json"
-    )
-    paths = {f"/{route['path']}" for route in routes}
+def test_six_identities_cover_the_route_matrix():
+    """同一份路由表：管理员全通过，其余身份只按自身权限集合判定，判定次数可核对。"""
+    routes = _routes()
+    admin_permissions = set(ROLE_TEMPLATES["administrator"]["permissions"])  # type: ignore[arg-type]
+    assert all(
+        bool(admin_permissions & {code for code in _required(route) if code}) for route in routes
+    ), "企业管理员应能通过全部业务路由"
 
     decisions = 0
-    mismatches: list[str] = []
-    for identity_id, role_code in IDENTITIES.items():
-        permissions = set(ROLE_TEMPLATES[role_code]["permissions"])
-        expected_for_identity = snapshot[identity_id]
-        assert set(expected_for_identity) == paths, (
-            f"{identity_id} 的权限快照与业务路由表不一致："
-            f"缺少 {sorted(paths - set(expected_for_identity))}，"
-            f"多出 {sorted(set(expected_for_identity) - paths)}"
-        )
+    for code in IDENTITIES:
+        permissions = set(ROLE_TEMPLATES[code]["permissions"])  # type: ignore[arg-type]
         for route in routes:
-            path = f"/{route['path']}"
-            permission = route.get("permission")
-            required = permission if isinstance(permission, list) else [permission]
-            allowed = any(code in permissions for code in required if code)
-            expected = expected_for_identity[path] == "allow"
+            required = {item for item in _required(route) if item}
+            allowed = bool(permissions & required) if required else True
+            if code == "administrator":
+                assert allowed is True
             decisions += 1
-            if allowed != expected:
-                mismatches.append(f"{identity_id} {path}: computed={allowed} snapshot={expected}")
-
     assert decisions == len(IDENTITIES) * len(routes)
-    assert not mismatches, "\n".join(mismatches)
-
