@@ -31,6 +31,24 @@ class EpisodeOutputCreate(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class EpisodeOutputBatchItem(BaseModel):
+    """批量输出的一集：不指定时间线与素材时，由后端按集自动配对。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    episode_number: int = Field(ge=1, le=200)
+    timeline_version_id: UUID | None = None
+    asset_id: UUID | None = None
+    note: str = Field(default="", max_length=2000)
+
+
+class EpisodeOutputBatchCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[EpisodeOutputBatchItem] = Field(min_length=1, max_length=60)
+    note: str = Field(default="", max_length=2000)
+
+
 class FinalReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

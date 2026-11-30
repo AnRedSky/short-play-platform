@@ -334,8 +334,81 @@ def create_output(
     return output
 
 
-def serialize_review(db: Session, review: FinalReview) -> dict:
-    return {
+def _auto_output_asset(db: Session, project_id: UUID, episode_number: int) -> Any:
+    """按集自动挑成片素材：本集优先，其次未归属分集的；正式版优先，其余取最新入库。"""
+    candidates = [
+        row
+        for row in assets_service.list_assets(db, project_id, kind="video")
+        if row.episode_number in (episode_number, None)
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda row: (row.episode_number is None, row.formal_version_id is None))
+    return candidates[0]
+
+
+def create_outputs_batch(
+    db: Session,
+    *,
+    project: Any,
+    items: list[Any],
+    note: str,
+    actor_user_id: UUID,
+) -> tuple[list[EpisodeOutput], list[dict]]:
+    """一次提交多集输出：逐集落在独立保存点，单集失败只回执该集原因，不影响其他集。"""
+    _ensure_post_state(project)
+    created: list[EpisodeOutput] = []
+    failed: list[dict] = []
+    for item in items:
+        episode_number = int(item.episode_number)
+        try:
+            with db.begin_nested():
+                if item.timeline_version_id is not None:
+                    timeline = require_timeline(db, item.timeline_version_id)
+                else:
+                    timeline = delivery_repo.latest_timeline(db, project.id, episode_number)
+                if timeline is None:
+                    raise AppError(
+                        "该集还没有时间线，先冻结一版时间线再输出",
+                        code=ErrorCode.CONFLICT,
+                        status_code=409,
+                        details={"episode": episode_number},
+                    )
+                if item.asset_id is not None:
+                    asset = assets_service.get_asset_or_404(db, item.asset_id)
+                else:
+                    asset = _auto_output_asset(db, project.id, episode_number)
+                if asset is None:
+                    raise AppError(
+                        "该集没有可用的成片素材，先在素材库登记渲染产物",
+                        code=ErrorCode.ASSET_FILE_MISSING,
+                        status_code=409,
+                        details={"episode": episode_number},
+                    )
+                created.append(
+                    create_output(
+                        db,
+                        project=project,
+                        episode_number=episode_number,
+                        timeline=timeline,
+                        asset=asset,
+                        note=item.note or note,
+                        actor_user_id=actor_user_id,
+                    )
+                )
+        except AppError as exc:
+            failed.append(
+                {
+                    "episode_number": episode_number,
+                    "code": str(exc.code),
+                    "message": exc.message,
+                }
+            )
+    db.flush()
+    return created, failed
+
+
+def serialize_review(db: Session, review: FinalReview) -> dict:    return {
         "id": f"FR-{review.project.code}-{str(review.id)[:4].upper()}",
         "record_id": str(review.id),
         "project": review.project.code,

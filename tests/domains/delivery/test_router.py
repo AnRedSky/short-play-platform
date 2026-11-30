@@ -107,6 +107,83 @@ def _output(client, admin, project_id, episode_number, timeline_id, asset_id):
     )
 
 
+def _batch(client, admin, project_id, items, note=""):
+    return client.post(
+        f"/api/v1/projects/{project_id}/episodes/outputs/batch",
+        headers=admin["headers"],
+        json={"items": items, "note": note},
+    )
+
+
+def test_batch_output_pairs_timeline_and_asset_per_episode(client, admin, db_session, tmp_path):
+    project = _project(client, admin, db_session, episodes=2)
+    project_id = project["record_id"]
+    first_timeline = _freeze(client, admin, _timeline(client, admin, project_id, 1)["record_id"])
+    _upload_video(client, admin, project_id, tmp_path, 1)
+    _upload_video(client, admin, project_id, tmp_path, 2)
+
+    response = _batch(client, admin, project_id, [{"episode_number": 1}, {"episode_number": 2}])
+    assert response.status_code == 200, response.text
+    body = response.json()["data"]
+    assert body["requested"] == 2
+    assert body["created"] == 1
+    assert body["failed_count"] == 1
+    assert body["items"][0]["no"] == 1
+    assert body["items"][0]["timeline"] == first_timeline["id"]
+    failed = body["failed"][0]
+    assert failed["episode_number"] == 2
+    assert failed["code"] == "CONFLICT"
+    assert "时间线" in failed["message"]
+
+    # 第 1 集已输出，项目成片数随之为 1，第 2 集不受影响
+    row = db_session.get(Project, uuid.UUID(project["record_id"]))
+    db_session.refresh(row)
+    assert row.done_episodes == 1
+
+    _freeze(client, admin, _timeline(client, admin, project_id, 2)["record_id"])
+    retry = _batch(client, admin, project_id, [{"episode_number": 2}])
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["data"]["created"] == 1
+    assert retry.json()["data"]["failed"] == []
+
+
+def test_batch_output_reports_duplicates_without_touching_other_episodes(
+    client, admin, db_session, tmp_path
+):
+    project = _project(client, admin, db_session, episodes=3)
+    project_id = project["record_id"]
+    for episode in (1, 2):
+        _freeze(client, admin, _timeline(client, admin, project_id, episode)["record_id"])
+        _upload_video(client, admin, project_id, tmp_path, episode)
+
+    first = _batch(client, admin, project_id, [{"episode_number": 1}])
+    assert first.status_code == 200 and first.json()["data"]["created"] == 1
+
+    response = _batch(
+        client, admin, project_id, [{"episode_number": 1}, {"episode_number": 2}]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()["data"]
+    assert body["created"] == 1
+    assert body["items"][0]["no"] == 2
+    assert body["failed"][0]["code"] == "OUTPUT_ALREADY_EXISTS"
+
+    # 未指定素材与时间线时，缺成片素材的集要给出明确原因；换一个没有素材的项目验证
+    empty_project = _project(client, admin, db_session, episodes=1)
+    empty_id = empty_project["record_id"]
+    _freeze(client, admin, _timeline(client, admin, empty_id, 1)["record_id"])
+    missing = _batch(client, admin, empty_id, [{"episode_number": 1}])
+    assert missing.status_code == 200, missing.text
+    assert missing.json()["data"]["created"] == 0
+    assert missing.json()["data"]["failed"][0]["code"] == "ASSET_FILE_MISSING"
+
+
+def test_batch_output_rejects_empty_items(client, admin, db_session):
+    project = _project(client, admin, db_session)
+    response = _batch(client, admin, project["record_id"], [])
+    assert response.status_code == 422
+
+
 def _quality_pass(client, admin, db_session, project):
     row = db_session.get(Project, uuid.UUID(project["record_id"]))
     row.status = "质量检测中"

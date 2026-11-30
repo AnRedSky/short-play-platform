@@ -13,6 +13,7 @@ from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery import service as delivery_service
 from app.domains.delivery.schemas import (
     DeliveryCreate,
+    EpisodeOutputBatchCreate,
     EpisodeOutputCreate,
     FinalReviewRequest,
     TimelineCreate,
@@ -141,6 +142,39 @@ def create_output(
         delivery_service.serialize_output(
             db, output, quality_result=report.result if report is not None else None
         )
+    )
+
+
+@router.post("/projects/{project_id}/episodes/outputs/batch")
+def create_outputs_batch(
+    project_id: UUID,
+    payload: EpisodeOutputBatchCreate,
+    principal: Principal = Depends(require_permission("post.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """一次输出多集：未指定时间线与素材时由后端按集配对，逐集回执成功与失败原因。"""
+    project = _project(db, principal, project_id, need="post.write", for_update=True)
+    created, failed = delivery_service.create_outputs_batch(
+        db,
+        project=project,
+        items=payload.items,
+        note=payload.note,
+        actor_user_id=principal.user.id,
+    )
+    db.commit()
+    report = delivery_repo.latest_quality_report(db, project.id)
+    quality = report.result if report is not None else None
+    return envelope(
+        {
+            "requested": len(payload.items),
+            "created": len(created),
+            "failed_count": len(failed),
+            "items": [
+                delivery_service.serialize_output(db, output, quality_result=quality)
+                for output in created
+            ],
+            "failed": failed,
+        }
     )
 
 
