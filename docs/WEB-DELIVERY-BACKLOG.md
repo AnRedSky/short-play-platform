@@ -40,7 +40,8 @@
 真实 API 待办独立登记在 `docs/BACKEND-FOLLOWUP.md`（B-01 契约 → B-02 状态机 → B-03 权限 → 生成/成本/质检/交付/资产/组织/通知/运维 → 数据源切换）。前端只在 service 内部替换实现，页面不改。
 
 - B-16 模型配置后端已就绪（`/providers`、`/model-profiles`、`/capabilities`，见 `docs/04-api/MODEL-CONFIG.md`）；前端待补 `services/models` 真实分支，把 `/models/providers|profiles|capabilities` 三页从 mock 切到真实 API，并补契约测试。
-- B-17 前后端对齐审计（完成）：前端 62 个调用点中 36 个已对齐真实路由，其余 26 条按域登记在 `tests/contracts/test_frontend_api_contract.py`，切流顺序见 `docs/04-api/FRONTEND-BACKEND-ALIGNMENT.md` 第七节。
+- B-17 前后端对齐审计（完成）：前端 63 个调用点中 37 个已对齐真实路由，其余 26 条按域登记在 `tests/contracts/test_frontend_api_contract.py`，切流顺序见 `docs/04-api/FRONTEND-BACKEND-ALIGNMENT.md` 第七节。
+- B-20/B-23 素材编号、分类字典与引用投影（前端已切）：素材卡片、详情、搜索与复制改用后端业务编号（`code`），卡片上的内部标识只用于跳转；分类标签改从 `GET /assets/catalog` 取，失败退回内置表且不阻断列表；引用区块直接用后端的项目编号与名称、类型中文名、对象中文描述与引用状态，`services/assets` 新增字典调用并纳入服务契约用例。
 
 ## 五、状态更新约定
 

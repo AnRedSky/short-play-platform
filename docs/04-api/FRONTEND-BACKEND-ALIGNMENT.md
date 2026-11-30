@@ -6,7 +6,7 @@
 ## 一、结论
 
 1. **后端是当前的事实基线**：114 条 OpenAPI 路径、144 条路由声明、61 张表、迁移头 `0019_model_config`，覆盖认证、组织与权限、项目、创作、资产、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
-2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端只被 35 个调用点覆盖。
+2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端只被 37 个调用点覆盖。
 3. **两侧不是“同一套接口的两份实现”，而是两套接口**：前端 service 层 65 个调用点中 30 个指向后端不存在的路径（去重后 29 条路径），创作（创意简报、剧本编辑、创意方案）、后期（时间线重建、分集输出）、平台聚合（工作台首页、企业主体、业务配置）三大块缺口最大。
 4. **此前的“契约校验”实际上已经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`；文档里“15/15 命中”是失效前的旧数字。漂移因此长期无人报警。
 5. **本轮已修复失效门禁并补齐清理**：删除旧垂直切片与空占位包，修正 5 处错位调用，新增后端侧对齐守卫，前端质量门禁从“路由检查形同虚设、分层检查红”恢复为全绿。
@@ -34,13 +34,13 @@
 | quality | 10 | 6 | 4 | 质检执行 mock 分支、质检报告确认、返工单 |
 | video | 10 | 6 | 4 | 全局任务列表、任务尝试列表、手工改单 |
 | projects | 6 | 6 | 0 | 摘要与工作流聚合已落地，状态与阶段字典改由工作流聚合下发并删除独立调用 |
-| assets | 3 | 2 | 1 | 素材创建（真实为两步上传 + 登记） |
+| assets | 4 | 3 | 1 | 素材创建（真实为两步上传 + 登记）；编号、分类字典与引用投影已由后端下发 |
 | workspace | 5 | 5 | 0 | 首页聚合已落地，指标、在制项目、运行任务、通知与审计由后端按身份返回 |
 | orgs | 3 | 2 | 1 | 企业主体详情 |
 | ops | 2 | 1 | 1 | 平台业务配置 |
 | director | 1 | 0 | 1 | 镜头清单 |
 | access / analytics / dev | 3 | 0 | 3 | 身份字典、分析聚合、演示数据重置 |
-| 合计 | 62 | 36 | 26 | 调用点缺口 26 个 |
+| 合计 | 63 | 37 | 26 | 调用点缺口 26 个 |
 
 已登记的唯一缺口路径共 26 条，逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
 
@@ -58,7 +58,9 @@
 | 终稿审核创建 | `POST /reviews`（不存在） | `POST /projects/{id}/reviews`，只提交结论与说明 |
 | 交付包创建 | `POST /deliveries`（不存在，且多传集数会被拒） | `POST /projects/{id}/deliveries`，只提交接收方与说明 |
 | 素材库列表 | `GET /assets`（不存在） | `GET /projects/{id}/assets` + 字段投影（`kind → 分类`、`qc_status → PASS/FAIL`、`authorization_status → 授权口径`） |
-| 素材分类字典 | `GET /asset-categories`（不存在，页面结果也未使用） | 删除调用，分类由页面按已有素材本地聚合 |
+| 素材分类字典 | `GET /asset-categories`（不存在，页面结果也未使用） | 旧调用删除；分类字典改由后端 `GET /assets/catalog` 下发（种类、来源、状态、质检与授权口径），页面不再自带一份中文标签 |
+| 素材展示编号 | 直接展示内部标识（真实模式是 UUID） | 后端下发业务编号 `code`（迁移 `0023_asset_code`），页面展示与复制都用它，内部标识只用于跳转与接口寻址 |
+| 素材引用关系 | `GET /assets/{id}/references` 按数组消费（真实返回 `items`），对象名靠编号前八位拼 | 解包 `items`；后端补项目编号与名称、引用类型中文名、对象中文描述与引用状态（对象已删除时标为「对象已缺失」） |
 | 单集输出 | `POST /episodes/{n}/output`（不存在，只报集号） | `POST /projects/{id}/episodes/{n}/outputs`，绑定时间线记录编号与成片素材，人工选择渲染产物 |
 | 素材引用关系 | `GET /assets/{id}/references` 按数组消费（真实返回 `items`） | 解包 `items` 并投影引用类型、对象编号与引用说明 |
 
@@ -77,7 +79,7 @@
 | `web/src/mock/routes.json` 的 `studio/projects` 条目、`/studio/projects` 页面路由 | 随页面下线，改为重定向到 `/workspace/home` |
 | `services/creation` 的 11 个方法（简报列表、模式字典、方案列表、简报更新、剧本列表、版本差异、剧本创建/改编/生成/更新、审核清单） | 页面零调用，且后端不存在对应路由，属于只为 mock 存在的假契约 |
 | `services/projects` 的 4 个方法（项目时间线、分集动作、批次试运行、批次打包） | 页面零调用，后端无对应路由；批次能力由 mock 处理器独占 |
-| `services/assets.categories` 与 mock 的 `/asset-categories` 处理器 | 页面结果从未使用，分类由素材自身聚合；后端也无该字典路由 |
+| `services/assets.categories` 与 mock 的 `/asset-categories` 处理器 | 页面结果从未使用；分类字典后来改由后端 `GET /assets/catalog` 下发，前端不再持有第二份标签 |
 
 删除后 `/studio/projects` 保留重定向，旧链接不会 404；权限矩阵快照同步去掉该路由。被删方法的 mock 处理器暂留，待对应后端接口落地时随功能一起接回。
 
@@ -89,7 +91,7 @@
    - 登记项在后端补齐或前端改调真实接口后必须删除，否则失败；
    - 登记项不得与已存在路由重名；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 35/65）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 63 个调用点中 37 个已对齐）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
@@ -111,8 +113,8 @@
 | 前端单测 | `cd web && npm test` | 218 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 212 passed（用临时容器库，迁移到 `0022_asset_auth_expiry`） |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 117 paths / 61 tables / 147 routes / 62 调用点中 36 个已对齐 |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 215 passed（用临时容器库，迁移到 `0023_asset_code`） |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 118 paths / 61 tables / 148 routes / 63 调用点中 37 个已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -132,11 +134,8 @@
 12. 项目摘要聚合：`GET /projects/{id}/summary` 一次返回项目实体、分集/时间线/输出/素材/审核/交付/质检计数、成片进度、指标与最近产出，替代前端并发三个接口拼装；演示传输层同口径补齐同样字段。
 13. 项目工作流聚合：`GET /projects/{id}/workflow` 返回阶段链（七段，含当前段与阻断段）、十五个状态定义（含义/进入条件/出口动作，全部由状态机推导）与当前身份可执行的治理动作；生命周期页据此去掉两次字典接口调用，`/project-states`、`/stage-pipeline` 退出登记。
 14. 首页聚合：`GET /workspace/home` 按登录身份返回指标（在制项目、运行任务、待处理、预算）、在制项目列表、运行中生成任务、未读通知与最近审计，项目与任务在真实模式经统一行映射落到页面字段；首页不再依赖演示传输层。
-
-**P0 打通主链（后端已有接口，仍缺字段或编排）**
-
-15. 素材业务编号：素材目前只有内部标识，页面展示的是它，需要补可读编号（如“素材-0001”）与分类字典，才能和线下台账对上。
-16. 素材引用关系投影：上方切流只用了后端已有的类型与编号，页面仍缺「所属项目、对象中文标签、引用状态」，需要后端按引用类型回溯对象后回传。
+15. 素材业务编号与分类字典：`media_assets` 新增业务编号 `code`（迁移 `0023_asset_code`，库内序列生成并唯一，历史素材按入库顺序补号），页面展示、搜索与复制都用它；新增 `GET /assets/catalog` 下发种类、来源、状态、质检与授权口径，前端标签统一从字典取，取不到时退回内置表，不阻断列表。
+16. 素材引用关系投影：`GET /assets/{id}/references` 与素材详情一并回传项目编号与名称、引用类型中文名、对象中文描述（单集输出带集号与输出状态、导出任务带执行状态）与引用状态，对象已被删除时明确标为「对象已缺失」，页面不再拼接编号片段。
 
 **P1 补齐创作闭环（后端需新建接口）**
 
@@ -147,6 +146,7 @@
 
 19. 企业主体与业务配置。
 20. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
+21. 真实模式批量输出：单集输出已切真实，批量只能逐集绑定素材，需要后端提供一次多集的编排接口并回执逐集结果。
 
 每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
