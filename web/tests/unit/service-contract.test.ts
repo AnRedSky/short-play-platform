@@ -242,6 +242,15 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'director.freezePlan',
+    invoke: (s) => s.director.freezePlan('plan-1'),
+    mock: request('POST', '/storyboards/plan-1/freeze'),
+    real: request('POST', '/storyboards/plan-1/freeze'),
+    kind: 'object',
+    // 演示种子里的计划版本全部已固化，固化动作只在真实后端可用。
+    realOnly: true,
+  },
+  {
     name: 'ops.overview',
     invoke: (s) => s.ops.overview(),
     mock: request('GET', '/ops/overview'),

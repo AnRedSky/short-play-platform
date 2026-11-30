@@ -201,6 +201,9 @@ exports[`B-14 service contract > runs every service function against mock and re
   "director.createTask": {
     "kind": "object",
   },
+  "director.freezePlan": {
+    "kind": "real-only",
+  },
   "director.shots": {
     "envelope": [
       "rows",

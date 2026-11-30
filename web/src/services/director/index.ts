@@ -10,4 +10,7 @@ export const directorApi = {
     http.list<Row>(`/projects/${projectRef(project)}/shots`, { limit }),
   /** 生成任务统一走视频域：项目级路径、能力族映射与幂等键只保留一处。 */
   createTask: (payload: Record<string, unknown>) => videoApi.createTask(payload),
+  /** 固化一次计划版本：后端校验镜头契约齐备，固化后同一版本不可再改。 */
+  freezePlan: (storyboard: string) =>
+    http.post<Row>(`/storyboards/${storyboard}/freeze`, {}),
 }

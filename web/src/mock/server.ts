@@ -1898,14 +1898,29 @@ function listProjectStoryboardPlans(ref: string): Envelope {
   const list = rows('plans').filter((row) => row.project === project.id)
   const shaped = list.map((row) => ({
     id: row.id,
+    record_id: row.record_id ?? row.id,
     version: row.version,
     scope: row.scope,
     shots: row.shots,
+    contracted: Number(row.contracted ?? (row.frozen && row.frozen !== '—' ? row.shots : 0)),
     tasks: row.tasks,
     frozen: row.frozen,
     status: row.status,
   }))
   return ok(shaped, { total: shaped.length })
+}
+
+/** 固化计划：真实后端以镜头契约齐备为准，演示层直接落固化时间与状态。 */
+function freezeStoryboardPlan(id: string): Envelope {
+  const plan = rows('plans').find((row) => String(row.record_id ?? row.id) === id || String(row.id) === id)
+  if (!plan) throw new MockHttpError(404, 'resource_not_found', '计划版本不存在')
+  if (plan.frozen && plan.frozen !== '—') {
+    throw new MockHttpError(409, 'storyboard_already_locked', '计划版本已固化')
+  }
+  plan.contracted = plan.shots
+  plan.frozen = now()
+  plan.status = '已固化'
+  return ok({ id: String(plan.record_id ?? plan.id), status: '已固化', locked_at: plan.frozen })
 }
 
 /** 人物外观版本：后端只收外观要点与提示词，版本号由演示层按已有版本递增。 */
@@ -3351,6 +3366,7 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id }) => listProjectCharacters(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/locations$/, handler: ({ id }) => listProjectLocations(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/storyboard-plans$/, handler: ({ id }) => listProjectStoryboardPlans(decodeURIComponent(id)) },
+  { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/freeze$/, handler: ({ id }) => freezeStoryboardPlan(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
   { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },

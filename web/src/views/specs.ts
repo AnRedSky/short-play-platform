@@ -200,6 +200,17 @@ async function cancelTask(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
+async function freezePlan(row: Row, ctx: SpecContext) {
+  const yes = await ctx.ui.confirm(
+    '固化计划',
+    `固化 ${row.id} 后该版本不再改动，后续调整需新建版本；当前 ${row.shots} 个镜头、${row.contracted ?? 0} 条契约。`,
+  )
+  if (!yes) return
+  await directorApi.freezePlan(String(row.record_id))
+  ctx.ui.toast(`计划 ${row.id} 已固化`)
+  await ctx.reload()
+}
+
 const taskRowActions = (row: Row) => [
   { label: '重试', permission: 'production.write', run: (ctx: SpecContext) => { void retryTask(row, ctx) } },
   { label: '取消', permission: 'production.write', danger: true, run: (ctx: SpecContext) => { void cancelTask(row, ctx) } },
@@ -1235,6 +1246,18 @@ export const SPECS: Record<string, PageSpec> = {
         ],
       },
     ],
+    rowActions: (row) =>
+      String(row.status).includes('已固化')
+        ? []
+        : [
+            {
+              label: '固化计划',
+              permission: 'production.write',
+              run: (ctx: SpecContext) => {
+                void freezePlan(row, ctx)
+              },
+            },
+          ],
     actions: [],
   },
 
