@@ -476,6 +476,27 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'compliance.createRight',
+    invoke: (s) =>
+      s.compliance.createRight({
+        project: PROJECT_CODE,
+        subject: '契约授权',
+        type: '生成内容',
+        owner: '平台生成',
+        proof: '授权书 CT-002',
+      }),
+    mock: request('POST', '/rights'),
+    real: request('POST', '/rights'),
+    kind: 'object',
+  },
+  {
+    name: 'costs.updateProjectBudget',
+    invoke: (s) => s.costs.updateProjectBudget(PROJECT_CODE, { total: 20000, reason: '追加预算' }),
+    mock: request('PATCH', `/projects/${PROJECT_CODE}/budget`),
+    real: request('PATCH', `/projects/${PROJECT_RECORD}/budget`),
+    kind: 'object',
+  },
+  {
     name: 'audio.voiceProfiles',
     invoke: (s) => s.audio.voiceProfiles(PROJECT_CODE, 5),
     mock: request('GET', `/voice-profiles?project=${PROJECT_CODE}&limit=5`),
@@ -676,6 +697,8 @@ async function loadServices(mode: Mode) {
     analytics: (await import('../../src/services/analytics')).analyticsApi,
     assets: (await import('../../src/services/assets')).assetApi,
     audio: (await import('../../src/services/audio')).audioApi,
+    compliance: (await import('../../src/services/compliance')).complianceApi,
+    costs: (await import('../../src/services/costs')).costsApi,
     creation: (await import('../../src/services/creation')).creationApi,
     dev: (await import('../../src/services/dev')).devApi,
     director: (await import('../../src/services/director')).directorApi,

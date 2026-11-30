@@ -151,6 +151,12 @@ exports[`B-14 service contract > runs every service function against mock and re
       ],
     ],
   },
+  "compliance.createRight": {
+    "kind": "object",
+  },
+  "costs.updateProjectBudget": {
+    "kind": "object",
+  },
   "creation.addCharacterVersion": {
     "kind": "object",
   },

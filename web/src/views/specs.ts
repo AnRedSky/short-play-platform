@@ -5,6 +5,8 @@
  */
 import { http } from '../api/client'
 import { audioApi } from '../services/audio'
+import { complianceApi } from '../services/compliance'
+import { costsApi } from '../services/costs'
 import { creationApi } from '../services/creation'
 import { directorApi } from '../services/director'
 import { videoApi } from '../services/video'
@@ -1067,7 +1069,14 @@ export const SPECS: Record<string, PageSpec> = {
             { key: 'proof', label: '授权依据', type: 'textarea', required: true },
           ],
         },
-        post: async (values) => http.post('/rights', { ...values, region: '中国大陆', term: '随项目', commercial: '可商用', status: '有效' }),
+        post: async (values) =>
+          complianceApi.createRight({
+            project: values.project,
+            subject: values.subject,
+            type: values.type,
+            owner: values.owner,
+            proof: values.proof,
+          }),
         toast: '授权已登记',
       },
     ],
@@ -1161,7 +1170,7 @@ export const SPECS: Record<string, PageSpec> = {
     ],
     table: {
       endpoint: '/budgets',
-      rowKey: 'scope',
+      rowKey: 'id',
       columns: [
         col('scope', '层级'),
         col('name', '名称'),
@@ -1180,13 +1189,18 @@ export const SPECS: Record<string, PageSpec> = {
         permission: 'cost.manage',
         dialog: {
           title: '调整预算',
+          subtitle: '企业合计由各项目预算汇总，只能改具体项目的额度；调整原因会写入审计。',
           fields: [
-            { key: 'scope', label: '层级', type: 'select', options: [{ value: '企业', label: '企业' }, { value: '部门', label: '部门' }, { value: '项目', label: '项目' }] },
+            { key: 'project', label: '项目', type: 'select', required: true, options: projectOptions.map((id) => ({ value: id, label: id })) },
             { key: 'total', label: '总额（元）', type: 'number', required: true },
             { key: 'reason', label: '调整原因', type: 'textarea', required: true },
           ],
         },
-        post: async (values) => http.patch(`/budgets/${values.scope}`, { total: Number(values.total) }),
+        post: async (values) =>
+          costsApi.updateProjectBudget(String(values.project), {
+            total: Number(values.total),
+            reason: String(values.reason),
+          }),
         toast: '预算已调整',
       },
     ],

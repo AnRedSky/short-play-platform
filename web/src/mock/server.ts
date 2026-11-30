@@ -3126,6 +3126,71 @@ function me(): Envelope {
  * 路由分发
  * ------------------------------------------------------------------ */
 
+/** 预算调整：真实后端只允许按项目改额度，演示层同口径，低于已发生成本直接拒绝。 */
+function updateProjectBudget(id: string, body: Row): Envelope {
+  const project = projectOf(id)
+  const total = Number(body.total ?? 0)
+  if (!Number.isFinite(total) || total < 0) {
+    throw new MockHttpError(422, 'budget_total_invalid', '预算总额必须为非负数')
+  }
+  const actual = Number(project.actual ?? 0)
+  if (total < actual) {
+    throw new MockHttpError(409, 'budget_below_actual', `预算不能低于已发生成本（¥${actual}）`)
+  }
+  project.budget = total
+  const row = rows('budgets').find(
+    (item) => item.scope === '项目' && String(item.name ?? '').startsWith(`${project.id} `),
+  )
+  const state = total > 0 && actual >= total ? '超限' : total > 0 && actual >= total * 0.85 ? '接近阈值' : '正常'
+  if (row) {
+    row.total = total
+    row.state = state
+  }
+  store.persist()
+  return ok({
+    id: `project:${project.id}`,
+    scope: '项目',
+    name: `${project.id} · ${project.name ?? ''}`,
+    project: project.id,
+    total,
+    used: actual,
+    reserve: 0,
+    state,
+    owner: '—',
+    currency: 'CNY',
+  })
+}
+
+/** 授权登记：编号与重名判定与后端一致，页面不再自行拼编号或常量字段。 */
+function createRight(body: Row): Envelope {
+  const project = String(body.project ?? '')
+  if (!project) throw new MockHttpError(422, 'project_required', '请选择项目')
+  const subject = String(body.subject ?? '').trim()
+  const kind = String(body.kind ?? '生成内容')
+  if (!subject) throw new MockHttpError(422, 'subject_required', '请填写授权对象')
+  const duplicated = rows('rights').some(
+    (row) => row.project === project && row.subject === subject && row.type === kind,
+  )
+  if (duplicated) {
+    throw new MockHttpError(409, 'right_record_exists', `项目内已有「${subject}」的${kind}授权记录`)
+  }
+  const row: Row = {
+    id: `RT-${String(rows('rights').length + 1).padStart(2, '0')}`,
+    project,
+    subject,
+    type: kind,
+    owner: String(body.owner ?? ''),
+    proof: String(body.proof ?? ''),
+    region: String(body.region ?? '中国大陆'),
+    term: String(body.term ?? '随项目'),
+    commercial: String(body.commercial ?? '可商用'),
+    status: '有效',
+  }
+  rows('rights').unshift(row)
+  store.persist()
+  return ok(row)
+}
+
 const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/auth\/login$/, handler: ({ body }) => login(body) },
   { method: 'POST', pattern: /^\/auth\/logout$/, handler: () => ok({ ok: true }) },
@@ -3138,6 +3203,8 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/creative-plans\/generate$/, handler: ({ body }) => generateCreativePlans(body) },
   { method: 'POST', pattern: /^\/creative-plans\/([^/]+)\/select$/, handler: ({ id, body }) => selectCreativePlan(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/scripts\/blank$/, handler: ({ body }) => createBlankScript(body) },
+  { method: 'POST', pattern: /^\/rights$/, handler: ({ body }) => createRight(body) },
+  { method: 'PATCH', pattern: /^\/projects\/([^/]+)\/budget$/, handler: ({ id, body }) => updateProjectBudget(id, body) },
   { method: 'POST', pattern: /^\/scripts\/adapt$/, handler: ({ body }) => adaptNovel(body) },
   { method: 'POST', pattern: /^\/providers\/test-all$/, handler: () => testAllProviders() },
   { method: 'POST', pattern: /^\/providers\/([^/]+)\/test$/, handler: ({ id }) => testProvider(decodeURIComponent(id)) },

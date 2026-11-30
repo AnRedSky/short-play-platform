@@ -2,6 +2,7 @@ import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../../mock/db'
 import { toAudioAssetRow, toSubtitleRow, toVoiceProfileRow } from '../audio/contract'
+import { toRightRow } from '../compliance/contract'
 import { projectRef } from '../projects/registry'
 import endpoints from './demo-endpoints.json'
 
@@ -24,6 +25,7 @@ const ROW_MAPPERS: Record<string, (row: unknown) => Row> = {
   '/voice-profiles': toVoiceProfileRow,
   '/audio-assets': toAudioAssetRow,
   '/subtitles': toSubtitleRow,
+  '/rights': toRightRow,
 }
 
 function shape<T extends { rows: Row[] }>(endpoint: string, result: T): T {

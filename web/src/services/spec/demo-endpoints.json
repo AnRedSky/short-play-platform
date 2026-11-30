@@ -4,12 +4,9 @@
     { "method": "GET", "path": "/locations", "note": "场地与景别字典" },
     { "method": "GET", "path": "/orgs/grants", "note": "跨项目授权视图" },
     { "method": "GET", "path": "/orgs/handovers", "note": "交接单台账" },
-    { "method": "GET", "path": "/rights", "note": "版权与素材授权台账" },
     { "method": "GET", "path": "/risks", "note": "合规风险清单" },
     { "method": "GET", "path": "/storyboard-plans", "note": "镜头计划版本" },
-    { "method": "GET", "path": "/video-capabilities", "note": "视频能力矩阵" },
-    { "method": "POST", "path": "/rights", "note": "登记版权授权" },
-    { "method": "PATCH", "path": "/budgets/{param}", "note": "调整预算额度" }
+    { "method": "GET", "path": "/video-capabilities", "note": "视频能力矩阵" }
   ],
   "scoped": {
     "/shots": "/projects/{project}/shots",
