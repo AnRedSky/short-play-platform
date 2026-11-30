@@ -211,6 +211,17 @@ async function freezePlan(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
+async function clonePlanVersion(row: Row, ctx: SpecContext) {
+  const yes = await ctx.ui.confirm(
+    '新建计划版本',
+    `以 ${row.id} 为底派生下一版，复制 ${row.shots} 个镜头与 ${row.contracted ?? 0} 条契约，不复制生成任务。`,
+  )
+  if (!yes) return
+  const created = await directorApi.clonePlanVersion(String(row.record_id))
+  ctx.ui.toast(`已新建计划版本 ${created.version}`)
+  await ctx.reload()
+}
+
 const taskRowActions = (row: Row) => [
   { label: '重试', permission: 'production.write', run: (ctx: SpecContext) => { void retryTask(row, ctx) } },
   { label: '取消', permission: 'production.write', danger: true, run: (ctx: SpecContext) => { void cancelTask(row, ctx) } },
@@ -1230,6 +1241,8 @@ export const SPECS: Record<string, PageSpec> = {
         col('version', '版本'),
         col('scope', '范围'),
         col('shots', '镜头数'),
+        col('contracted', '已备契约'),
+        col('missing', '缺契约镜头'),
         col('tasks', '任务数'),
         col('frozen', '固化时间'),
         col('status', '状态', { pill: true }),
@@ -1248,7 +1261,15 @@ export const SPECS: Record<string, PageSpec> = {
     ],
     rowActions: (row) =>
       String(row.status).includes('已固化')
-        ? []
+        ? [
+            {
+              label: '新建版本',
+              permission: 'production.write',
+              run: (ctx: SpecContext) => {
+                void clonePlanVersion(row, ctx)
+              },
+            },
+          ]
         : [
             {
               label: '固化计划',

@@ -251,6 +251,13 @@ const specs: ContractSpec[] = [
     realOnly: true,
   },
   {
+    name: 'director.clonePlanVersion',
+    invoke: (s) => s.director.clonePlanVersion('PP-26031-V3'),
+    mock: request('POST', '/storyboards/PP-26031-V3/versions'),
+    real: request('POST', '/storyboards/PP-26031-V3/versions'),
+    kind: 'object',
+  },
+  {
     name: 'ops.overview',
     invoke: (s) => s.ops.overview(),
     mock: request('GET', '/ops/overview'),

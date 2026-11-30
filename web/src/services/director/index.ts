@@ -13,4 +13,7 @@ export const directorApi = {
   /** 固化一次计划版本：后端校验镜头契约齐备，固化后同一版本不可再改。 */
   freezePlan: (storyboard: string) =>
     http.post<Row>(`/storyboards/${storyboard}/freeze`, {}),
+  /** 以已固化版本派生下一版：只复制镜头与契约，不复制任务。 */
+  clonePlanVersion: (storyboard: string) =>
+    http.post<Row>(`/storyboards/${storyboard}/versions`, {}),
 }

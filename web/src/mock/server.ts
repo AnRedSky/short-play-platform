@@ -1910,6 +1910,40 @@ function listProjectStoryboardPlans(ref: string): Envelope {
   return ok(shaped, { total: shaped.length })
 }
 
+/** 派生下一版：只有已固化版本可作底稿，复制镜头与契约数，不复制任务。 */
+function cloneStoryboardPlan(id: string): Envelope {
+  const source = rows('plans').find((row) => String(row.record_id ?? row.id) === id || String(row.id) === id)
+  if (!source) throw new MockHttpError(404, 'resource_not_found', '计划版本不存在')
+  if (!source.frozen || source.frozen === '—') {
+    throw new MockHttpError(409, 'plan_not_frozen', '只有已固化的计划版本可派生新版本')
+  }
+  const current = Number(String(source.version ?? 'v1').replace(/[^\d]/g, '')) || 1
+  const version = `v${current + 1}`
+  const planId = String(source.id).replace(/[Vv]\d+$/, `V${current + 1}`)
+  const row: Row = {
+    id: planId,
+    record_id: planId,
+    project: source.project,
+    version,
+    scope: source.scope,
+    shots: source.shots,
+    contracted: source.contracted,
+    tasks: 0,
+    frozen: '—',
+    status: '编排中',
+  }
+  rows('plans').unshift(row)
+  store.persist()
+  return ok({
+    id: String(row.record_id),
+    source_id: id,
+    version,
+    shots: Number(source.shots ?? 0),
+    contracted: Number(source.contracted ?? 0),
+    status: '编排中',
+  })
+}
+
 /** 固化计划：真实后端以镜头契约齐备为准，演示层直接落固化时间与状态。 */
 function freezeStoryboardPlan(id: string): Envelope {
   const plan = rows('plans').find((row) => String(row.record_id ?? row.id) === id || String(row.id) === id)
@@ -3367,6 +3401,7 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/locations$/, handler: ({ id }) => listProjectLocations(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/storyboard-plans$/, handler: ({ id }) => listProjectStoryboardPlans(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/freeze$/, handler: ({ id }) => freezeStoryboardPlan(decodeURIComponent(id)) },
+  { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/versions$/, handler: ({ id }) => cloneStoryboardPlan(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
   { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },
