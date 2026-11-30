@@ -33,16 +33,16 @@
 | post | 11 | 7 | 4 | 时间线/分集列表、单集输出、时间线重建、终稿审核 |
 | quality | 10 | 6 | 4 | 质检执行 mock 分支、质检报告确认、返工单 |
 | video | 10 | 6 | 4 | 全局任务列表、任务尝试列表、手工改单 |
-| projects | 8 | 5 | 3 | 项目摘要、工作流、时间线、状态与阶段字典 |
+| projects | 6 | 6 | 0 | 摘要与工作流聚合已落地，状态与阶段字典改由工作流聚合下发并删除独立调用 |
 | assets | 3 | 2 | 1 | 素材创建（真实为两步上传 + 登记） |
 | workspace | 5 | 4 | 1 | 工作台首页聚合 |
 | orgs | 3 | 2 | 1 | 企业主体详情 |
 | ops | 2 | 1 | 1 | 平台业务配置 |
 | director | 1 | 0 | 1 | 镜头清单 |
 | access / analytics / dev | 3 | 0 | 3 | 身份字典、分析聚合、演示数据重置 |
-| 合计 | 65 | 35 | 29 | 调用点缺口 30 个 |
+| 合计 | 63 | 36 | 27 | 调用点缺口 27 个 |
 
-已登记的唯一缺口路径共 29 条，逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
+已登记的唯一缺口路径共 27 条，逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
 
 ### 本轮修正的错位调用
 
@@ -111,8 +111,8 @@
 | 前端单测 | `cd web && npm test` | 218 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 206 passed（用临时容器库，迁移到 `0022_asset_auth_expiry`） |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 114 paths / 61 tables / 35/65 调用命中 |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 209 passed（用临时容器库，迁移到 `0022_asset_auth_expiry`） |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 116 paths / 61 tables / 146 routes / 63 调用点中 36 个已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -129,22 +129,24 @@
 9. 直传三步链路集号：直传会话新增 `episode_number`（迁移 `0021_upload_episode`），签发时声明、完成登记时写入素材行，签发回执也回显集号，直传与同步上传口径一致。
 10. 素材读取补字段：素材行新增授权到期日（迁移 `0022_asset_auth_expiry`，授权更新可写入且拒绝过期日期）；读取投影统一走 `serialize_asset`，额外统计版本数；前端授权到期日与版本数不再占位，过期素材按既有放行规则直接阻断。
 11. 项目信息更新权限口径：接口声明由只读改为管理，与服务层一致，避免“声明允许、提交被拒”的分裂。
+12. 项目摘要聚合：`GET /projects/{id}/summary` 一次返回项目实体、分集/时间线/输出/素材/审核/交付/质检计数、成片进度、指标与最近产出，替代前端并发三个接口拼装；演示传输层同口径补齐同样字段。
+13. 项目工作流聚合：`GET /projects/{id}/workflow` 返回阶段链（七段，含当前段与阻断段）、十五个状态定义（含义/进入条件/出口动作，全部由状态机推导）与当前身份可执行的治理动作；生命周期页据此去掉两次字典接口调用，`/project-states`、`/stage-pipeline` 退出登记。
 
 **P0 打通主链（后端已有接口，仍缺字段或编排）**
 
-12. 素材业务编号：素材目前只有内部标识，页面展示的是它，需要补可读编号（如“素材-0001”）与分类字典，才能和线下台账对上。
-13. 素材引用关系投影：上方切流只用了后端已有的类型与编号，页面仍缺「所属项目、对象中文标签、引用状态」，需要后端按引用类型回溯对象后回传。
-14. 项目摘要/工作流/时间线聚合：由前端并发三个真实接口拼装，替代 `/projects/{id}/summary`。
+14. 素材业务编号：素材目前只有内部标识，页面展示的是它，需要补可读编号（如“素材-0001”）与分类字典，才能和线下台账对上。
+15. 素材引用关系投影：上方切流只用了后端已有的类型与编号，页面仍缺「所属项目、对象中文标签、引用状态」，需要后端按引用类型回溯对象后回传。
+16. 工作台首页聚合：`/workspace/home` 仍是演示传输层，需后端按身份返回指标、项目、待办与通知。
 
 **P1 补齐创作闭环（后端需新建接口）**
 
-15. 创意简报与创意方案列表、剧本列表与编辑、剧本差异、小说改编：页面重构后暂未使用，等接口落地随功能加回。
-16. 镜头清单：`/projects/{id}/shots` 聚合视图（当前只有 storyboard 级）。
+17. 创意简报与创意方案列表、剧本列表与编辑、剧本差异、小说改编：页面重构后暂未使用，等接口落地随功能加回。
+18. 镜头清单：`/projects/{id}/shots` 聚合视图（当前只有 storyboard 级）。
 
 **P2 平台与体验**
 
-17. 工作台首页聚合、企业主体、业务配置、分析报表。
-18. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
+19. 企业主体与业务配置。
+20. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
 
 每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
