@@ -35,19 +35,3 @@ export function assetRightsBlockReason(asset: Row | null | undefined, today = lo
   }
   return ''
 }
-
-/** 登记表单的字段与授权到期日校验；服务端 createAsset 使用同一口径兜底。 */
-export function assetRegisterBlockReason(
-  values: Record<string, unknown>,
-  today = localToday(),
-): string {
-  if (!String(values.name ?? '').trim()) return '请填写资产名'
-  if (!String(values.cat ?? '').trim()) return '请选择资产分类'
-  if (!String(values.type ?? '').trim()) return '请填写资产类型'
-  if (!String(values.rights ?? '').trim()) return '请填写授权标记，说明素材来源与可用范围'
-
-  const expiry = String(values.rightsExpiry ?? '').trim()
-  if (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return '授权到期日格式应为 YYYY-MM-DD'
-  if (expiry && expiry < today) return `授权到期日 ${expiry} 早于今天，请填写有效授权期限`
-  return ''
-}

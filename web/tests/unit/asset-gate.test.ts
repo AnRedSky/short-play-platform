@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Row } from '../../src/mock/db'
-import { assetRegisterBlockReason, assetRightsBlockReason } from '../../src/composables/assetGate'
+import { assetRightsBlockReason } from '../../src/composables/assetGate'
 
 const readyAsset: Row = {
   id: 'A-1201',
@@ -39,19 +39,5 @@ describe('assetGate', () => {
 
   it('授权与质检都满足时允许放行', () => {
     expect(assetRightsBlockReason(readyAsset, '2026-11-27')).toBe('')
-  })
-
-  it('登记资产必填字段逐项校验', () => {
-    expect(assetRegisterBlockReason({}, '2026-11-27')).toContain('资产名')
-    expect(assetRegisterBlockReason({ name: '测试资产' }, '2026-11-27')).toContain('分类')
-    expect(assetRegisterBlockReason({ name: '测试资产', cat: '人物资产' }, '2026-11-27')).toContain('类型')
-    expect(assetRegisterBlockReason({ name: '测试资产', cat: '人物资产', type: '人物参考图' }, '2026-11-27')).toContain('授权标记')
-  })
-
-  it('登记时授权到期日不能早于今天或格式错误', () => {
-    const base = { name: '测试资产', cat: '人物资产', type: '人物参考图', rights: 'AI 生成' }
-    expect(assetRegisterBlockReason({ ...base, rightsExpiry: '2026-10-01' }, '2026-11-27')).toContain('早于今天')
-    expect(assetRegisterBlockReason({ ...base, rightsExpiry: '2026/10/01' }, '2026-11-27')).toContain('YYYY-MM-DD')
-    expect(assetRegisterBlockReason({ ...base, rightsExpiry: '2026-12-31' }, '2026-11-27')).toBe('')
   })
 })

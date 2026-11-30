@@ -31,7 +31,6 @@ export const assetApi = {
     const rows = Array.isArray(data) ? data : data.items ?? []
     return isMockMode ? rows : rows.map(toAssetReferenceRow)
   },
-  create: (payload: Record<string, unknown>) => http.post<Row>('/assets', payload),
   /** 真实后端的素材入库是项目级文件上传；演示模式没有文件体，拒绝伪造成功。 */
   upload: async (project: string, file: File, options: { title?: string; episodeNumber?: number } = {}) => {
     if (isMockMode) throw new Error('演示模式不支持真实文件上传，请切换真实数据后登记素材')

@@ -23,9 +23,6 @@ exports[`B-14 service contract > runs every service function against mock and re
   "assets.catalog": {
     "kind": "real-only",
   },
-  "assets.create": {
-    "kind": "object",
-  },
   "assets.list": {
     "envelope": [
       "rows",
@@ -104,21 +101,6 @@ exports[`B-14 service contract > runs every service function against mock and re
   },
   "creation.reviewScript": {
     "kind": "object",
-  },
-  "creation.reviews": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
   },
   "creation.selectCreativePlan": {
     "kind": "object",

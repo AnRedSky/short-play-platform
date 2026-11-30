@@ -131,7 +131,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { assetApi } from '../../services/assets'
 import { isMockMode } from '../../api'
-import { assetRegisterBlockReason, assetRightsBlockReason } from '../../composables/assetGate'
+import { assetRightsBlockReason } from '../../composables/assetGate'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useTableQuery } from '../../composables/useTableQuery'
 import { useSessionStore } from '../../stores/session'
@@ -258,42 +258,8 @@ function upload() {
     uploadReal()
     return
   }
-  ui.openDialog({
-    title: '登记资产',
-    subtitle: '登记后进入待检队列；授权不明确、已到期或质检未通过的资产会被阻断进入生产。',
-    wide: true,
-    fields: [
-      { key: 'name', label: '资产名', required: true },
-      { key: 'cat', label: '分类', type: 'select', required: true, options: categories.value.map((value) => ({ value, label: value })) },
-      { key: 'type', label: '类型', required: true, placeholder: '例如：人物参考图 / 道具参考图 / 配乐' },
-      { key: 'origin', label: '来源 / 生成方式', required: true, placeholder: '例如：图像模型 I1 · 参数摘要 p-8821 / 第三方素材库' },
-      { key: 'size', label: '规格', placeholder: '例如：1440×1920 · PNG' },
-      { key: 'rights', label: '授权标记', required: true, type: 'textarea', rows: 2, placeholder: '例如：模型生成 · 无需真人授权 / 第三方授权 · 仅限本项目' },
-      { key: 'rightsExpiry', label: '授权到期日', type: 'date', hint: '留空表示长期；已过期资产登记后仍会进入阻断状态。' },
-      { key: 'note', label: '登记说明', type: 'textarea', rows: 2, placeholder: '可选：说明使用范围、授权依据或替换计划' },
-    ],
-    submitLabel: '登记',
-    onSubmit: async (values) => {
-      const reason = assetRegisterBlockReason(values)
-      if (reason) throw new Error(reason)
-      const created = await assetApi.create({
-        ...values,
-        project: projectStore.currentId,
-        version: 'v1',
-        versions: 1,
-        qc: '待检',
-        status: '待检',
-        refs: 0,
-        formal: false,
-        creator: session.shortName,
-        executor: session.shortName,
-        checksum: `sha256:${Math.random().toString(16).slice(2, 10)}`,
-      })
-      ui.toast('资产已登记，进入待检队列')
-      await load()
-      panel.open(String(created.id))
-    },
-  })
+  // 素材入库以文件为凭据，演示数据没有文件体，不伪造登记成功。
+  ui.toast('演示模式不支持素材入库，切换真实数据后可上传文件登记', 'info')
 }
 
 watch(() => panel.activeId.value, (id) => {

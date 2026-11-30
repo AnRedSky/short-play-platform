@@ -106,19 +106,6 @@ const specs: ContractSpec[] = [
     rowKeys: ['id', 'name', 'qc', 'status'],
   },
   {
-    name: 'assets.create',
-    invoke: (s) => s.assets.create({
-      name: 'contract asset',
-      cat: '人物资产',
-      type: '人物参考图',
-      origin: '契约测试',
-      rights: 'AI 生成 · 无需真人授权',
-    }),
-    mock: request('POST', '/assets'),
-    real: request('POST', '/assets'),
-    kind: 'object',
-  },
-  {
     name: 'assets.upload',
     invoke: (s) =>
       s.assets.upload(
@@ -224,14 +211,6 @@ const specs: ContractSpec[] = [
     mock: request('POST', '/scripts/blank'),
     real: request('POST', '/scripts/blank'),
     kind: 'object',
-  },
-  {
-    name: 'creation.reviews',
-    invoke: (s) => s.creation.reviews(PROJECT_CODE),
-    mock: request('GET', `/reviews?project=${PROJECT_CODE}`),
-    real: request('GET', `/reviews?project=${PROJECT_CODE}`),
-    kind: 'page',
-    rowKeys: ['id'],
   },
   {
     name: 'creation.reviewScript',

@@ -1331,47 +1331,6 @@ function assetReferences(id: string): Envelope {
   return ok(result, { total })
 }
 
-function createAsset(body: Row): Envelope {
-  const name = String(body.name ?? '').trim()
-  const cat = String(body.cat ?? '').trim()
-  const type = String(body.type ?? '').trim()
-  const origin = String(body.origin ?? '').trim()
-  const rights = String(body.rights ?? '').trim()
-  if (!name) throw new MockHttpError(422, 'asset_name_required', '请填写资产名')
-  if (!cat) throw new MockHttpError(422, 'asset_category_required', '请选择资产分类')
-  if (!type) throw new MockHttpError(422, 'asset_type_required', '请填写资产类型')
-  if (!origin) throw new MockHttpError(422, 'asset_origin_required', '请填写资产来源或生成方式')
-  if (!rights) throw new MockHttpError(422, 'asset_rights_required', '请填写授权标记')
-  const expiry = String(body.rightsExpiry ?? '').trim()
-  if (expiry && expiry < now().slice(0, 10)) {
-    throw new MockHttpError(422, 'asset_rights_expired', `授权到期日 ${expiry} 早于今天`)
-  }
-
-  const row: Row = {
-    ...body,
-    id: String(body.id ?? nextId('A', 'assets')),
-    name,
-    cat,
-    type,
-    origin,
-    rights,
-    version: String(body.version ?? 'v1'),
-    versions: Number(body.versions ?? 1),
-    qc: String(body.qc ?? '待检'),
-    status: String(body.status ?? '待检'),
-    refs: Number(body.refs ?? 0),
-    formal: Boolean(body.formal ?? false),
-    creator: String(body.creator ?? currentIdentity().name ?? '当前用户'),
-    executor: String(body.executor ?? currentIdentity().name ?? '当前用户'),
-    checksum: String(body.checksum ?? `sha256:${Math.random().toString(16).slice(2, 10)}`),
-    at: String(body.at ?? now()),
-    createdAt: now(),
-  }
-  rows('assets').unshift(row)
-  store.persist()
-  return ok(row)
-}
-
 function providerVerified(provider: Row): Row {
   provider.test = `已验证 · ${now()}`
   provider.testedAt = now()
@@ -2961,7 +2920,6 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/mock\/reset$/, handler: () => { store.reset(); return ok({ reset: true }) } },
   { method: 'GET', pattern: /^\/workspace\/home$/, handler: () => workspaceHome() },
   { method: 'GET', pattern: /^\/assets\/([^/]+)\/references$/, handler: ({ id }) => assetReferences(decodeURIComponent(id)) },
-  { method: 'POST', pattern: /^\/assets$/, handler: ({ body }) => createAsset(body) },
   { method: 'POST', pattern: /^\/briefs$/, handler: ({ body }) => createBrief(body) },
   { method: 'POST', pattern: /^\/creative-plans\/generate$/, handler: ({ body }) => generateCreativePlans(body) },
   { method: 'POST', pattern: /^\/creative-plans\/([^/]+)\/select$/, handler: ({ id, body }) => selectCreativePlan(decodeURIComponent(id), body) },
