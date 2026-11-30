@@ -12,6 +12,7 @@ from app.domains.costs.router import router as costs_router
 from app.domains.creation.router import router as creation_router
 from app.domains.delivery.router import router as delivery_router
 from app.domains.generation.router import router as generation_router
+from app.domains.governance.router import router as governance_router
 from app.domains.health.router import router as health_router
 from app.domains.identity.router import router as identity_router
 from app.domains.models.router import router as models_router
@@ -39,6 +40,7 @@ for domain_router in (
     projects_router,
     creation_router,
     generation_router,
+    governance_router,
     models_router,
     compliance_router,
     costs_router,
