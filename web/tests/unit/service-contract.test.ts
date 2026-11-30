@@ -276,6 +276,22 @@ const specs: ContractSpec[] = [
     realOnly: true,
   },
   {
+    name: 'director.requestUnfreeze',
+    invoke: (s) => s.director.requestUnfreeze('PP-26031-V3', '第 1 镜机位需要调整'),
+    mock: request('POST', '/storyboards/PP-26031-V3/unfreeze-requests'),
+    real: request('POST', '/storyboards/PP-26031-V3/unfreeze-requests'),
+    kind: 'object',
+    realOnly: true,
+  },
+  {
+    name: 'director.decideUnfreeze',
+    invoke: (s) => s.director.decideUnfreeze('unfreeze-1', true, '同意'),
+    mock: request('POST', '/storyboard-unfreeze-requests/unfreeze-1/decision'),
+    real: request('POST', '/storyboard-unfreeze-requests/unfreeze-1/decision'),
+    kind: 'object',
+    realOnly: true,
+  },
+  {
     name: 'ops.overview',
     invoke: (s) => s.ops.overview(),
     mock: request('GET', '/ops/overview'),

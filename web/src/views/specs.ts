@@ -250,10 +250,81 @@ async function backfillPlanContracts(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
+function openUnfreezeDialog(row: Row, ctx: SpecContext) {
+  ctx.ui.openDialog({
+    title: `申请解冻 · ${row.id}`,
+    subtitle: `固化后修改计划需留理由并经项目负责人审批；审批通过后版本回到编排中，固化时间清空。`,
+    submitLabel: '提交申请',
+    fields: [
+      {
+        key: 'reason',
+        label: '解冻理由',
+        type: 'textarea',
+        required: true,
+        rows: 3,
+        placeholder: '写清要改什么、为什么必须改',
+      },
+    ],
+    onSubmit: async (values) => {
+      await directorApi.requestUnfreeze(String(row.record_id), String(values.reason ?? ''))
+      ctx.ui.toast(`计划 ${row.id} 的解冻申请已提交`)
+      await ctx.reload()
+    },
+  })
+}
+
+function openUnfreezeDecision(row: Row, ctx: SpecContext) {
+  ctx.ui.openDialog({
+    title: `审批解冻 · ${row.id}`,
+    subtitle: `通过后 ${row.id} 回到编排中，可继续改镜头与契约；驳回则保持已固化。`,
+    submitLabel: '提交审批',
+    fields: [
+      {
+        key: 'approve',
+        label: '审批结论',
+        type: 'select',
+        value: 'approve',
+        options: [
+          { value: 'approve', label: '通过解冻' },
+          { value: 'reject', label: '驳回收回' },
+        ],
+      },
+      { key: 'note', label: '审批意见', type: 'text', placeholder: '可选，驳回时建议写明原因' },
+    ],
+    onSubmit: async (values) => {
+      await directorApi.decideUnfreeze(
+        String(row.unfreeze_id),
+        String(values.approve ?? 'approve') === 'approve',
+        String(values.note ?? ''),
+      )
+      ctx.ui.toast(`计划 ${row.id} 的解冻申请已处理`)
+      await ctx.reload()
+    },
+  })
+}
+
 function planRowActions(row: Row) {
   const actions = []
   const missing = String(row.missing ?? '—')
   const frozen = String(row.status).includes('已固化')
+  const unfreeze = String(row.unfreeze ?? '—')
+  if (unfreeze === '解冻待审批') {
+    actions.push({
+      label: '审批解冻',
+      permission: 'project.manage',
+      run: (ctx: SpecContext) => {
+        openUnfreezeDecision(row, ctx)
+      },
+    })
+  } else if (frozen) {
+    actions.push({
+      label: '申请解冻',
+      permission: 'production.write',
+      run: (ctx: SpecContext) => {
+        openUnfreezeDialog(row, ctx)
+      },
+    })
+  }
   if (!frozen && missing !== '—') {
     actions.push({
       label: '补齐契约',
@@ -1315,6 +1386,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('missing', '缺契约镜头'),
         col('tasks', '任务数'),
         col('frozen', '固化时间'),
+        col('unfreeze', '解冻'),
         col('status', '状态', { pill: true }),
       ],
     },

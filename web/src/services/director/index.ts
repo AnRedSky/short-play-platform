@@ -22,4 +22,10 @@ export const directorApi = {
   /** 给缺契约的镜头批量补草稿：优先沿用同集上一版同镜头号载荷。 */
   backfillContracts: (storyboard: string) =>
     http.post<Row>(`/storyboards/${storyboard}/contracts/backfill`, {}),
+  /** 对已固化版本申请解冻：理由落库，等有管理权限的人审批。 */
+  requestUnfreeze: (storyboard: string, reason: string) =>
+    http.post<Row>(`/storyboards/${storyboard}/unfreeze-requests`, { reason }),
+  /** 审批解冻：通过清空固化事件，驳回保留固化。 */
+  decideUnfreeze: (requestId: string, approve: boolean, note: string) =>
+    http.post<Row>(`/storyboard-unfreeze-requests/${requestId}/decision`, { approve, note }),
 }

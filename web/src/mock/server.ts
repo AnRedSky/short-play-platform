@@ -1910,6 +1910,11 @@ function listProjectStoryboardPlans(ref: string): Envelope {
   return ok(shaped, { total: shaped.length })
 }
 
+/** 解冻申请与审批：演示数据没有计划审批台账，明确告知不可用。 */
+function unfreezeStoryboardPlan(): Envelope {
+  throw new MockHttpError(409, 'unfreeze_unavailable', '演示数据没有计划审批台账，请切真实后端解冻')
+}
+
 /** 补齐契约：演示数据没有镜头级契约台账，明确告知不可补。 */
 function backfillStoryboardContracts(id: string): Envelope {
   const plan = rows('plans').find((row) => String(row.record_id ?? row.id) === id || String(row.id) === id)
@@ -3422,6 +3427,8 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/versions$/, handler: ({ id }) => cloneStoryboardPlan(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/storyboards\/([^/]+)\/diff$/, handler: ({ id, query }) => diffStoryboardPlan(decodeURIComponent(id), query.get('base')) },
   { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/contracts\/backfill$/, handler: ({ id }) => backfillStoryboardContracts(decodeURIComponent(id)) },
+  { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/unfreeze-requests$/, handler: () => unfreezeStoryboardPlan() },
+  { method: 'POST', pattern: /^\/storyboard-unfreeze-requests\/([^/]+)\/decision$/, handler: () => unfreezeStoryboardPlan() },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
   { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },
