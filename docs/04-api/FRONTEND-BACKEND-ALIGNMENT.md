@@ -6,10 +6,10 @@
 ## 一、结论
 
 1. **后端是当前的事实基线**：154 条 OpenAPI 路径、188 条路由声明、69 张表、迁移头 `0032_storyboard_unfreeze`，覆盖认证、组织与权限、项目、创作、资产、音频、合规、治理明细、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
-2. **前端已把数据源收敛到传输层**：`VITE_DATA_MODE` 默认 `mock`，但页面只认路径，演示层按后端同一组路径回放；切真实后端只改环境变量，不改页面代码。
-3. **对齐已可度量**：前端 80 条调用路径中 79 条命中后端运行时路由；唯一剩余的是演示数据重置 `POST /mock/reset`，属开发态能力，真实模式显式拒绝。
+2. **前端默认接真实后端**：`VITE_DATA_MODE` 不设即为 `real`；演示传输层退到开发与端到端夹具，只在 `vite build --mode e2e` 出包时启用，页面代码两者共用。
+3. **对齐已可度量**：前端 79 条调用路径全部命中后端运行时路由，演示专用接口清零。
 4. **此前的“契约校验”曾经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`。本轮把盘点范围扩到 `services` 与规格页，并改为方法 + 路径双重匹配。
-5. **守卫与清理同步落地**：删除旧垂直切片、空占位包与一批演示专用处理器，对齐守卫从 4 条增加到 8 条，前端质量门禁全绿。
+5. **守卫与清理同步落地**：删除旧垂直切片、空占位包与演示接口，契约守卫改写为 6 条（含「演示接口已删除」一条），前端质量门禁全绿。
 
 ## 二、两侧开发阶段盘点
 
@@ -17,8 +17,8 @@
 |---|---|---|
 | 代码量 | `src/app` 约 640 KB（19 个域） | `web/src` 约 1230 KB（45 个页面组件） |
 | 接口/路由 | 154 条路径、188 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
-| 数据 | PostgreSQL + Alembic 28 个迁移 | mock 内存库 + `localStorage` 持久化，按真实路径回放 |
-| 测试 | 域级接口测试 264 条 + 权限矩阵 + 8 条契约守卫 | 216 条单测、32 条端到端用例 |
+| 数据 | PostgreSQL + Alembic 28 个迁移 | 默认真实后端；演示传输层仅用于开发与端到端夹具 |
+| 测试 | 域级接口测试 263 条 + 权限矩阵 + 7 条契约守卫 | 216 条单测、32 条端到端用例 |
 | 完成度 | 业务闭环按 B-01…B-44 交付 | 页面、交互与取数通道均已就绪 |
 
 一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，规格页取数已全部指向真实接口，演示登记清零。**
@@ -43,15 +43,14 @@
 | audio | 7 | 7 | 0 | 音色档案、音频资产与字幕轨全部对齐（B-34） |
 | compliance | 1 | 1 | 0 | 权利与授权登记对齐（B-35） |
 | costs | 1 | 1 | 0 | 预算调整落到项目级接口（B-35） |
-| dev | 1 | 0 | 1 | 演示数据重置（仅演示传输层，无后端语义） |
 | 规格页 `views/specs.ts` | 10 | 10 | 0 | 取数硬编码已全部指向后端路由；治理五页（调用流水、风险、能力接入、成员授权、离职移交）取数改由 `governance` 域承接（B-36） |
-| 合计 | 74 | 73 | 1 | 仅剩 1 条演示专用 |
+| 合计 | 73 | 73 | 0 | 已无演示专用调用 |
 
-演示专用只剩 `POST /mock/reset`：真实模式由 `services/dev` 直接拒绝，不属于待建接口。规格页已无未登记写操作，演示登记表已清空：30 个规格页的取数目标全部落在后端路由或路径重写上，真实模式不再出现「数据源尚未接入后端」的提示。
+演示传输层不再承载任何只有它能满足的接口：`POST /mock/reset` 与 `services/dev` 已删除，设置页不再有「重置数据」入口，前端调用 79 条路径与后端运行时路由 79 条全部对齐。规格页取数目标全部落在后端路由或路径重写上，真实模式不再出现「数据源尚未接入后端」的提示。
 
 ### 规格页取数通道（本轮收口）
 
-规格页有 30 个二级页面，早期取数路径直接写演示数据集合。本轮把这条通道白名单化，规则集中在 `web/src/services/spec/index.ts` 与同目录 `demo-endpoints.json`：
+规格页有 30 个二级页面，早期取数路径直接写演示数据集合。本轮把这条通道收口为「路径改写 + 后端校验」，规则只保留在 `web/src/services/spec/index.ts` 与同目录 `spec-endpoints.json`（原 `demo-endpoints.json` 已删除）：
 
 | 情况 | 端点 | 处理 |
 |---|---|---|
@@ -61,7 +60,7 @@
 | 后端尚未建（读） | — | 登记表已清空，新增缺口由契约守卫强制登记 |
 | 写操作 | — | 版权登记走 `POST /rights`，预算调整走 `PATCH /projects/{id}/budget`，规格页已无演示写入口 |
 
-同一份 `demo-endpoints.json` 由前端取数口与契约守卫共用，登记项一旦后端补齐，守卫会要求删除，避免清单腐化。
+`spec-endpoints.json` 只保留 4 条项目寻址重写与 1 条前缀重写，不含任何演示接口；契约守卫读同一份文件，重写目标一旦不再是后端真实路径即失败。
 
 ### 本轮修正的错位调用
 
@@ -71,7 +70,7 @@
 | 交付清单（审核页、交付页） | `GET /delivery-checklist`（不存在） | `GET /projects/{id}/delivery-checklist` |
 | 终稿审核列表 | `GET /reviews?project=`（不存在） | `GET /projects/{id}/reviews` |
 | 部门列表（组织页、立项弹窗） | `GET /departments`（不存在） | `GET /organizations/departments` |
-| 设置页重置演示数据 | 页面直连 `http.post('/mock/reset')` | 收敛到 `services/dev`，真实模式显式拒绝 |
+| 设置页数据模式与重置入口 | 页面显示数据模式、直连 `http.post('/mock/reset')` | 两行说明与危险区整段删除，`services/dev` 一并删除，页面只陈述「数据来源：真实后端接口」 |
 | 分集列表 | `GET /episodes?project=`（不存在） | `GET /projects/{id}/episodes` + 字段投影 |
 | 时间线列表 | `GET /timelines?project=`（不存在） | `GET /projects/{id}/timelines` |
 | 终稿审核创建 | `POST /reviews`（不存在） | `POST /projects/{id}/reviews`，只提交结论与说明 |
@@ -115,14 +114,14 @@
 ## 五、本轮新增的对齐门禁
 
 1. **`scripts/frontend_api_scan.py`**：解析 `services` 层与 `views/specs.ts` 的调用点，归一化模板串与路径参数；演示与真实同路径时只记一条；**方法与路径同时命中**才算对齐，避免“后端只有读接口、前端却在写”的错位混过。
-2. **`tests/contracts/test_frontend_api_contract.py`**（8 条断言）：
-   - `services` 层新增未对齐调用必须先登记，否则失败；
-   - 规格页新增未登记演示接口必须失败，登记项在后端补齐或前端改调真实接口后必须删除；
-   - 登记项不得与已存在路由重名；
-   - 规格页 `endpoint:` 取数端点必须落在后端已有接口、演示登记或重写规则上，登记项与页面用途必须双向一致；
+2. **`tests/contracts/test_frontend_api_contract.py`**（6 条断言）：
+   - `services` 层出现后端不存在的调用必须失败（除非显式登记为待建）；
+   - 规格页出现后端不存在的接口必须失败；
+   - 演示登记表与演示重置服务必须已删除，`MOCK_ONLY_ENDPOINTS` 必须为空；
+   - 规格页 `endpoint:` 取数端点必须落在后端已有接口或重写规则上，重写规则不得残留无页面使用的端点；
    - 重写目标必须是后端真实路径；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点覆盖 `services` 与规格页，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 74 条调用路径中 73 条已对齐，仅 `/mock/reset` 未对齐）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点覆盖 `services` 与规格页，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 79 条调用路径全部对齐，演示专用接口为 0）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
@@ -142,11 +141,11 @@
 | 前端类型检查 | `cd web && npm run typecheck` | 通过 |
 | 前端质量门禁 | `cd web && npm run check` | 通过（路由 47/47、规格 30/30、分层通过） |
 | 前端单测 | `cd web && npm test` | 216 passed |
-| 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
-| 后端对齐守卫 | `pytest tests/contracts` | 8 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 264 passed（用临时容器库，迁移到 `0032_storyboard_unfreeze`） |
+| 前端端到端 | `cd web && E2E_PORT=3100 npm run test:e2e` | 32 passed（构建走 `--mode e2e`，显式启用演示夹具） |
+| 后端对齐守卫 | `pytest tests/contracts` | 7 passed |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 263 passed（用临时容器库，迁移到 `0032_storyboard_unfreeze`） |
 | 后端静态检查 | `ruff check src tests scripts` | 通过 |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 154 paths / 69 tables / 188 routes / 80 条调用路径中 79 条已对齐 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 154 paths / 69 tables / 188 routes / 79 条调用路径全部对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -188,7 +187,7 @@
 **P1 规格页通道收口（本轮完成）**
 
 27. 规格页动作切流：任务尝试/重试/取消改走 `videoApi`，任务列举与发起改走项目级任务接口，镜头清单改走 `directorApi.shots`，人物换装与外观版本改调 `POST /characters/{id}/versions`，部门创建改调 `POST /organizations/departments`；镜头计划“固化”只写演示集合、无读取方，整段撤下。演示层同步补上项目级人物列表、外观版本与部门路径处理器，删掉不再有调用方的任务构造器与尝试明细端点。
-28. 规格页取数白名单：`services/spec` 与 `demo-endpoints.json` 共同承担端点重写与登记，30 个页面的取数目标都能追溯到后端路由或一份显式清单；契约守卫新增端点维度断言，登记项与页面用途双向一致，后端补齐后会自动要求删除。
+28. 规格页取数通道：`services/spec` 承担端点重写，30 个页面的取数目标都能追溯到后端路由；早期用于登记演示接口的 `demo-endpoints.json` 已在 B-45 删除，缺口改为「先补后端」。契约守卫保留端点维度断言，重写目标必须命中后端真实路径。
 
 **P1 音频域闭环（本轮完成）**
 
@@ -226,11 +225,13 @@
 
 40. 计划版本费用：计划行直接给“本版费用”，由任务载荷里的分镜标识联用量台账求和，任务数与费用同源；不新增表与接口，避免为一次读再开一条聚合通道。
 
-每完成一项：从登记表删除 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
+41. 删除演示专用接口与演示登记：删除 `services/dev`（`resetMock`）、`spec/demo-endpoints.json`，设置页移除数据模式说明与「重置数据」危险区；`spec-endpoints.json` 只留项目寻址与前缀重写；`VITE_DATA_MODE` 默认改为真实后端，端到端改用 `vite build --mode e2e` 单独出包；契约守卫新增「演示接口已删除」断言。
+
+每完成一项：删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
 ## 八、维护约定
 
 - 新增页面数据必须经 `services/<domain>`；`npm run check:layering` 拦截直连。
-- 新增 service 调用或规格页端点若后端未提供，必须登记到 `MOCK_ONLY_ENDPOINTS` 或 `web/src/services/spec/demo-endpoints.json`，并在本文第三节补一行，禁止“先埋路径后补文档”。
+- 新增 service 调用或规格页端点若后端未提供，先补后端路由；确需临时占位才登记 `MOCK_ONLY_ENDPOINTS`，并在本文第三节补一行，禁止“先埋路径后补文档”。
 - 后端新增路由后执行 `pytest tests/contracts`，失败即为“前端可以切流”的信号。
-- mock 只作为开发与端到端测试的传输层，不得再承载只有它能满足的业务规则；`/mock/reset` 属开发态能力，真实模式显式拒绝。
+- 演示传输层只服务开发与端到端夹具（`vite build --mode e2e`），不得再承载只有它能满足的业务规则，也不再提供重置类开发接口。
