@@ -1,6 +1,6 @@
 # Web 重建 · 任务推进规范与看板
 
-基线：`develop` 最新提交（mock API、56 路由、24 业务页 + SpecPage 13 组）。本文件是后续整改的唯一任务源，新增任务先登记再开工。
+基线：`develop` 最新提交（mock 传输层、47 条业务路由、45 个页面组件 + SpecPage 13 组）。本文件是后续整改的唯一任务源，新增任务先登记再开工。
 
 ## 一、推进规则
 
@@ -40,6 +40,7 @@
 真实 API 待办独立登记在 `docs/BACKEND-FOLLOWUP.md`（B-01 契约 → B-02 状态机 → B-03 权限 → 生成/成本/质检/交付/资产/组织/通知/运维 → 数据源切换）。前端只在 service 内部替换实现，页面不改。
 
 - B-16 模型配置后端已就绪（`/providers`、`/model-profiles`、`/capabilities`，见 `docs/04-api/MODEL-CONFIG.md`）；前端待补 `services/models` 真实分支，把 `/models/providers|profiles|capabilities` 三页从 mock 切到真实 API，并补契约测试。
+- B-17 前后端对齐审计（完成，本轮）：前端 77 个调用点中 30 个已对齐真实路由，其余 47 条按域登记在 `tests/contracts/test_frontend_api_contract.py`，切流顺序见 `docs/04-api/FRONTEND-BACKEND-ALIGNMENT.md` 第七节。
 
 ## 五、状态更新约定
 
@@ -50,7 +51,7 @@
 ## 六、测试门禁
 
 - 单元/静态门禁：`cd web && npm run check`。
-- 全链路：`cd web && npm run test:e2e`，由 `scripts/run-e2e.mjs` 构建后启动 4173 预览并在结束时回收，不留下常驻进程。
+- 全链路：`cd web && npm run test:e2e`，由 `scripts/run-e2e.mjs` 构建后启动 4173 预览并在结束时回收，不留下常驻进程。若本机 4173 落在 Hyper-V 保留端口段（Windows 上 `listen EACCES`），用 `E2E_PORT=3000` 覆盖，配置与脚本会一起切换。
 - 权限基线：`tests/e2e/__snapshots__/permission-matrix.spec.ts/permission-matrix.json`；仅权限规则有意变更时执行 `npx playwright test tests/e2e/permission-matrix.spec.ts --update-snapshots`，并在提交说明中解释差异，CI 禁止自动更新。
 - E2E 只依赖 mock；新增页面若改权限或主流程，必须同步更新快照或用例断言。
 

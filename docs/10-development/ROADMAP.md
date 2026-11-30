@@ -330,7 +330,7 @@ https://github.com/AnRedSky/short-play-platform/actions/runs/44294871572
 - frontend-browser-e2e：通过，实际执行 Chromium Playwright。
 - compose-validation：通过。
 - e2e-acceptance：通过，包含备份恢复验证。
-- Runtime artifact：53 OpenAPI paths、72 route declarations、42 tables、7 revisions、15/15 frontend API calls matched、57 backend routes currently without frontend API Client、0 duplicate routes。
+- Runtime artifact（2026-11-30 复核）：114 OpenAPI paths、144 route declarations、61 tables、19 revisions、30/77 frontend service calls matched（另有 47 条按域登记为待建）、0 duplicate routes。
 
 ### R0
 R0 的运行时 OpenAPI、ORM/Migration 自动差异核查和页面 API 映射快照已生成并检查。仍需将快照差距、路由依赖继承和权限矩阵逐项人工审阅后，才可关闭 #42。

@@ -28,10 +28,11 @@
 | B-13 | 数据源切换收口（完成，本轮） | `video/contract.ts` 映射中文状态与 `ep/shot/kind → capability/parameters`；`projects/registry.ts` 缓存 `code → record_id`；任务号缓存回 UUID；页面不改 | 前端单测 21 passed；`check`/`test:e2e`/`check:size` 全绿；详见 `docs/04-api/WEB-SWITCH-CONTRACT.md` |
 | B-14 | 契约测试（完成，本轮） | `service-contract.test.ts` 覆盖 13 个 service 模块 / 58 个函数；mock 与 real 分支共用请求与响应断言，结构快照落 `.snap`；后端新增 `test_service_surface_contract.py` 校验 real 分支依赖的路由 | 前端契约 2 passed（含通知 POST 回归）；后端 surface 1 passed；`npm run check` / `npm test` 全绿；详见 `docs/04-api/SERVICE-CONTRACT.md` |
 | B-15 | 迁移与种子数据 | 真实库初始化：部门、角色、权限、能力字典、供应商；演示项目可导入 | 空库可一键初始化并跑通闭环 |
+| B-17 | 前后端对齐与冗余清理（完成，本轮） | 修复失效的契约盘点（改扫 `web/src/services`）；修正生成任务、交付清单、终稿审核、部门四处错位调用；新增 `tests/contracts/test_frontend_api_contract.py` 登记 47 条待建接口；删除旧项目概览垂直切片与空占位包 | `pytest tests/contracts` 5 passed；导出产物 30/77 命中；详见 `docs/04-api/FRONTEND-BACKEND-ALIGNMENT.md` |
 
 ## 三、顺序与依赖
 
-`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15`。
+`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17`。
 
 B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每项完成需更新本表状态，并在 `docs/WEB-DELIVERY-BACKLOG.md` 记录对应前端联调任务。
 

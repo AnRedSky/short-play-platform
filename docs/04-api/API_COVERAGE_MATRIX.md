@@ -1,168 +1,284 @@
 # API 实际覆盖矩阵（develop 基线）
 
-> 核验基线：develop `fa9f00b9996c5a70e40a7b8c10386e93af19ac64`。  
-> 本文按当前 `src/app/domains/*/router.py` 的路由装饰器盘点，不是目标 API 清单，也不替代运行时 OpenAPI。所有路径以 `/api/v1` 为前缀。  
-> “存在”只代表路由已注册，不等于完整业务闭环；权限、异常、事务和 E2E 仍需单独验收。
+> 基线：本轮审计后的工作区；路由清单由 `scripts/export_runtime_contracts.py` 从路由装饰器导出，与运行时 OpenAPI 一致。
+> 所有路径省略 `/api/v1` 前缀；`显式权限` 指路由函数上 `require_permission(...)` 的声明，服务内部还会做项目级二次校验。
+> “存在”只说明路由已注册，不等于业务闭环；闭环状态见 `docs/04-api/FRONTEND-BACKEND-ALIGNMENT.md`。
 
-## 1. 当前已注册路由
+## 一、规模
 
-| 域 | 方法 | 路径 | 当前用途/备注 |
-|---|---|---|---|
-| Auth | POST | /auth/bootstrap | 初始化管理员/系统引导 |
-| Auth | POST | /auth/login | 登录 |
-| Auth | POST | /auth/refresh | 刷新令牌 |
-| Auth | POST | /auth/logout | 退出 |
-| Auth | GET | /auth/me | 当前用户/权限上下文 |
-| Auth | POST | /auth/me/revoke-all | 撤销全部会话 |
-| Users | GET/POST | /users | 用户列表/创建 |
-| Users | GET/PATCH | /users/{user_id} | 用户详情/更新 |
-| Organizations | GET | /organizations | 组织列表 |
-| Organizations | GET/POST | /organizations/departments | 部门列表/创建 |
-| Organizations | GET/PATCH/DELETE | /organizations/departments/{department_id} | 部门详情/修改/软停用 |
-| Organizations | GET | /organizations/members | 组织成员（按部门、启用状态过滤） |
-| Organizations | GET/PATCH | /organizations/members/{user_id} | 成员详情/调整部门 |
-| Organizations | POST | /organizations/members/{user_id}/offboard | 离职交接与授权回收 |
-| Organizations | GET | /organizations/offboarding | 离职记录 |
-| Organizations | GET | /organizations/{organization_id} | 组织详情 |
-| Roles | GET/POST | /roles | 角色列表/创建 |
-| Roles | GET | /roles/{role_id} | 角色详情 |
-| Roles | POST | /roles/{role_id}/assignments | 角色分配 |
-| Roles | DELETE | /roles/{role_id}/assignments/{user_id} | 即时撤销组织角色 |
-| Projects | GET/POST | /projects | 项目列表/创建 |
-| Projects | GET/PATCH | /projects/{project_id} | 项目详情/更新 |
-| Projects | GET/POST | /projects/{project_id}/members | 项目成员列表/添加 |
-| Projects | PATCH/DELETE | /projects/{project_id}/members/{user_id} | 调整项目角色/撤销授权 |
-| Creation | GET/POST | /projects/{project_id}/episodes | 剧集列表/创建 |
-| Creation | GET | /episodes/{episode_id} | 剧集详情 |
-| Creation | GET/POST | /projects/{project_id}/stories | 故事列表/创建 |
-| Creation | GET/POST | /projects/{project_id}/story-bibles | 故事圣经列表/创建 |
-| Creation | POST | /episodes/{episode_id}/scripts | 创建剧本 |
-| Creation | GET/POST | /scripts/{script_id}/versions | 剧本版本列表/创建 |
-| Creation | GET/POST | /script-versions/{version_id}/scenes | 场次列表/创建 |
-| Creation | POST | /script-scenes/{scene_id}/dialogues | 创建对白 |
-| Creation | GET/POST | /projects/{project_id}/characters | 角色列表/创建 |
-| Creation | GET | /characters/{character_id} | 角色详情 |
-| Creation | POST | /characters/{character_id}/versions | 角色版本 |
-| Creation | GET/POST | /projects/{project_id}/scenes | 场景列表/创建 |
-| Creation | POST | /scenes/{scene_id}/versions | 场景版本 |
-| Creation | GET/POST | /projects/{project_id}/props | 道具列表/创建 |
-| Creation | POST | /props/{prop_id}/versions | 道具版本 |
-| Creation | POST | /episodes/{episode_id}/storyboards | 创建分镜板 |
-| Creation | GET/POST | /storyboards/{storyboard_id}/shots | 镜头列表/创建 |
-| Creation | GET/POST | /shots/{shot_id}/contracts | Shot Contract 版本列表/创建 |
-| Assets | POST | /projects/{project_id}/assets | 上传/登记项目资产 |
-| Assets | GET | /projects/{project_id}/assets | 项目资产列表 |
-| Assets | GET | /assets/{asset_id} | 资产详情 |
-| Assets | GET | /assets/{asset_id}/download | 鉴权下载 |
-| Assets | POST | /assets/{asset_id}/versions | 创建资产版本 |
-| Assets | POST | /projects/{project_id}/exports | 创建当前导出任务/基础导出入口 |
-| Generation | GET | /models/providers | Provider 健康/列表 |
-| Models | GET/POST | /providers | 供应商列表 / 自定义模型接入；凭据只回掩码 |
-| Models | PATCH | /providers/{code} | 端点、密钥轮换、启停、能力声明 |
-| Models | POST | /providers/{code}/test | 真实连通性测试（失败落 `verify_error`） |
-| Models | POST | /providers/test-all | 批量测试；停用项跳过并回传名单 |
-| Models | GET/POST | /model-profiles | 模型档案列表 / 登记（供应商须已启用且已验证） |
-| Models | PATCH | /model-profiles/{code} | 启停、限制、单价、许可、默认参数 |
-| Models | GET | /capabilities | 16 个能力族、档案数、主/备路由 |
-| Models | GET | /capabilities/{cap}/impact | 该能力族在途任务数 |
-| Models | POST | /capabilities/{cap}/route | 主/备模型与降级策略，写审计 |
-| Generation | POST | /projects/{project_id}/generation/tasks | 创建生成任务；当前路由内仍调用 execute_task，同步执行路径尚未移除 |
-| Generation | GET | /generation/tasks/{task_id} | 任务详情与 Attempts |
-| Generation | POST | /generation/tasks/{task_id}/cancel | 取消任务 |
-| Workflow | GET | /projects/{project_id}/workflows | 项目可用工作流 |
-| Workflow | POST | /projects/{project_id}/workflow-runs | 创建工作流运行 |
-| Workflow | GET | /projects/{project_id}/workflow-runs | 项目工作流运行列表 |
-| Workflow | GET | /workflow-runs/{run_id} | 运行详情 |
-| Workflow | POST | /workflow-runs/{run_id}/cancel | 取消运行 |
-| Workflow | POST | /workflow-runs/{run_id}/recover | 恢复运行 |
-| Audit | GET | /audit-logs | 审计日志查询；只追加，支持 action/resource_type/result/q |
-| Notifications | GET | /notifications | 当前用户收件箱；project/unread/state/type/q/limit |
-| Notifications | POST | /notifications/{notification_id}/read | 单条已读 |
-| Notifications | POST | /notifications/read-all | 批量已读；project/type 限定 |
-| Ops | GET | /ops/health | API/PostgreSQL/Redis/调度器/存储健康快照 |
-| Ops | GET | /ops/overview | 队列、服务、存储、提供方、事件聚合 |
-| Ops | GET | /ops/queues | 按 capability 的队列深度与 P95 |
-| Ops | GET | /ops/logs | 失败任务/备份/审计聚合日志查询 |
-| Ops | GET/POST | /ops/backups | 备份记录查询/同步触发 |
-| Health | GET | /health | Liveness |
-| Health | GET | /health/ready | PostgreSQL/Redis readiness |
-
-## 2. 目标功能但当前未发现对应完整路由
-
-| 功能 | 当前情况 | 目标接口/动作 |
-|---|---|---|
-| QA 规则与质量结果 | 未发现独立 QA 路由 | QualityRuleSet、QualityRun、QualityIssue、重新检查 |
-| 人工审核/返工 | 未发现 reviews 路由 | ReviewRecord、意见、通过/拒绝、ReworkTask |
-| 时间线持久化 | 未发现 Timeline API | Timeline/Version/Track/Clip CRUD、版本比较 |
-| 完整导出管理 | 仅 assets 域创建导出入口 | ExportJob 列表/详情/取消/下载/验证报告 |
-| Provider 配置与凭据 | 已提供供应商配置/测试、模型档案、能力字典与路由（见 `docs/04-api/MODEL-CONFIG.md`）；Mork 适配器仍缺官方协议 | Mork Adapter、按能力计价的额度台账 |
-| 用量/预算 | 未发现完整路由 | UsageRecord、预算、项目用量报表 |
-| 项目内搜索 | 未发现完整搜索 API | 仅项目范围内检索，禁止跨项目资产搜索 |
-
-## 3. 已知 API/业务偏差
-
-1. Generation 创建路由当前在 HTTP 请求中直接执行 Provider 调用；目标是 Task + Outbox + Celery Worker 异步执行。
-2. Provider Registry 现由「内置 Mock（仅 CI/演示）+ 组织内已启用且已验证的 OpenAI 兼容供应商」组成；Mock 在生产不会注册。Mork Adapter 尚未实现，未配置供应商时返回 `PROVIDER_NOT_CONFIGURED`。
-3. Generation 创建接口的权限依赖声明 projects:read，但服务内部再检查 projects:write；后续应统一声明和测试写权限。
-4. 已修复项目生产前端 demo-project 硬编码：App.vue 根据 route.params.projectId 构造导航，Pinia project store 保存当前项目上下文，项目列表提供进入真实项目工作区入口。仍需完成页面 API 联调、切换缓存清理和项目越权 E2E；见 Issue #43。
-5. API 列表不代表所有对象支持完整 CRUD；目前部分对象只有创建/列表/版本操作，更新、归档和删除接口需要按业务生命周期补齐。
-
-## 4. 统一接口规则
-
-- 所有项目资源接口在服务端验证认证用户、项目成员权限、资源 project_id 一致。
-- 所有 Asset 必须 project_id；引用只能发生在同项目。
-- Generation、Workflow、Export 长任务创建后应返回 task_id/run_id；查询快照是最终事实，SSE 仅为通知。
-- Review 接口绑定不可变 subject_version_id，并要求项目级统一 review permission。
-- QA 结果只允许 PASS、REVIEW_REQUIRED、FAIL。
-- 时间线媒体时间只使用整数 PTS + 有理数 time_base。
-- Mork 未配置返回 PROVIDER_NOT_CONFIGURED；Mock 只能在 CI/显式演示环境。- 每个新增/修改路由必须同步 OpenAPI Schema、权限声明、错误码、契约测试和页面交互说明。
-
-## 5. 后续维护
-
-每次 PR 修改 router/schema/service 时，同步更新本矩阵并附 OpenAPI 导出差异。当前路由实现以代码为准，目标接口以统一实施基线和功能交互规范为准；二者必须明确区分。
-
-
-## 6. 2026-11-18 R1 进度
-项目工作区入口与 route-driven project context 已合入 develop；该进度只覆盖导航/上下文初始状态，不代表所有项目资源接口和前端生产页面已完成授权闭环。
-
-
-## 2026-11-18 Runtime Contract Snapshot（CI Run #195）
-
-已实际下载并检查 GitHub Actions artifact `runtime-contracts`（Run ID `44294871572`，artifact ID `14423442790`）：
-| 项目 | 快照结果 |
+| 指标 | 数值 |
 |---|---:|
-| Runtime OpenAPI paths | 53 |
-| Router declarations | 72 |
-| SQLAlchemy tables | 42 |
-| Alembic revisions | 7 |
-| Alembic head | `0007_workflow_run_workflow_index` |
-| Frontend API calls | 15 |
-| Matched frontend calls | 15 |
-| Unmatched frontend calls | 0 |
-| Backend routes without frontend API Client | 57 |
-| Duplicate routes | 0 |
+| OpenAPI 路径 | 114 |
+| 路由声明（方法 × 路径） | 144 |
+| SQLAlchemy 表 | 61 |
+| Alembic 迁移头 | `0019_model_config` |
+| 前端 service 调用点 | 77 |
+| 其中命中后端真实路由 | 30 |
+| 后端路由尚无前端调用 | 详见导出产物 `backend_routes_without_api_client` |
 
-### 快照解释与差距
-- `openapi.json` 是应用运行时生成的 OpenAPI；路由权限清单由当前领域 router 源码提取声明方法、路径和显式 require_permission，需结合 FastAPI router/dependency 继承关系审阅。
-- 前端 API 匹配为 15/15；57 条后端路由尚无 API Client 映射，主要反映页面接入范围有限，不表示这些 API 未注册。
-- 当前 stories/episodes/assets/storyboards/tasks/reviews/editor/exports 等生产页尚未全部连接真实 API；生产页面已移除演示记录并显示 API 未接入状态。
-- Alembic `0007_workflow_run_workflow_index` 修复了 ORM metadata 与 migration schema 的 workflow_runs.workflow_id 索引差异；Run #195 的 Alembic drift 检查通过。
-- 资产当前没有删除路由；不能将删除 IDOR 标记为已测试。
-- Generation 的同步执行路径、Provider Registry 默认行为和 QA/Review/Timeline/完整 Export API 仍按 R4–R7 路线管理，不因 OpenAPI 路径存在而宣称闭环。
+## 二、路由清单
 
-### R1 资源授权检查边界
-服务端负向测试已覆盖 Asset detail/download/version、Creation 资源/版本/Shot-Scene 引用、Generation task detail/cancel/Shot 引用、Workflow run detail/cancel、Export Asset 引用及组织/RBAC 隔离。跨项目引用必须由服务端按资源实际 project_id 校验，不能信任请求体 project_id。
+### Assets 资产
 
-
-## R1 Web 项目访问入口授权
-
-新增前端路由进入项目工作区前的 API 检查：`GET /projects/{project_id}`。接口使用 `projects:read` 并调用 `get_accessible_project`，非项目成员返回 403；不能只依赖路由中的 projectId 或前端隐藏按钮。
-浏览器测试通过真实 API 服务验证项目 A/B 成员可访问、项目 C 非成员不可访问，并使用项目 C 的 Asset ID 验证 `GET /assets/{asset_id}` 和 `GET /assets/{asset_id}/download` 返回 403。CI 最终结果及精确 SHA 待记录。
-
-
-### 项目成员撤销接口
-| Method | Path | Permission | Behavior |
+| 方法 | 路径 | 显式权限 | 处理函数 |
 |---|---|---|---|
-| DELETE | `/projects/{project_id}/members/{user_id}` | `projects:manage` | 将成员 `is_active=false`，写入 `project.member_removed` 审计事件，返回 204；项目 owner 不可被移除 |
+| PUT | `/asset-uploads/{upload_id}/content` | — | `put_asset_upload_content` |
+| GET | `/assets/{asset_id}` | `project.read` | `read_asset` |
+| PATCH | `/assets/{asset_id}/authorization` | `asset.manage` | `update_asset_authorization` |
+| GET | `/assets/{asset_id}/download` | `project.read` | `download_asset` |
+| POST | `/assets/{asset_id}/formalize` | `asset.manage` | `formalize_asset` |
+| POST | `/assets/{asset_id}/qc` | `asset.manage` | `run_asset_qc` |
+| GET | `/assets/{asset_id}/references` | `project.read` | `list_asset_references` |
+| POST | `/assets/{asset_id}/references` | `asset.manage` | `add_asset_reference` |
+| DELETE | `/assets/{asset_id}/references/{reference_id}` | `asset.manage` | `delete_asset_reference` |
+| POST | `/assets/{asset_id}/versions` | `creation.write` | `upload_asset_version` |
+| POST | `/projects/{project_id}/asset-uploads` | `creation.write` | `create_asset_upload` |
+| POST | `/projects/{project_id}/asset-uploads/{upload_id}/complete` | `creation.write` | `complete_asset_upload` |
+| GET | `/projects/{project_id}/assets` | `project.read` | `list_assets` |
+| POST | `/projects/{project_id}/assets` | `creation.write` | `upload_asset` |
+| POST | `/projects/{project_id}/exports` | `creation.write` | `create_export` |
 
-浏览器 E2E 将先在项目列表中缓存项目 C 链接，再通过管理员 API 撤销成员资格，点击旧链接验证项目详情接口仍返回 403。此场景用于验证成员权限变更后不能由前端旧缓存绕过服务端授权。
+### Audit 审计
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/audit-logs` | `audit.read` | `list_audit_logs` |
+
+### Auth 认证
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| POST | `/auth/bootstrap` | — | `bootstrap` |
+| POST | `/auth/login` | — | `login` |
+| POST | `/auth/logout` | — | `logout` |
+| GET | `/auth/me` | — | `me` |
+| POST | `/auth/me/revoke-all` | — | `revoke_all` |
+| POST | `/auth/refresh` | — | `refresh` |
+
+### Costs 成本预算
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/budgets` | `cost.read` | `list_budgets` |
+| GET | `/costs` | `cost.read` | `list_costs` |
+| GET | `/costs/summary` | `cost.read` | `cost_summary` |
+| PATCH | `/projects/{project_id}/budget` | `cost.manage` | `update_budget` |
+| GET | `/projects/{project_id}/costs` | `cost.read` | `project_costs` |
+
+### Models 模型配置
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/capabilities` | — | `list_capabilities` |
+| GET | `/capabilities/{capability}/impact` | — | `capability_impact` |
+| POST | `/capabilities/{capability}/route` | — | `update_capability_route` |
+| GET | `/model-profiles` | — | `list_model_profiles` |
+| POST | `/model-profiles` | — | `create_model_profile` |
+| PATCH | `/model-profiles/{profile_code}` | — | `update_model_profile` |
+| GET | `/providers` | — | `list_providers` |
+| POST | `/providers` | — | `create_provider` |
+| POST | `/providers/test-all` | — | `test_all_providers` |
+| PATCH | `/providers/{provider_code}` | — | `update_provider` |
+| POST | `/providers/{provider_code}/test` | — | `test_provider` |
+
+### Creation 创作
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/characters/{character_id}` | `project.read` | `read_character` |
+| POST | `/characters/{character_id}/versions` | `creation.write` | `create_character_version` |
+| GET | `/episodes/{episode_id}` | `project.read` | `read_episode` |
+| POST | `/episodes/{episode_id}/scripts` | `creation.write` | `create_script` |
+| POST | `/episodes/{episode_id}/storyboards` | `creation.write` | `create_storyboard` |
+| GET | `/projects/{project_id}/characters` | `project.read` | `list_characters` |
+| POST | `/projects/{project_id}/characters` | `creation.write` | `create_character` |
+| GET | `/projects/{project_id}/episodes` | `project.read` | `list_episodes` |
+| POST | `/projects/{project_id}/episodes` | `creation.write` | `create_episode` |
+| GET | `/projects/{project_id}/props` | `project.read` | `list_props` |
+| POST | `/projects/{project_id}/props` | `creation.write` | `create_prop` |
+| GET | `/projects/{project_id}/scenes` | `project.read` | `list_production_scenes` |
+| POST | `/projects/{project_id}/scenes` | `creation.write` | `create_production_scene` |
+| GET | `/projects/{project_id}/stories` | `project.read` | `list_stories` |
+| POST | `/projects/{project_id}/stories` | `creation.write` | `create_story` |
+| GET | `/projects/{project_id}/story-bibles` | `project.read` | `list_story_bibles` |
+| POST | `/projects/{project_id}/story-bibles` | `creation.write` | `create_story_bible` |
+| POST | `/props/{prop_id}/versions` | `creation.write` | `create_prop_version` |
+| POST | `/scenes/{scene_id}/versions` | `creation.write` | `create_scene_version` |
+| POST | `/script-scenes/{scene_id}/dialogues` | `creation.write` | `create_dialogue` |
+| POST | `/script-versions/{version_id}/reviews` | `script.review` | `review_script_version` |
+| GET | `/script-versions/{version_id}/scenes` | `project.read` | `list_script_scenes` |
+| POST | `/script-versions/{version_id}/scenes` | `creation.write` | `create_script_scene` |
+| GET | `/scripts/{script_id}/reviews` | `script.review` | `list_script_reviews` |
+| GET | `/scripts/{script_id}/versions` | `project.read` | `list_script_versions` |
+| POST | `/scripts/{script_id}/versions` | `creation.write` | `create_script_version` |
+| GET | `/shots/{shot_id}/contracts` | `project.read` | `list_shot_contracts` |
+| POST | `/shots/{shot_id}/contracts` | `creation.write` | `create_shot_contract` |
+| GET | `/storyboards/{storyboard_id}/shots` | `project.read` | `list_shots` |
+| POST | `/storyboards/{storyboard_id}/shots` | `creation.write` | `create_shot` |
+
+### Post-production 后期与交付
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/deliveries` | `delivery.read` | `list_deliveries` |
+| GET | `/deliveries/{package_id}` | `delivery.read` | `read_delivery` |
+| GET | `/deliveries/{package_id}/download` | `delivery.read` | `download_delivery` |
+| POST | `/projects/{project_id}/deliveries` | `delivery.execute` | `create_delivery` |
+| GET | `/projects/{project_id}/delivery-checklist` | `delivery.read` | `delivery_checklist` |
+| GET | `/projects/{project_id}/episode-outputs` | `project.read` | `list_outputs` |
+| POST | `/projects/{project_id}/episodes/{episode_number}/outputs` | `post.write` | `create_output` |
+| GET | `/projects/{project_id}/reviews` | `project.read` | `list_reviews` |
+| POST | `/projects/{project_id}/reviews` | `final.review` | `create_review` |
+| GET | `/projects/{project_id}/timelines` | `project.read` | `list_timelines` |
+| POST | `/projects/{project_id}/timelines` | `post.write` | `create_timeline` |
+| GET | `/timelines/{timeline_id}` | `project.read` | `read_timeline` |
+| POST | `/timelines/{timeline_id}/freeze` | `post.write` | `freeze_timeline` |
+
+### Generation 生成任务
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| POST | `/generation/providers/{provider_code}/callbacks` | `platform.config` | `provider_callback` |
+| POST | `/generation/queue/dispatch` | `platform.config` | `dispatch_queue` |
+| POST | `/generation/queue/recover` | `platform.config` | `recover_queue` |
+| GET | `/generation/tasks/{task_id}` | `project.read` | `read_generation_task` |
+| POST | `/generation/tasks/{task_id}/cancel` | `creation.write` | `cancel_generation_task` |
+| POST | `/generation/tasks/{task_id}/pause` | `task.operate` | `pause_generation_task` |
+| POST | `/generation/tasks/{task_id}/resume` | `task.operate` | `resume_generation_task` |
+| POST | `/generation/tasks/{task_id}/retry` | `task.operate` | `retry_generation_task` |
+| GET | `/models/providers` | `project.read` | `list_providers` |
+| GET | `/projects/{project_id}/generation/tasks` | `task.read` | `list_generation_tasks` |
+| POST | `/projects/{project_id}/generation/tasks` | `creation.write` | `create_generation_task` |
+
+### Health 健康检查
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/health` | — | `health` |
+| GET | `/health/ready` | — | `readiness` |
+
+### Notifications 通知
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/notifications` | `notify.handle` | `list_notifications` |
+| POST | `/notifications/read-all` | `notify.handle` | `read_all_notifications` |
+| POST | `/notifications/{notification_id}/read` | `notify.handle` | `read_notification` |
+
+### Ops 运维
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/ops/backups` | `platform.read` | `list_backups` |
+| POST | `/ops/backups` | `platform.config` | `trigger_backup` |
+| GET | `/ops/health` | `platform.read` | `ops_health` |
+| GET | `/ops/logs` | `platform.read` | `ops_logs` |
+| GET | `/ops/overview` | `platform.read` | `ops_overview` |
+| GET | `/ops/queues` | `platform.read` | `ops_queues` |
+
+### Organizations 组织
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/organizations` | `org.read` | `list_organizations` |
+| GET | `/organizations/departments` | `org.read` | `list_departments` |
+| POST | `/organizations/departments` | `org.manage` | `create_department` |
+| DELETE | `/organizations/departments/{department_id}` | `org.manage` | `delete_department` |
+| GET | `/organizations/departments/{department_id}` | `org.read` | `read_department` |
+| PATCH | `/organizations/departments/{department_id}` | `org.manage` | `update_department` |
+| GET | `/organizations/members` | `org.read` | `list_members` |
+| GET | `/organizations/members/{user_id}` | `org.read` | `read_member` |
+| PATCH | `/organizations/members/{user_id}` | `org.manage` | `update_member` |
+| POST | `/organizations/members/{user_id}/offboard` | `org.manage` | `offboard_member` |
+| GET | `/organizations/offboarding` | `org.read` | `list_offboarding` |
+| GET | `/organizations/{organization_id}` | `org.read` | `read_organization` |
+
+### Projects 项目
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/projects` | `project.read` | `list_projects` |
+| POST | `/projects` | `project.create` | `create_project` |
+| GET | `/projects/{project_id}` | `project.read` | `read_project` |
+| PATCH | `/projects/{project_id}` | `project.read` | `update_project` |
+| GET | `/projects/{project_id}/members` | `project.read` | `list_project_members` |
+| POST | `/projects/{project_id}/members` | `project.manage` | `add_project_member` |
+| DELETE | `/projects/{project_id}/members/{user_id}` | `project.manage` | `remove_project_member` |
+| PATCH | `/projects/{project_id}/members/{user_id}` | `project.manage` | `update_project_member` |
+| POST | `/projects/{project_id}/transitions` | `project.read` | `transition_project` |
+
+### Quality 质检
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| POST | `/projects/{project_id}/quality/runs` | `quality.operate` | `run_quality` |
+| GET | `/quality-issues` | `quality.read` | `list_issues` |
+| GET | `/quality-levels` | `quality.read` | `quality_levels` |
+| GET | `/quality-reports` | `quality.read` | `list_reports` |
+| GET | `/quality/rules` | `quality.read` | `quality_rules` |
+
+### Workflow 工作流
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/projects/{project_id}/workflow-runs` | `project.read` | `list_workflow_runs` |
+| POST | `/projects/{project_id}/workflow-runs` | `creation.write` | `start_workflow_run` |
+| GET | `/projects/{project_id}/workflows` | `project.read` | `read_workflow_definition` |
+| GET | `/workflow-runs/{run_id}` | `project.read` | `read_workflow_run` |
+| POST | `/workflow-runs/{run_id}/cancel` | `creation.write` | `cancel_workflow_run` |
+| POST | `/workflow-runs/{run_id}/recover` | `creation.write` | `recover_workflow_run` |
+
+### Roles 角色
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/roles` | `grant.manage` | `list_roles` |
+| POST | `/roles` | `grant.manage` | `create_role` |
+| GET | `/roles/{role_id}` | `grant.manage` | `read_role` |
+| POST | `/roles/{role_id}/assignments` | `grant.manage` | `assign_role` |
+| DELETE | `/roles/{role_id}/assignments/{user_id}` | `grant.manage` | `unassign_role` |
+
+### Users 用户
+
+| 方法 | 路径 | 显式权限 | 处理函数 |
+|---|---|---|---|
+| GET | `/users` | `org.read` | `list_users` |
+| POST | `/users` | `org.manage` | `create_user` |
+| GET | `/users/{user_id}` | `org.read` | `read_user` |
+| PATCH | `/users/{user_id}` | `org.manage` | `update_user` |
+
+## 三、有路由但未闭环的能力
+
+| 能力 | 现状 | 缺口 |
+|---|---|---|
+| 剧本编辑 | 有版本、场次、对白、审核接口 | 无剧本正文更新、生成、改编接口 |
+| 创意阶段 | 只有故事与故事圣经 | 创意简报、创意方案候选与选定未建 |
+| 时间线 | 有创建、查询、冻结 | 无片段级编辑与重建接口 |
+| 导出 | `/projects/{id}/exports` 生成当前成片 | 无导出任务列表、取消与验证报告 |
+| 质检 | 规则、报告、问题、执行 | 报告人工确认与返工单未建 |
+| 分析报表 | 只有成本维度 | 企业/个人分析聚合未建 |
+| 平台配置 | 有运维接口 | 业务配置（`/ops/config`）未建 |
+
+## 四、已知偏差
+
+1. 部分写接口的声明权限偏宽，实际由服务层二次校验：例如 `PATCH /projects/{id}` 声明 `project.read`，服务内部要求 `project.manage`。声明与实现需要统一，避免权限文档误导。
+2. 生成任务创建在已有队列路径之外，仍保留同步执行分支，长任务超时风险需在网关层限制。
+3. `Mock Provider` 仅在 CI/演示环境注册，生产未配置供应商时返回 `PROVIDER_NOT_CONFIGURED`。
+4. 前端默认 `VITE_DATA_MODE=mock`，未切流前所有页面数据不代表后端真实结果。
+5. 资产目前没有删除接口，删除权限的越权用例无法覆盖。
+
+## 五、统一接口规则
+
+- 所有项目资源接口在服务端校验认证用户、项目成员权限与资源 `project_id` 一致，不信任请求体里的 `project_id`。
+- 所有资产必须归属项目，引用只能发生在同项目内。
+- 生成、工作流、导出等长任务创建后返回 `task_id`/`run_id`，查询快照是最终事实，通知仅为提醒。
+- 质检结果只允许 `PASS`、`REVIEW_REQUIRED`、`FAIL`；`FAIL` 与退回后期在同一事务内完成。
+- 时间线媒体时间只用整数 PTS 加有理数 `time_base`，冻结后不可覆盖。
+- 每个新增/修改路由必须同步 OpenAPI、权限声明、错误码、契约测试与页面交互说明。
+
+## 六、维护
+
+- 每次改动 router/schema/service，运行 `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir <目录>` 更新清单与本文件。
+- 前端可切流的判断标准：`pytest tests/contracts` 中对应缺口登记项消失。
+- 本节清单以代码为准；目标接口以统一实施基线与功能交互规范为准，两者必须分开表述。
+

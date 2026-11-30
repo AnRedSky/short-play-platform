@@ -1,0 +1,119 @@
+# 前后端对齐审计与治理（2026-11-30）
+
+> 审计对象：`develop` 分支当前工作区（含本轮清理与对齐改动）。
+> 目的：回答“前端与后端各做到哪一步、差在哪、哪些代码该删”，并把对齐从人工核对改成可执行门禁。
+
+## 一、结论
+
+1. **后端是当前的事实基线**：114 条 OpenAPI 路径、144 条路由声明、61 张表、迁移头 `0019_model_config`，覆盖认证、组织与权限、项目、创作、资产、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
+2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端只被 30 个调用点覆盖。
+3. **两侧不是“同一套接口的两份实现”，而是两套接口**：前端 service 层 77 个调用点中 47 个指向后端不存在的路径，创作（创意简报、剧本编辑、创意方案）、后期（时间线重建、分集输出）、平台聚合（工作台首页、企业主体、业务配置）三大块缺口最大。
+4. **此前的“契约校验”实际上已经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`；文档里“15/15 命中”是失效前的旧数字。漂移因此长期无人报警。
+5. **本轮已修复失效门禁并补齐清理**：删除旧垂直切片与空占位包，修正 5 处错位调用，新增后端侧对齐守卫，前端质量门禁从“路由检查形同虚设、分层检查红”恢复为全绿。
+
+## 二、两侧开发阶段盘点
+
+| 维度 | 后端 | 前端 |
+|---|---|---|
+| 代码量 | `src/app` 约 633 KB（17 个域） | `web/src` 约 1260 KB（45 个页面组件） |
+| 接口/路由 | 114 条路径、144 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
+| 数据 | PostgreSQL + Alembic 19 个迁移 | mock 内存库 + `localStorage` 持久化 |
+| 测试 | 域级接口测试 + 权限矩阵 + 契约表面 | 218 条单测、2 条端到端用例 |
+| 完成度 | 业务闭环按 B-01…B-16 交付 | 页面与交互完整，数据源待切换 |
+
+一句话：**后端已具备生产形态的接口与权限体系，前端是“高保真交互 + 假数据”，两端没有完成切流。**
+
+## 三、接口差异矩阵
+
+统计口径：`web/src/services/**` 中的 `http.*` 调用点（一个调用点可同时包含 mock 与 real 两条路径，任一路径命中后端即算已对齐）。
+
+| 域 | 调用点 | 已对齐 | 主要缺口 |
+|---|---:|---:|---|
+| projects | 9 | 4 | 项目摘要、工作流、时间线、状态与阶段字典 |
+| video | 7 | 3 | 全局任务列表、任务尝试列表、手工改单 |
+| quality | 7 | 3 | 质检报告确认、返工单 |
+| post | 9 | 2 | 时间线/分集列表、单集输出、时间线重建、终稿审核创建 |
+| creation | 17 | 1 | 创意简报、创意方案、剧本增删改查与审核 |
+| assets | 4 | 1 | 全局素材库、分类字典、素材创建 |
+| orgs | 3 | 1 | 企业主体（部门已对齐） |
+| workspace | 6 | 4 | 工作台首页聚合 |
+| director | 2 | 1 | 镜头清单 |
+| analytics / access / ops / spec / dev | 5 | 0 | 分析聚合、身份字典、业务配置、演示数据重置 |
+| 合计 | 77 | 30 | 47 |
+
+已登记的唯一缺口路径共 47 条，逐条归属见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
+
+### 本轮修正的错位调用
+
+| 调用 | 修正前 | 修正后 |
+|---|---|---|
+| 导演页/助手发起生成任务 | `POST /generation/tasks`（不存在） | 复用视频域，`POST /projects/{id}/generation/tasks` + 幂等键 |
+| 交付清单（审核页、交付页） | `GET /delivery-checklist`（不存在） | `GET /projects/{id}/delivery-checklist` |
+| 终稿审核列表 | `GET /reviews?project=`（不存在） | `GET /projects/{id}/reviews` |
+| 部门列表（组织页、立项弹窗） | `GET /departments`（不存在） | `GET /organizations/departments` |
+| 设置页重置演示数据 | 页面直连 `http.post('/mock/reset')` | 收敛到 `services/dev`，真实模式显式拒绝 |
+
+## 四、本轮删除的冗余与过时代码
+
+| 对象 | 判定依据 |
+|---|---|
+| `web/src/presentation/pages/project-overview/ProjectOverviewPage.vue` | 旧“项目概览 · 重建版”页面，已并入工作台与创作工作台；仅 `/studio/projects` 可达，导航无入口 |
+| `web/src/application/project/{overview,governance}.ts` | 只服务上述页面，页面删除后整条链路悬空 |
+| `web/src/domain/project/{stage,types,repository}.ts` | 同一垂直切片的领域层，与 `services/projects` 重复表达项目状态 |
+| `web/src/infrastructure/mock/{projectRepository,seed}.ts` | 该切片的本地仓储与种子，数据与 `mock/seed.json` 重复 |
+| `web/tests/unit/rebuild-project-stage.test.ts`、`web/tests/e2e/rebuild-project-overview.spec.ts` | 仅覆盖已删除页面 |
+| `src/app/packages/__init__.py` | 空占位包，零引用，无打包配置依赖 |
+| `scripts/export_runtime_contracts.py` 中 `_permission_codes`、旧前端盘点逻辑 | 死函数 / 已失效实现 |
+| `web/tests/unit/service-contract.test.ts` 中 `realHeaders`、`mockHeaders` | 声明但从未断言的死字段 |
+| `web/src/mock/routes.json` 的 `studio/projects` 条目、`/studio/projects` 页面路由 | 随页面下线，改为重定向到 `/workspace/home` |
+
+删除后 `/studio/projects` 保留重定向，旧链接不会 404；权限矩阵快照同步去掉该路由。
+
+## 五、本轮新增的对齐门禁
+
+1. **`scripts/frontend_api_scan.py`**：解析 `services` 层调用点（含三元表达式里 mock / real 两条路径），归一化模板串与路径参数。
+2. **`tests/contracts/test_frontend_api_contract.py`**（5 条断言）：
+   - 新增未对齐调用必须先登记，否则失败；
+   - 登记项在后端补齐或前端改调真实接口后必须删除，否则失败；
+   - 登记项不得与已存在路由重名；
+   - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 30/77）。
+4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
+5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
+
+## 六、验证结果
+
+| 项目 | 命令 | 结果 |
+|---|---|---|
+| 前端类型检查 | `cd web && npm run typecheck` | 通过 |
+| 前端质量门禁 | `cd web && npm run check` | 通过（路由 47/47、规格 30/30、分层通过） |
+| 前端单测 | `cd web && npm test` | 218 passed |
+| 前端端到端 | `cd web && npm run test:e2e` | 2 passed（用例随旧页删除从 3 条收敛为 2 条） |
+| 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 114 paths / 61 tables / 30-77 调用命中 |
+
+## 七、后续路线（按投入产出排序）
+
+**P0 打通主链（后端已有接口，只差前端切流与字段映射）**
+1. 分集与时间线列表：`/projects/{id}/episodes`、`/projects/{id}/timelines` 补 DTO 映射（`episode_number → ep/no`、`version_number → version`）。
+2. 素材库：`/projects/{id}/assets` 列表与分类映射，素材上传改走签名直传两步流程。
+3. 终稿审核创建、单集输出：`/projects/{id}/episodes/{n}/outputs` 需先冻结时间线版本。
+4. 项目摘要/工作流/时间线聚合：由前端并发三个真实接口拼装，替代 `/projects/{id}/summary`。
+
+**P1 补齐创作闭环（后端需新建接口）**
+5. 创意简报与创意方案：`/projects/{id}/briefs`、`/projects/{id}/creative-plans`。
+6. 剧本编辑：`/scripts/{id}` 更新、剧本生成与改编、剧本差异，均需绑定不可变 `script_version_id`。
+7. 镜头清单：`/projects/{id}/shots` 聚合视图。
+
+**P2 平台与体验**
+8. 工作台首页聚合、企业主体、业务配置、分析报表。
+9. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
+
+每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
+
+## 八、维护约定
+
+- 新增页面数据必须经 `services/<domain>`；`npm run check:layering` 拦截直连。
+- 新增 service 调用若后端未提供，先登记 `MOCK_ONLY_ENDPOINTS` 并在本文第三节补一行，禁止“先埋路径后补文档”。
+- 后端新增路由后执行 `pytest tests/contracts`，失败即为“前端可以切流”的信号。
+- mock 只作为开发与端到端测试的传输层，不得再承载只有它能满足的业务规则；`/mock/reset` 属开发态能力，真实模式显式拒绝。
