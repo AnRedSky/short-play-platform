@@ -43,8 +43,8 @@
 | B-31 | 时间线重建（完成，本轮） | `POST /timelines/{ref}/rebuild` 按轨道内容重算轨道数、片段数、失效素材引用与校验和，仅编辑中版本可用（冻结后 409 `TIMELINE_NOT_DRAFT`） | 新增 1 条验收（重建计数与失效引用、冻结后拒绝） |
 | B-32 | 跨项目任务列表（完成，本轮） | `GET /generation-tasks` 按可访问项目收口，支持项目引用、状态、能力族与 `limit`；越权项目返回 404 | 新增 1 条验收 |
 | B-33 | 创作闭环与传输层收敛（完成，本轮） | 新增迁移 `0026_creative_closure` 建 `creative_briefs` 与 `creative_plans`；`POST /briefs` 写简报（项目内递增业务号）、`POST /creative-plans/generate` 按简报与创意规则拼装三套方向（`meta.engine` 标注生成方式，同一输入可复现）、`POST /creative-plans/{code}/select` 换选时把旧方案置为已作废；`POST /scripts/blank` 在指定集或第一集创建剧本与首版（无分集时自动建集）、`POST /scripts/{id}/review` 把“通过/退回”映射为既有审核决策并复用 `review_script_version`；项目摘要下发 `creativePlans`。全局素材创建 `/assets` 与 `creationApi.reviews` 按死代码删除。随后把创作、导演、质检、后期、生成五个域的演示专用路径统一到真实路径，演示层按同路径回放，登记项压到 1 条 | 新增 2 条验收（简报与方案口径、摘要下发与换选、空白剧本审核与重复 409）；后端全量 235 passed；前端 216 单测、32 端到端；契约导出 54 个调用点 53 个对齐，登记项仅 `/mock/reset` |
-| B-34 | 音频域：音色档案、音频资产与字幕（待建） | 规格页的音频、配音、字幕三组页面目前只有演示数据。后端需提供 `GET|POST /voice-profiles`（音色、授权依据、授权到期、状态）与 `PATCH /voice-profiles/{id}`、`GET|POST /audio-assets` 与 `PATCH /audio-assets/{id}`（音频资产授权与混音状态）、`GET /subtitles`（按项目与集取字幕轨）；授权到期与素材授权口径沿用素材库的到期阻断规则 | 需 3 组接口与授权校验；前端 `demo-endpoints.json` 对应 5 条登记项随之下线 |
-| B-35 | 版权台账与预算调整（待建） | `GET|POST /rights`（版权与素材授权台账：来源、渠道、商用范围、授权编号、有效期）与 `PATCH /budgets/{scope}`（在 `GET /budgets` 之上支持额度调整并落审计）；两处都需要在预算/授权变更时写入审计与影响提示 | 需 2 条接口；前端 2 条登记项随之下线 |
+| B-34 | 音频域：音色档案、音频资产与字幕（完成，本轮） | 新增音频域与迁移 `0027_audio_closure`：`voice_profiles`（唯一 `code`，同项目同角色同语言唯一）、`audio_assets`（唯一 `code`）、`subtitle_tracks`（同项目同集同版本唯一），业务号 `VO-%04d`/`AU-%04d` 由库内序列生成；落地 `GET|POST /voice-profiles`、`PATCH /voice-profiles/{code}`、`GET|POST /audio-assets`、`PATCH /audio-assets/{code}`、`GET /subtitles`，读 `project.read`、写 `production.write`，写操作落审计。授权到期必须晚于今天（`rights_expiry_in_past`），重名 409（`voice_profile_exists`），回执直接给 `rights_blocked`；补授权未显式改状态时自动回「待审核」。前端新增 `services/audio` 并把三页取数与四处写操作切到真实接口 | 新增 4 条验收（列表与重名 409、过期授权 422 与续期、资产登记与续期、字幕按项目收口与未知项目 404）；后端全量 242 passed；前端 216 单测、32 端到端；契约导出 140 paths / 67 tables / 173 routes，74 条调用路径 71 条对齐；`demo-endpoints.json` 17 → 10 条 |
+| B-35 | 版权台账与预算调整（待建） | `GET|POST /rights`（版权与素材授权台账：来源、渠道、商用范围、授权编号、有效期）与 `PATCH /budgets/{scope}`（在 `GET /budgets` 之上支持额度调整并落审计）；两处都需要在预算/授权变更时写入审计与影响提示 | 需 2 条接口；前端 2 条登记项与 `specs.ts` 两处写操作随之下线 |
 | B-36 | 平台治理明细读接口（待建） | 规格页仍有 `GET /invocations`（供应商调用明细）、`/locations`（场地字典）、`/risks`（合规风险清单）、`/video-capabilities`（视频能力矩阵）、`/orgs/grants`、`/orgs/handovers`、`GET /storyboard-plans`（镜头计划版本）七条数据源只有演示实现；其中镜头计划需要与分镜、镜头契约对齐后再定版本模型 | 需 7 条读接口；前端 7 条登记项随之下线 |
 | B-21 | 项目摘要与工作流聚合（完成） | 新增 `GET /projects/{id}/summary`（实体、分集/时间线/输出/素材/审核/交付/质检计数、成片进度、指标、最近产出）与 `GET /projects/{id}/workflow`（七段阶段链、十五状态定义、当前身份可执行治理动作），状态与阶段字典由聚合下发；生命周期页改为消费两个聚合接口，删除 `/project-states`、`/stage-pipeline` 两个零调用字典调用与演示路由 | 新增 3 条验收；后端全量 209 passed |
 | B-22 | 首页聚合（完成，本轮） | 新增 `GET /workspace/home`，按登录身份返回指标（在制项目/运行任务/待处理/预算）、在制项目列表、运行中生成任务（含业务编号与集号）、未读通知与最近审计；前端新增首页契约投影，项目与任务在真实模式落到页面字段；首页不再依赖演示传输层 | 新增 3 条验收（空态指标与集合、在制项目与运行任务与未读通知计数、无项目读取权限 403）；后端全量 212 passed；待建路径 27 → 26 |
@@ -55,7 +55,7 @@
 
 B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每项完成需更新本表状态，并在 `docs/WEB-DELIVERY-BACKLOG.md` 记录对应前端联调任务。
 
-- B-17 前后端对齐审计（完成，本轮更新）：前端 71 条调用路径中 64 条已对齐真实路由；未对齐的 7 条为 `POST /mock/reset` 与规格页 6 条写操作（音色授权、音频资产登记与授权、版权登记、预算调整），全部登记在 `web/src/services/spec/demo-endpoints.json` 与 `MOCK_ONLY_ENDPOINTS`，并拆成 B-34/B-35/B-36 三项。
-- 规格页读接口仍走演示态：`/voice-profiles`、`/audio-assets`、`/subtitles`、`/rights`、`/risks`、`/invocations`、`/locations`、`/orgs/grants`、`/orgs/handovers`、`/video-capabilities`、`/storyboard-plans`。真实模式下这些页面会明确提示“数据源尚未接入后端”，不再静默 404；对应页面等 B-34/B-35/B-36 落地后逐条下线登记。
+- B-17 前后端对齐审计（完成，本轮更新）：前端 74 条调用路径中 71 条已对齐真实路由；未对齐的 3 条为 `POST /mock/reset` 与规格页 2 条写操作（版权登记、预算调整），全部登记在 `web/src/services/spec/demo-endpoints.json` 与 `MOCK_ONLY_ENDPOINTS`，并拆成 B-35/B-36 两项；音频三页已随 B-34 切真实接口。
+- 规格页读接口仍走演示态：`/rights`、`/risks`、`/invocations`、`/locations`、`/orgs/grants`、`/orgs/handovers`、`/video-capabilities`、`/storyboard-plans`。真实模式下这些页面会明确提示“数据源尚未接入后端”，不再静默 404；对应页面等 B-35/B-36 落地后逐条下线登记。
 
 
