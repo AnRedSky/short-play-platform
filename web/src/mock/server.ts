@@ -1157,9 +1157,7 @@ const COLLECTIONS: Collection[] = [
   { path: '/scenes', table: 'scenes', prefix: 'SC' },
   // 人物列表与创建走项目级真实路径；这条集合保留人物删除与版本写入所需的按编号寻址。
   { path: '/characters', table: 'characters', prefix: 'CH' },
-  { path: '/locations', table: 'locations', prefix: 'LC' },
   { path: '/props', table: 'props', prefix: 'PR' },
-  { path: '/storyboard-plans', table: 'plans', prefix: 'PP' },
   { path: '/dialogues', table: 'dialogues', prefix: 'DL' },
   { path: '/voice-profiles', table: 'voiceProfiles', prefix: 'VO' },
   { path: '/audio-assets', table: 'audioAssets', prefix: 'AU' },
@@ -1889,6 +1887,22 @@ function listProjectLocations(ref: string): Envelope {
     refs: row.refs,
     version: row.version,
     rights: row.rights,
+    status: row.status,
+  }))
+  return ok(shaped, { total: shaped.length })
+}
+
+/** 镜头计划：真实后端按分镜版本列计划，演示层按项目回放同类行。 */
+function listProjectStoryboardPlans(ref: string): Envelope {
+  const project = projectOf(ref)
+  const list = rows('plans').filter((row) => row.project === project.id)
+  const shaped = list.map((row) => ({
+    id: row.id,
+    version: row.version,
+    scope: row.scope,
+    shots: row.shots,
+    tasks: row.tasks,
+    frozen: row.frozen,
     status: row.status,
   }))
   return ok(shaped, { total: shaped.length })
@@ -3336,6 +3350,7 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/shots$/, handler: ({ id, query }) => projectShots(decodeURIComponent(id), Number(query.get('limit') ?? 200)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id }) => listProjectCharacters(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/projects\/([^/]+)\/locations$/, handler: ({ id }) => listProjectLocations(decodeURIComponent(id)) },
+  { method: 'GET', pattern: /^\/projects\/([^/]+)\/storyboard-plans$/, handler: ({ id }) => listProjectStoryboardPlans(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
   { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },

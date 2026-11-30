@@ -1,11 +1,10 @@
 {
-  "demo": [
-    { "method": "GET", "path": "/storyboard-plans", "note": "镜头计划版本" }
-  ],
+  "demo": [],
   "scoped": {
     "/shots": "/projects/{project}/shots",
     "/characters": "/projects/{project}/characters",
-    "/locations": "/projects/{project}/locations"
+    "/locations": "/projects/{project}/locations",
+    "/storyboard-plans": "/projects/{project}/storyboard-plans"
   },
   "renamed": {
     "/departments": "/organizations/departments"

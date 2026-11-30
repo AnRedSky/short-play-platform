@@ -14,11 +14,18 @@ import endpoints from './demo-endpoints.json'
  * 2. 后端路径前缀不同的，直接改写（`renamed`）；
  * 3. 后端尚未建的数据源集中登记在 `demo-endpoints.json`，真实模式给出可读提示，不再静默 404。
  */
-export const SPEC_DEMO_ENDPOINTS: readonly string[] = endpoints.demo
+type DemoEndpoint = { method: string; path: string; note?: string }
+const REGISTRY = endpoints as {
+  demo: DemoEndpoint[]
+  scoped: Record<string, string>
+  renamed: Record<string, string>
+}
+
+export const SPEC_DEMO_ENDPOINTS: readonly string[] = REGISTRY.demo
   .filter((item) => item.method === 'GET')
   .map((item) => item.path)
-const SCOPED_ENDPOINTS: Record<string, string> = endpoints.scoped
-const RENAMED_ENDPOINTS: Record<string, string> = endpoints.renamed
+const SCOPED_ENDPOINTS: Record<string, string> = REGISTRY.scoped
+const RENAMED_ENDPOINTS: Record<string, string> = REGISTRY.renamed
 
 /** 真实回执与页面列名不同构的接口，取数后投影成页面行字段。 */
 const ROW_MAPPERS: Record<string, (row: unknown) => Row> = {
