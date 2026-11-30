@@ -205,6 +205,18 @@ def project_of_shot_contract(db: Session, contract_id: UUID) -> UUID:
     return project_of_shot(db, get_shot_contract_or_404(db, contract_id).shot_id)
 
 
+def assert_shot_dispatchable(db: Session, shot_id: UUID) -> None:
+    """派发准入：镜头所属计划版本必须已固化，避免绕过计划直接投产。"""
+    shot = get_shot_or_404(db, shot_id)
+    storyboard = get_storyboard_or_404(db, shot.storyboard_id)
+    if storyboard.locked_at is None:
+        raise ConflictError(
+            "Plan version must be frozen before dispatching shots",
+            code="plan_not_frozen",
+            details={"storyboard": str(storyboard.id)},
+        )
+
+
 def ensure_unique_episode_number(db: Session, project_id: UUID, episode_number: int) -> None:
     if creation_repo.episode_number_exists(db, project_id, episode_number):
         raise conflict(
@@ -308,15 +320,66 @@ def freeze_storyboard(
     return storyboard
 
 
+def clone_storyboard_version(
+    db: Session, *, storyboard_id: UUID, actor_user_id: UUID
+) -> Storyboard:
+    """从已固化版本派生下一版：复制镜头与每镜头最新契约，不复制任务。"""
+    source = get_storyboard_or_404(db, storyboard_id)
+    if source.locked_at is None:
+        raise ConflictError(
+            "Only a frozen plan version can seed the next version",
+            code="plan_not_frozen",
+        )
+    clone = Storyboard(
+        episode_id=source.episode_id,
+        version_number=next_version_number(
+            db, Storyboard, Storyboard.episode_id, source.episode_id
+        ),
+        status="draft",
+    )
+    db.add(clone)
+    db.flush()
+    shots = creation_repo.list_shots(db, source.id)
+    contracts = creation_repo.latest_contracts_by_shot(db, [shot.id for shot in shots])
+    for shot in shots:
+        copied = Shot(
+            storyboard_id=clone.id,
+            scene_id=shot.scene_id,
+            shot_number=shot.shot_number,
+            shot_size=shot.shot_size,
+            description=shot.description,
+            duration_seconds=shot.duration_seconds,
+            camera_angle=shot.camera_angle,
+            camera_move=shot.camera_move,
+            prompt=shot.prompt,
+            status=shot.status,
+        )
+        db.add(copied)
+        db.flush()
+        contract = contracts.get(shot.id)
+        if contract is not None:
+            db.add(
+                ShotContract(
+                    shot_id=copied.id,
+                    version_number=1,
+                    payload=dict(contract.payload),
+                    status="draft",
+                    created_by=actor_user_id,
+                )
+            )
+    return clone
+
+
 def serialize_storyboard_plan(
     storyboard: Storyboard,
     episode: Episode,
     *,
     shots: int,
     contracted: int,
+    missing: list[int],
     tasks: int,
 ) -> dict:
-    """计划行：固化状态以固化事件为准，契约齐备度单独作为准入提示。"""
+    """计划行：固化状态以固化事件为准，契约缺口给出具体镜头号。"""
     locked = storyboard.locked_at
     return {
         "id": f"PP-{episode.episode_number}-v{storyboard.version_number}",
@@ -325,6 +388,7 @@ def serialize_storyboard_plan(
         "scope": f"第 {episode.episode_number} 集",
         "shots": shots,
         "contracted": contracted,
+        "missing": "、".join(str(number) for number in missing[:8]) if missing else "—",
         "tasks": tasks,
         "frozen": locked.strftime("%Y-%m-%d %H:%M") if locked else "—",
         "status": "已固化" if locked else STORYBOARD_STATUS_LABELS.get(
@@ -338,15 +402,17 @@ def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
     ids = [storyboard.id for storyboard, _ in rows]
     stats = creation_repo.storyboard_shot_stats(db, ids)
     task_counts = creation_repo.storyboard_task_counts(db, ids)
+    gaps = creation_repo.missing_contract_shot_numbers(db, ids)
     plans: list[dict] = []
     for storyboard, episode in rows:
-        shots, contracted, _ = stats.get(storyboard.id, (0, 0, None))
+        shots, contracted = stats.get(storyboard.id, (0, 0))
         plans.append(
             serialize_storyboard_plan(
                 storyboard,
                 episode,
                 shots=shots,
                 contracted=contracted,
+                missing=gaps.get(storyboard.id, []),
                 tasks=task_counts.get(storyboard.id, 0),
             )
         )

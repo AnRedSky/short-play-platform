@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
+from app.domains.creation import repository as creation_repo
 from app.domains.creation import service as creation_service
 from app.domains.creation.schemas import (
     AssetCreate,
@@ -714,6 +715,46 @@ def read_character(
             **AssetRead.model_validate(character).model_dump(),
             versions=[AssetVersionRead.model_validate(v) for v in versions],
         ).model_dump(mode="json")
+    )
+
+
+@router.post("/storyboards/{storyboard_id}/versions", status_code=201)
+def create_storyboard_version(
+    storyboard_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission("production.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """以已固化版本为底派生下一版：只复制镜头与最新契约，不复制生成任务。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="production.write",
+    )
+    clone = creation_service.clone_storyboard_version(
+        db, storyboard_id=storyboard_id, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="storyboard.version_created",
+        resource_type="storyboard",
+        resource_id=str(clone.id),
+        request_id=_request_id(request),
+        details={"source": str(storyboard_id), "version": clone.version_number},
+    )
+    db.commit()
+    shots = creation_service.list_shots(db, clone.id)
+    return envelope(
+        {
+            "id": str(clone.id),
+            "source_id": str(storyboard_id),
+            "version": f"v{clone.version_number}",
+            "shots": len(shots),
+            "contracted": len(creation_repo.latest_contracts_by_shot(db, [s.id for s in shots])),
+            "status": "编排中",
+        }
     )
 
 

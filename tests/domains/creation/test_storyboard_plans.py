@@ -135,6 +135,85 @@ def test_empty_plan_and_unknown_project_are_refused(client, admin) -> None:
     assert denied.status_code == 404
 
 
+def test_plan_version_can_seed_the_next_version(client, admin) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 4)
+    storyboard_id = _storyboard(client, admin, episode_id, 1)
+    first = _shot(client, admin, storyboard_id, 1)
+    second = _shot(client, admin, storyboard_id, 2)
+
+    premature = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/versions", headers=admin["headers"]
+    )
+    assert premature.status_code == 409
+    assert premature.json()["error"]["code"] == "plan_not_frozen"
+
+    _contract(client, admin, first)
+    _contract(client, admin, second)
+    assert (
+        client.post(
+            f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+        ).status_code
+        == 200
+    )
+    created = client.post(
+        f"/api/v1/storyboards/{storyboard_id}/versions", headers=admin["headers"]
+    )
+    assert created.status_code == 201, created.text
+    clone = created.json()["data"]
+    assert clone["version"] == "v2"
+    assert clone["shots"] == 2
+    assert clone["contracted"] == 2
+    assert clone["status"] == "编排中"
+
+    plans = client.get(
+        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
+    ).json()["data"]
+    assert [row["id"] for row in plans] == ["PP-4-v2", "PP-4-v1"]
+    assert plans[0]["status"] == "编排中"
+    assert plans[0]["missing"] == "—"
+    assert plans[0]["tasks"] == 0
+
+
+def test_dispatch_requires_a_frozen_plan(client, admin) -> None:
+    project = _project(client, admin)
+    project_id = project["record_id"]
+    episode_id = _episode(client, admin, project_id, 5)
+    storyboard_id = _storyboard(client, admin, episode_id, 1)
+    shot_id = _shot(client, admin, storyboard_id, 1)
+    _contract(client, admin, shot_id)
+
+    def enqueue() -> object:
+        headers = dict(admin["headers"])
+        headers["Idempotency-Key"] = uuid.uuid4().hex
+        return client.post(
+            f"/api/v1/projects/{project_id}/generation/tasks",
+            headers=headers,
+            json={
+                "capability": "text_generation",
+                "prompt": "按计划派发镜头",
+                "provider_code": "mock",
+                "model_code": "mock-text-1",
+                "shot_id": shot_id,
+            },
+        )
+
+    blocked = enqueue()
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "plan_not_frozen"
+
+    assert (
+        client.post(
+            f"/api/v1/storyboards/{storyboard_id}/freeze", headers=admin["headers"]
+        ).status_code
+        == 200
+    )
+    accepted = enqueue()
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["data"]["request_payload"]["shot_id"] == shot_id
+
+
 def test_plan_lists_every_storyboard_version(client, admin) -> None:
     project = _project(client, admin)
     project_id = project["record_id"]

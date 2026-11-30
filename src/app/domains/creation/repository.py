@@ -172,8 +172,8 @@ def list_project_storyboards(
 
 def storyboard_shot_stats(
     db: Session, storyboard_ids: list[UUID]
-) -> dict[UUID, tuple[int, int, str | None]]:
-    """每个分镜的镜头数、已建契约镜头数与最晚契约时间。"""
+) -> dict[UUID, tuple[int, int]]:
+    """每个分镜的镜头数与已建契约镜头数。"""
     if not storyboard_ids:
         return {}
     rows = db.execute(
@@ -181,20 +181,48 @@ def storyboard_shot_stats(
             Shot.storyboard_id,
             func.count(Shot.id),
             func.count(func.distinct(ShotContract.shot_id)),
-            func.max(ShotContract.created_at),
         )
         .outerjoin(ShotContract, ShotContract.shot_id == Shot.id)
         .where(Shot.storyboard_id.in_(storyboard_ids))
         .group_by(Shot.storyboard_id)
     ).all()
-    stats: dict[UUID, tuple[int, int, str | None]] = {}
-    for storyboard_id, shots, contracted, latest in rows:
-        stats[storyboard_id] = (
-            int(shots or 0),
-            int(contracted or 0),
-            latest.isoformat() if latest is not None else None,
-        )
+    stats: dict[UUID, tuple[int, int]] = {}
+    for storyboard_id, shots, contracted in rows:
+        stats[storyboard_id] = (int(shots or 0), int(contracted or 0))
     return stats
+
+
+def latest_contracts_by_shot(db: Session, shot_ids: list[UUID]) -> dict[UUID, ShotContract]:
+    """每个镜头取版本号最大的一份契约，供派生新计划版本时复制。"""
+    if not shot_ids:
+        return {}
+    rows = db.scalars(
+        select(ShotContract)
+        .where(ShotContract.shot_id.in_(shot_ids))
+        .order_by(ShotContract.shot_id, ShotContract.version_number)
+    ).all()
+    latest: dict[UUID, ShotContract] = {}
+    for contract in rows:
+        latest[contract.shot_id] = contract
+    return latest
+
+
+def missing_contract_shot_numbers(
+    db: Session, storyboard_ids: list[UUID]
+) -> dict[UUID, list[int]]:
+    """按分镜列出还没有契约的镜头号，供计划页给出具体缺口。"""
+    if not storyboard_ids:
+        return {}
+    rows = db.execute(
+        select(Shot.storyboard_id, Shot.shot_number)
+        .outerjoin(ShotContract, ShotContract.shot_id == Shot.id)
+        .where(Shot.storyboard_id.in_(storyboard_ids), ShotContract.id.is_(None))
+        .order_by(Shot.storyboard_id, Shot.shot_number)
+    ).all()
+    gaps: dict[UUID, list[int]] = {}
+    for storyboard_id, shot_number in rows:
+        gaps.setdefault(storyboard_id, []).append(int(shot_number))
+    return gaps
 
 
 def storyboard_task_counts(
