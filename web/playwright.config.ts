@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// 4173 在部分 Windows 机器上落在 Hyper-V 保留端口段，允许用 E2E_PORT 覆盖。
+const PORT = Number(process.env.E2E_PORT ?? 4173)
+const BASE = `http://127.0.0.1:${PORT}`
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 60_000,
@@ -8,7 +12,7 @@ export default defineConfig({
   reporter: [['list']],
   snapshotPathTemplate: '{testDir}/__snapshots__/{testFileName}/{arg}{ext}',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: BASE,
     trace: 'on-first-retry',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
@@ -16,8 +20,8 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: 'npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
-          url: 'http://127.0.0.1:4173',
+          command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+          url: BASE,
           reuseExistingServer: !process.env.CI,
           timeout: 120_000,
         },

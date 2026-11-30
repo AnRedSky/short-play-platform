@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-const PORT = 4173
+const PORT = Number(process.env.E2E_PORT ?? 4173)
 const BASE = `http://127.0.0.1:${PORT}`
 const npx = 'npx'
 
