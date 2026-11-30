@@ -35,16 +35,23 @@
 | B-23 | 素材引用关系投影（完成，本轮） | `GET /assets/{id}/references` 与素材详情一并回传项目编号与名称、引用类型中文名、对象中文描述（单集输出带集号与输出状态、导出任务带执行状态）、引用状态（对象缺失标为「对象已缺失」）；前端引用行不再拼接编号片段 | 新增 1 条验收（导出任务引用带项目、对象与状态）；页面引用区块随之切真实 |
 | B-24 | 批量输出编排（完成，本轮） | 新增 `POST /projects/{id}/episodes/outputs/batch`：一次提交多集，未指定时间线与素材时由后端按集配对（本集成片优先、其次未归属分集，正式版优先），逐集落在独立保存点，回执 `items/created/failed` 与每集失败原因；前端批量按钮改为直接提交并列出未输出的集 | 新增 4 条验收（按集配对与部分失败、重复输出不影响其他集、缺素材原因、空清单 422）；后端全量 220 passed |
 | B-25 | 人物档案闭环（完成，本轮） | `characters` 补角色/年龄/外观/服装/目标/状态（迁移 `0024_character_profile`）；`POST /projects/{id}/characters` 改为专用结构并拒绝重名，新增 `DELETE /characters/{id}`（记录审计）；项目摘要下发人物列表，创作工作台建人、删人与人物画像走真实数据 | 新增 3 条验收（档案往返、重名 409、删除与再次删除 404、非成员删除 403）；前端契约用例覆盖创建映射 |
-| B-26 | 质检闭环（待做） | `POST /quality/run`、`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks` 三条接口未建，质检页与返工台账仍走演示传输层 | 质检执行与报告确认可落库，返工单可按项目查询 |
+| B-26 | 质检闭环（完成，本轮） | 迁移 `0025_quality_closure`：`quality_reports` 补 `accepted_at/accepted_by_user_id/accept_note`，新增返工台账 `quality_reworks`。新增 `POST /quality-reports/{code}/accept`（重复确认 409、有未关闭阻断项拒绝确认）、`POST /projects/{id}/quality/reworks`（轮次按项目 + 对象累计、同对象仅一单进行中、第 3 轮转人工）与 `GET /quality-reworks` | 新增 4 条验收（确认与重复确认、阻断项未关闭、轮次递增与转人工、台账过滤）；后端全量 233 passed |
 | B-27 | 镜头模型字段扩充（待做） | 镜头只有场次、镜号、景别、描述、状态五个字段，编排页需要的时长、机位与提示词载体没有落点 | 镜头契约覆盖编排页全部字段，一次迁移补齐 |
+| B-28 | 身份、企业主体与平台参数（完成，本轮） | 新增 `identity` 域：`GET /identities` 聚合组织内有效成员 + 角色 + 生效权限；`GET /orgs/enterprise` 聚合成员、部门、项目与预算；`ops` 域新增 `GET /ops/config`，只下发真实生效的运行参数与保留策略 | 新增 3 条验收；平台类页面在真实模式不再 404 |
+| B-29 | 产能与成本分析（完成，本轮） | 新增 `analytics` 域 `GET /analytics/{scope}`：企业/个人两个口径，指标只保留可核验项（在制项目、成片集数、成本合计），并给出项目产能、阶段分布与任务构成；未知口径返回空结果并提示支持范围 | 新增 3 条验收；分析页真实模式有数据 |
+| B-30 | 镜头清单与轨道字典（完成，本轮） | `GET /projects/{id}/shots` 每集只取最新分镜版本并映射景别中文；`delivery` 域新增 `GET /tracks` 轨道类型字典 | 新增 2 条验收 |
+| B-31 | 时间线重建（完成，本轮） | `POST /timelines/{ref}/rebuild` 按轨道内容重算轨道数、片段数、失效素材引用与校验和，仅编辑中版本可用（冻结后 409 `TIMELINE_NOT_DRAFT`） | 新增 1 条验收（重建计数与失效引用、冻结后拒绝） |
+| B-32 | 跨项目任务列表（完成，本轮） | `GET /generation-tasks` 按可访问项目收口，支持项目引用、状态、能力族与 `limit`；越权项目返回 404 | 新增 1 条验收 |
+| B-33 | 创作闭环（待做，下一轮） | `POST /briefs`、`POST /creative-plans/generate`、`POST /creative-plans/{id}/select` 需新建简报与方案表并明确“生成”口径；`POST /scripts/blank`、`POST /scripts/{id}/review`、`GET /reviews` 可复用现有剧本与审核表做薄封装 | 创作工作台在真实模式下不再 404；登记项降到演示分支 |
 | B-21 | 项目摘要与工作流聚合（完成） | 新增 `GET /projects/{id}/summary`（实体、分集/时间线/输出/素材/审核/交付/质检计数、成片进度、指标、最近产出）与 `GET /projects/{id}/workflow`（七段阶段链、十五状态定义、当前身份可执行治理动作），状态与阶段字典由聚合下发；生命周期页改为消费两个聚合接口，删除 `/project-states`、`/stage-pipeline` 两个零调用字典调用与演示路由 | 新增 3 条验收；后端全量 209 passed |
 | B-22 | 首页聚合（完成，本轮） | 新增 `GET /workspace/home`，按登录身份返回指标（在制项目/运行任务/待处理/预算）、在制项目列表、运行中生成任务（含业务编号与集号）、未读通知与最近审计；前端新增首页契约投影，项目与任务在真实模式落到页面字段；首页不再依赖演示传输层 | 新增 3 条验收（空态指标与集合、在制项目与运行任务与未读通知计数、无项目读取权限 403）；后端全量 212 passed；待建路径 27 → 26 |
 
 ## 三、顺序与依赖
 
-`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17 → B-18 → B-19 → B-21 → B-22 → B-20 → B-23 → B-24 → B-25 → B-26 → B-27`。
+`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17 → B-18 → B-19 → B-21 → B-22 → B-20 → B-23 → B-24 → B-25 → B-26 → B-28 → B-29 → B-30 → B-31 → B-32 → B-27`。
 
 B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每项完成需更新本表状态，并在 `docs/WEB-DELIVERY-BACKLOG.md` 记录对应前端联调任务。
 
-- B-17 前后端对齐审计（完成）：前端 66 个调用点中 39 个已对齐真实路由，其余 26 条按域登记在 `tests/contracts/test_frontend_api_contract.py`，切流顺序见 `docs/04-api/FRONTEND-BACKEND-ALIGNMENT.md` 第七节。
+- B-17 前后端对齐审计（完成，本轮更新）：前端 67 个调用点中 49 个已对齐真实路由，剩余 18 处集中在 16 条登记路径，其中 10 条是演示传输层分支，真正待建只剩创作闭环 6 条路径与全局素材创建 1 条。
+- 剩余待建（下一轮 B-33）：创作闭环 `POST /briefs`、`POST /creative-plans/generate`、`POST /creative-plans/{id}/select`、`POST /scripts/blank`、`POST /scripts/{id}/review`、`GET /reviews`；全局素材创建 `/assets` 按死代码删除。
 

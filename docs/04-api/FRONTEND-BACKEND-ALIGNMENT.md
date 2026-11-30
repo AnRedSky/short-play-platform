@@ -6,7 +6,7 @@
 ## 一、结论
 
 1. **后端是当前的事实基线**：114 条 OpenAPI 路径、144 条路由声明、61 张表、迁移头 `0019_model_config`，覆盖认证、组织与权限、项目、创作、资产、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
-2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端只被 39 个调用点覆盖。
+2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端已被 49 个调用点覆盖。
 3. **两侧不是“同一套接口的两份实现”，而是两套接口**：前端 service 层 65 个调用点中 30 个指向后端不存在的路径（去重后 29 条路径），创作（创意简报、剧本编辑、创意方案）、后期（时间线重建、分集输出）、平台聚合（工作台首页、企业主体、业务配置）三大块缺口最大。
 4. **此前的“契约校验”实际上已经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`；文档里“15/15 命中”是失效前的旧数字。漂移因此长期无人报警。
 5. **本轮已修复失效门禁并补齐清理**：删除旧垂直切片与空占位包，修正 5 处错位调用，新增后端侧对齐守卫，前端质量门禁从“路由检查形同虚设、分层检查红”恢复为全绿。
@@ -29,20 +29,20 @@
 
 | 域 | 调用点 | 已对齐 | 缺口路径数 | 主要缺口 |
 |---|---:|---:|---:|---|
-| creation | 9 | 2 | 7 | 创意简报、创意方案、剧本增删改查与审核（人物创建与删除已对齐） |
-| post | 14 | 9 | 5 | 时间线/分集列表、单集输出演示分支、时间线重建、终稿审核、质检执行（批量输出已对齐） |
-| quality | 10 | 6 | 4 | 质检执行 mock 分支、质检报告确认、返工单 |
-| video | 10 | 6 | 4 | 全局任务列表、任务尝试列表、手工改单 |
-| projects | 6 | 6 | 0 | 摘要与工作流聚合已落地，状态与阶段字典改由工作流聚合下发并删除独立调用 |
-| assets | 4 | 3 | 1 | 素材创建（真实为两步上传 + 登记）；编号、分类字典与引用投影已由后端下发 |
-| workspace | 4 | 4 | 0 | 首页聚合已落地，指标、在制项目、运行任务、通知与审计由后端按身份返回 |
-| orgs | 3 | 2 | 1 | 企业主体详情 |
-| ops | 2 | 1 | 1 | 平台业务配置 |
-| director | 1 | 0 | 1 | 镜头清单 |
-| access / analytics / dev | 3 | 0 | 3 | 身份字典、分析聚合、演示数据重置 |
-| 合计 | 66 | 39 | 27 | 调用点缺口 27 个 |
+| creation | 9 | 2 | 7 | 创意简报、创意方案生成与选定、空白剧本、剧本审核、创作域审核列表（人物创建与删除已对齐） |
+| post | 14 | 11 | 3 | 单集输出演示分支、质检执行演示分支、返工单演示分支（时间线、轨道字典、时间线重建均已对齐） |
+| quality | 10 | 8 | 2 | 质检执行与返工单的演示分支（报告确认、返工单创建已对齐） |
+| video | 10 | 7 | 3 | 任务尝试列表现演分支、手工改单演示分支、创建任务演示分支（全局任务列表已对齐） |
+| projects | 6 | 6 | 0 | 摘要与工作流聚合已落地 |
+| assets | 4 | 3 | 1 | 素材创建（真实为两步上传 + 登记） |
+| workspace | 4 | 4 | 0 | 首页聚合已落地 |
+| orgs | 3 | 3 | 0 | 企业主体详情已对齐 |
+| ops | 2 | 2 | 0 | 平台参数已对齐 |
+| director | 2 | 1 | 1 | 镜头清单一期演示分支（真实分支已改调项目级聚合） |
+| access / analytics / dev | 3 | 2 | 1 | 身份字典与分析聚合已对齐，仅剩演示数据重置 |
+| 合计 | 67 | 49 | 18 | 调用点缺口 18 个 |
 
-已登记的唯一缺口路径共 26 条（对 27 处调用，单集输出的演示分支与真实分支共用一个登记路径），逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
+已登记的唯一缺口路径共 16 条（对 18 处调用），其中 10 条是**演示传输层分支**（后端已有真实对应，前端按 `isMockMode` 保留演示路径），真正待建后端只剩 6 条创作闭环路径加 1 条全局素材创建。逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
 
 ### 本轮修正的错位调用
 
@@ -91,7 +91,7 @@
    - 登记项在后端补齐或前端改调真实接口后必须删除，否则失败；
    - 登记项不得与已存在路由重名；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 66 个调用点中 39 个已对齐）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 67 个调用点中 49 个已对齐）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 6. **`web/scripts/run-e2e.mjs`**：端到端改为先构建再起预览服务（`E2E_SKIP_BUILD=1` 可跳过）。此前预览服务只读 `dist`，改动不重新构建就会拿旧包跑用例，权限与路由修复全部失效。
@@ -113,8 +113,8 @@
 | 前端单测 | `cd web && npm test` | 218 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 220 passed（用临时容器库，迁移到 `0024_character_profile`） |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 119 paths / 61 tables / 150 routes / 66 调用点中 39 个已对齐 |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 233 passed（用临时容器库，迁移到 `0025_quality_closure`） |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 130 paths / 62 tables / 161 routes / 67 调用点中 49 个已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -138,16 +138,17 @@
 16. 素材引用关系投影：`GET /assets/{id}/references` 与素材详情一并回传项目编号与名称、引用类型中文名、对象中文描述（单集输出带集号与输出状态、导出任务带执行状态）与引用状态，对象已被删除时明确标为「对象已缺失」，页面不再拼接编号片段。
 17. 批量输出：`POST /projects/{id}/episodes/outputs/batch` 一次提交多集，未指定时间线与素材时由后端按集配对（本集成片优先、其次未归属分集，正式版优先），逐集落在独立保存点并回执失败原因；前端批量按钮不再提示「逐集绑定」，改为直接提交并列出未输出的集与原因。
 18. 人物档案闭环：`characters` 补角色、年龄、外观、服装、目标与状态字段（迁移 `0024_character_profile`）；创建改为 `POST /projects/{id}/characters` 专用结构（重名 409），新增 `DELETE /characters/{id}`；项目摘要一并下发人物列表，创作工作台建人、删人与人物画像全部走真实数据。
+19. 质检闭环：`quality_reports` 补确认字段（迁移 `0025_quality_closure`），新增 `POST /quality-reports/{code}/accept`（重复确认 409；存在未关闭阻断项时拒绝确认）与返工台账 `quality_reworks`（轮次按项目 + 对象累计、同一对象仅允许一单进行中、第 3 轮自动转人工）；列表 `GET /quality-reworks` 支持项目与状态过滤，规格页返工台账改调同路径。
+20. 平台治理读取：新增 `GET /identities`（组织内有效成员 + 角色 + 生效权限）、`GET /orgs/enterprise`（成员/部门/项目/预算按库内聚合）、`GET /ops/config`（只下发真实生效的运行参数与保留策略）、`GET /analytics/{scope}`（企业/个人产能与成本，指标只保留可核验项），新增 `identity`、`analytics` 两个域。
+21. 镜头与时间线：`GET /projects/{id}/shots` 每集只取最新分镜版本；`GET /tracks` 下发轨道类型字典；`POST /timelines/{ref}/rebuild` 按轨道内容重算轨道数、片段数、失效片段引用与校验和（仅编辑中版本，冻结后 409）。
+22. 生成任务跨项目列表：`GET /generation-tasks` 按可访问项目收口，支持项目引用、状态、能力族与 `limit` 取数；手工改单在真实模式仍落到“推进一次调度”，后端不允许人工改写任务终态。
 
-**P1 补齐创作闭环（后端需新建接口）**
+**P1 补齐创作闭环（后端需新建接口，剩余 7 条登记项）**
 
-19. 创意简报与创意方案列表、剧本列表与编辑、剧本差异、小说改编：页面重构后暂未使用，等接口落地随功能加回。
-20. 镜头清单：`/projects/{id}/shots` 聚合视图（当前只有 storyboard 级）。
+23. 创意简报与创意方案：`POST /briefs`、`POST /creative-plans/generate`、`POST /creative-plans/{id}/select`，需新建简报与方案两张表，并明确“生成”是规则拼装还是模型调用。
+24. 剧本编辑闭环：`POST /scripts/blank`、`POST /scripts/{id}/review`、`GET /reviews`；现有 `scripts`、`script_versions`、`script_reviews` 已可承载，缺的是按剧本寻址的薄封装。
+25. 全局素材创建 `/assets`：前端 `assetApi.create` 无页面调用，按死代码处理，删方法与登记项。
 
-**P2 平台与体验**
-
-21. 企业主体与业务配置。
-22. 质检报告确认与返工单（`/quality-reports/{id}/accept`、`/projects/{id}/quality/reworks`）。
 
 每完成一项：从 `MOCK_ONLY_ENDPOINTS` 删除登记 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
