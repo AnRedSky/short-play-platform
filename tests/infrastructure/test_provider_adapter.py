@@ -159,4 +159,4 @@ def test_undeclared_capability_is_rejected_before_any_call() -> None:
         GenerationRequest(capability=Capability.TTS, prompt="hi", model_code="m")
     )
     assert result.error is not None
-    assert result.error.code == "VALIDATION_ERROR"
+    assert result.error.code == "PROVIDER_CAPABILITY_UNSUPPORTED"

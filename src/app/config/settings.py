@@ -84,11 +84,12 @@ class Settings(BaseSettings):
     app_env: Environment = Field(default_factory=_active_environment)
     debug: bool = Field(default=False, validation_alias="APP_DEBUG")
     api_host: str = Field(default="0.0.0.0", validation_alias="API_HOST")
-    api_port: int = Field(default=8000, validation_alias="API_PORT")
+    # 8000 常被 Windows 的保留端口段占走（WinError 10013），默认改到 8100。
+    api_port: int = Field(default=8100, validation_alias="API_PORT")
     api_v1_prefix: str = Field(default="/api/v1", validation_alias="API_V1_PREFIX")
     log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
     public_base_url: str = Field(
-        default="http://localhost:8000", validation_alias="PUBLIC_BASE_URL"
+        default="http://localhost:8100", validation_alias="PUBLIC_BASE_URL"
     )
 
     # Infrastructure

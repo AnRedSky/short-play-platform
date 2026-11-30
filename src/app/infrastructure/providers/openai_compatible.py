@@ -37,6 +37,7 @@ DEFAULT_PATHS: dict[str, str] = {
     "chat": "/chat/completions",
     "images": "/images/generations",
     "speech": "/audio/speech",
+    "videos": "/videos",
 }
 
 
@@ -195,7 +196,7 @@ class OpenAICompatibleProvider:
         if request.capability not in self.capabilities:
             return GenerationResult(
                 status="failed",
-                error=ProviderError.invalid_request(
+                error=ProviderError.unsupported_capability(
                     f"供应商 {self.code} 未声明能力 '{request.capability}'"
                 ),
             )
@@ -205,9 +206,13 @@ class OpenAICompatibleProvider:
             return self._generate_image(request)
         if request.capability is Capability.TTS:
             return self._generate_speech(request)
+        if request.capability is Capability.VIDEO_GENERATION:
+            return self._generate_video(request)
         return GenerationResult(
             status="failed",
-            error=ProviderError.invalid_request(f"适配器不支持 '{request.capability}'"),
+            error=ProviderError.unsupported_capability(
+                f"适配器尚未实现 '{request.capability}' 的调用约定"
+            ),
         )
 
     def _generate_text(self, request: GenerationRequest) -> GenerationResult:
@@ -286,6 +291,59 @@ class OpenAICompatibleProvider:
                 "placeholder": False,
             },
             usage={"unit": "image", "quantity": 1, "source": "provider"},
+        )
+
+    def _generate_video(self, request: GenerationRequest) -> GenerationResult:
+        """视频能力按网关约定取内联字节：POST /videos 回 data[0].b64_json。
+
+        与图像同一套思路——适配器不碰存储，只把字节交回业务侧落盘。
+        """
+        width = int(request.parameters.get("width", 720))
+        height = int(request.parameters.get("height", 1280))
+        seconds = float(request.parameters.get("duration_seconds", 5))
+        body = {
+            "model": request.model_code,
+            "prompt": request.prompt,
+            "seconds": seconds,
+            "size": f"{width}x{height}",
+            "response_format": "b64_json",
+        }
+        response, error = self._request("POST", "videos", json_body=body)
+        if error is not None or response is None:
+            return GenerationResult(status="failed", error=error or ProviderError.unavailable())
+        try:
+            item = response.json()["data"][0]
+        except (ValueError, KeyError, IndexError, TypeError):
+            return GenerationResult(
+                status="failed", error=ProviderError.invalid_request("供应商视频响应结构无效")
+            )
+        encoded = item.get("b64_json")
+        if not encoded:
+            return GenerationResult(
+                status="failed",
+                error=ProviderError.invalid_request(
+                    "供应商未返回内联视频（仅支持 b64_json 响应）"
+                ),
+            )
+        try:
+            base64.b64decode(encoded, validate=True)
+        except ValueError:
+            return GenerationResult(
+                status="failed", error=ProviderError.invalid_request("供应商视频编码无效")
+            )
+        mime = str(item.get("mime_type") or "video/mp4")
+        return GenerationResult(
+            status="succeeded",
+            output={
+                "kind": "video",
+                "mime_type": mime,
+                "width": width,
+                "height": height,
+                "duration_seconds": seconds,
+                "content_base64": encoded,
+                "placeholder": False,
+            },
+            usage={"unit": "video", "quantity": 1, "source": "provider"},
         )
 
     def _generate_speech(self, request: GenerationRequest) -> GenerationResult:

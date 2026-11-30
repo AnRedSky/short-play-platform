@@ -85,3 +85,8 @@ B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每�
 - B-54 工作台其余阶段取数（完成）：项目汇总接口一次返回 `scripts`、`dialogues`、`audioAssets`、`voiceProfiles`、`subtitles`、`timelines` 六个集合，全部按项目范围截断（剧本取每集最新版本、对白只取最新版本场次、音频与时间线复用域内既有序列化），剧本页、配音页、剪辑页不再靠空数组空转。
 - B-53 候选与产物选中（半程完成）：新增迁移 `0033_shot_candidate`，`shots` 记 `selected_task_id/selected_at/selected_by`；`GET /shots/{id}/candidates` 与 `POST /shots/{id}/candidates/{task_id}/select` 落地，候选是否可选由「任务成功 + 文件真实存在」双条件决定，mock 的空头 `storage_key` 一律不可选，重复选中同一产物按幂等返回。真实供应商的「最小视频任务产出可入库资产」仍缺一个支持 `video_generation` 的端点：内置 OpenAI 兼容适配器目前只覆盖文本、图像与语音，尚未实现视频接口，验收需要一条可用的视频网关。
 - B-55 幂等与并发压测（未开始）：`confirmPlan`、出片、交付三处的单次重放已有覆盖，并发同键与跨进程重放尚无自动化用例，审计台账 `Idempotency-Key` 是否齐全也待逐项核对。
+
+- B-55 幂等与并发压测（完成）：`tests/zz_concurrency/test_transition_concurrency.py` 用独立连接真实提交，6 条连接同键并发 `confirmPlan` 只落一条转换台账且回执一致，重复键回放返回首条结果；另一条用例核对转换台账的 `idempotency_key` 与审计行 `request_id` 同时入库。用例放在末位目录，避免真实提交污染后续用例的引导管理员。
+- B-53 真实供应商验收（完成）：`tests/domains/generation/test_localai_real_chain.py`（需 `LOCALAI_BASE_URL`/`LOCALAI_API_KEY`，默认跳过）在本机 LocalAI 上真实登记供应商、验证连通性、登记 `sd-1.5-ggml` 图像档案、配置能力路由，跑通「派发 → 尝试 → PNG 落盘 → 候选选中」；视频能力当前无端点，任务必须以 `PROVIDER_NOT_CONFIGURED`/`MODEL_NOT_ROUTABLE` 明确失败，不再假成功。私网网关须设 `PROVIDER_ALLOW_PRIVATE_NETWORKS=true`（生产恒关）。
+- 能力缺口错误码：适配器未实现的能力与供应商未声明能力统一回 `PROVIDER_CAPABILITY_UNSUPPORTED`（不可重试），不再混用 `VALIDATION_ERROR`；OpenAI 兼容适配器新增 `video_generation` 调用约定（`POST /videos` 回 `data[0].b64_json`），有视频网关时可直连。
+- 默认端口 8000 → 8100：8000 落在 Windows 保留端口段会 `WinError 10013`，后端 `.env.example`、`Settings` 默认值、`web/.env.example` 代理目标三处一起改到 8100，示例配置与代码默认值重新对齐。

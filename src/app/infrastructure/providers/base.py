@@ -18,6 +18,7 @@ RETRYABLE_PROVIDER_ERRORS = frozenset(
     {"PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED"}
 )
 PROVIDER_NOT_CONFIGURED = "PROVIDER_NOT_CONFIGURED"
+CAPABILITY_NOT_SUPPORTED = "PROVIDER_CAPABILITY_UNSUPPORTED"
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,11 @@ class ProviderError:
     def not_configured(cls, message: str) -> "ProviderError":
         """供应商缺失或未通过验证：重试同一任务不会自愈，必须先补配置。"""
         return cls(PROVIDER_NOT_CONFIGURED, message, retryable=False)
+
+    @classmethod
+    def unsupported_capability(cls, message: str) -> "ProviderError":
+        """适配器能力缺口：重试无用，要么换供应商，要么补齐该能力的适配实现。"""
+        return cls(CAPABILITY_NOT_SUPPORTED, message, retryable=False)
 
 
 @dataclass(frozen=True)
