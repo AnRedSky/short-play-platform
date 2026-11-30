@@ -5,7 +5,7 @@
 
 ## 一、结论
 
-1. **后端是当前的事实基线**：147 条 OpenAPI 路径、181 条路由声明、68 张表、迁移头 `0029_scene_location`，覆盖认证、组织与权限、项目、创作、资产、音频、合规、治理明细、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
+1. **后端是当前的事实基线**：148 条 OpenAPI 路径、182 条路由声明、68 张表、迁移头 `0029_scene_location`，覆盖认证、组织与权限、项目、创作、资产、音频、合规、治理明细、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
 2. **前端已把数据源收敛到传输层**：`VITE_DATA_MODE` 默认 `mock`，但页面只认路径，演示层按后端同一组路径回放；切真实后端只改环境变量，不改页面代码。
 3. **对齐已可度量**：前端 74 条调用路径中 73 条命中后端运行时路由；唯一剩余的是演示数据重置 `POST /mock/reset`，属开发态能力，真实模式显式拒绝。
 4. **此前的“契约校验”曾经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`。本轮把盘点范围扩到 `services` 与规格页，并改为方法 + 路径双重匹配。
@@ -16,12 +16,12 @@
 | 维度 | 后端 | 前端 |
 |---|---|---|
 | 代码量 | `src/app` 约 640 KB（19 个域） | `web/src` 约 1230 KB（45 个页面组件） |
-| 接口/路由 | 147 条路径、181 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
+| 接口/路由 | 148 条路径、182 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
 | 数据 | PostgreSQL + Alembic 28 个迁移 | mock 内存库 + `localStorage` 持久化，按真实路径回放 |
-| 测试 | 域级接口测试 253 条 + 权限矩阵 + 8 条契约守卫 | 216 条单测、32 条端到端用例 |
+| 测试 | 域级接口测试 255 条 + 权限矩阵 + 8 条契约守卫 | 216 条单测、32 条端到端用例 |
 | 完成度 | 业务闭环按 B-01…B-36 交付 | 页面、交互与取数通道均已就绪 |
 
-一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，只剩镜头计划版本一个读接口由规格页以演示数据先行。**
+一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，规格页取数已全部指向真实接口，演示登记清零。**
 
 ## 三、接口差异矩阵
 
@@ -47,7 +47,7 @@
 | 规格页 `views/specs.ts` | 10 | 10 | 0 | 取数硬编码已全部指向后端路由；治理五页（调用流水、风险、能力接入、成员授权、离职移交）取数改由 `governance` 域承接（B-36） |
 | 合计 | 74 | 73 | 1 | 仅剩 1 条演示专用 |
 
-演示专用只剩 `POST /mock/reset`：真实模式由 `services/dev` 直接拒绝，不属于待建接口。规格页已无未登记写操作，剩余 1 个演示数据源是镜头计划版本（见下表），真实模式会给出「该页面数据源尚未接入后端」的可读提示，不再静默 404。
+演示专用只剩 `POST /mock/reset`：真实模式由 `services/dev` 直接拒绝，不属于待建接口。规格页已无未登记写操作，演示登记表已清空：30 个规格页的取数目标全部落在后端路由或路径重写上，真实模式不再出现「数据源尚未接入后端」的提示。
 
 ### 规格页取数通道（本轮收口）
 
@@ -55,10 +55,10 @@
 
 | 情况 | 端点 | 处理 |
 |---|---|---|
-| 后端已有、需项目寻址 | `/shots`、`/characters`、`/locations` | 改写成 `/projects/{项目}/shots`、`/projects/{项目}/characters`、`/projects/{项目}/locations` |
+| 后端已有、需项目寻址 | `/shots`、`/characters`、`/locations`、`/storyboard-plans` | 改写成 `/projects/{项目}/shots`、`/projects/{项目}/characters`、`/projects/{项目}/locations`、`/projects/{项目}/storyboard-plans` |
 | 后端前缀不同 | `/departments` | 改写为 `/organizations/departments` |
 | 后端已有、直接可用 | `/projects`、`/providers`、`/capabilities`、`/model-profiles`、`/generation-tasks`、`/budgets`、`/costs`、`/deliveries`、`/audit-logs`、`/quality-reworks`、`/roles`、`/users`、`/voice-profiles`、`/audio-assets`、`/subtitles`、`/rights`、`/invocations`、`/risks`、`/video-capabilities`、`/orgs/grants`、`/orgs/handovers` | 原样调用；音频与版权回执经 `services/audio|compliance` 的 `contract.ts` 投影成页面行字段，治理五页与场地页回执字段与页面列名同构，无需投影 |
-| 后端尚未建（读） | `/storyboard-plans` | 登记为演示数据源，真实模式显式提示 |
+| 后端尚未建（读） | — | 登记表已清空，新增缺口由契约守卫强制登记 |
 | 写操作 | — | 版权登记走 `POST /rights`，预算调整走 `PATCH /projects/{id}/budget`，规格页已无演示写入口 |
 
 同一份 `demo-endpoints.json` 由前端取数口与契约守卫共用，登记项一旦后端补齐，守卫会要求删除，避免清单腐化。
@@ -144,9 +144,9 @@
 | 前端单测 | `cd web && npm test` | 216 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 8 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 253 passed（用临时容器库，迁移到 `0029_scene_location`） |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 255 passed（用临时容器库，迁移到 `0029_scene_location`） |
 | 后端静态检查 | `ruff check src tests scripts` | 通过 |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 147 paths / 68 tables / 181 routes / 74 条调用路径中 73 条已对齐 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 148 paths / 68 tables / 182 routes / 74 条调用路径中 73 条已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -205,6 +205,10 @@
 **P1 场地档案（本轮完成）**
 
 32. 场地页切真实接口：迁移 `0029_scene_location` 给 `scenes` 补业务编号（`SC-%04d`，库内序列，历史场景按入库顺序补号）、内外景、空间布局、光线、色彩、道具、授权口径、参考图（JSONB）与状态；场景创建时由后端取号，避免编号与台账脱节。落地 `GET /projects/{项目}/locations`（读权限 `project.read`，项目范围沿用既有准入），回执按页面列名给出编号、场景、内外景、光线、色彩、参考图数量、版本（取最新场景版本号）与状态，`refs` 由参考图列表长度派生。前端规格页把 `/locations` 加入项目级重写，导演世界页取数改走真实回执，演示层同步补同路径回放，`demo-endpoints.json` 删除最后一条场地登记（剩 `/storyboard-plans` 1 条）。
+
+**P1 镜头计划（本轮完成）**
+
+33. 镜头计划页切真实接口：不新增表，按「计划即某集分镜的某个版本」定模型，落地 `GET /projects/{项目}/storyboard-plans`（读 `project.read`），计划编号为「集号 + 版本」，固化的判定条件是该分镜下每个镜头都有契约，固化时间取最晚一份契约的创建时间，任务数按任务请求载荷里的镜头编号归属统计。前端把 `/storyboard-plans` 加入项目级重写，导演镜头生产计划页改走真实回执；演示层补同路径回放并删除两条已无调用方的集合路由，`demo-endpoints.json` 登记表清空。
 
 每完成一项：从登记表删除 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
