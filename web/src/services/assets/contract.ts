@@ -77,13 +77,13 @@ export function toAssetRow(raw: Row): Row {
     type: String(raw.mime_type ?? ''),
     size: toSpec(raw),
     origin: SOURCE_TEXT[String(raw.source ?? '')] ?? String(raw.source ?? ''),
-    // 后端未保存授权到期日，留空表示未登记，避免伪造有效期。
-    rightsExpiry: '',
+    // 后端只存日期时间，页面按日期比较到期；为空表示长期有效。
+    rightsExpiry: String(raw.authorization_expires_at ?? '').slice(0, 10),
     rights: toRights(String(raw.authorization_scope ?? ''), String(raw.authorization_status ?? '')),
     qc: QC_TEXT[String(raw.qc_status ?? '')] ?? String(raw.qc_status ?? '待检'),
     status: STATUS_TEXT[status] ?? status,
     version: raw.formal_version_id ? '正式版' : '草稿',
-    versions: '—',
+    versions: Number(raw.version_count ?? 0) > 0 ? String(raw.version_count) : '—',
     refs: Number(raw.reference_count ?? 0),
     checksum: String(raw.checksum ?? ''),
     note: String(raw.qc_note ?? ''),
