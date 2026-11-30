@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 
-const routes = JSON.parse(fs.readFileSync('src/mock/routes.json', 'utf8')).map((r) => r.path)
+const routes = JSON.parse(fs.readFileSync('src/config/routes.json', 'utf8')).map((r) => r.path)
 const router = fs.readFileSync('src/router/index.ts', 'utf8')
 const defined = [...router.matchAll(/path: '(\/[^']+)'/g)].map((m) => m[1].slice(1))
 

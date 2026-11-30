@@ -212,7 +212,7 @@
 <script setup lang="ts">
 /** 分集规划工作区：全剧结构、逐集列表、单集编辑与候选/拆并/确认弹窗。 */
 import { computed, nextTick, ref, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { secondsOf } from '../helpers'
 import { readStoryPlan } from '../domain/contracts'

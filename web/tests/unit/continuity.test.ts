@@ -11,7 +11,7 @@ import {
 } from '../../src/views/workspace/create/domain/continuity'
 import type { ContentStore } from '../../src/views/workspace/create/model'
 import type { ScriptScene } from '../../src/views/workspace/create/domain/episode-script'
-import type { Row } from '../../src/mock/db'
+import type { Row } from '../../src/services/types.ts'
 
 function scene(partial: Partial<ScriptScene> = {}): ScriptScene {
   return {

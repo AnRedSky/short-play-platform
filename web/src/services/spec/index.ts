@@ -1,5 +1,5 @@
 import { http } from '../../api/client'
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 import { toAudioAssetRow, toSubtitleRow, toVoiceProfileRow } from '../audio/contract'
 import { toRightRow } from '../compliance/contract'
 import { projectRef } from '../projects/registry'

@@ -1,4 +1,4 @@
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 import { toProjectRow, type ProjectDto } from '../projects/contract'
 
 /**

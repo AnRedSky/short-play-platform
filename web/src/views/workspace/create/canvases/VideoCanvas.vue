@@ -109,7 +109,7 @@
 <script setup lang="ts">
 /** 视频生成画布：任务队列、候选版本、失败与重试三个步骤，任务行点击联动镜头。 */
 import { computed } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { statusTone } from '../helpers'
 
 const props = defineProps<{ tasks: Row[]; shots: Row[]; selectedId: string; step: string }>()

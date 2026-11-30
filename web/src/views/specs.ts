@@ -4,6 +4,7 @@
  * 由 `services/spec` 显式登记，真实模式给出可读提示而不是静默 404。
  */
 import { http } from '../api/client'
+import { useProjectStore } from '../stores/project'
 import { audioApi } from '../services/audio'
 import { complianceApi } from '../services/compliance'
 import { costsApi } from '../services/costs'
@@ -36,7 +37,7 @@ import {
   lipSyncBlockReason,
   voiceBlockReason,
 } from '../composables/audioGate'
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 import type { DialogField } from '../stores/ui'
 import type { Column } from '../components/ui/DataTable.vue'
 import type { DialogConfig } from '../stores/ui'
@@ -56,7 +57,7 @@ export interface PageAction {
   tone?: 'primary' | 'default'
   permission?: string
   danger?: boolean
-  dialog?: SpecDialog
+  dialog?: SpecDialog | ((ctx: SpecContext) => SpecDialog)
   confirm?: { title: string; message: string; danger?: boolean }
   post?: (values: Record<string, unknown>, ctx: SpecContext) => Promise<unknown>
   run?: (ctx: SpecContext) => void
@@ -694,7 +695,16 @@ async function openLipSyncPicker(ctx: SpecContext) {
   })
 }
 
-const projectOptions = ['SP-26031', 'SP-26028', 'SP-26019', 'SP-26015', 'SP-26011', 'SP-26007', 'SP-26004']
+/** 项目下拉取当前可见项目，不再写死演示编号。 */
+function projectField(): DialogField {
+  const store = useProjectStore()
+  const options = store.options.length
+    ? store.options
+    : store.current
+      ? [{ value: String(store.current.id), label: String(store.current.name ?? store.current.id) }]
+      : []
+  return { key: 'project', label: '项目', type: 'select', required: true, options }
+}
 
 /* ---------------- 模型 ---------------- */
 
@@ -1222,16 +1232,16 @@ export const SPECS: Record<string, PageSpec> = {
         label: '登记授权',
         tone: 'primary',
         permission: 'compliance.write',
-        dialog: {
+        dialog: () => ({
           title: '登记授权',
           fields: [
-            { key: 'project', label: '项目', type: 'select', options: projectOptions.map((id) => ({ value: id, label: id })) },
+            projectField(),
             { key: 'subject', label: '对象', required: true },
             { key: 'type', label: '类型', type: 'select', options: [{ value: '生成内容', label: '生成内容' }, { value: '真人肖像', label: '真人肖像' }, { value: '音色克隆', label: '音色克隆' }, { value: '改编权', label: '改编权' }] },
             { key: 'owner', label: '权利人', required: true },
             { key: 'proof', label: '授权依据', type: 'textarea', required: true },
           ],
-        },
+        }),
         post: async (values) =>
           complianceApi.createRight({
             project: values.project,
@@ -1350,15 +1360,15 @@ export const SPECS: Record<string, PageSpec> = {
         label: '调整预算',
         tone: 'primary',
         permission: 'cost.manage',
-        dialog: {
+        dialog: () => ({
           title: '调整预算',
           subtitle: '企业合计由各项目预算汇总，只能改具体项目的额度；调整原因会写入审计。',
           fields: [
-            { key: 'project', label: '项目', type: 'select', required: true, options: projectOptions.map((id) => ({ value: id, label: id })) },
+            projectField(),
             { key: 'total', label: '总额（元）', type: 'number', required: true },
             { key: 'reason', label: '调整原因', type: 'textarea', required: true },
           ],
-        },
+        }),
         post: async (values) =>
           costsApi.updateProjectBudget(String(values.project), {
             total: Number(values.total),

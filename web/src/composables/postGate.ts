@@ -1,4 +1,4 @@
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 import { budgetText, budgetUsedUp } from './videoGate'
 
 /** 单集时间线优先按版本匹配；找不到时退回同集最新记录，避免把缺版本误判为已合成。 */

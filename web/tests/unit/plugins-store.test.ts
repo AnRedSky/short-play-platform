@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { pluginCatalog } from '../../src/mock/plugins'
+import { pluginCatalog } from '../../src/config/plugins.ts'
 import { usePluginsStore } from '../../src/stores/plugins'
 
 function memoryStorage(): Storage {

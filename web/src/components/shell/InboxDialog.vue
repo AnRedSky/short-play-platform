@@ -58,7 +58,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { Row } from '../../mock/db'
+import type { Row } from '../../services/types.ts'
 import { useInboxStore } from '../../stores/inbox'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'

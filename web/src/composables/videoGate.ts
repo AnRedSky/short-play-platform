@@ -1,4 +1,4 @@
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 
 /** 任务重试的服务端前置条件在前端先解释；真正的 attempt 上限仍由后端权威校验。 */
 export function retryBlockReason(task: Row): string | null {

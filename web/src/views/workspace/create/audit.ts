@@ -1,4 +1,4 @@
-import type { Row } from '../../../mock/db'
+import type { Row } from '../../../services/types.ts'
 import { readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 

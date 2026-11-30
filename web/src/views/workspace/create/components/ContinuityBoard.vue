@@ -115,7 +115,7 @@
 <script setup lang="ts">
 /** 连续性：把人物、场景、道具、服装的场次状态摆到一处，登记变化并跑八项检查。 */
 import { computed, reactive, ref } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { readScriptDoc } from '../domain/episode-script'
 import { buildSceneStates, continuityChecks, continuitySummary, nextTrackId, readStateTracks, type SceneStateRow, type StateObject, type StateTrack } from '../domain/continuity'

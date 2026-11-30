@@ -4,7 +4,7 @@
  */
 import type { ContentStore } from '../model'
 import type { GateCheck, GateResult } from './gates'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 
 export type ScriptBlockType = 'action' | 'dialogue' | 'behavior' | 'narration' | 'context' | 'transition'
 

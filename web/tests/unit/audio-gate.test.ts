@@ -8,7 +8,7 @@ import {
   parseDateOnly,
   voiceBlockReason,
 } from '../../src/composables/audioGate'
-import type { Row } from '../../src/mock/db'
+import type { Row } from '../../src/services/types.ts'
 
 function row(extra: Row): Row {
   return { ...extra }

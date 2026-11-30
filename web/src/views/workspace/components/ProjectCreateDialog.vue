@@ -183,7 +183,7 @@ import { useRouter } from 'vue-router'
 import { projectApi } from '../../../services/projects'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
-import type { Row } from '../../../mock/db'
+import type { Row } from '../../../services/types.ts'
 import { audienceOptions, durationOptions, genreOptions, languageOptions, ratioOptions, styleOptions } from './projectOptions'
 
 const props = defineProps<{ open: boolean }>()

@@ -126,7 +126,7 @@
 <script setup lang="ts">
 /** 右侧 AI 助手：剧本阶段区分生成、修改、分析三模式，结果先入候选，采用需用户确认。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { StageDef } from '../helpers'
 import type { ContentStore } from '../model'
 import { readScriptDoc, type ScriptScene } from '../domain/episode-script'

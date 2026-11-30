@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { orgApi } from '../../services/orgs'
-import type { Row } from '../../mock/db'
+import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
 import DataTable from '../../components/ui/DataTable.vue'

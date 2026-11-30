@@ -219,7 +219,7 @@
 <script setup lang="ts">
 /** 结构化分集剧本：场次字段、六类内容块、拖动排序、分层生成候选与四态自动保存。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import {
   SCRIPT_BLOCK_TYPES,
   SPACE_OPTIONS,

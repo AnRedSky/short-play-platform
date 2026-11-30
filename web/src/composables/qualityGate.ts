@@ -1,4 +1,4 @@
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 import { budgetText, budgetUsedUp } from './videoGate'
 
 /** 报告结论与返工台账共用的状态口径；旧数据没有 status 时按待处理处理。 */

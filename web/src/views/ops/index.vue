@@ -76,7 +76,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { opsApi } from '../../services/ops'
 import { usePermission } from '../../composables/usePermission'
-import type { Row } from '../../mock/db'
+import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
 import DataTable from '../../components/ui/DataTable.vue'

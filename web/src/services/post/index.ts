@@ -1,6 +1,6 @@
 import { isMockMode } from '../../api'
 import { http } from '../../api/client'
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { qualityApi } from '../quality'
 import { toDeliveryBody, toEpisodeRow, toFinalReviewBody } from './contract'

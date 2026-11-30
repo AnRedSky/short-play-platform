@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { GateAction } from '../../src/mock/state'
+import type { GateAction } from '../../src/services/types.ts'
 import {
   actionImpact,
   actionTarget,

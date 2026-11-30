@@ -240,7 +240,7 @@
 <script setup lang="ts">
 /** 剧本审核：全剧与单集分开、问题定位到场次与内容块、建议先出候选、审核记录与退回复审。 */
 import { computed, ref, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
 import { readStoryPlan } from '../domain/contracts'

@@ -1,4 +1,4 @@
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 
 /**
  * 角色档案的真实后端投影。

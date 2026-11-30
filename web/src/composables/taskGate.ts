@@ -1,4 +1,4 @@
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 
 const CLOSED_STATUS = ['成功', '已完成', '已交付', '已取消']
 const RETRYABLE_STATUS = ['失败', '待人工处理']

@@ -1,5 +1,5 @@
 import { http } from '../../api/client'
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { toCharacterBody, toCharacterRow } from './contract'
 

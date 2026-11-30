@@ -138,7 +138,7 @@
 <script setup lang="ts">
 /** 剧本创作画布：分场目录、台词校对、版本与锁稿三个步骤共用一套数据。 */
 import { computed, ref, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { secondsOf, statusTone } from '../helpers'
 
 const props = defineProps<{ shots: Row[]; script?: Row; ep: number; selectedId: string; step: string }>()

@@ -311,7 +311,7 @@
 /** 创作工作台：顶部项目栏 / 顶部阶段导航 / 左侧流程工作导航 / 中央画布（内嵌时间线）/ 右侧资源面板。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { Row } from '../../../mock/db'
+import type { Row } from '../../../services/types.ts'
 import { projectApi } from '../../../services/projects'
 import { creationApi } from '../../../services/creation'
 import { useProjectStore } from '../../../stores/project'

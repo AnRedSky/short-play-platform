@@ -85,7 +85,7 @@
 <script setup lang="ts">
 /** 预览与导出画布：整集预览、导出队列、校验清单三个步骤。 */
 import { computed } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
 
 const props = defineProps<{

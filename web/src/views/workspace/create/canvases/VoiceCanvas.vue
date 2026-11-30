@@ -95,7 +95,7 @@
 <script setup lang="ts">
 /** 配音与音效画布：对白配音、音色档案、配乐与字幕三个步骤。 */
 import { computed } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { statusTone } from '../helpers'
 
 const props = defineProps<{ dialogues: Row[]; profiles: Row[]; audio: Row[]; subtitles: Row[]; step: string }>()

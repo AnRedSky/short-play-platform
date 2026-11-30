@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes('/vue/') || id.includes('vue-router') || id.includes('pinia') || id.includes('@vue/')) return 'vendor-vue'
               return undefined
             }
-            if (id.includes('/src/mock/')) return 'mock'
+            if (id.includes('/src/mock/')) return 'demo'
             return undefined
           },
         },

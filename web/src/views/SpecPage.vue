@@ -105,7 +105,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { specApi } from '../services/spec'
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 import { useSessionStore } from '../stores/session'
 import { useProjectStore } from '../stores/project'
 import { useUiStore } from '../stores/ui'
@@ -209,8 +209,9 @@ function run(action: PageAction) {
     return
   }
   if (action.dialog) {
+    const dialog = typeof action.dialog === 'function' ? action.dialog(ctx) : action.dialog
     ui.openDialog({
-      ...action.dialog,
+      ...dialog,
       onSubmit: async (values: Record<string, unknown>) => {
         await action.post?.(values, ctx)
         ui.toast(action.toast || '已提交')

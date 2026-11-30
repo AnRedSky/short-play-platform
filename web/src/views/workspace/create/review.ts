@@ -1,5 +1,5 @@
 /** 剧本工作台的审核口径：审核覆盖、剧本完成度与问题清单统一从这里计算。 */
-import type { Row } from '../../../mock/db'
+import type { Row } from '../../../services/types.ts'
 import { docFromShots, readScriptDoc } from './domain/episode-script'
 import { reviewedFromRounds } from './domain/review-center'
 

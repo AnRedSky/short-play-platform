@@ -35,7 +35,7 @@
 <script setup lang="ts">
 import StatusPill from './StatusPill.vue'
 import EmptyState from './EmptyState.vue'
-import type { Row } from '../../mock/db'
+import type { Row } from '../../services/types.ts'
 
 export interface Column {
   key: string

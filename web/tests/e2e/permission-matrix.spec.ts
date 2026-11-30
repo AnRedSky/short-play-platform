@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 
 const routes: Array<{ path: string; permission?: string | string[] }> = JSON.parse(
-  fs.readFileSync(path.resolve('src/mock/routes.json'), 'utf8'),
+  fs.readFileSync(path.resolve('src/config/routes.json'), 'utf8'),
 )
 const identities = ['i-owner', 'i-ops', 'i-admin', 'i-dept', 'i-staff', 'i-auditor']
 

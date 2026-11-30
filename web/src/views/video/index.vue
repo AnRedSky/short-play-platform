@@ -95,7 +95,7 @@ import { findShotContractIssues, formatShotContractIssue } from '../../composabl
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useUiStore } from '../../stores/ui'
-import type { Row } from '../../mock/db'
+import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
 import StatCards from '../../components/ui/StatCards.vue'

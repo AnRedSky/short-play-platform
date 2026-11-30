@@ -2,7 +2,7 @@
  * 剧本定稿与生产交接：定稿前检查、定稿记录、六类生产需求提取。
  * 全部按锁定剧本与场次正文计算，页面只负责展示与人工补充，不再各自算一套。
  */
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { docFromShots, readScriptDoc, type ScriptScene } from './episode-script'
 

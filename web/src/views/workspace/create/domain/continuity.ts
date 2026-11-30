@@ -2,7 +2,7 @@
  * 剧情连续性：把人物、场景、道具、服装与场次状态关联起来，并给出连续性检查与上游修改影响报告。
  * 全部按已写正文与状态记录计算，页面只展示与登记，不在这里写数据。
  */
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import type { ScriptScene } from './episode-script'
 import { readStoryRelations } from './contracts'

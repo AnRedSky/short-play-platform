@@ -1,4 +1,4 @@
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 import { toCharacterRow } from '../creation/contract'
 
 /**

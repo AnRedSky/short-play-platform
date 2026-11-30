@@ -1,4 +1,4 @@
-import type { GateAction } from '../mock/state'
+import type { GateAction } from '../services/types.ts'
 import { projectApi } from '../services/projects'
 import { useProjectStore } from '../stores/project'
 import { useUiStore } from '../stores/ui'

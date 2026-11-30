@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 import { workspaceApi } from '../services/workspace'
 
 /**

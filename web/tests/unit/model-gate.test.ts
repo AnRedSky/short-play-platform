@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Row } from '../../src/mock/db'
+import type { Row } from '../../src/services/types.ts'
 import {
   modelProfileCreateBlockReason,
   providerTestBlockReason,

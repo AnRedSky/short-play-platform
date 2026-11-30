@@ -44,7 +44,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '../../services/analytics'
-import type { Row } from '../../mock/db'
+import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
 import DataTable, { type Column } from '../../components/ui/DataTable.vue'

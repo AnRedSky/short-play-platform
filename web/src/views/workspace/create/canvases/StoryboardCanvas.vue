@@ -80,7 +80,7 @@
 <script setup lang="ts">
 /** 分镜设计画布：镜头清单、镜头属性、生成参数三个步骤。 */
 import { computed } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { secondsOf, statusTone } from '../helpers'
 
 const props = defineProps<{ shots: Row[]; ep: number; selectedId: string; step: string }>()

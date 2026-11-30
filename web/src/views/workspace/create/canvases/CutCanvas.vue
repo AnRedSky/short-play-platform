@@ -114,7 +114,7 @@
 <script setup lang="ts">
 /** 剪辑与合成画布：片段顺序、轨道与混音、字幕与质检、输出交付四个步骤。 */
 import { computed } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
 
 const props = defineProps<{

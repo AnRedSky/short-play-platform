@@ -149,7 +149,7 @@
 <script setup lang="ts">
 /** 右侧资源面板：五页签承载角色、场景、素材、AI 参数与当前对象属性。 */
 import { computed, reactive, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { resourceTabs, secondsOf, statusTone, type AiParams, type ResourceTab } from '../helpers'
 
 const props = defineProps<{

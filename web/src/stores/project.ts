@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 import { projectApi } from '../services/projects'
 
 const STORAGE_KEY = 'sp_studio_project'
 
 export const useProjectStore = defineStore('project', () => {
   const projects = ref<Row[]>([])
-  const currentId = ref<string>(localStorage.getItem(STORAGE_KEY) ?? 'SP-26031')
+  const currentId = ref<string>(localStorage.getItem(STORAGE_KEY) ?? '')
   const loading = ref(false)
 
   const current = computed(() => projects.value.find((row) => row.id === currentId.value) ?? projects.value[0])

@@ -1,5 +1,5 @@
 /** 创作工作台共用类型与换算：顶部阶段、左侧流程步骤与两侧面板都从这里取口径。 */
-import type { Row } from '../../../mock/db'
+import type { Row } from '../../../services/types.ts'
 
 export type StageKey = 'script' | 'assets' | 'storyboard' | 'video' | 'voice' | 'cut' | 'delivery'
 

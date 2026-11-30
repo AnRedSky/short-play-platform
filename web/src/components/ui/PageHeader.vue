@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import routesMeta from '../../mock/routes.json'
+import routesMeta from '../../config/routes.json'
 
 defineProps<{ kicker?: string; title: string; desc?: string }>()
 

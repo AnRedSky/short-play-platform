@@ -54,7 +54,7 @@
 <script setup lang="ts">
 /** 底部时间线：视频/对白/音乐/字幕四条轨道，含缩放、播放头与点击定位。 */
 import { computed, onBeforeUnmount, ref } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import { buildShotClips, layOutAudio, timecode, type ShotClip } from '../helpers'
 

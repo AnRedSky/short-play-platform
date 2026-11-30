@@ -99,7 +99,7 @@
 <script setup lang="ts">
 /** 素材设定画布：角色档案、场景与道具、参考素材三个步骤。 */
 import { computed } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { statusTone } from '../helpers'
 
 const props = defineProps<{

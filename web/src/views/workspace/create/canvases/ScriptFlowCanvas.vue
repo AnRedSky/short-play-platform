@@ -971,7 +971,7 @@
 <script setup lang="ts">
 /** 剧本阶段中央工作区：六个工作区共用同一份项目数据，只切换视图，不跳独立页面。 */
 import { computed, nextTick, ref, watch } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import ScriptDocEditor from './ScriptDocEditor.vue'

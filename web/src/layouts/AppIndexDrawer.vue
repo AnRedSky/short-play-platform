@@ -44,7 +44,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppDrawer from '../components/ui/AppDrawer.vue'
 import AppIcon from '../components/ds/AppIcon.vue'
-import menuData from '../mock/menu.json'
+import menuData from '../config/menu.json'
 import { useSessionStore } from '../stores/session'
 import { useUiStore } from '../stores/ui'
 

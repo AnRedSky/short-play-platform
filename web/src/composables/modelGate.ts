@@ -1,4 +1,4 @@
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 
 export interface RouteDraft {
   primaryId: string

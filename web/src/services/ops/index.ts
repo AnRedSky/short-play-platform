@@ -1,5 +1,5 @@
 import { http } from '../../api/client'
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 
 /** 运营域：总览与平台配置 */
 export const opsApi = {

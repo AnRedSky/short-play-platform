@@ -66,7 +66,7 @@
 <script setup lang="ts">
 /** 剧本阶段的六区创作主线：切换步骤只换中央工作区，不再跳独立页面。 */
 import { computed, ref } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import { scriptNavGroups, scriptNavGroupOf, type ScriptNavGroup } from '../helpers'
 import type { FlowAudit } from '../audit'
 

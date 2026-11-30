@@ -198,7 +198,7 @@
 <script setup lang="ts">
 /** 剧本定稿：全剧预览、定稿前六项检查、版本与定稿记录、六类生产需求与交接。 */
 import { computed, ref } from 'vue'
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
 import { checkFinalGate, checkHandoffGate } from '../domain/gates'

@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 /** 顶部项目栏：项目身份 + 分集切换 + 保存状态 + 版本 + 预览/导出。 */
-import type { Row } from '../../../../mock/db'
+import type { Row } from '../../../../services/types.ts'
 import AppButton from '../../../../components/ds/AppButton.vue'
 
 defineProps<{

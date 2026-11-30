@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { pluginCatalog, type PluginCatalogItem } from '../mock/plugins'
+import { pluginCatalog, type PluginCatalogItem } from '../config/plugins'
 
 export interface PluginConfig {
   enabled: boolean

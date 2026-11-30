@@ -1,5 +1,5 @@
 import { computed, reactive, ref, type Ref } from 'vue'
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 
 interface TableQueryOptions<T extends Row> {
   search?: (row: T) => string

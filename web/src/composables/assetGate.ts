@@ -1,4 +1,4 @@
-import type { Row } from '../mock/db'
+import type { Row } from '../services/types.ts'
 
 /** 资产进入生产与交付前的统一授权口径。 */
 const INCOMPLETE_RIGHTS = ['授权不明确', '待补', '待授权', '未授权', '待替换']

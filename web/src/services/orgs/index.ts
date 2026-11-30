@@ -1,6 +1,6 @@
 import { isMockMode } from '../../api'
 import { http } from '../../api/client'
-import type { Row } from '../../mock/db'
+import type { Row } from '../types.ts'
 
 /** 企业域：企业信息、部门与成员 */
 export const orgApi = {

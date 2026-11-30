@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useSessionStore } from '../stores/session'
-import routeMeta from '../mock/routes.json'
+import routeMeta from '../config/routes.json'
 
 /**
  * 页面按需加载：47 条业务路由与原型 routes.json 一一对应；合并/弹窗化后的旧地址保留重定向。

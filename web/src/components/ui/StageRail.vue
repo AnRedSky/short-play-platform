@@ -20,7 +20,7 @@
 </template>
 
 <script setup lang="ts">
-import type { StageRow } from '../../mock/state'
+import type { StageRow } from '../../services/types.ts'
 
 const props = withDefaults(defineProps<{ stages: StageRow[]; activeKey?: string; interactive?: boolean }>(), {
   activeKey: '',

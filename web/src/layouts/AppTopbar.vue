@@ -52,7 +52,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from '../components/ds/AppIcon.vue'
-import routesMeta from '../mock/routes.json'
+import routesMeta from '../config/routes.json'
 import { isMockMode } from '../api'
 import { useInboxStore } from '../stores/inbox'
 import { useProjectStore } from '../stores/project'
