@@ -215,19 +215,31 @@ async function outputAll() {
     ui.toast(`批量输出被阻断：${blocked}`, 'bad')
     return
   }
-  if (timelines.value.some((item) => item.record_id)) {
-    ui.toast('真实数据模式下批量输出需逐集绑定成片素材，请按集输出', 'bad')
+  const pending = episodes.value.filter((row) => row.status !== '已输出')
+  if (!pending.length) {
+    ui.toast('没有待输出的分集', 'ok')
     return
   }
-  const pending = episodes.value.filter((row) => row.status !== '已输出')
   const yes = await ui.confirm(
     '批量输出',
-    `将输出当前项目 ${pending.length} 个未输出分集，共 ${projectStore.current?.episodes ?? pending.length} 集项目口径；成片生成后不可回退，失败可逐集重新输出。`,
+    `将输出当前项目 ${pending.length} 个未输出分集，共 ${projectStore.current?.episodes ?? pending.length} 集项目口径；后端按集配对已冻结时间线与成片素材，成片生成后不可回退，失败可逐集重新输出。`,
     true,
   )
   if (!yes) return
-  for (const row of pending) await postApi.outputEpisode(projectId.value, String(row.no))
-  ui.toast(`已输出 ${pending.length} 集，未输出分集已清零`)
+  const result = await postApi.outputEpisodes(
+    projectId.value,
+    pending.map((row) => String(row.no)),
+  )
+  const created = Number(result.created ?? 0)
+  const failed = Array.isArray(result.failed) ? result.failed : []
+  if (failed.length) {
+    const detail = failed
+      .map((item) => `第 ${item.episode_number} 集（${String(item.message ?? '未说明原因')}）`)
+      .join('；')
+    ui.toast(`已输出 ${created} 集，${failed.length} 集未输出：${detail}`, 'bad')
+  } else {
+    ui.toast(`已输出 ${created} 集，未输出分集已清零`, 'ok')
+  }
   await load()
 }
 

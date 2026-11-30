@@ -1,4 +1,5 @@
 import type { Row } from '../../mock/db'
+import { toCharacterRow } from '../creation/contract'
 
 /**
  * B-01 契约的序列化边界。
@@ -254,6 +255,9 @@ export function toProjectSummary(dto: Record<string, unknown>): Row {
     dto.project && typeof dto.project === 'object'
       ? { ...dto, project: toProjectRow(dto.project as ProjectDto) }
       : toProjectRow(dto as ProjectDto)
+  if (Array.isArray(summary.characters)) {
+    summary.characters = (summary.characters as Row[]).map(toCharacterRow)
+  }
   if (Array.isArray(summary.batchTrials)) {
     summary.batchTrials = (summary.batchTrials as Row[]).map(toBatchTrial)
   }

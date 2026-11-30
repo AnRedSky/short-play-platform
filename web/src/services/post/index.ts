@@ -28,6 +28,17 @@ export const postApi = {
       note: refs.note ?? '',
     })
   },
+  /** 批量输出：真实模式一次提交多集，由后端按集配对时间线与成片素材并逐集回执。 */
+  outputEpisodes: async (project: string, episodes: string[], note = '') => {
+    if (isMockMode) {
+      for (const no of episodes) await http.post(`/episodes/${no}/output`, { project })
+      return { requested: episodes.length, created: episodes.length, failed: [] as Row[] }
+    }
+    return http.post<Row>(`/projects/${projectRef(project)}/episodes/outputs/batch`, {
+      items: episodes.map((no) => ({ episode_number: Number(no) })),
+      note,
+    })
+  },
   rebuildTimeline: (version: string, project: string) => http.post(`/timelines/${encodeURIComponent(version)}/rebuild`, { project }),
   runQuality: (payload: Record<string, unknown>) => http.post('/quality/run', payload),
   /** 终审记录在真实后端按项目归属，避免跨项目读到别人的审核。 */
