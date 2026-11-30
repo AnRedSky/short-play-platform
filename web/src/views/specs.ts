@@ -1750,7 +1750,7 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '返工成本', value: `¥${rows.reduce((sum, row) => sum + Number(row.cost ?? 0), 0).toLocaleString('zh-CN')}` },
     ],
     table: {
-      endpoint: '/rework',
+      endpoint: '/quality-reworks',
       columns: [
         col('id', '返工单', { mono: true }),
         col('target', '对象', { mono: true }),

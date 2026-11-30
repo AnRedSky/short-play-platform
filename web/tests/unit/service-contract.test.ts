@@ -244,7 +244,7 @@ const specs: ContractSpec[] = [
     name: 'director.shots',
     invoke: (s) => s.director.shots(PROJECT_CODE, 5),
     mock: request('GET', `/shots?project=${PROJECT_CODE}&limit=5`),
-    real: request('GET', `/shots?project=${PROJECT_CODE}&limit=5`),
+    real: request('GET', `/projects/${PROJECT_RECORD}/shots?limit=5`),
     kind: 'page',
     rowKeys: ['id'],
   },

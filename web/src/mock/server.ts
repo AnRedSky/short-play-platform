@@ -1173,6 +1173,8 @@ const COLLECTIONS: Collection[] = [
   { path: '/quality-reports', table: 'qualityReports', prefix: 'QR' },
   { path: '/quality-issues', table: 'qualityIssues', prefix: 'QI' },
   { path: '/rework', table: 'reworkLedger', prefix: 'RW' },
+  // 返工台账与真实后端同路径，规格页在演示态与真实态共用一份取数口径。
+  { path: '/quality-reworks', table: 'reworkLedger', prefix: 'RW' },
   { path: '/reviews', table: 'reviews', prefix: 'RV' },
   { path: '/review-checklist', table: 'reviewChecklist', field: 'item' },
   { path: '/timelines', table: 'timelines', field: 'version' },
