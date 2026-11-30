@@ -7,7 +7,7 @@
 
 1. **后端是当前的事实基线**：114 条 OpenAPI 路径、144 条路由声明、61 张表、迁移头 `0019_model_config`，覆盖认证、组织与权限、项目、创作、资产、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
 2. **前端仍以 mock 契约为运行基线**：`VITE_DATA_MODE` 默认 `mock`，页面数据几乎全部来自 `web/src/mock`（约 630 KB 的假后端 + 种子数据），真实后端只被 30 个调用点覆盖。
-3. **两侧不是“同一套接口的两份实现”，而是两套接口**：前端 service 层 77 个调用点中 47 个指向后端不存在的路径，创作（创意简报、剧本编辑、创意方案）、后期（时间线重建、分集输出）、平台聚合（工作台首页、企业主体、业务配置）三大块缺口最大。
+3. **两侧不是“同一套接口的两份实现”，而是两套接口**：前端 service 层 78 个调用点中 48 个指向后端不存在的路径（去重后 42 条路径），创作（创意简报、剧本编辑、创意方案）、后期（时间线重建、分集输出）、平台聚合（工作台首页、企业主体、业务配置）三大块缺口最大。
 4. **此前的“契约校验”实际上已经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`；文档里“15/15 命中”是失效前的旧数字。漂移因此长期无人报警。
 5. **本轮已修复失效门禁并补齐清理**：删除旧垂直切片与空占位包，修正 5 处错位调用，新增后端侧对齐守卫，前端质量门禁从“路由检查形同虚设、分层检查红”恢复为全绿。
 
@@ -27,21 +27,22 @@
 
 统计口径：`web/src/services/**` 中的 `http.*` 调用点（一个调用点可同时包含 mock 与 real 两条路径，任一路径命中后端即算已对齐）。
 
-| 域 | 调用点 | 已对齐 | 主要缺口 |
-|---|---:|---:|---|
-| projects | 9 | 4 | 项目摘要、工作流、时间线、状态与阶段字典 |
-| video | 7 | 3 | 全局任务列表、任务尝试列表、手工改单 |
-| quality | 7 | 3 | 质检报告确认、返工单 |
-| post | 9 | 2 | 时间线/分集列表、单集输出、时间线重建、终稿审核创建 |
-| creation | 17 | 1 | 创意简报、创意方案、剧本增删改查与审核 |
-| assets | 4 | 1 | 全局素材库、分类字典、素材创建 |
-| orgs | 3 | 1 | 企业主体（部门已对齐） |
-| workspace | 6 | 4 | 工作台首页聚合 |
-| director | 2 | 1 | 镜头清单 |
-| analytics / access / ops / spec / dev | 5 | 0 | 分析聚合、身份字典、业务配置、演示数据重置 |
-| 合计 | 77 | 30 | 47 |
+| 域 | 调用点 | 已对齐 | 缺口路径数 | 主要缺口 |
+|---|---:|---:|---:|---|
+| creation | 19 | 1 | 16 | 创意简报、创意方案、剧本增删改查与审核、角色创建 |
+| post | 12 | 4 | 7 | 时间线/分集列表、单集输出、时间线重建、终稿审核 |
+| quality | 10 | 6 | 4 | 质检执行 mock 分支、质检报告确认、返工单 |
+| video | 10 | 6 | 4 | 全局任务列表、任务尝试列表、手工改单 |
+| projects | 9 | 5 | 4 | 项目摘要、工作流、时间线、状态与阶段字典 |
+| assets | 4 | 1 | 2 | 全局素材库、分类字典、素材创建 |
+| workspace | 5 | 4 | 1 | 工作台首页聚合 |
+| orgs | 3 | 2 | 1 | 企业主体详情 |
+| ops | 2 | 1 | 1 | 平台业务配置 |
+| director | 1 | 0 | 1 | 镜头清单 |
+| access / analytics / dev | 3 | 0 | 3 | 身份字典、分析聚合、演示数据重置 |
+| 合计 | 78 | 30 | 42 | 调用点缺口 48 个 |
 
-已登记的唯一缺口路径共 47 条，逐条归属见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
+已登记的唯一缺口路径共 42 条，逐条归属与替代方案见 `tests/contracts/test_frontend_api_contract.py` 的 `MOCK_ONLY_ENDPOINTS`——那份登记表就是待建接口的权威清单。
 
 ### 本轮修正的错位调用
 
@@ -77,7 +78,7 @@
    - 登记项在后端补齐或前端改调真实接口后必须删除，否则失败；
    - 登记项不得与已存在路由重名；
    - 核心闭环（项目、生成任务、交付清单、质检执行、部门）必须已对齐。
-3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 30/77）。
+3. **`scripts/export_runtime_contracts.py`**：前端盘点改为扫 `services`，CI 产物 `frontend-api-map.json` 恢复真实含义（当前 30/78）。
 4. **`web/scripts/check-routes.mjs`**：白名单显式化并对不一致退出非零，不再只打印。
 5. **`web/scripts/check-layering.mjs`**：设置页直连 `api/client` 的违规已修复，分层检查恢复通过。
 
@@ -90,7 +91,7 @@
 | 前端单测 | `cd web && npm test` | 218 passed |
 | 前端端到端 | `cd web && npm run test:e2e` | 2 passed（用例随旧页删除从 3 条收敛为 2 条） |
 | 后端对齐守卫 | `pytest tests/contracts` | 5 passed |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 114 paths / 61 tables / 30-77 调用命中 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 114 paths / 61 tables / 30/78 调用命中 |
 
 ## 七、后续路线（按投入产出排序）
 

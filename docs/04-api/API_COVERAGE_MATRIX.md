@@ -12,7 +12,7 @@
 | 路由声明（方法 × 路径） | 144 |
 | SQLAlchemy 表 | 61 |
 | Alembic 迁移头 | `0019_model_config` |
-| 前端 service 调用点 | 77 |
+| 前端 service 调用点 | 78 |
 | 其中命中后端真实路由 | 30 |
 | 后端路由尚无前端调用 | 详见导出产物 `backend_routes_without_api_client` |
 
