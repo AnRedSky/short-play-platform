@@ -1,4 +1,4 @@
-"""B-03 acceptance: 36 permission codes and the six-identity × 56-route matrix."""
+"""B-03 acceptance: 36 permission codes and the six-identity × 业务路由 permission matrix."""
 
 import json
 from pathlib import Path
@@ -49,19 +49,24 @@ def test_every_route_permission_is_in_the_catalog():
     assert referenced <= ALL_PERMISSIONS
 
 
-def test_six_identities_over_fifty_six_routes_match_the_frontend_snapshot():
+def test_six_identities_match_the_frontend_permission_snapshot():
+    """路由数量以业务路由表为准：页面合并后数量会变，硬编码数字只会变成过期断言。"""
     routes = _json(WEB / "src/mock/routes.json")
     snapshot = _json(
         WEB / "tests/e2e/__snapshots__/permission-matrix.spec.ts/permission-matrix.json"
     )
-    assert len(routes) == 56
+    paths = {f"/{route['path']}" for route in routes}
 
     decisions = 0
     mismatches: list[str] = []
     for identity_id, role_code in IDENTITIES.items():
         permissions = set(ROLE_TEMPLATES[role_code]["permissions"])
         expected_for_identity = snapshot[identity_id]
-        assert len(expected_for_identity) == 56
+        assert set(expected_for_identity) == paths, (
+            f"{identity_id} 的权限快照与业务路由表不一致："
+            f"缺少 {sorted(paths - set(expected_for_identity))}，"
+            f"多出 {sorted(set(expected_for_identity) - paths)}"
+        )
         for route in routes:
             path = f"/{route['path']}"
             permission = route.get("permission")
@@ -72,5 +77,5 @@ def test_six_identities_over_fifty_six_routes_match_the_frontend_snapshot():
             if allowed != expected:
                 mismatches.append(f"{identity_id} {path}: computed={allowed} snapshot={expected}")
 
-    assert decisions == 336
+    assert decisions == len(IDENTITIES) * len(routes)
     assert not mismatches, "\n".join(mismatches)
