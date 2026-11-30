@@ -1,5 +1,6 @@
 """Creation data access: episodes, stories, scripts, assets, storyboards, shots."""
 
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import String, func, select, text
@@ -27,7 +28,7 @@ from app.domains.creation.models import (
     Storyboard,
     StoryboardUnfreezeRequest,
 )
-from app.domains.generation.models import GenerationTask
+from app.domains.generation.models import GenerationTask, UsageRecord
 
 
 def add_row(db: Session, row: object) -> object:
@@ -271,6 +272,28 @@ def missing_contract_shot_numbers(
     for storyboard_id, shot_number in rows:
         gaps.setdefault(storyboard_id, []).append(int(shot_number))
     return gaps
+
+
+def storyboard_costs(
+    db: Session, project_id: UUID, storyboard_ids: list[UUID]
+) -> dict[UUID, Decimal]:
+    """按计划版本汇总已产生费用：任务载荷里的分镜标识联用量台账求和。"""
+    if not storyboard_ids:
+        return {}
+    target = GenerationTask.request_payload["storyboard_id"].astext
+    rows = db.execute(
+        select(target, func.sum(UsageRecord.estimated_amount))
+        .join(UsageRecord, UsageRecord.task_id == GenerationTask.id)
+        .where(
+            GenerationTask.project_id == project_id,
+            target.in_([str(item) for item in storyboard_ids]),
+        )
+        .group_by(target)
+    ).all()
+    costs: dict[UUID, Decimal] = {}
+    for storyboard_id, amount in rows:
+        costs[UUID(storyboard_id)] = Decimal(amount or 0)
+    return costs
 
 
 def storyboard_task_counts(

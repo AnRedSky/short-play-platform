@@ -1,10 +1,11 @@
 """B-38 验收：镜头计划按分镜版本列出，固化需契约齐备并留下固化事件。"""
 
 import uuid
+from decimal import Decimal
 from uuid import UUID
 
 from app.domains.creation.models import Shot
-from app.domains.generation.models import GenerationTask
+from app.domains.generation.models import GenerationTask, UsageRecord
 
 
 def _project(client, admin) -> dict:
@@ -177,7 +178,7 @@ def test_plan_version_can_seed_the_next_version(client, admin) -> None:
     assert plans[0]["tasks"] == 0
 
 
-def test_dispatch_requires_a_frozen_plan(client, admin) -> None:
+def test_dispatch_requires_a_frozen_plan(client, admin, db_session) -> None:
     project = _project(client, admin)
     project_id = project["record_id"]
     episode_id = _episode(client, admin, project_id, 5)
@@ -216,6 +217,26 @@ def test_dispatch_requires_a_frozen_plan(client, admin) -> None:
     assert payload["shot_id"] == shot_id
     assert payload["storyboard_id"] == storyboard_id
     assert payload["plan_version"] == 1
+
+    task_id = UUID(accepted.json()["data"]["id"])
+    db_session.add(
+        UsageRecord(
+            task_id=task_id,
+            project_id=UUID(project_id),
+            provider_code="mock",
+            model_code="mock-text-1",
+            capability="text_generation",
+            unit="call",
+            quantity=1,
+            estimated_amount=Decimal("3.50"),
+        )
+    )
+    db_session.commit()
+    billed = client.get(
+        f"/api/v1/projects/{project_id}/storyboard-plans", headers=admin["headers"]
+    ).json()["data"][0]
+    assert billed["tasks"] == 1
+    assert billed["cost"] == "¥3.50"
 
 
 def test_plan_versions_can_be_compared(client, admin, db_session) -> None:

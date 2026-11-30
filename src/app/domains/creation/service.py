@@ -600,6 +600,7 @@ def serialize_storyboard_plan(
     contracted: int,
     missing: list[int],
     tasks: int,
+    cost: str = "—",
     unfreeze: str = "—",
     unfreeze_id: str | None = None,
 ) -> dict:
@@ -614,6 +615,7 @@ def serialize_storyboard_plan(
         "contracted": contracted,
         "missing": "、".join(str(number) for number in missing[:8]) if missing else "—",
         "tasks": tasks,
+        "cost": cost,
         "unfreeze": unfreeze,
         "unfreeze_id": unfreeze_id,
         "frozen": locked.strftime("%Y-%m-%d %H:%M") if locked else "—",
@@ -628,6 +630,7 @@ def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
     ids = [storyboard.id for storyboard, _ in rows]
     stats = creation_repo.storyboard_shot_stats(db, ids)
     task_counts = creation_repo.storyboard_task_counts(db, ids)
+    costs = creation_repo.storyboard_costs(db, project_id, ids)
     gaps = creation_repo.missing_contract_shot_numbers(db, ids)
     unfreezes = creation_repo.latest_unfreeze_requests(db, ids)
     plans: list[dict] = []
@@ -642,6 +645,7 @@ def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
                 contracted=contracted,
                 missing=gaps.get(storyboard.id, []),
                 tasks=task_counts.get(storyboard.id, 0),
+                cost=f"¥{costs[storyboard.id]:,.2f}" if storyboard.id in costs else "—",
                 unfreeze=f"解冻{request.status}" if request is not None else "—",
                 unfreeze_id=str(request.id) if request is not None else None,
             )
