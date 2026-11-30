@@ -42,16 +42,16 @@
 | B-30 | 镜头清单与轨道字典（完成，本轮） | `GET /projects/{id}/shots` 每集只取最新分镜版本并映射景别中文；`delivery` 域新增 `GET /tracks` 轨道类型字典 | 新增 2 条验收 |
 | B-31 | 时间线重建（完成，本轮） | `POST /timelines/{ref}/rebuild` 按轨道内容重算轨道数、片段数、失效素材引用与校验和，仅编辑中版本可用（冻结后 409 `TIMELINE_NOT_DRAFT`） | 新增 1 条验收（重建计数与失效引用、冻结后拒绝） |
 | B-32 | 跨项目任务列表（完成，本轮） | `GET /generation-tasks` 按可访问项目收口，支持项目引用、状态、能力族与 `limit`；越权项目返回 404 | 新增 1 条验收 |
-| B-33 | 创作闭环（待做，下一轮） | `POST /briefs`、`POST /creative-plans/generate`、`POST /creative-plans/{id}/select` 需新建简报与方案表并明确“生成”口径；`POST /scripts/blank`、`POST /scripts/{id}/review`、`GET /reviews` 可复用现有剧本与审核表做薄封装 | 创作工作台在真实模式下不再 404；登记项降到演示分支 |
+| B-33 | 创作闭环（完成，本轮） | 新增迁移 `0026_creative_closure` 建 `creative_briefs` 与 `creative_plans`；`POST /briefs` 写简报（项目内递增业务号）、`POST /creative-plans/generate` 按简报与创意规则拼装三套方向（`meta.engine` 标注生成方式，同一输入可复现）、`POST /creative-plans/{code}/select` 换选时把旧方案置为已作废；`POST /scripts/blank` 在指定集或第一集创建剧本与首版（无分集时自动建集）、`POST /scripts/{id}/review` 把“通过/退回”映射为既有审核决策并复用 `review_script_version`；项目摘要下发 `creativePlans`。全局素材创建 `/assets` 与 `creationApi.reviews` 按死代码删除 | 新增 2 条验收（简报与方案口径、摘要下发与换选、空白剧本审核与重复 409）；后端全量 235 passed；登记项 16 → 10 条，全部为演示分支 |
 | B-21 | 项目摘要与工作流聚合（完成） | 新增 `GET /projects/{id}/summary`（实体、分集/时间线/输出/素材/审核/交付/质检计数、成片进度、指标、最近产出）与 `GET /projects/{id}/workflow`（七段阶段链、十五状态定义、当前身份可执行治理动作），状态与阶段字典由聚合下发；生命周期页改为消费两个聚合接口，删除 `/project-states`、`/stage-pipeline` 两个零调用字典调用与演示路由 | 新增 3 条验收；后端全量 209 passed |
 | B-22 | 首页聚合（完成，本轮） | 新增 `GET /workspace/home`，按登录身份返回指标（在制项目/运行任务/待处理/预算）、在制项目列表、运行中生成任务（含业务编号与集号）、未读通知与最近审计；前端新增首页契约投影，项目与任务在真实模式落到页面字段；首页不再依赖演示传输层 | 新增 3 条验收（空态指标与集合、在制项目与运行任务与未读通知计数、无项目读取权限 403）；后端全量 212 passed；待建路径 27 → 26 |
 
 ## 三、顺序与依赖
 
-`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17 → B-18 → B-19 → B-21 → B-22 → B-20 → B-23 → B-24 → B-25 → B-26 → B-28 → B-29 → B-30 → B-31 → B-32 → B-27`。
+`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17 → B-18 → B-19 → B-21 → B-22 → B-20 → B-23 → B-24 → B-25 → B-26 → B-28 → B-29 → B-30 → B-31 → B-32 → B-33 → B-27`。
 
 B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每项完成需更新本表状态，并在 `docs/WEB-DELIVERY-BACKLOG.md` 记录对应前端联调任务。
 
-- B-17 前后端对齐审计（完成，本轮更新）：前端 67 个调用点中 49 个已对齐真实路由，剩余 18 处集中在 16 条登记路径，其中 10 条是演示传输层分支，真正待建只剩创作闭环 6 条路径与全局素材创建 1 条。
-- 剩余待建（下一轮 B-33）：创作闭环 `POST /briefs`、`POST /creative-plans/generate`、`POST /creative-plans/{id}/select`、`POST /scripts/blank`、`POST /scripts/{id}/review`、`GET /reviews`；全局素材创建 `/assets` 按死代码删除。
+- B-17 前后端对齐审计（完成，本轮更新）：前端 65 个调用点中 54 个已对齐真实路由，剩余 11 处集中在 10 条登记路径，全部是演示传输层分支；真正待建后端为 0 条。
+- 剩余登记项（下一轮随演示层收口）：`/characters`、`/shots`、`/episodes/{n}/output`、`/generation/tasks`、`/generation/tasks/{id}/attempts`、`/generation-tasks/{id}`、`/quality/run`、`/rework`、`/mock/reset`。这些路径后端都已有真实对应，保留原因仅是演示模式需要同路径回放。
 
