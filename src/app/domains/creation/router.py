@@ -717,6 +717,18 @@ def read_character(
     )
 
 
+@router.get("/projects/{project_id}/storyboard-plans")
+def list_project_storyboard_plans(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """镜头计划：按分镜版本列计划，固化以全量镜头契约齐备为准。"""
+    _access(db, principal, project_id)
+    rows = creation_service.list_project_storyboard_plans(db, project_id)
+    return envelope(rows, {"total": len(rows)})
+
+
 @router.get("/projects/{project_id}/locations")
 def list_project_locations(
     project_id: UUID,

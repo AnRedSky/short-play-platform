@@ -269,6 +269,58 @@ def list_project_locations(db: Session, project_id: UUID) -> list[dict]:
     return [serialize_location(scene, versions.get(scene.id)) for scene in scenes]
 
 
+STORYBOARD_STATUS_LABELS = {
+    "draft": "编排中",
+    "approved": "已固化",
+    "archived": "已归档",
+}
+
+
+def serialize_storyboard_plan(
+    storyboard: Storyboard,
+    episode: Episode,
+    *,
+    shots: int,
+    contracted: int,
+    frozen_at: str | None,
+    tasks: int,
+) -> dict:
+    """计划行：固化以「全量镜头契约齐备」为准，固化时间取最晚契约时间。"""
+    frozen = shots > 0 and contracted >= shots
+    return {
+        "id": f"PP-{episode.episode_number}-v{storyboard.version_number}",
+        "version": f"v{storyboard.version_number}",
+        "scope": f"第 {episode.episode_number} 集",
+        "shots": shots,
+        "tasks": tasks,
+        "frozen": frozen_at if frozen and frozen_at else "—",
+        "status": "已固化" if frozen else STORYBOARD_STATUS_LABELS.get(
+            storyboard.status, storyboard.status
+        ),
+    }
+
+
+def list_project_storyboard_plans(db: Session, project_id: UUID) -> list[dict]:
+    rows = creation_repo.list_project_storyboards(db, project_id)
+    ids = [storyboard.id for storyboard, _ in rows]
+    stats = creation_repo.storyboard_shot_stats(db, ids)
+    task_counts = creation_repo.storyboard_task_counts(db, ids)
+    plans: list[dict] = []
+    for storyboard, episode in rows:
+        shots, contracted, latest = stats.get(storyboard.id, (0, 0, None))
+        plans.append(
+            serialize_storyboard_plan(
+                storyboard,
+                episode,
+                shots=shots,
+                contracted=contracted,
+                frozen_at=latest,
+                tasks=task_counts.get(storyboard.id, 0),
+            )
+        )
+    return plans
+
+
 def list_shots(db: Session, storyboard_id: UUID) -> list[Shot]:
     return creation_repo.list_shots(db, storyboard_id)
 

@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import String, func, select, text
 from sqlalchemy.orm import Session
 
 from app.domains.creation.models import (
@@ -26,6 +26,7 @@ from app.domains.creation.models import (
     StoryBible,
     Storyboard,
 )
+from app.domains.generation.models import GenerationTask
 
 
 def add_row(db: Session, row: object) -> object:
@@ -155,6 +156,63 @@ def list_character_versions(db: Session, character_id: UUID) -> list[CharacterVe
 def next_scene_code(db: Session) -> str:
     value = db.execute(text("SELECT nextval('scene_code_seq')")).scalar_one()
     return f"SC-{int(value):04d}"
+
+
+def list_project_storyboards(
+    db: Session, project_id: UUID
+) -> list[tuple[Storyboard, Episode]]:
+    rows = db.execute(
+        select(Storyboard, Episode)
+        .join(Episode, Episode.id == Storyboard.episode_id)
+        .where(Episode.project_id == project_id)
+        .order_by(Episode.episode_number.asc(), Storyboard.version_number.desc())
+    ).all()
+    return [(storyboard, episode) for storyboard, episode in rows]
+
+
+def storyboard_shot_stats(
+    db: Session, storyboard_ids: list[UUID]
+) -> dict[UUID, tuple[int, int, str | None]]:
+    """每个分镜的镜头数、已建契约镜头数与最晚契约时间。"""
+    if not storyboard_ids:
+        return {}
+    rows = db.execute(
+        select(
+            Shot.storyboard_id,
+            func.count(Shot.id),
+            func.count(func.distinct(ShotContract.shot_id)),
+            func.max(ShotContract.created_at),
+        )
+        .outerjoin(ShotContract, ShotContract.shot_id == Shot.id)
+        .where(Shot.storyboard_id.in_(storyboard_ids))
+        .group_by(Shot.storyboard_id)
+    ).all()
+    stats: dict[UUID, tuple[int, int, str | None]] = {}
+    for storyboard_id, shots, contracted, latest in rows:
+        stats[storyboard_id] = (
+            int(shots or 0),
+            int(contracted or 0),
+            latest.isoformat() if latest is not None else None,
+        )
+    return stats
+
+
+def storyboard_task_counts(
+    db: Session, storyboard_ids: list[UUID]
+) -> dict[UUID, int]:
+    """任务通过请求载荷里的镜头编号归属到分镜，任务表本身不存镜头列。"""
+    if not storyboard_ids:
+        return {}
+    rows = db.execute(
+        select(Shot.storyboard_id, func.count(func.distinct(GenerationTask.id)))
+        .join(
+            GenerationTask,
+            GenerationTask.request_payload["shot_id"].astext == Shot.id.cast(String),
+        )
+        .where(Shot.storyboard_id.in_(storyboard_ids))
+        .group_by(Shot.storyboard_id)
+    ).all()
+    return {storyboard_id: int(total or 0) for storyboard_id, total in rows}
 
 
 def latest_scene_versions(db: Session, scene_ids: list[UUID]) -> dict[UUID, int]:
