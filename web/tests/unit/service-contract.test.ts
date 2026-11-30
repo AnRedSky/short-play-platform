@@ -267,6 +267,15 @@ const specs: ContractSpec[] = [
     realOnly: true,
   },
   {
+    name: 'director.backfillContracts',
+    invoke: (s) => s.director.backfillContracts('PP-26031-V3'),
+    mock: request('POST', '/storyboards/PP-26031-V3/contracts/backfill'),
+    real: request('POST', '/storyboards/PP-26031-V3/contracts/backfill'),
+    kind: 'object',
+    // 演示数据没有镜头级契约台账，补齐只在真实后端可用。
+    realOnly: true,
+  },
+  {
     name: 'ops.overview',
     invoke: (s) => s.ops.overview(),
     mock: request('GET', '/ops/overview'),

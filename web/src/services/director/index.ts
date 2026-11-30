@@ -19,4 +19,7 @@ export const directorApi = {
   /** 对比同集两个计划版本：镜头与契约的增删改由后端计算。 */
   diffPlan: (storyboard: string, base: string) =>
     http.get<Row>(`/storyboards/${storyboard}/diff`, { base }),
+  /** 给缺契约的镜头批量补草稿：优先沿用同集上一版同镜头号载荷。 */
+  backfillContracts: (storyboard: string) =>
+    http.post<Row>(`/storyboards/${storyboard}/contracts/backfill`, {}),
 }

@@ -237,8 +237,32 @@ async function comparePlan(row: Row, ctx: SpecContext) {
   ctx.ui.toast(`${diff.base_version} → ${diff.version}：${diff.summary}`)
 }
 
+async function backfillPlanContracts(row: Row, ctx: SpecContext) {
+  const yes = await ctx.ui.confirm(
+    '补齐契约',
+    `为缺契约镜头补草稿，优先沿用同集上一版同镜头号载荷；缺号：${row.missing}。补完仍保持编排中，确认后可固化。`,
+  )
+  if (!yes) return
+  const result = await directorApi.backfillContracts(String(row.record_id))
+  ctx.ui.toast(
+    `已补 ${result.created} 条（沿用上一版 ${result.from_previous}、最小草稿 ${result.drafted}）`,
+  )
+  await ctx.reload()
+}
+
 function planRowActions(row: Row) {
   const actions = []
+  const missing = String(row.missing ?? '—')
+  const frozen = String(row.status).includes('已固化')
+  if (!frozen && missing !== '—') {
+    actions.push({
+      label: '补齐契约',
+      permission: 'production.write',
+      run: (ctx: SpecContext) => {
+        void backfillPlanContracts(row, ctx)
+      },
+    })
+  }
   if ((Number(String(row.version ?? '').replace(/\D/g, '')) || 1) > 1) {
     actions.push({
       label: '对比上一版',
@@ -249,7 +273,7 @@ function planRowActions(row: Row) {
     })
   }
   actions.push(
-    String(row.status).includes('已固化')
+    frozen
       ? {
           label: '新建版本',
           permission: 'production.write',

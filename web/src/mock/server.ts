@@ -1910,6 +1910,16 @@ function listProjectStoryboardPlans(ref: string): Envelope {
   return ok(shaped, { total: shaped.length })
 }
 
+/** 补齐契约：演示数据没有镜头级契约台账，明确告知不可补。 */
+function backfillStoryboardContracts(id: string): Envelope {
+  const plan = rows('plans').find((row) => String(row.record_id ?? row.id) === id || String(row.id) === id)
+  if (!plan) throw new MockHttpError(404, 'resource_not_found', '计划版本不存在')
+  if (plan.frozen && plan.frozen !== '—') {
+    throw new MockHttpError(409, 'plan_already_frozen', '已固化版本不能再补契约')
+  }
+  throw new MockHttpError(409, 'contract_backfill_unavailable', '演示数据没有镜头级契约台账，请切真实后端补齐')
+}
+
 /** 版本对比：演示数据的计划是历史快照，没有同集多版本的镜头明细，直接告知不可比。 */
 function diffStoryboardPlan(id: string, base: string | null): Envelope {
   const source = rows('plans').find((row) => String(row.record_id ?? row.id) === id || String(row.id) === id)
@@ -3411,6 +3421,7 @@ const CUSTOM: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
   { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/freeze$/, handler: ({ id }) => freezeStoryboardPlan(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/versions$/, handler: ({ id }) => cloneStoryboardPlan(decodeURIComponent(id)) },
   { method: 'GET', pattern: /^\/storyboards\/([^/]+)\/diff$/, handler: ({ id, query }) => diffStoryboardPlan(decodeURIComponent(id), query.get('base')) },
+  { method: 'POST', pattern: /^\/storyboards\/([^/]+)\/contracts\/backfill$/, handler: ({ id }) => backfillStoryboardContracts(decodeURIComponent(id)) },
   { method: 'POST', pattern: /^\/projects\/([^/]+)\/characters$/, handler: ({ id, body }) => createProjectCharacter(decodeURIComponent(id), body) },
   { method: 'POST', pattern: /^\/characters\/([^/]+)\/versions$/, handler: ({ id, body }) => createCharacterVersion(decodeURIComponent(id), body) },
   { method: 'GET', pattern: /^\/organizations\/departments$/, handler: () => ok(sliceRows('departments', rows('departments'))) },
