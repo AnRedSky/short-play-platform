@@ -63,17 +63,20 @@ function toSpec(raw: Row): string {
   return [pixels, format, size].filter(Boolean).join(' · ')
 }
 
-export function toAssetRow(raw: Row): Row {
+export function toAssetRow(raw: Row, kindLabels: Record<string, string> = KIND_CATEGORY): Row {
   const status = String(raw.status ?? '')
   return {
+    /** 页面跳转与引用查询用内部标识；展示编号另走 `code`。 */
     id: String(raw.id ?? ''),
+    /** 业务编号：真实后端下发（如 素材-000123），演示行沿用原编号。 */
+    code: String(raw.code ?? raw.id ?? ''),
     project: String(raw.project_id ?? ''),
     /** 后端素材种类：成片输出只能挂视频类素材，页面据它筛选。 */
     kind: String(raw.kind ?? ''),
     /** 归属分集：0 表示未绑定分集，成片输出只会优先匹配本集与未归属素材。 */
     ep: Number(raw.episode_number ?? 0) || 0,
     name: String(raw.title ?? ''),
-    cat: KIND_CATEGORY[String(raw.kind ?? '')] ?? String(raw.kind ?? '未分类'),
+    cat: kindLabels[String(raw.kind ?? '')] ?? String(raw.kind ?? '未分类'),
     type: String(raw.mime_type ?? ''),
     size: toSpec(raw),
     origin: SOURCE_TEXT[String(raw.source ?? '')] ?? String(raw.source ?? ''),
@@ -100,15 +103,24 @@ const REF_TYPE_TEXT: Record<string, string> = {
 export function toAssetReferenceRow(raw: Row): Row {
   const type = String(raw.ref_type ?? '')
   const refId = String(raw.ref_id ?? '')
-  const label = REF_TYPE_TEXT[type] ?? type
+  const label = String(raw.ref_type_label ?? '') || REF_TYPE_TEXT[type] || type
   return {
-    // 引用接口按素材所属项目查询，项目维度不必后端回传。
-    project: String(raw.project_id ?? ''),
-    projectName: '本项目',
-    object: `${label} ${refId.slice(0, 8)}`,
+    project: String(raw.project_code ?? raw.project_id ?? ''),
+    projectName: String(raw.project_name ?? '') || '本项目',
+    // 对象描述由后端按引用对象回溯后给出，页面不再拼编号片段。
+    object: String(raw.object_label ?? '') || `${label} ${refId.slice(0, 8)}`,
     kind: label,
     detail: String(raw.note ?? '') || refId,
-    status: '已引用',
+    status: String(raw.reference_status ?? '') || '已引用',
     refId,
   }
+}
+
+/** 分类字典：真实后端下发中文标签；演示模式退回内置表。 */
+export function toKindLabels(catalog: Row | null | undefined): Record<string, string> {
+  const kinds = Array.isArray(catalog?.kinds) ? (catalog?.kinds as Row[]) : []
+  const entries = kinds
+    .map((item) => [String(item.value ?? ''), String(item.label ?? '')] as const)
+    .filter(([value, label]) => Boolean(value && label))
+  return entries.length ? Object.fromEntries(entries) : KIND_CATEGORY
 }

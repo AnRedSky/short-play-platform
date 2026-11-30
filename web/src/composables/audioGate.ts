@@ -52,8 +52,10 @@ export function voiceBlockReason(profile: Row | undefined, now = new Date()): st
 
 export function audioAssetBlockReason(asset: Row | undefined, now = new Date()): string | null {
   if (!asset) return '未找到音频资产，不能用于混音'
-  if (String(asset.status ?? '') === '阻断') return `音频资产 ${asset.id} 已被阻断，不能用于混音`
-  return entitlementBlockReason(asset, `音频资产 ${asset.id}`, now)
+  // 展示用业务编号，缺失时退回内部标识，避免提示里出现空串。
+  const label = String(asset.code ?? '') || String(asset.id ?? '')
+  if (String(asset.status ?? '') === '阻断') return `音频资产 ${label} 已被阻断，不能用于混音`
+  return entitlementBlockReason(asset, `音频资产 ${label}`, now)
 }
 
 export function expiringSoon(row: Row, now = new Date(), days = 7): boolean {

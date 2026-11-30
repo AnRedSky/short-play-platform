@@ -58,7 +58,7 @@
         <div class="asset-thumb">
           <span class="thumb-icon" aria-hidden="true">▧</span>
           <span class="thumb-label">暂无预览</span>
-          <span class="thumb-id">{{ asset.id }} · {{ asset.version }}</span>
+          <span class="thumb-id">{{ asset.code }} · {{ asset.version }}</span>
         </div>
         <div class="asset-meta" style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px">
           <span class="tag">{{ asset.size }}</span>
@@ -75,7 +75,7 @@
 
     <AppDrawer
       :open="panel.isOpen.value"
-      :title="activeAsset ? `${activeAsset.id} · ${activeAsset.name}` : '资产详情'"
+      :title="activeAsset ? `${activeAsset.code} · ${activeAsset.name}` : '资产详情'"
       :subtitle="activeAsset ? `${activeAsset.cat} · ${activeAsset.version}` : '链接中的资产可能已被删除'"
       @close="panel.close"
     >
@@ -90,7 +90,7 @@
         <div v-else class="notice ok">授权与质检状态满足生产放行条件。</div>
 
         <dl class="kv-lite">
-          <dt>资产</dt><dd>{{ activeAsset.id }}</dd>
+          <dt>资产</dt><dd>{{ activeAsset.code }}</dd>
           <dt>项目</dt><dd>{{ activeAsset.project || '未归属项目' }}</dd>
           <dt>分类 / 类型</dt><dd>{{ activeAsset.cat }} / {{ activeAsset.type }}</dd>
           <dt>归属分集</dt><dd>{{ epText(activeAsset.ep) }}</dd>
@@ -154,7 +154,7 @@ const references = ref<Row[]>([])
 const refsLoading = ref(false)
 const panel = useRoutePanel('asset')
 const { search, filters: query, visible } = useTableQuery(assets, {
-  search: (row) => `${row.name}${row.id}${row.type}${epText(row.ep)}`,
+  search: (row) => `${row.name}${row.code}${row.id}${row.type}${epText(row.ep)}`,
   filter: (row, filters) => {
     if (filters.cat && row.cat !== filters.cat) return false
     if (filters.qc && row.qc !== filters.qc) return false
@@ -221,7 +221,7 @@ function open(row: Row) {
 }
 
 function copy(row: Row) {
-  navigator.clipboard?.writeText(String(row.id)).then(() => ui.toast('已复制资产编号'), () => ui.toast('复制失败', 'bad'))
+  navigator.clipboard?.writeText(String(row.code ?? row.id)).then(() => ui.toast('已复制资产编号'), () => ui.toast('复制失败', 'bad'))
 }
 
 /** 真实模式的入库是文件上传：后端按文件类型判定素材种类，并记录归属分集。 */

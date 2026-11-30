@@ -90,6 +90,14 @@ const specs: ContractSpec[] = [
     kind: 'object',
   },
   {
+    name: 'assets.catalog',
+    invoke: (s) => s.assets.catalog(),
+    mock: request('GET', '/assets/catalog'),
+    real: request('GET', '/assets/catalog'),
+    kind: 'object',
+    realOnly: true,
+  },
+  {
     name: 'assets.list',
     invoke: (s) => s.assets.list(PROJECT_CODE, 5),
     mock: request('GET', `/assets?project=${PROJECT_CODE}&limit=5`),
