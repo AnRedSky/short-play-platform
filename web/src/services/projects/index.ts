@@ -62,6 +62,6 @@ export const projectApi = {
   },
   states: () => http.list<Row>('/project-states'),
   pipeline: () => http.list<Row>('/stage-pipeline'),
-  departments: () => http.list<Row>('/departments'),
+  departments: () => http.list<Row>(isMockMode ? '/departments' : '/organizations/departments'),
   users: () => http.list<Row>('/users'),
 }

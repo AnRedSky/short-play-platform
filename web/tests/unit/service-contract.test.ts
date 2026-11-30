@@ -29,10 +29,8 @@ interface ContractSpec {
   rowKeys?: string[]
   /** 覆盖 real 分支的 envelope.data。 */
   realData?: unknown
-  /** real 分支需要断言携带的请求头。 */
-  realHeaders?: string[]
-  /** mock 分支需要断言携带的请求头。 */
-  mockHeaders?: string[]
+  /** 只有 mock 传输层提供的能力：真实模式必须显式拒绝。 */
+  mockOnly?: boolean
 }
 
 interface RecordedCall {
@@ -66,6 +64,14 @@ function projectPath(
 }
 
 const specs: ContractSpec[] = [
+  {
+    name: 'dev.resetMock',
+    invoke: (s) => s.dev.resetMock(),
+    mock: request('POST', '/mock/reset'),
+    real: request('POST', '/mock/reset'),
+    kind: 'object',
+    mockOnly: true,
+  },
   {
     name: 'access.identities',
     invoke: (s) => s.access.identities(),
@@ -314,7 +320,7 @@ const specs: ContractSpec[] = [
     name: 'director.createTask',
     invoke: (s) => s.director.createTask({ project: PROJECT_CODE, kind: '视频生成' }),
     mock: request('POST', '/generation/tasks'),
-    real: request('POST', '/generation/tasks'),
+    real: request('POST', `/projects/${PROJECT_RECORD}/generation/tasks`, ['Idempotency-Key']),
     kind: 'object',
   },
   {
@@ -342,7 +348,7 @@ const specs: ContractSpec[] = [
     name: 'orgs.departments',
     invoke: (s) => s.orgs.departments(),
     mock: request('GET', '/departments'),
-    real: request('GET', '/departments'),
+    real: request('GET', '/organizations/departments'),
     kind: 'page',
     rowKeys: ['id'],
   },
@@ -403,7 +409,7 @@ const specs: ContractSpec[] = [
     name: 'post.reviews',
     invoke: (s) => s.post.reviews(PROJECT_CODE),
     mock: request('GET', `/reviews?project=${PROJECT_CODE}`),
-    real: request('GET', `/reviews?project=${PROJECT_CODE}`),
+    real: request('GET', `/projects/${PROJECT_RECORD}/reviews`),
     kind: 'page',
     rowKeys: ['id'],
   },
@@ -424,9 +430,9 @@ const specs: ContractSpec[] = [
   },
   {
     name: 'post.deliveryChecklist',
-    invoke: (s) => s.post.deliveryChecklist(),
+    invoke: (s) => s.post.deliveryChecklist(PROJECT_CODE),
     mock: request('GET', '/delivery-checklist'),
-    real: request('GET', '/delivery-checklist'),
+    real: request('GET', `/projects/${PROJECT_RECORD}/delivery-checklist`),
     kind: 'page',
     rowKeys: ['id'],
   },
@@ -571,7 +577,7 @@ const specs: ContractSpec[] = [
     name: 'projects.departments',
     invoke: (s) => s.projects.departments(),
     mock: request('GET', '/departments'),
-    real: request('GET', '/departments'),
+    real: request('GET', '/organizations/departments'),
     kind: 'page',
     rowKeys: ['id'],
   },
@@ -732,7 +738,7 @@ const specs: ContractSpec[] = [
     name: 'workspace.createTask',
     invoke: (s) => s.workspace.createTask({ project: PROJECT_CODE, kind: '视频生成' }),
     mock: request('POST', '/generation/tasks'),
-    real: request('POST', '/generation/tasks'),
+    real: request('POST', `/projects/${PROJECT_RECORD}/generation/tasks`, ['Idempotency-Key']),
     kind: 'object',
   },
 ]
@@ -748,6 +754,7 @@ async function loadServices(mode: Mode) {
     analytics: (await import('../../src/services/analytics')).analyticsApi,
     assets: (await import('../../src/services/assets')).assetApi,
     creation: (await import('../../src/services/creation')).creationApi,
+    dev: (await import('../../src/services/dev')).devApi,
     director: (await import('../../src/services/director')).directorApi,
     ops: (await import('../../src/services/ops')).opsApi,
     orgs: (await import('../../src/services/orgs')).orgApi,
@@ -881,10 +888,15 @@ async function exercise(mode: Mode) {
   for (const spec of specs) {
     currentName = spec.name
     calls.length = 0
+    if (spec.mockOnly && mode === 'real') {
+      await expect(async () => spec.invoke(services, mode)).rejects.toThrow()
+      shapes[spec.name] = { kind: 'mock-only' }
+      continue
+    }
     const result = await spec.invoke(services, mode)
     assertRequest(mode === 'mock' ? spec.mock : spec.real, calls[0])
     assertResult(spec, result)
-    shapes[spec.name] = contractShape(spec, result)
+    shapes[spec.name] = spec.mockOnly ? { kind: 'mock-only' } : contractShape(spec, result)
   }
   api.configureApiMock(undefined)
   const covered = Object.keys(shapes).sort()

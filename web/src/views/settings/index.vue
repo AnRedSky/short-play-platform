@@ -121,7 +121,7 @@ import AppCard from '../../components/ds/AppCard.vue'
 import AppButton from '../../components/ds/AppButton.vue'
 import AppIndexDrawer from '../../layouts/AppIndexDrawer.vue'
 import { isMockMode } from '../../api'
-import { http } from '../../api/client'
+import { devApi } from '../../services/dev'
 import { useInboxStore } from '../../stores/inbox'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useProjectStore } from '../../stores/project'
@@ -150,7 +150,7 @@ async function resetMock() {
   if (!yes) return
   resetting.value = true
   try {
-    await http.post('/mock/reset')
+    await devApi.resetMock()
     await session.login('i-owner')
     await project.load()
     await inbox.load()

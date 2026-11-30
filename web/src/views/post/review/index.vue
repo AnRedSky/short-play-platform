@@ -102,7 +102,7 @@ const checklistReady = computed(() => checklistIsReady(checklist.value))
 
 async function load() {
   const [checkRows, reviewRows] = await Promise.all([
-    postApi.deliveryChecklist(),
+    postApi.deliveryChecklist(projectStore.currentId),
     postApi.reviews(projectStore.currentId),
   ])
   checklist.value = checkRows.rows
