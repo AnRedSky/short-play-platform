@@ -247,6 +247,10 @@ class Shot(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     shot_number: Mapped[int] = mapped_column(Integer, nullable=False)
     shot_size: Mapped[str] = mapped_column(String(40), nullable=False, default="medium")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    camera_angle: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    camera_move: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
 
 

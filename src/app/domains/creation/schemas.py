@@ -216,6 +216,10 @@ class ShotCreate(BaseModel):
     scene_id: UUID | None = None
     shot_size: str = Field(default="medium", max_length=40)
     description: str = Field(default="", max_length=5000)
+    duration_seconds: int = Field(default=0, ge=0, le=3600)
+    camera_angle: str = Field(default="", max_length=40)
+    camera_move: str = Field(default="", max_length=40)
+    prompt: str = Field(default="", max_length=5000)
 
 
 class ShotRead(BaseModel):
@@ -227,6 +231,10 @@ class ShotRead(BaseModel):
     shot_number: int
     shot_size: str
     description: str
+    duration_seconds: int
+    camera_angle: str
+    camera_move: str
+    prompt: str
     status: str
 
 

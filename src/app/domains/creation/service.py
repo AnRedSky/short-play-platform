@@ -376,6 +376,10 @@ def list_project_shots(
                 "order": shot.shot_number,
                 "frame": SHOT_SIZE_LABELS.get(shot.shot_size, shot.shot_size),
                 "desc": shot.description,
+                "duration": f"{shot.duration_seconds}s" if shot.duration_seconds else "—",
+                "angle": shot.camera_angle or "—",
+                "move": shot.camera_move or "—",
+                "prompt": shot.prompt,
                 "status": shot.status,
             }
         )
@@ -536,6 +540,10 @@ def create_shot(
     scene_id: UUID | None = None,
     shot_size: str = "medium",
     description: str = "",
+    duration_seconds: int = 0,
+    camera_angle: str = "",
+    camera_move: str = "",
+    prompt: str = "",
 ) -> Shot:
     get_storyboard_or_404(db, storyboard_id)
     storyboard = get_storyboard_or_404(db, storyboard_id)
@@ -551,6 +559,10 @@ def create_shot(
         shot_number=shot_number,
         shot_size=shot_size,
         description=description,
+        duration_seconds=duration_seconds,
+        camera_angle=camera_angle,
+        camera_move=camera_move,
+        prompt=prompt,
     )
     return creation_repo.add_row(db, shot)
 

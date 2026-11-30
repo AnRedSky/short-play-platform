@@ -920,6 +920,10 @@ def create_shot(
         scene_id=payload.scene_id,
         shot_size=payload.shot_size,
         description=payload.description,
+        duration_seconds=payload.duration_seconds,
+        camera_angle=payload.camera_angle,
+        camera_move=payload.camera_move,
+        prompt=payload.prompt,
     )
     audit_service.record(
         db,
