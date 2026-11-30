@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { http } from '../api/client'
-import { ApiError } from '../api'
+import { ApiError, apiRequest } from '../api'
+import type { ApiEnvelope } from '../types/api'
 
 interface Identity {
   id: string
@@ -13,28 +14,49 @@ interface Identity {
   platform?: boolean
 }
 
-interface MeResponse {
-  identity: Identity
-  identity_id: string
+/** 真实后端 `/auth/me` 的回执：账号、组织、生效权限与角色。 */
+interface MePayload {
+  user: { id: string; full_name: string; email: string; is_active?: boolean }
+  organization_id: string | null
   permissions: string[]
-  user?: { id: string; full_name: string; email: string }
+  roles?: string[]
+}
+
+interface TokenPayload {
+  access_token: string
+  token_type: string
+  expires_in: number
+  refresh_token: string
+}
+
+const ACCESS_KEY = 'sp_studio_access'
+const REFRESH_KEY = 'sp_studio_refresh'
+
+const ROLE_LABELS: Record<string, string> = {
+  administrator: '企业管理员',
+  admin: '企业管理员',
+  ops: '系统运维',
+  dept: '部门负责人',
+  owner: '项目负责人',
+  staff: '制作员工',
+  auditor: '审计经营',
 }
 
 export const useSessionStore = defineStore('session', () => {
   const identity = ref<Identity | null>(null)
   const permissions = ref<string[]>([])
-  const identities = ref<Identity[]>([])
   const loading = ref(false)
   const ready = ref(false)
+  const error = ref('')
 
   const name = computed(() => identity.value?.name ?? '未登录')
   const shortName = computed(() => name.value.split(' · ')[0])
   const roleName = computed(() => {
-    const map: Record<string, string> = {
-      ops: '系统运维', admin: '企业管理员', dept: '部门负责人', owner: '项目负责人', staff: '制作员工', auditor: '审计经营',
-    }
-    return identity.value ? map[identity.value.role] ?? identity.value.role : '—'
+    const code = identity.value?.role ?? ''
+    return code ? ROLE_LABELS[code] ?? code : '—'
   })
+  /** 只有持有令牌才去恢复会话，避免首屏拿 401 换一次白屏。 */
+  const hasCredentials = computed(() => Boolean(localStorage.getItem(ACCESS_KEY)))
 
   /** 单个权限码或候选集合：集合内任一命中即视为有权限，与路由 beforeEach 同口径。 */
   function can(permission?: string | string[] | null): boolean {
@@ -43,44 +65,98 @@ export const useSessionStore = defineStore('session', () => {
     return list.some((item) => permissions.value.includes(item))
   }
 
-  async function login(identityId?: string) {
+  function saveTokens(tokens: TokenPayload) {
+    localStorage.setItem(ACCESS_KEY, tokens.access_token)
+    localStorage.setItem(REFRESH_KEY, tokens.refresh_token)
+  }
+
+  function clearTokens() {
+    localStorage.removeItem(ACCESS_KEY)
+    localStorage.removeItem(REFRESH_KEY)
+  }
+
+  /** `/auth/me` 是账号口径，页面需要的是身份口径：在这里做唯一一次投影。 */
+  function applyMe(me: MePayload) {
+    identity.value = {
+      id: me.user.id,
+      role: me.roles?.[0] ?? '',
+      userId: me.user.id,
+      name: me.user.full_name || me.user.email,
+      dept: '',
+    }
+    permissions.value = me.permissions ?? []
+    ready.value = true
+  }
+
+  async function loginWithPassword(email: string, password: string) {
     loading.value = true
+    error.value = ''
     try {
-      const stored = localStorage.getItem('sp_studio_identity') || 'i-owner'
-      const me = await http.post<MeResponse>('/auth/login', { identity_id: identityId || stored })
-      apply(me)
-      localStorage.setItem('sp_studio_identity', me.identity_id || me.identity?.id || 'i-owner')
+      const response = await apiRequest<ApiEnvelope<TokenPayload>>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+        auth: false,
+      })
+      saveTokens(response.data)
+      await refresh()
+    } catch (cause) {
+      clearTokens()
+      error.value =
+        cause instanceof ApiError && cause.status === 401
+          ? '账号或口令不正确'
+          : cause instanceof ApiError
+            ? cause.message
+            : '登录失败，请检查后端服务是否可用'
+      throw cause
     } finally {
       loading.value = false
     }
   }
 
-  function apply(me: MeResponse) {
-    identity.value = me.identity
-    permissions.value = me.permissions ?? []
-    ready.value = true
-  }
-
   async function refresh() {
-    const me = await http.get<MeResponse>('/auth/me')
-    apply(me)
+    try {
+      applyMe(await http.get<MePayload>('/auth/me'))
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        clearTokens()
+        identity.value = null
+        permissions.value = []
+        ready.value = false
+      }
+      throw cause
+    }
   }
 
-  async function loadIdentities() {
-    const result = await http.list<Identity>('/identities')
-    identities.value = result.rows
+  async function logout() {
+    const refreshToken = localStorage.getItem(REFRESH_KEY)
+    try {
+      if (refreshToken) await http.post('/auth/logout', { refresh_token: refreshToken })
+    } finally {
+      clearTokens()
+      identity.value = null
+      permissions.value = []
+      ready.value = false
+    }
   }
 
-  async function switchIdentity(identityId: string) {
-    // 切身份与首次登录同一入口，真实后端与演示层都只认 /auth/login。
-    const me = await http.post<MeResponse>('/auth/login', { identity_id: identityId })
-    apply(me)
-    localStorage.setItem('sp_studio_identity', identityId)
+  function isForbidden(cause: unknown): boolean {
+    return cause instanceof ApiError && cause.status === 403
   }
 
-  function isForbidden(error: unknown): boolean {
-    return error instanceof ApiError && error.status === 403
+  return {
+    identity,
+    permissions,
+    loading,
+    ready,
+    error,
+    name,
+    shortName,
+    roleName,
+    hasCredentials,
+    can,
+    loginWithPassword,
+    refresh,
+    logout,
+    isForbidden,
   }
-
-  return { identity, permissions, identities, loading, ready, name, shortName, roleName, can, login, refresh, loadIdentities, switchIdentity, isForbidden }
 })

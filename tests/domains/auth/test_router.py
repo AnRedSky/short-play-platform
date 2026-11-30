@@ -33,6 +33,8 @@ def test_bootstrap_login_and_me(client):
     assert body["user"]["email"] == payload["email"]
     assert "org.manage" in body["permissions"]
     assert "project.manage" in body["permissions"]
+    # 前端用角色码投影显示名，回执里必须给出角色而不只给权限码。
+    assert body["roles"] == ["administrator"]
 
 
 def test_bootstrap_is_single_use(client):

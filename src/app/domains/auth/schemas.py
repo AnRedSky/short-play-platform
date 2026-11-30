@@ -48,3 +48,4 @@ class MeRead(BaseModel):
     user: UserRead
     organization_id: UUID | None
     permissions: list[str]
+    roles: list[str] = []

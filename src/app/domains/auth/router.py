@@ -15,6 +15,7 @@ from app.domains.auth.schemas import (
     RefreshRequest,
     UserRead,
 )
+from app.domains.roles import service as roles_service
 from app.public.constants import USER_AGENT_HEADER
 from app.public.exceptions import authentication_required
 from app.public.schemas import envelope
@@ -122,14 +123,22 @@ def logout(
 
 
 @router.get("/me")
-def me(principal: Principal = Depends(get_principal)) -> dict:
+def me(principal: Principal = Depends(get_principal), db: Session = Depends(get_db)) -> dict:
     if principal.user is None:
         raise authentication_required()
+    roles = (
+        roles_service.user_role_codes(
+            db, user_id=principal.user.id, organization_id=principal.organization_id
+        )
+        if principal.organization_id
+        else []
+    )
     return envelope(
         MeRead(
             user=UserRead.model_validate(principal.user),
             organization_id=principal.organization_id,
             permissions=sorted(principal.permissions),
+            roles=sorted(roles),
         ).model_dump(mode="json")
     )
 

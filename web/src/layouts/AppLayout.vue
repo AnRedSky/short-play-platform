@@ -1,5 +1,8 @@
 <template>
+  <!-- 登录页是独立全屏页：只有会话就绪后才渲染外壳，避免未登录时先拉一轮必然 401 的数据。 -->
+  <RouterView v-if="!showShell" />
   <div
+    v-else
     class="app-layout"
     :class="{ 'is-collapsed': collapsed, 'is-compact': compact, 'is-motion-off': prefs.reduceMotion }"
   >
@@ -55,6 +58,9 @@ const project = useProjectStore()
 const inbox = useInboxStore()
 const prefs = usePreferencesStore()
 const ui = useUiStore()
+
+/** 登录页不套外壳；其余页面在会话就绪后才出现顶栏与侧栏。 */
+const showShell = computed(() => session.ready && route.name !== 'login')
 
 const drawerOpen = ref(false)
 const indexOpen = ref(false)
@@ -115,13 +121,25 @@ function onUnhandledRejection(event: PromiseRejectionEvent) {
 
 let unreadTimer: number | undefined
 
+async function loadShellData() {
+  if (!session.ready) return
+  // 三个数据源互相独立：身份清单取不到不影响项目与通知，避免一处 403 拖空整个外壳。
+  await Promise.allSettled([project.load(), inbox.load()])
+}
+
+// 登录成功（或令牌恢复完成）之后才取外壳数据；登录页期间不再发出必然 401 的请求。
+watch(() => session.ready, (ready) => {
+  if (ready) void loadShellData()
+})
+
 onMounted(async () => {
   syncCompact(mediaQuery)
   mediaQuery.addEventListener('change', syncCompact)
   window.addEventListener('unhandledrejection', onUnhandledRejection)
-  if (!session.ready) await session.login()
-  await Promise.all([session.loadIdentities(), project.load(), inbox.load()])
-  unreadTimer = window.setInterval(() => inbox.load(), 20000)
+  await loadShellData()
+  unreadTimer = window.setInterval(() => {
+    if (session.ready) void inbox.load()
+  }, 20000)
 })
 
 onUnmounted(() => {

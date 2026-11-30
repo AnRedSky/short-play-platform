@@ -34,26 +34,24 @@
         <span>功能索引</span>
       </button>
 
-      <span class="mode-hint" :title="modeTitle">{{ isMock ? '模拟数据' : '真实数据' }}</span>
+      <span class="mode-hint" :title="modeTitle">{{ modeTitle }}</span>
 
       <button type="button" class="btn tb-bell" @click="inbox.openInbox()">
         通知
         <span v-if="inbox.unread" class="dot-badge">{{ inbox.unread }}</span>
       </button>
 
-      <select class="tb-identity" :value="session.identity?.id" aria-label="切换身份" @change="switchIdentity">
-        <option v-for="identity in session.identities" :key="identity.id" :value="identity.id">{{ identity.name }}</option>
-      </select>
+      <span class="tb-account" :title="`${session.name} · ${session.roleName}`">{{ session.shortName }}</span>
+      <button type="button" class="btn tb-signout" @click="signOut">退出</button>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/ds/AppIcon.vue'
 import routesMeta from '../config/routes.json'
-import { isMockMode } from '../api'
 import { useInboxStore } from '../stores/inbox'
 import { useProjectStore } from '../stores/project'
 import { useSessionStore } from '../stores/session'
@@ -64,11 +62,11 @@ defineProps<{ compact: boolean }>()
 const emit = defineEmits<{ (event: 'open-nav'): void; (event: 'open-index'): void }>()
 
 const route = useRoute()
+const router = useRouter()
 const session = useSessionStore()
 const project = useProjectStore()
 const inbox = useInboxStore()
 const ui = useUiStore()
-const isMock = isMockMode
 
 const meta = routesMeta as Array<{ group: string; path: string; title: string }>
 
@@ -87,18 +85,16 @@ const pageTitle = computed(
 
 const groupLabel = computed(() => navLabel(activeNavKey(route.path)))
 
-const modeTitle = computed(() =>
-  isMock ? '模拟数据：接口契约与真实后端一致，切换数据模式即接真实后端' : '真实后端数据',
-)
+const modeTitle = '真实后端数据'
 
 function selectProject(event: Event) {
   project.select((event.target as HTMLSelectElement).value)
 }
 
-async function switchIdentity(event: Event) {
-  await session.switchIdentity((event.target as HTMLSelectElement).value)
-  ui.toast(`已切换为 ${session.name}`, 'ok')
-  await project.load()
+/** 退出：撤销刷新令牌并清空本地令牌，回到登录页。 */
+async function signOut() {
+  await session.logout()
+  router.push('/login')
 }
 </script>
 
@@ -251,6 +247,21 @@ async function switchIdentity(event: Event) {
   border-radius: var(--radius-s);
   background: var(--ds-surface-2);
   color: var(--ds-text-secondary);
+  font-size: 12.5px;
+}
+
+.tb-account {
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  color: var(--ds-text-secondary);
+}
+
+.tb-signout {
+  height: 32px;
+  padding: 0 var(--space-2);
   font-size: 12.5px;
 }
 

@@ -32,6 +32,8 @@ function studioRedirect(query: Record<string, unknown>, moduleOrStep: string) {
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/home' },
   { path: '/no-access', name: 'no-access', component: view('no-access') },
+  // 真实后端用账号口令换令牌；登录页不需要权限，也不进菜单。
+  { path: '/login', name: 'login', component: view('login') },
 
   // 四个一级入口：首页 / 工作台 / 素材库 / 插件市场，设置挂在外壳底部功能区。
   { path: '/home', name: 'shell-home', component: view('home') },
@@ -143,13 +145,19 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   const session = useSessionStore()
+  const isLogin = to.name === 'login'
   if (!session.ready) {
-    try {
-      await session.login()
-    } catch {
-      return true
+    if (session.hasCredentials) {
+      try {
+        await session.refresh()
+      } catch {
+        return { name: 'login', query: { redirect: to.fullPath } }
+      }
+    } else if (!isLogin) {
+      return { name: 'login', query: { redirect: to.fullPath } }
     }
   }
+  if (isLogin) return session.ready ? { path: '/home' } : true
   if (to.name === 'no-access') return true
   const permission = to.meta.permission
   if (!permission) return true

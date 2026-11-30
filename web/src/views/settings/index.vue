@@ -19,21 +19,13 @@
         </div>
 
         <dl class="facts">
-          <dt>身份编号</dt>
-          <dd>{{ session.identity?.id || '—' }}</dd>
           <dt>账号</dt>
-          <dd>{{ session.identity?.userId || '—' }}</dd>
+          <dd>{{ session.name }}</dd>
+          <dt>角色</dt>
+          <dd>{{ session.roleName }}</dd>
           <dt>权限项</dt>
           <dd>{{ session.permissions.length }} 项</dd>
         </dl>
-
-        <label class="field-line">
-          <span>切换身份</span>
-          <select :value="session.identity?.id" class="field" @change="switchIdentity">
-            <option v-for="identity in session.identities" :key="identity.id" :value="identity.id">{{ identity.name }}</option>
-          </select>
-        </label>
-        <p class="field-tip">切换身份会同时刷新项目上下文与通知，便于验证不同角色的可见范围。</p>
       </AppCard>
 
       <AppCard title="账号安全设置" subtitle="登录方式与数据边界">
@@ -122,12 +114,6 @@ const prefs = usePreferencesStore()
 const ui = useUiStore()
 
 const indexOpen = ref(false)
-
-async function switchIdentity(event: Event) {
-  await session.switchIdentity((event.target as HTMLSelectElement).value)
-  ui.toast(`已切换为 ${session.name}`, 'ok')
-  await project.load()
-}
 
 function restorePrefs() {
   prefs.reset()
