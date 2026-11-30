@@ -38,7 +38,7 @@ def test_identity_templates_match_frontend_mock_roles():
 
 
 def test_every_route_permission_is_in_the_catalog():
-    routes = _json(WEB / "src/mock/routes.json")
+    routes = _json(WEB / "src/config/routes.json")
     referenced: set[str] = set()
     for route in routes:
         permission = route.get("permission")
@@ -51,7 +51,7 @@ def test_every_route_permission_is_in_the_catalog():
 
 def test_six_identities_match_the_frontend_permission_snapshot():
     """路由数量以业务路由表为准：页面合并后数量会变，硬编码数字只会变成过期断言。"""
-    routes = _json(WEB / "src/mock/routes.json")
+    routes = _json(WEB / "src/config/routes.json")
     snapshot = _json(
         WEB / "tests/e2e/__snapshots__/permission-matrix.spec.ts/permission-matrix.json"
     )
@@ -79,3 +79,4 @@ def test_six_identities_match_the_frontend_permission_snapshot():
 
     assert decisions == len(IDENTITIES) * len(routes)
     assert not mismatches, "\n".join(mismatches)
+
