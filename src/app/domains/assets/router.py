@@ -55,6 +55,7 @@ def upload_asset(
     project_id: UUID,
     file: UploadFile = File(...),
     title: str | None = Form(default=None),
+    episode_number: int | None = Form(default=None),
     principal: Principal = Depends(require_permission("creation.write")),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -67,6 +68,7 @@ def upload_asset(
         mime_type=file.content_type or "application/octet-stream",
         title=title or "",
         created_by=principal.user.id,
+        episode_number=episode_number,
     )
     db.commit()
     return envelope(AssetRead.model_validate(asset).model_dump(mode="json"))
@@ -76,11 +78,14 @@ def upload_asset(
 def list_assets(
     project_id: UUID,
     kind: str | None = None,
+    episode_number: int | None = None,
     principal: Principal = Depends(require_permission("project.read")),
     db: Session = Depends(get_db),
 ) -> dict:
     _project(db, principal, project_id)
-    assets = assets_service.list_assets(db, project_id, kind=kind)
+    assets = assets_service.list_assets(
+        db, project_id, kind=kind, episode_number=episode_number
+    )
     return envelope([AssetRead.model_validate(asset).model_dump(mode="json") for asset in assets])
 
 

@@ -19,10 +19,14 @@ def get_asset(db: Session, asset_id: UUID) -> MediaAsset | None:
     return db.get(MediaAsset, asset_id)
 
 
-def list_assets(db: Session, project_id: UUID, kind: str | None = None) -> list[MediaAsset]:
+def list_assets(
+    db: Session, project_id: UUID, kind: str | None = None, episode_number: int | None = None
+) -> list[MediaAsset]:
     query = select(MediaAsset).where(MediaAsset.project_id == project_id)
     if kind:
         query = query.where(MediaAsset.kind == kind)
+    if episode_number is not None:
+        query = query.where(MediaAsset.episode_number == episode_number)
     return list(db.scalars(query.order_by(MediaAsset.created_at.desc())).all())
 
 

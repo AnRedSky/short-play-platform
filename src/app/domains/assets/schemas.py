@@ -14,6 +14,8 @@ class AssetRead(BaseModel):
     project_id: UUID
     kind: str
     title: str
+    # 素材归属分集：成片按集匹配，未归属为空
+    episode_number: int | None = None
     storage_key: str
     mime_type: str
     size_bytes: int

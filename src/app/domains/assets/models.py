@@ -20,6 +20,7 @@ class MediaAsset(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    episode_number: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     storage_key: Mapped[str] = mapped_column(String(300), nullable=False)
     mime_type: Mapped[str] = mapped_column(
         String(120), nullable=False, default="application/octet-stream"

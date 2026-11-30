@@ -56,8 +56,12 @@ def kind_for_mime(mime_type: str) -> str:
     return "document"
 
 
-def list_assets(db: Session, project_id: UUID, kind: str | None = None) -> list[MediaAsset]:
-    return assets_repo.list_assets(db, project_id, kind=kind)
+def list_assets(
+    db: Session, project_id: UUID, kind: str | None = None, episode_number: int | None = None
+) -> list[MediaAsset]:
+    return assets_repo.list_assets(
+        db, project_id, kind=kind, episode_number=episode_number
+    )
 
 
 def get_asset_or_404(db: Session, asset_id: UUID) -> MediaAsset:
@@ -80,8 +84,11 @@ def create_from_upload(
     mime_type: str,
     title: str,
     created_by: UUID | None,
+    episode_number: int | None = None,
 ) -> MediaAsset:
     settings = get_settings()
+    if episode_number is not None and episode_number < 1:
+        raise validation_error("Episode number must be a positive integer")
     if not data:
         raise validation_error("Uploaded file is empty")
     if len(data) > settings.max_upload_size:
@@ -109,6 +116,7 @@ def create_from_upload(
         project_id=project_id,
         kind=kind,
         title=title or Path(filename).name,
+        episode_number=episode_number,
         storage_key=storage_key,
         mime_type=mime_type or DEFAULT_MIME_TYPE,
         size_bytes=len(data),

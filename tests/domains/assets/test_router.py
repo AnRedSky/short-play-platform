@@ -293,3 +293,35 @@ def test_export_cannot_reference_another_projects_assets(client, admin, tmp_path
     )
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "PERMISSION_DENIED"
+
+
+def test_asset_can_be_scoped_to_an_episode_and_filtered(client, admin, tmp_path):
+    project = _project(client, admin)
+    scoped = client.post(
+        f"/api/v1/projects/{project['record_id']}/assets",
+        headers=admin["headers"],
+        files={"file": ("ep2.png", _png(tmp_path, "ep2.png"), "image/png")},
+        data={"title": "第 2 集成片", "episode_number": "2"},
+    )
+    assert scoped.status_code == 201, scoped.text
+    assert scoped.json()["data"]["episode_number"] == 2
+
+    loose = _upload(client, admin, project["record_id"], _png(tmp_path, "loose.png"))
+    assert loose.status_code == 201, loose.text
+    assert loose.json()["data"]["episode_number"] is None
+
+    filtered = client.get(
+        f"/api/v1/projects/{project['record_id']}/assets?episode_number=2",
+        headers=admin["headers"],
+    )
+    assert filtered.status_code == 200, filtered.text
+    rows = filtered.json()["data"]
+    assert [row["id"] for row in rows] == [scoped.json()["data"]["id"]]
+
+    invalid = client.post(
+        f"/api/v1/projects/{project['record_id']}/assets",
+        headers=admin["headers"],
+        files={"file": ("bad.png", _png(tmp_path, "bad.png"), "image/png")},
+        data={"title": "集号非法", "episode_number": "0"},
+    )
+    assert invalid.status_code == 422, invalid.text

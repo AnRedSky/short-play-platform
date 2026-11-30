@@ -44,7 +44,8 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/generation/tasks/{param}/attempts": "任务尝试列表（真实随任务详情返回）",
     # 后期：时间线、分集与质检执行仍是 mock 契约。
     "/tracks": "时间线轨道字典",
-    "/episodes/{param}/output": "单集输出的演示传输层分支（真实为 /projects/{id}/episodes/{n}/outputs，需绑定成片素材）",
+    # 真实接口为 /projects/{id}/episodes/{n}/outputs，需绑定成片素材。
+    "/episodes/{param}/output": "单集输出的演示传输层分支（真实走项目级成片输出）",
     "/timelines/{param}/rebuild": "时间线片段重建",
     "/quality/run": "质检执行（真实为 /projects/{id}/quality/runs）",
     "/quality-reports/{param}/accept": "质检报告人工确认",
