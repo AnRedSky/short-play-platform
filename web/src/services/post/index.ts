@@ -2,26 +2,46 @@ import { isMockMode } from '../../api'
 import { http } from '../../api/client'
 import type { Row } from '../../mock/db'
 import { projectRef } from '../projects/registry'
+import { toDeliveryBody, toEpisodeRow, toFinalReviewBody } from './contract'
 
 /** 后期域：时间线、单集输出、终审、交付 */
 export const postApi = {
-  timelines: (project: string, limit = 40) => http.list<Row>('/timelines', { project, limit }),
+  timelines: (project: string, limit = 40) =>
+    http.list<Row>(
+      isMockMode ? '/timelines' : `/projects/${projectRef(project)}/timelines`,
+      isMockMode ? { project, limit } : { page_size: limit },
+    ),
   tracks: () => http.list<Row>('/tracks'),
-  episodes: (project: string, limit = 40) => http.list<Row>('/episodes', { project, limit }),
+  episodes: async (project: string, limit = 40) => {
+    const page = await http.list<Row>(
+      isMockMode ? '/episodes' : `/projects/${projectRef(project)}/episodes`,
+      isMockMode ? { project, limit } : { page_size: limit },
+    )
+    return isMockMode ? page : { ...page, rows: page.rows.map(toEpisodeRow) }
+  },
   outputEpisode: (project: string, no: string) => http.post(`/episodes/${no}/output`, { project }),
   rebuildTimeline: (version: string, project: string) => http.post(`/timelines/${encodeURIComponent(version)}/rebuild`, { project }),
   runQuality: (payload: Record<string, unknown>) => http.post('/quality/run', payload),
   /** 终审记录在真实后端按项目归属，避免跨项目读到别人的审核。 */
   reviews: (project: string) =>
-    isMockMode
-      ? http.list<Row>('/reviews', { project })
-      : http.list<Row>(`/projects/${projectRef(project)}/reviews`),
-  createReview: (payload: Record<string, unknown>) => http.post('/reviews', payload),
+    http.list<Row>(
+      isMockMode ? '/reviews' : `/projects/${projectRef(project)}/reviews`,
+      isMockMode ? { project } : {},
+    ),
+  createReview: (payload: Row) =>
+    http.post<Row>(
+      isMockMode ? '/reviews' : `/projects/${projectRef(String(payload.project ?? ''))}/reviews`,
+      isMockMode ? payload : toFinalReviewBody(payload),
+    ),
   deliveries: (project?: string) => http.list<Row>('/deliveries', project ? { project } : {}),
   /** 交付清单由后端按项目实时计算，前端不再本地拼装检查项。 */
   deliveryChecklist: (project: string) =>
     http.list<Row>(
       isMockMode ? '/delivery-checklist' : `/projects/${projectRef(project)}/delivery-checklist`,
     ),
-  createDelivery: (payload: Record<string, unknown>) => http.post('/deliveries', payload),
+  createDelivery: (payload: Row) =>
+    http.post<Row>(
+      isMockMode ? '/deliveries' : `/projects/${projectRef(String(payload.project ?? ''))}/deliveries`,
+      isMockMode ? payload : toDeliveryBody(payload),
+    ),
 }

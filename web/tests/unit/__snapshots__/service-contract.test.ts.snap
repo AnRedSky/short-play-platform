@@ -65,39 +65,6 @@ exports[`B-14 service contract > runs every service function against mock and re
       ],
     ],
   },
-  "creation.adaptNovel": {
-    "kind": "object",
-  },
-  "creation.briefModes": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
-  },
-  "creation.briefs": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
-  },
   "creation.createBlankScript": {
     "kind": "object",
   },
@@ -106,24 +73,6 @@ exports[`B-14 service contract > runs every service function against mock and re
   },
   "creation.createCharacter": {
     "kind": "object",
-  },
-  "creation.createScript": {
-    "kind": "object",
-  },
-  "creation.creativePlans": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
   },
   "creation.deleteCharacter": {
     "kind": "object",
@@ -145,24 +94,6 @@ exports[`B-14 service contract > runs every service function against mock and re
       ],
     ],
   },
-  "creation.generateScript": {
-    "kind": "object",
-  },
-  "creation.reviewChecklist": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
-  },
   "creation.reviewScript": {
     "kind": "object",
   },
@@ -181,43 +112,7 @@ exports[`B-14 service contract > runs every service function against mock and re
       ],
     ],
   },
-  "creation.scriptDiffs": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
-  },
-  "creation.scripts": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [
-      [
-        "id",
-        "string",
-      ],
-    ],
-  },
   "creation.selectCreativePlan": {
-    "kind": "object",
-  },
-  "creation.updateBrief": {
-    "kind": "object",
-  },
-  "creation.updateScript": {
     "kind": "object",
   },
   "dev.resetMock": {
@@ -385,12 +280,6 @@ exports[`B-14 service contract > runs every service function against mock and re
       ],
     ],
   },
-  "projects.batchPackage": {
-    "kind": "object",
-  },
-  "projects.batchTrial": {
-    "kind": "object",
-  },
   "projects.create": {
     "kind": "object",
   },
@@ -408,9 +297,6 @@ exports[`B-14 service contract > runs every service function against mock and re
         "string",
       ],
     ],
-  },
-  "projects.episodeAction": {
-    "kind": "object",
   },
   "projects.list": {
     "envelope": [
@@ -463,10 +349,6 @@ exports[`B-14 service contract > runs every service function against mock and re
   },
   "projects.summary": {
     "kind": "object",
-  },
-  "projects.timeline": {
-    "kind": "array",
-    "row": [],
   },
   "projects.transition": {
     "kind": "object",
