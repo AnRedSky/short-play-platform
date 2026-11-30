@@ -20,16 +20,6 @@ exports[`B-14 service contract > runs every service function against mock and re
   "analytics.get": {
     "kind": "object",
   },
-  "assets.categories": {
-    "envelope": [
-      "rows",
-      "total",
-      "page",
-      "page_size",
-    ],
-    "kind": "page",
-    "row": [],
-  },
   "assets.create": {
     "kind": "object",
   },
@@ -44,6 +34,18 @@ exports[`B-14 service contract > runs every service function against mock and re
     "row": [
       [
         "id",
+        "string",
+      ],
+      [
+        "name",
+        "string",
+      ],
+      [
+        "qc",
+        "string",
+      ],
+      [
+        "status",
         "string",
       ],
     ],

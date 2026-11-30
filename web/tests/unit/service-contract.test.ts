@@ -89,18 +89,11 @@ const specs: ContractSpec[] = [
   },
   {
     name: 'assets.list',
-    invoke: (s) => s.assets.list(5),
-    mock: request('GET', '/assets?limit=5'),
-    real: request('GET', '/assets?limit=5'),
+    invoke: (s) => s.assets.list(PROJECT_CODE, 5),
+    mock: request('GET', `/assets?project=${PROJECT_CODE}&limit=5`),
+    real: request('GET', `/projects/${PROJECT_RECORD}/assets?page_size=5`),
     kind: 'page',
-    rowKeys: ['id'],
-  },
-  {
-    name: 'assets.categories',
-    invoke: (s) => s.assets.categories(),
-    mock: request('GET', '/asset-categories'),
-    real: request('GET', '/asset-categories'),
-    kind: 'page',
+    rowKeys: ['id', 'name', 'qc', 'status'],
   },
   {
     name: 'assets.create',

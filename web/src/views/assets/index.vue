@@ -195,12 +195,8 @@ async function loadRefs(id: string) {
 }
 
 async function load() {
-  const [assetRows, categoryRows] = await Promise.all([
-    assetApi.list(),
-    assetApi.categories(),
-  ])
+  const assetRows = await assetApi.list(projectStore.currentId)
   assets.value = assetRows.rows
-  void categoryRows
   await loadRefs(panel.activeId.value)
 }
 
@@ -253,6 +249,10 @@ function upload() {
 
 watch(() => panel.activeId.value, (id) => {
   void loadRefs(id)
+})
+/** 真实模式下素材库按项目查询，切换项目必须重新拉取。 */
+watch(() => projectStore.currentId, () => {
+  void load()
 })
 onMounted(load)
 </script>

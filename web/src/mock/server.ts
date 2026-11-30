@@ -1181,7 +1181,6 @@ const COLLECTIONS: Collection[] = [
   { path: '/deliveries', table: 'deliveries', prefix: 'DP' },
   { path: '/delivery-checklist', table: 'deliveryChecklist', field: 'item' },
   { path: '/works', table: 'works', prefix: 'WK' },
-  { path: '/asset-categories', table: 'assetCategories', field: 'name' },
   { path: '/assets', table: 'assets', prefix: 'A', search: ['name', 'id', 'cat', 'type'] },
   { path: '/usage', table: 'usage', prefix: 'US' },
   { path: '/budgets', table: 'budgets', field: 'scope' },

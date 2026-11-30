@@ -30,8 +30,7 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/identities": "身份字典（真实后端由 /auth/me 返回单一身份与权限）",
     "/analytics/{param}": "企业/个人分析聚合报表",
     # 素材：真实后端只有项目级素材上传与版本，没有全局素材库与分类字典。
-    "/assets": "全局素材库列表与创建（真实为 /projects/{id}/assets）",
-    "/asset-categories": "素材分类字典",
+    "/assets": "全局素材创建（真实为 /projects/{id}/assets 上传 + 登记）",
     # 创作：故事、创意方案与剧本编辑闭环后端尚未建。
     "/briefs": "创意简报",
     "/creative-plans/generate": "创意方案生成",

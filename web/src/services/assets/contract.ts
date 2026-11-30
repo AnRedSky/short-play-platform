@@ -1,0 +1,88 @@
+import type { Row } from '../../mock/db'
+
+/**
+ * 素材域的真实后端投影。
+ *
+ * 后端以 `kind`、英文状态码与字节数描述素材，页面按“分类/规格/中文状态/放行口径”
+ * 消费数据。差异只在这一层收敛，mock 分支仍直接返回种子行。
+ */
+const KIND_CATEGORY: Record<string, string> = {
+  image: '图片资产',
+  video: '成片与交付资产',
+  audio: '音频资产',
+  subtitle: '字幕资产',
+  document: '文档资产',
+  character: '角色资产',
+  scene: '场景资产',
+  prop: '道具资产',
+}
+
+const SOURCE_TEXT: Record<string, string> = {
+  upload: '人工上传',
+  direct_upload: '直传上传',
+  render: '渲染产出',
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  registered: '待检',
+  qc_passed: '已质检',
+  rejected: '阻断',
+  formal: '正式',
+}
+
+/** 质检结论沿用页面的 PASS / FAIL 口径，保证放行判断不因翻译而失效。 */
+const QC_TEXT: Record<string, string> = {
+  pending: '待检',
+  passed: 'PASS',
+  failed: 'FAIL（合规）',
+}
+
+/** 授权口径决定能否进入生产：待授权、受限都会触发页面阻断。 */
+function toRights(scope: string, status: string): string {
+  const detail = scope.trim()
+  if (status === 'cleared') return detail ? `已授权 · ${detail}` : '已授权'
+  if (status === 'restricted') return detail ? `授权受限 · ${detail}` : '授权受限'
+  return detail ? `待授权 · ${detail}` : '待授权'
+}
+
+function humanSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—'
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${bytes} B`
+}
+
+function toSpec(raw: Row): string {
+  const width = Number(raw.width ?? 0)
+  const height = Number(raw.height ?? 0)
+  const mime = String(raw.mime_type ?? '')
+  const format = mime.includes('/') ? mime.split('/')[1]?.toUpperCase() ?? '' : ''
+  const size = humanSize(Number(raw.size_bytes ?? 0))
+  // 图片与视频给像素规格，其余类型只给文件体积，不编造分辨率。
+  const pixels = width > 0 && height > 0 ? `${width}×${height}` : ''
+  return [pixels, format, size].filter(Boolean).join(' · ')
+}
+
+export function toAssetRow(raw: Row): Row {
+  const status = String(raw.status ?? '')
+  return {
+    id: String(raw.id ?? ''),
+    project: String(raw.project_id ?? ''),
+    name: String(raw.title ?? ''),
+    cat: KIND_CATEGORY[String(raw.kind ?? '')] ?? String(raw.kind ?? '未分类'),
+    type: String(raw.mime_type ?? ''),
+    size: toSpec(raw),
+    origin: SOURCE_TEXT[String(raw.source ?? '')] ?? String(raw.source ?? ''),
+    // 后端未保存授权到期日，留空表示未登记，避免伪造有效期。
+    rightsExpiry: '',
+    rights: toRights(String(raw.authorization_scope ?? ''), String(raw.authorization_status ?? '')),
+    qc: QC_TEXT[String(raw.qc_status ?? '')] ?? String(raw.qc_status ?? '待检'),
+    status: STATUS_TEXT[status] ?? status,
+    version: raw.formal_version_id ? '正式版' : '草稿',
+    versions: '—',
+    refs: Number(raw.reference_count ?? 0),
+    checksum: String(raw.checksum ?? ''),
+    note: String(raw.qc_note ?? ''),
+    formal: Boolean(raw.formal_version_id),
+  }
+}
