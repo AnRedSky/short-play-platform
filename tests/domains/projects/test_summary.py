@@ -27,7 +27,11 @@ def _read_only_member(client, admin, project_id: str) -> dict:
     role = client.post(
         "/api/v1/roles",
         headers=admin["headers"],
-        json={"code": f"reader-{uuid.uuid4().hex[:6]}", "name": "只读", "permissions": ["project.read"]},
+        json={
+            "code": f"reader-{uuid.uuid4().hex[:6]}",
+            "name": "只读",
+            "permissions": ["project.read"],
+        },
     ).json()["data"]
     email = f"reader-{uuid.uuid4().hex[:8]}@example.com"
     password = "MemberPassword1"
@@ -118,7 +122,11 @@ def test_summary_and_workflow_hide_projects_from_non_members(client, admin):
     role = client.post(
         "/api/v1/roles",
         headers=admin["headers"],
-        json={"code": f"outer-{uuid.uuid4().hex[:6]}", "name": "外部", "permissions": ["project.read"]},
+        json={
+            "code": f"outer-{uuid.uuid4().hex[:6]}",
+            "name": "外部",
+            "permissions": ["project.read"],
+        },
     ).json()["data"]
     email = f"outer-{uuid.uuid4().hex[:8]}@example.com"
     password = "MemberPassword1"
