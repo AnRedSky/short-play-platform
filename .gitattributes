@@ -8,3 +8,7 @@ Dockerfile text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 Makefile text eol=lf
+
+# 快照由 Playwright / Vitest 以字符串精确比较，Windows 检出时不能被转成 CRLF。
+web/tests/e2e/__snapshots__/** text eol=lf
+web/tests/unit/__snapshots__/** text eol=lf

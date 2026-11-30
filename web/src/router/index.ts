@@ -51,7 +51,8 @@ const routes: RouteRecordRaw[] = [
 
   { path: '/projects/workflow', redirect: (to) => ({ path: '/workspace/create', query: to.query }) },
   { path: '/projects/lifecycle', name: 'projects-lifecycle', component: view('projects/lifecycle') },
-  { path: '/studio/projects', name: 'studio-projects', component: () => import('../presentation/pages/project-overview/ProjectOverviewPage.vue') },
+  // 重建版项目概览已并入工作台与创作工作台，旧地址保留跳转。
+  { path: '/studio/projects', redirect: (to) => ({ path: '/workspace/home', query: to.query }) },
 
   // 剧本创作已并入项目工作台：旧创作地址跳到 /workspace/create 的剧本阶段对应步骤，不再单独成页。
   { path: '/creation/brief', redirect: (to) => studioRedirect(to.query, 'idea') },
