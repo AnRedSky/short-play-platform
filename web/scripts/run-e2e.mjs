@@ -37,8 +37,21 @@ function stop(server) {
 }
 
 let server = null
+const viteBin = path.resolve('node_modules/vite/bin/vite.js')
+
+/** 预览服务只读 dist：不重新构建就会拿旧包跑端到端，权限与路由改动都会失效。 */
+async function build() {
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [viteBin, 'build'], { stdio: 'inherit' })
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`构建失败，退出码 ${code}`))))
+  })
+}
+
+if (!process.env.E2E_SKIP_BUILD) {
+  await build()
+}
+
 if (!(await ready())) {
-  const viteBin = path.resolve('node_modules/vite/bin/vite.js')
   server = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
     stdio: 'ignore',
     detached: process.platform !== 'win32',
@@ -50,7 +63,7 @@ if (!(await ready())) {
   }
 }
 
-const test = spawn(npx, ['playwright', 'test'], {
+const test = spawn(npx, ['playwright', 'test', ...process.argv.slice(2)], {
   stdio: 'inherit',
   shell: true,
   env: { ...process.env, E2E_EXTERNAL_SERVER: '1' },
