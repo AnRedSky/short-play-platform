@@ -899,6 +899,51 @@ def create_shot(
     return creation_repo.add_row(db, shot)
 
 
+def bulk_update_shot_grammar(
+    db: Session,
+    *,
+    storyboard_id: UUID,
+    patches: list[dict],
+) -> dict:
+    """批量维护镜头语法：固化后的计划版本不接受批量改写。
+
+    只更新调用方给出的字段，未给出的保持原值；任何一条镜头不属于该计划版本
+    都整批拒绝，避免跨集误写。
+    """
+    storyboard = get_storyboard_or_404(db, storyboard_id)
+    if storyboard.locked_at is not None:
+        raise ConflictError(
+            "A frozen plan version cannot be edited",
+            code="plan_already_frozen",
+        )
+    shots = {shot.id: shot for shot in creation_repo.list_shots(db, storyboard.id)}
+    editable = ("shot_size", "duration_seconds", "camera_angle", "camera_move")
+
+    changed = 0
+    updated: list[Shot] = []
+    for patch in patches:
+        shot = shots.get(patch["shot_id"])
+        if shot is None:
+            raise ValidationError(
+                "Shot does not belong to this plan version",
+                code="shot_not_in_storyboard",
+                details={"shot_id": str(patch["shot_id"])},
+            )
+        touched = False
+        for field in editable:
+            value = patch.get(field)
+            if value is None:
+                continue
+            if getattr(shot, field) != value:
+                setattr(shot, field, value)
+                touched = True
+        if touched:
+            changed += 1
+        updated.append(shot)
+
+    return {"shots": updated, "updated": len(updated), "changed": changed}
+
+
 def create_shot_contract(
     db: Session, *, shot_id: UUID, payload: dict, created_by: UUID | None
 ) -> ShotContract:

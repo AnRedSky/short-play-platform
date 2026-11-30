@@ -222,6 +222,20 @@ class ShotCreate(BaseModel):
     prompt: str = Field(default="", max_length=5000)
 
 
+class ShotGrammarPatch(BaseModel):
+    """一条镜头的语法增量：只写需要改的字段，未给出即保持原值。"""
+
+    shot_id: UUID
+    shot_size: str | None = Field(default=None, max_length=40)
+    duration_seconds: int | None = Field(default=None, ge=0, le=3600)
+    camera_angle: str | None = Field(default=None, max_length=40)
+    camera_move: str | None = Field(default=None, max_length=40)
+
+
+class ShotGrammarBatch(BaseModel):
+    shots: list[ShotGrammarPatch] = Field(min_length=1, max_length=200)
+
+
 class UnfreezeRequestCreate(BaseModel):
     reason: str = Field(min_length=4, max_length=2000)
 

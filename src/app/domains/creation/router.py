@@ -37,6 +37,7 @@ from app.domains.creation.schemas import (
     ShotContractCreate,
     ShotContractRead,
     ShotCreate,
+    ShotGrammarBatch,
     ShotRead,
     StoryBibleCreate,
     StoryBibleRead,
@@ -1162,6 +1163,48 @@ def create_shot(
     )
     db.commit()
     return envelope(ShotRead.model_validate(shot).model_dump(mode="json"))
+
+
+@router.patch("/storyboards/{storyboard_id}/shots/grammar")
+def update_shot_grammar(
+    storyboard_id: UUID,
+    payload: ShotGrammarBatch,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """批量维护镜头语法字段：一次提交多条镜头，固化后的版本整批拒绝。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="creation.write",
+    )
+    result = creation_service.bulk_update_shot_grammar(
+        db,
+        storyboard_id=storyboard_id,
+        patches=[patch.model_dump() for patch in payload.shots],
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="shot.grammar_updated",
+        resource_type="storyboard",
+        resource_id=str(storyboard_id),
+        request_id=_request_id(request),
+        details={"updated": result["updated"], "changed": result["changed"]},
+    )
+    db.commit()
+    return envelope(
+        {
+            "shots": [
+                ShotRead.model_validate(shot).model_dump(mode="json")
+                for shot in result["shots"]
+            ],
+            "updated": result["updated"],
+            "changed": result["changed"],
+        }
+    )
 
 
 @router.get("/shots/{shot_id}/contracts")
