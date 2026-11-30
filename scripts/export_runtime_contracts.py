@@ -13,6 +13,10 @@ from typing import Any
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
+from frontend_api_scan import backend_routes as scan_backend_routes
+from frontend_api_scan import classify as classify_frontend_calls
+from frontend_api_scan import scan as scan_frontend_calls
+
 MODEL_MODULES = (
     "app.domains.assets.models",
     "app.domains.audit.models",
@@ -25,23 +29,6 @@ MODEL_MODULES = (
     "app.domains.users.models",
     "app.domains.workflow.models",
 )
-
-
-def _permission_codes(dependant: Any) -> list[str]:
-    found: set[str] = set()
-    pending = list(dependant.dependencies)
-    while pending:
-        dependency = pending.pop()
-        call = dependency.call
-        for cell in getattr(call, "__closure__", ()) or ():
-            try:
-                value = cell.cell_contents
-            except ValueError:
-                continue
-            if isinstance(value, str) and ":" in value:
-                found.add(value)
-        pending.extend(dependency.dependencies)
-    return sorted(found)
 
 
 def _route_inventory(app: Any) -> list[dict[str, Any]]:
@@ -146,56 +133,43 @@ def _route_inventory(app: Any) -> list[dict[str, Any]]:
     )
 
 
-def _normalize_path(path: str) -> str:
-    path = path.split("?", 1)[0]
-    path = re.sub(r"\$\{[^}]+\}", "{param}", path)
-    path = re.sub(r"\{[^}]+\}", "{param}", path)
-    return path.rstrip("/") or "/"
-
-
 def _frontend_api_inventory(routes: list[dict[str, Any]]) -> dict[str, Any]:
-    call_pattern = re.compile(
-        r"\bapi(Get|Post|Patch|Put|Delete)\s*(?:<[^()]*>)?\s*\(\s*(['\"\x60])([^'\"\x60]+)\2"
-    )
-    from app.config.settings import get_settings
+    """盘点 `web/src/services` 的真实调用，而不是只扫 api 适配层。
 
-    api_prefix = get_settings().api_v1_prefix.rstrip("/")
-    route_keys = {
-        (
-            method,
-            _normalize_path(route["path"])[len(api_prefix):]
-            if _normalize_path(route["path"]).startswith(api_prefix)
-            else _normalize_path(route["path"]),
-        )
-        for route in routes
-        for method in route["methods"]
-    }
-    calls = []
-    for source in sorted(Path("web/src/api").glob("*.ts")):
-        content = source.read_text(encoding="utf-8")
-        for match in call_pattern.finditer(content):
-            verb, _quote, raw_path = match.groups()
-            method = verb.upper()
-            normalized = _normalize_path(raw_path)
-            calls.append(
-                {
-                    "file": source.as_posix(),
-                    "method": method,
-                    "path": raw_path,
-                    "normalized_path": normalized,
-                    "matched_backend_route": (method, normalized) in route_keys,
-                }
-            )
+    service 层是页面访问数据的唯一出口，也只有它能反映页面实际请求了哪些路径；
+    旧实现只扫 `web/src/api` 且匹配 `apiGet/apiPost` 形式，页面改走 service 后
+    盘点结果恒为 0，漂移因此无人报警，这里一并修正。
+    """
+    from app.main import app
+
+    api_prefix = "/api/v1"
+    route_keys = scan_backend_routes(app, api_prefix)
+    sites = scan_frontend_calls(Path("."))
+    aligned, unmatched = classify_frontend_calls(sites, route_keys)
+    calls = [
+        {
+            "file": site.file,
+            "line": site.line,
+            "method": site.method,
+            "paths": site.paths,
+            "matched_backend_route": site in aligned,
+        }
+        for site in sites
+    ]
     used = {
-        (call["method"], call["normalized_path"])
+        (call["method"], path)
         for call in calls
         if call["matched_backend_route"]
+        for path in call["paths"]
+        if (call["method"], path) in route_keys
     }
     route_keys_sorted = sorted(route_keys)
     return {
         "frontend_call_count": len(calls),
-        "matched_call_count": sum(call["matched_backend_route"] for call in calls),
-        "unmatched_frontend_calls": [call for call in calls if not call["matched_backend_route"]],
+        "matched_call_count": len(aligned),
+        "unmatched_frontend_calls": [
+            call for call in calls if not call["matched_backend_route"]
+        ],
         "backend_routes_without_api_client": [
             {"method": method, "path": route_path}
             for method, route_path in route_keys_sorted
