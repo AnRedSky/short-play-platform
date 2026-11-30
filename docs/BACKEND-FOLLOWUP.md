@@ -45,17 +45,19 @@
 | B-33 | 创作闭环与传输层收敛（完成，本轮） | 新增迁移 `0026_creative_closure` 建 `creative_briefs` 与 `creative_plans`；`POST /briefs` 写简报（项目内递增业务号）、`POST /creative-plans/generate` 按简报与创意规则拼装三套方向（`meta.engine` 标注生成方式，同一输入可复现）、`POST /creative-plans/{code}/select` 换选时把旧方案置为已作废；`POST /scripts/blank` 在指定集或第一集创建剧本与首版（无分集时自动建集）、`POST /scripts/{id}/review` 把“通过/退回”映射为既有审核决策并复用 `review_script_version`；项目摘要下发 `creativePlans`。全局素材创建 `/assets` 与 `creationApi.reviews` 按死代码删除。随后把创作、导演、质检、后期、生成五个域的演示专用路径统一到真实路径，演示层按同路径回放，登记项压到 1 条 | 新增 2 条验收（简报与方案口径、摘要下发与换选、空白剧本审核与重复 409）；后端全量 235 passed；前端 216 单测、32 端到端；契约导出 54 个调用点 53 个对齐，登记项仅 `/mock/reset` |
 | B-34 | 音频域：音色档案、音频资产与字幕（完成，本轮） | 新增音频域与迁移 `0027_audio_closure`：`voice_profiles`（唯一 `code`，同项目同角色同语言唯一）、`audio_assets`（唯一 `code`）、`subtitle_tracks`（同项目同集同版本唯一），业务号 `VO-%04d`/`AU-%04d` 由库内序列生成；落地 `GET|POST /voice-profiles`、`PATCH /voice-profiles/{code}`、`GET|POST /audio-assets`、`PATCH /audio-assets/{code}`、`GET /subtitles`，读 `project.read`、写 `production.write`，写操作落审计。授权到期必须晚于今天（`rights_expiry_in_past`），重名 409（`voice_profile_exists`），回执直接给 `rights_blocked`；补授权未显式改状态时自动回「待审核」。前端新增 `services/audio` 并把三页取数与四处写操作切到真实接口 | 新增 4 条验收（列表与重名 409、过期授权 422 与续期、资产登记与续期、字幕按项目收口与未知项目 404）；后端全量 242 passed；前端 216 单测、32 端到端；契约导出 140 paths / 67 tables / 173 routes，74 条调用路径 71 条对齐；`demo-endpoints.json` 17 → 10 条 |
 | B-35 | 版权台账与预算调整（完成，本轮） | 新增合规域与迁移 `0028_rights_ledger`：`rights_records` 业务号 `RT-%04d` 由库内序列生成，「项目 + 对象 + 类型」唯一；落地 `GET|POST /rights`，读 `compliance.read`、写 `compliance.write`，登记落审计；到期日早于今天时回执与 `status=已过期` 过滤统一判为已过期。预算调整不再新增接口：前端改为「选项目 + 总额 + 原因」调既有 `PATCH /projects/{id}/budget`，`GET /budgets` 回执补 `id` 供表格行键使用 | 新增 4 条验收（登记与按项目/编号查询、重名 409、过期判定与状态过滤、未知项目 404 与非法类型 422）；后端全量 246 passed；前端 216 单测、32 端到端；契约导出 141 paths / 68 tables / 175 routes，74 条调用路径 73 条对齐；`demo-endpoints.json` 10 → 7 条 |
-| B-36 | 平台治理明细读接口（待建） | 规格页仍有 `GET /invocations`（供应商调用明细）、`/locations`（场地字典）、`/risks`（合规风险清单）、`/video-capabilities`（视频能力矩阵）、`/orgs/grants`、`/orgs/handovers`、`GET /storyboard-plans`（镜头计划版本）七条数据源只有演示实现；其中镜头计划需要与分镜、镜头契约对齐后再定版本模型 | 需 7 条读接口；前端 7 条登记项随之下线 |
+| B-36 | 平台治理明细读接口（完成，本轮） | 新增只读聚合域 `governance`（不建表、不加迁移）：`GET /invocations` 由用量台账联尝试的供应商任务号与任务请求里的提示词；`GET /risks` 由过期授权、未关闭阻断项、预算已用尽三类事实派生（`RK-{授权编号}` / `RK-{报告编号}-{规则码}` / `RK-BUDGET-{项目编号}`）；`GET /video-capabilities` 由能力路由联模型档案给出已接入 / 未接入 / 主模型停用；`GET /orgs/grants` 由项目成员联项目与账号、角色映射中文；`GET /orgs/handovers` 由离职移交单联账号。权限按域收口为 `cost.read`、`compliance.read`、`platform.read`、`enterprise.read`×2，项目范围沿用可访问项目收口；成员授权回执补行键「项目:成员」 | 新增 5 条验收（空态五通道、过期授权与预算超限派生及等级过滤、调用流水投影、项目负责人授权可见、越权项目 404）；后端全量 251 passed；前端 216 单测、32 端到端；契约导出 146 paths / 68 tables / 180 routes，74 条调用路径 73 条对齐；`demo-endpoints.json` 7 → 2 条 |
+| B-37 | 场地字典与场景编号（待做） | `scenes` 只有场次与描述，缺内外景、光线、色彩与参考图，也没有稳定场景编号；`GET /locations` 仍只有演示实现 | 补字段与编号后落地 `GET /locations`，下线最后一条场地登记 |
+| B-38 | 镜头计划版本模型（待做） | `GET /storyboard-plans` 需先定计划版本与分镜、镜头契约的对应关系（版本、范围、镜头数、任务数、冻结状态） | 定模型后落地读接口，下线最后一条计划登记 |
 | B-21 | 项目摘要与工作流聚合（完成） | 新增 `GET /projects/{id}/summary`（实体、分集/时间线/输出/素材/审核/交付/质检计数、成片进度、指标、最近产出）与 `GET /projects/{id}/workflow`（七段阶段链、十五状态定义、当前身份可执行治理动作），状态与阶段字典由聚合下发；生命周期页改为消费两个聚合接口，删除 `/project-states`、`/stage-pipeline` 两个零调用字典调用与演示路由 | 新增 3 条验收；后端全量 209 passed |
 | B-22 | 首页聚合（完成，本轮） | 新增 `GET /workspace/home`，按登录身份返回指标（在制项目/运行任务/待处理/预算）、在制项目列表、运行中生成任务（含业务编号与集号）、未读通知与最近审计；前端新增首页契约投影，项目与任务在真实模式落到页面字段；首页不再依赖演示传输层 | 新增 3 条验收（空态指标与集合、在制项目与运行任务与未读通知计数、无项目读取权限 403）；后端全量 212 passed；待建路径 27 → 26 |
 
 ## 三、顺序与依赖
 
-`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17 → B-18 → B-19 → B-21 → B-22 → B-20 → B-23 → B-24 → B-25 → B-26 → B-28 → B-29 → B-30 → B-31 → B-32 → B-33 → B-34 → B-35 → B-36 → B-27`。
+`B-01 → B-02 → B-03 → B-04 → B-05 → B-06/B-07 → B-08 → B-09 → B-10 → B-11/B-12 → B-13 → B-14 → B-16 → B-15 → B-17 → B-18 → B-19 → B-21 → B-22 → B-20 → B-23 → B-24 → B-25 → B-26 → B-28 → B-29 → B-30 → B-31 → B-32 → B-33 → B-34 → B-35 → B-36 → B-37 → B-38 → B-27`。
 
 B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每项完成需更新本表状态，并在 `docs/WEB-DELIVERY-BACKLOG.md` 记录对应前端联调任务。
 
-- B-17 前后端对齐审计（完成，本轮更新）：前端 74 条调用路径中 73 条已对齐真实路由，唯一未对齐的是 `POST /mock/reset`（开发态能力，真实模式显式拒绝）；音频三页与版权台账已随 B-34/B-35 切真实接口，规格页写操作已全部走真实路由，只剩 B-36 的七个治理明细读接口登记为演示数据源。
-- 规格页读接口仍走演示态：`/risks`、`/invocations`、`/locations`、`/orgs/grants`、`/orgs/handovers`、`/video-capabilities`、`/storyboard-plans`。真实模式下这些页面会明确提示“数据源尚未接入后端”，不再静默 404；对应页面等 B-36 落地后逐条下线登记。
+- B-17 前后端对齐审计（完成，本轮更新）：前端 74 条调用路径中 73 条已对齐真实路由，唯一未对齐的是 `POST /mock/reset`（开发态能力，真实模式显式拒绝）；音频、版权、预算与治理五页已随 B-34/B-35/B-36 切真实接口，规格页写操作全部走真实路由，只剩场地字典与镜头计划版本两条读接口登记为演示数据源。
+- 规格页读接口仍走演示态：`/locations`、`/storyboard-plans`。真实模式下这两页会明确提示“数据源尚未接入后端”，不再静默 404；等 B-37/B-38 落地后下线最后两条登记。
 
 

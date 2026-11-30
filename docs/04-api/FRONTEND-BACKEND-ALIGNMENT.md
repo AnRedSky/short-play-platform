@@ -5,7 +5,7 @@
 
 ## 一、结论
 
-1. **后端是当前的事实基线**：141 条 OpenAPI 路径、175 条路由声明、68 张表、迁移头 `0028_rights_ledger`，覆盖认证、组织与权限、项目、创作、资产、音频、合规、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
+1. **后端是当前的事实基线**：146 条 OpenAPI 路径、180 条路由声明、68 张表、迁移头 `0028_rights_ledger`，覆盖认证、组织与权限、项目、创作、资产、音频、合规、治理明细、生成队列、模型配置、工作流、质检、后期交付、成本、通知审计与运维。
 2. **前端已把数据源收敛到传输层**：`VITE_DATA_MODE` 默认 `mock`，但页面只认路径，演示层按后端同一组路径回放；切真实后端只改环境变量，不改页面代码。
 3. **对齐已可度量**：前端 74 条调用路径中 73 条命中后端运行时路由；唯一剩余的是演示数据重置 `POST /mock/reset`，属开发态能力，真实模式显式拒绝。
 4. **此前的“契约校验”曾经失效**：`scripts/export_runtime_contracts.py` 只扫 `web/src/api` 且只匹配 `apiGet/apiPost` 形式，页面改走 `services/` 之后盘点结果恒为 `0/0`。本轮把盘点范围扩到 `services` 与规格页，并改为方法 + 路径双重匹配。
@@ -16,12 +16,12 @@
 | 维度 | 后端 | 前端 |
 |---|---|---|
 | 代码量 | `src/app` 约 640 KB（19 个域） | `web/src` 约 1230 KB（45 个页面组件） |
-| 接口/路由 | 141 条路径、175 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
+| 接口/路由 | 146 条路径、180 条声明 | 47 条业务路由 + 9 条旧地址重定向 |
 | 数据 | PostgreSQL + Alembic 28 个迁移 | mock 内存库 + `localStorage` 持久化，按真实路径回放 |
-| 测试 | 域级接口测试 246 条 + 权限矩阵 + 8 条契约守卫 | 216 条单测、32 条端到端用例 |
+| 测试 | 域级接口测试 251 条 + 权限矩阵 + 8 条契约守卫 | 216 条单测、32 条端到端用例 |
 | 完成度 | 业务闭环按 B-01…B-36 交付 | 页面、交互与取数通道均已就绪 |
 
-一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，只剩治理明细七个读接口由规格页以演示数据先行。**
+一句话：**后端接口与权限体系完整，前端交互完整且请求路径已全部指向真实接口，只剩场地字典与镜头计划版本两个读接口由规格页以演示数据先行。**
 
 ## 三、接口差异矩阵
 
@@ -44,10 +44,10 @@
 | compliance | 1 | 1 | 0 | 权利与授权登记对齐（B-35） |
 | costs | 1 | 1 | 0 | 预算调整落到项目级接口（B-35） |
 | dev | 1 | 0 | 1 | 演示数据重置（仅演示传输层，无后端语义） |
-| 规格页 `views/specs.ts` | 10 | 10 | 0 | 取数硬编码已全部指向后端路由 |
+| 规格页 `views/specs.ts` | 10 | 10 | 0 | 取数硬编码已全部指向后端路由；治理五页（调用流水、风险、能力接入、成员授权、离职移交）取数改由 `governance` 域承接（B-36） |
 | 合计 | 74 | 73 | 1 | 仅剩 1 条演示专用 |
 
-演示专用只剩 `POST /mock/reset`：真实模式由 `services/dev` 直接拒绝，不属于待建接口。规格页已无未登记写操作，剩余 7 个演示数据源全部是治理明细读接口（见下表），真实模式会给出「该页面数据源尚未接入后端」的可读提示，不再静默 404。
+演示专用只剩 `POST /mock/reset`：真实模式由 `services/dev` 直接拒绝，不属于待建接口。规格页已无未登记写操作，剩余 2 个演示数据源是场地字典与镜头计划版本（见下表），真实模式会给出「该页面数据源尚未接入后端」的可读提示，不再静默 404。
 
 ### 规格页取数通道（本轮收口）
 
@@ -57,8 +57,8 @@
 |---|---|---|
 | 后端已有、需项目寻址 | `/shots`、`/characters` | 改写成 `/projects/{项目}/shots`、`/projects/{项目}/characters` |
 | 后端前缀不同 | `/departments` | 改写为 `/organizations/departments` |
-| 后端已有、直接可用 | `/projects`、`/providers`、`/capabilities`、`/model-profiles`、`/generation-tasks`、`/budgets`、`/costs`、`/deliveries`、`/audit-logs`、`/quality-reworks`、`/roles`、`/users`、`/voice-profiles`、`/audio-assets`、`/subtitles`、`/rights` | 原样调用；音频与版权回执经 `services/audio|compliance` 的 `contract.ts` 投影成页面行字段 |
-| 后端尚未建（读） | `/risks`、`/invocations`、`/locations`、`/orgs/grants`、`/orgs/handovers`、`/video-capabilities`、`/storyboard-plans` | 登记为演示数据源，真实模式显式提示 |
+| 后端已有、直接可用 | `/projects`、`/providers`、`/capabilities`、`/model-profiles`、`/generation-tasks`、`/budgets`、`/costs`、`/deliveries`、`/audit-logs`、`/quality-reworks`、`/roles`、`/users`、`/voice-profiles`、`/audio-assets`、`/subtitles`、`/rights`、`/invocations`、`/risks`、`/video-capabilities`、`/orgs/grants`、`/orgs/handovers` | 原样调用；音频与版权回执经 `services/audio|compliance` 的 `contract.ts` 投影成页面行字段，治理五页回执字段与页面列名同构，无需投影 |
+| 后端尚未建（读） | `/locations`、`/storyboard-plans` | 登记为演示数据源，真实模式显式提示 |
 | 写操作 | — | 版权登记走 `POST /rights`，预算调整走 `PATCH /projects/{id}/budget`，规格页已无演示写入口 |
 
 同一份 `demo-endpoints.json` 由前端取数口与契约守卫共用，登记项一旦后端补齐，守卫会要求删除，避免清单腐化。
@@ -144,9 +144,9 @@
 | 前端单测 | `cd web && npm test` | 216 passed |
 | 前端端到端 | `cd web && E2E_PORT=3000 npm run test:e2e` | 32 passed（本机 4173 落在 Hyper-V 保留段，需改端口） |
 | 后端对齐守卫 | `pytest tests/contracts` | 8 passed |
-| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 246 passed（用临时容器库，迁移到 `0028_rights_ledger`） |
+| 后端全量测试 | `TEST_DATABASE_URL=... pytest` | 251 passed（用临时容器库，迁移到 `0028_rights_ledger`） |
 | 后端静态检查 | `ruff check src tests scripts` | 通过 |
-| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 141 paths / 68 tables / 175 routes / 74 条调用路径中 73 条已对齐 |
+| 契约导出 | `PYTHONPATH=src python scripts/export_runtime_contracts.py --output-dir out` | 146 paths / 68 tables / 180 routes / 74 条调用路径中 73 条已对齐 |
 
 ## 七、后续路线（按投入产出排序）
 
@@ -197,6 +197,10 @@
 **P1 合规与预算闭环（本轮完成）**
 
 30. 权利台账与预算调整：新增合规域与迁移 `0028_rights_ledger`，`rights_records` 建唯一业务号 `RT-%04d`（库内序列）与「项目 + 对象 + 类型」唯一约束，落地 `GET|POST /rights`（读 `compliance.read`、写 `compliance.write`，登记落审计）；到期判定收进后端，`expires_on` 早于今天时回执与 `status=已过期` 过滤都按已过期处理。前端新增 `services/compliance`，版权页取数与登记切真实接口，登记只提交用户填的事实，区域、期限、商用口径由后端默认值补齐，页面不再伪造常量。预算页的 `PATCH /budgets/{scope}` 假契约下线，改为「选项目 + 总额 + 原因」调 `PATCH /projects/{id}/budget`，企业合计退回汇总口径；`GET /budgets` 回执补 `id`，表格行键从 `scope` 改为 `id`，不再因同名层级串行。
+
+**P1 治理明细读接口（本轮完成）**
+
+31. 治理五页切真实接口：新增只读聚合域 `governance`（不建表、不加迁移，全部读既有事实），落地 `GET /invocations`（`usage_records` + 尝试的供应商任务号 + 任务请求里的提示词）、`GET /risks`（过期授权、未关闭阻断项、预算已用尽三类事实派生，`id` 分别形如 `RK-{授权编号}` / `RK-{报告编号}-{规则码}` / `RK-BUDGET-{项目编号}`）、`GET /video-capabilities`（`capability_routes` 联 `model_profiles`，状态为已接入 / 未接入 / 主模型停用）、`GET /orgs/grants`（项目成员联项目与账号，角色映射中文）、`GET /orgs/handovers`（离职移交单联账号，项目列显示「已移交 / 总数」）。权限按域收口：`cost.read`、`compliance.read`、`platform.read`、`enterprise.read`×2；项目范围沿用可访问项目收口，成员授权的行键改为「项目:成员」，不再因一项目多人而被表格判为重复行。前端规格页五页取数改走真实回执（字段与列名同构，无需投影），`demo-endpoints.json` 删除 5 条登记项（剩 `/locations`、`/storyboard-plans` 2 条）。
 
 每完成一项：从登记表删除 → 前端守卫自动失败提示 → 补 service 真实分支与契约用例 → 守卫转绿。
 
