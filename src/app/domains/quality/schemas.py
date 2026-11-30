@@ -23,3 +23,18 @@ class QualityRunRequest(BaseModel):
     object: str | None = Field(default=None, max_length=200)
     checks: list[QualityCheck] = Field(default_factory=list)
     note: str = Field(default="", max_length=1000)
+
+
+class QualityAcceptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(default="", max_length=1000)
+
+
+class QualityReworkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target: str = Field(min_length=1, max_length=200)
+    type: Literal["人物不一致", "合规风险", "口型同步", "音频质量", "剪辑质量"]
+    report: str | None = Field(default=None, max_length=60)
+    note: str = Field(default="", max_length=1000)

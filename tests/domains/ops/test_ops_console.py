@@ -164,3 +164,13 @@ def test_backup_trigger_returns_verifiable_result(client, admin, monkeypatch, tm
     assert listed.status_code == 200, listed.text
     assert listed.json()["meta"]["total"] >= 1
     assert listed.json()["data"][0]["verify"] == "sha256 已记录"
+
+
+def test_platform_config_reports_real_runtime_values(client, admin):
+    config = client.get("/api/v1/ops/config", headers=admin["headers"])
+    assert config.status_code == 200, config.text
+    payload = config.json()["data"]
+    keys = {row["key"] for row in payload["platformConfig"]}
+    assert {"单次上传上限", "访问令牌有效期", "模型供应商"} <= keys
+    assert payload["retention"]
+    assert all(row["value"] for row in payload["platformConfig"])

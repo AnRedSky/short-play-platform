@@ -11,6 +11,7 @@ from app.dependencies.db import get_db
 from app.domains.assets import service as assets_service
 from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery import service as delivery_service
+from app.domains.delivery.constants import TRACK_KINDS
 from app.domains.delivery.schemas import (
     DeliveryCreate,
     EpisodeOutputBatchCreate,
@@ -24,6 +25,16 @@ from app.public.exceptions import not_found
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["post-production"])
+
+
+def _timeline_by_ref(db: Session, ref: str):
+    try:
+        timeline = delivery_repo.get_timeline(db, UUID(ref))
+    except ValueError:
+        timeline = delivery_repo.get_timeline_by_code(db, ref)
+    if timeline is None:
+        raise not_found("Time line not found", details={"timeline": ref})
+    return timeline
 
 
 def _project(
@@ -83,6 +94,34 @@ def read_timeline(
     timeline = delivery_service.require_timeline(db, timeline_id)
     _project(db, principal, timeline.project_id)
     return envelope(delivery_service.serialize_timeline(timeline))
+
+
+@router.post("/timelines/{ref}/rebuild")
+def rebuild_timeline(
+    ref: str,
+    principal: Principal = Depends(require_permission("post.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """重建时间线索引：按轨道内容重算片段数、失效片段与校验和。"""
+    timeline = _timeline_by_ref(db, ref)
+    _project(db, principal, timeline.project_id, need="post.write", for_update=True)
+    delivery_service.rebuild_timeline(
+        db, timeline=timeline, actor_user_id=principal.user.id
+    )
+    db.commit()
+    db.refresh(timeline)
+    return envelope(delivery_service.serialize_timeline(timeline))
+
+
+@router.get("/tracks")
+def track_kinds(
+    principal: Principal = Depends(require_permission("project.read")),
+) -> dict:
+    rows = [
+        {"kind": kind, "name": name, "tone": tone, "note": note}
+        for kind, name, tone, note in TRACK_KINDS
+    ]
+    return envelope(rows, {"total": len(rows)})
 
 
 @router.post("/timelines/{timeline_id}/freeze")

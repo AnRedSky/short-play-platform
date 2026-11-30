@@ -40,6 +40,19 @@ def ops_overview(
     return envelope(ops_service.overview(db, organization_id=principal.organization_id))
 
 
+@router.get("/config")
+def ops_config(
+    principal: Principal = Depends(require_permission("platform.config")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """平台参数：只返回实际生效的运行参数与保留策略。"""
+    if principal.organization_id is None:
+        from app.public.exceptions import permission_denied
+
+        raise permission_denied("Organization is required for platform config")
+    return envelope(ops_service.platform_config(db, organization_id=principal.organization_id))
+
+
 @router.get("/queues")
 def ops_queues(
     principal: Principal = Depends(require_permission("platform.read")),

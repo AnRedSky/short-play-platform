@@ -1,4 +1,4 @@
-"""B-07 quality rule evaluation and blocker rollback."""
+"""B-07 quality rule evaluation, manual acceptance and rework ledger."""
 
 from typing import Any
 from uuid import UUID
@@ -9,9 +9,18 @@ from app.domains.projects import service as projects_service
 from app.domains.projects.state_machine import normalize_status
 from app.domains.quality import repository as quality_repo
 from app.domains.quality.constants import QUALITY_ENGINE, QUALITY_LEVELS
-from app.domains.quality.models import QualityIssue, QualityReport, QualityRule
+from app.domains.quality.models import (
+    REWORK_ROUND_LIMIT,
+    QualityIssue,
+    QualityReport,
+    QualityRework,
+    QualityRule,
+)
 from app.public.constants import ErrorCode
-from app.public.exceptions import AppError, validation_error
+from app.public.exceptions import AppError, not_found, validation_error
+from app.utils.datetime import utcnow
+
+OPEN_ISSUE_STATUSES = ("待处理", "处理中")
 
 
 def _severity_label(rule: QualityRule, status: str) -> str:
@@ -136,6 +145,130 @@ def serialize_report(report: QualityReport) -> dict:
         "engine": report.engine,
         "note": report.note,
         "at": report.created_at.strftime("%Y-%m-%d %H:%M") if report.created_at else "—",
+        "accepted": report.accepted_at is not None,
+        "acceptNote": report.accept_note,
+        "decidedAt": (
+            report.accepted_at.strftime("%Y-%m-%d %H:%M") if report.accepted_at else ""
+        ),
+    }
+
+
+def get_report_or_404(db: Session, code: str) -> QualityReport:
+    report = quality_repo.get_report_by_code(db, code)
+    if report is None:
+        raise not_found("Quality report not found", details={"report": code})
+    return report
+
+
+def accept_report(
+    db: Session,
+    *,
+    report: QualityReport,
+    note: str,
+    actor_user_id: UUID,
+) -> QualityReport:
+    """人工确认报告结论：确认一次即锁定，阻断项未关闭时不允许确认。"""
+    if report.accepted_at is not None:
+        raise AppError(
+            "该质检报告已确认，不能重复确认",
+            code=ErrorCode.QUALITY_REPORT_ALREADY_ACCEPTED,
+            status_code=409,
+            details={"report": report.code},
+        )
+    open_blocking = [
+        issue.rule_code
+        for issue in report.issues
+        if issue.blocking and issue.status in OPEN_ISSUE_STATUSES
+    ]
+    if report.result == "FAIL" and open_blocking:
+        raise AppError(
+            "存在未关闭的阻断项，须先完成返工再确认结论",
+            code=ErrorCode.QUALITY_ISSUES_OPEN,
+            status_code=409,
+            details={"report": report.code, "rules": open_blocking},
+        )
+    report.accepted_at = utcnow()
+    report.accepted_by_user_id = actor_user_id
+    report.accept_note = note
+    db.flush()
+    return report
+
+
+def create_rework(
+    db: Session,
+    *,
+    project: Any,
+    target: str,
+    type: str,
+    report_code: str | None,
+    note: str,
+    actor_user_id: UUID,
+) -> QualityRework:
+    target = target.strip()
+    if not target:
+        raise validation_error("Rework target is required")
+    report = None
+    if report_code:
+        report = quality_repo.get_report_by_code(db, report_code)
+        if report is None or report.project_id != project.id:
+            raise not_found("Quality report not found", details={"report": report_code})
+    if quality_repo.find_open_rework(db, project.id, target) is not None:
+        raise AppError(
+            "同一对象只允许一个进行中的返工单",
+            code=ErrorCode.QUALITY_REWORK_IN_PROGRESS,
+            status_code=409,
+            details={"target": target},
+        )
+    round_no = quality_repo.count_reworks_for_target(db, project.id, target) + 1
+    status = "转人工" if round_no >= REWORK_ROUND_LIMIT else "进行中"
+    return quality_repo.add_rework(
+        db,
+        project_id=project.id,
+        code=f"RW-{project.code}-{quality_repo.rework_count(db, project.id) + 1:03}",
+        target=target,
+        type=type,
+        report_id=report.id if report is not None else None,
+        round=round_no,
+        status=status,
+        note=note,
+        actor_user_id=actor_user_id,
+    )
+
+
+def list_reworks(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None,
+    status: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[QualityRework], int]:
+    return quality_repo.list_reworks(
+        db,
+        project_ids=project_ids,
+        project_id=project_id,
+        status=status,
+        offset=offset,
+        limit=limit,
+    )
+
+
+def serialize_rework(rework: QualityRework) -> dict:
+    project = rework.project
+    report = rework.report
+    return {
+        "id": rework.code,
+        "project": project.code if project is not None else "—",
+        "projectName": project.title if project is not None else "—",
+        "target": rework.target,
+        "type": rework.type,
+        "report": report.code if report is not None else "",
+        "round": rework.round,
+        "cost": float(rework.cost),
+        "status": rework.status,
+        "note": rework.note,
+        "at": rework.created_at.strftime("%Y-%m-%d %H:%M") if rework.created_at else "—",
     }
 
 

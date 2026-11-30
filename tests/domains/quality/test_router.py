@@ -181,3 +181,116 @@ def test_quality_requires_project_in_check_state(client, admin, db_session):
     rejected = _run(client, admin, project["record_id"])
     assert rejected.status_code == 409, rejected.text
     assert rejected.json()["error"]["code"] == "QUALITY_PROJECT_NOT_IN_CHECK"
+
+
+def test_review_report_can_be_accepted_once(client, admin, db_session):
+    project = _project_in_quality(client, admin, db_session)
+    report = _run(
+        client,
+        admin,
+        project["record_id"],
+        checks=[{"rule_code": "Q-E02", "status": "REVIEW_REQUIRED"}],
+    ).json()["data"]
+    assert report["accepted"] is False
+
+    accepted = client.post(
+        f"/api/v1/quality-reports/{report['id']}/accept",
+        headers=admin["headers"],
+        json={"note": "人工复核字幕可接受"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    data = accepted.json()["data"]
+    assert data["accepted"] is True
+    assert data["acceptNote"] == "人工复核字幕可接受"
+    assert data["decidedAt"]
+
+    again = client.post(
+        f"/api/v1/quality-reports/{report['id']}/accept",
+        headers=admin["headers"],
+        json={},
+    )
+    assert again.status_code == 409, again.text
+    assert again.json()["error"]["code"] == "QUALITY_REPORT_ALREADY_ACCEPTED"
+
+
+def test_failed_report_with_open_blocker_cannot_be_accepted(client, admin, db_session):
+    project = _project_in_quality(client, admin, db_session)
+    report = _run(
+        client,
+        admin,
+        project["record_id"],
+        checks=[{"rule_code": "Q-E01", "status": "FAIL"}],
+    ).json()["data"]
+    rejected = client.post(
+        f"/api/v1/quality-reports/{report['id']}/accept",
+        headers=admin["headers"],
+        json={"note": "强行确认"},
+    )
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["error"]["code"] == "QUALITY_ISSUES_OPEN"
+    assert rejected.json()["error"]["details"]["rules"] == ["Q-E01"]
+
+
+def test_rework_round_accumulates_and_escalates(client, admin, db_session):
+    project = _project_in_quality(client, admin, db_session)
+    report = _run(client, admin, project["record_id"], level="镜头级").json()["data"]
+    base = f"/api/v1/projects/{project['record_id']}/quality/reworks"
+
+    first = client.post(
+        base,
+        headers=admin["headers"],
+        json={
+            "target": "SH-0001",
+            "type": "人物不一致",
+            "report": report["id"],
+            "note": "面部漂移",
+        },
+    )
+    assert first.status_code == 201, first.text
+    row = first.json()["data"]
+    assert row["round"] == 1
+    assert row["status"] == "进行中"
+    assert row["report"] == report["id"]
+    assert row["id"].startswith("RW-")
+
+    duplicate = client.post(
+        base, headers=admin["headers"], json={"target": "SH-0001", "type": "口型同步"}
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "QUALITY_REWORK_IN_PROGRESS"
+
+    # 关闭前一单后轮次递增；第 3 轮按规格转人工。
+    from app.domains.quality.models import QualityRework
+
+    def close_open():
+        for opened in db_session.scalars(
+            select(QualityRework).where(
+                QualityRework.project_id == uuid.UUID(project["record_id"])
+            )
+        ).all():
+            opened.status = "已完成"
+        db_session.commit()
+
+    close_open()
+    second = client.post(
+        base, headers=admin["headers"], json={"target": "SH-0001", "type": "口型同步"}
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["data"]["round"] == 2
+    assert second.json()["data"]["status"] == "进行中"
+
+    close_open()
+    third = client.post(
+        base, headers=admin["headers"], json={"target": "SH-0001", "type": "剪辑质量"}
+    )
+    assert third.status_code == 201, third.text
+    assert third.json()["data"]["round"] == 3
+    assert third.json()["data"]["status"] == "转人工"
+
+    listed = client.get(
+        f"/api/v1/quality-reworks?project={project['id']}&limit=10", headers=admin["headers"]
+    )
+    assert listed.status_code == 200, listed.text
+    assert len(listed.json()["data"]) == 3
+    assert listed.json()["meta"]["limit"] == 10
+

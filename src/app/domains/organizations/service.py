@@ -208,6 +208,124 @@ def list_members(
     )
 
 
+IDENTITY_ACTOR = {
+    "ops": "系统运维",
+    "admin": "企业管理员",
+    "producer": "制片",
+    "writer": "编剧",
+    "director": "导演",
+    "post": "后期",
+    "reviewer": "审核",
+}
+
+
+def list_identities(db: Session, organization_id: UUID) -> list[dict]:
+    """身份字典：组织内有效成员 + 角色 + 生效权限，供页面做身份切换与权限提示。"""
+    members, _ = organizations_repo.list_members(
+        db,
+        organization_id,
+        PaginationParams(page=1, page_size=500),
+        include_inactive=False,
+    )
+    rows: list[dict] = []
+    for member in members:
+        user = users_repo.get_user_by_id(db, member.user_id)
+        if user is None:
+            continue
+        department = (
+            organizations_repo.get_department(db, member.department_id)
+            if member.department_id is not None
+            else None
+        )
+        role_codes = roles_repo.list_user_role_codes(
+            db, user_id=user.id, organization_id=organization_id
+        )
+        role = role_codes[0] if role_codes else ""
+        permissions = sorted(
+            roles_repo.permission_codes_of_user(db, user.id, organization_id)
+        )
+        rows.append(
+            {
+                "id": str(user.id),
+                "userId": user.email,
+                "role": role,
+                "roleLabel": IDENTITY_ACTOR.get(role, role or "未分配角色"),
+                "name": user.full_name or user.email,
+                "dept": department.name if department is not None else "",
+                "avatar": (user.full_name or user.email)[:1],
+                "platform": role == "ops",
+                "permissions": permissions,
+            }
+        )
+    return rows
+
+
+def enterprise_profile(db: Session, organization: Organization) -> dict:
+    """企业主体概览：成员、部门、项目与预算全部按库内事实聚合。"""
+    members, total_members = organizations_repo.list_members(
+        db,
+        organization.id,
+        PaginationParams(page=1, page_size=500),
+        include_inactive=False,
+    )
+    _, total_departments = organizations_repo.list_departments(
+        db, organization.id, PaginationParams(page=1, page_size=1)
+    )
+    projects, total_projects = projects_repo.list_projects(
+        db,
+        organization.id,
+        user_id=None,
+        manage=True,
+        pagination=PaginationParams(page=1, page_size=500),
+    )
+    budget = float(sum(float(project.budget or 0) for project in projects))
+    used = float(sum(float(project.actual or 0) for project in projects))
+    admin_name = ""
+    for member in members:
+        codes = roles_repo.list_user_role_codes(
+            db, user_id=member.user_id, organization_id=organization.id
+        )
+        if "admin" in codes:
+            user = users_repo.get_user_by_id(db, member.user_id)
+            admin_name = user.full_name if user is not None else ""
+            break
+    policies = [
+        {
+            "name": "项目预算合计",
+            "value": f"¥{budget:,.0f}",
+            "note": f"在库项目 {total_projects} 个 · 已发生 ¥{used:,.0f}",
+        },
+        {
+            "name": "项目成本口径",
+            "value": "按项目实际发生额",
+            "note": "由项目成本字段汇总，未结算用量不计入",
+        },
+        {
+            "name": "审核节点",
+            "value": "剧本审核 + 终审",
+            "note": "由状态机强制，不提供豁免通道",
+        },
+        {
+            "name": "成员与部门",
+            "value": f"{total_members} 人 · {total_departments} 个部门",
+            "note": "仅统计在职成员与启用部门",
+        },
+    ]
+    return {
+        "name": organization.name,
+        "code": organization.slug,
+        "intro": "企业主体信息由组织表维护，成员、部门与项目按当前库内数据聚合。",
+        "status": "正常" if organization.is_active else "停用",
+        "admin": admin_name,
+        "members": total_members,
+        "depts": total_departments,
+        "projects": total_projects,
+        "budget": budget,
+        "used": used,
+        "policies": policies,
+    }
+
+
 def get_member_or_404(
     db: Session, *, organization_id: UUID, user_id: UUID
 ) -> OrganizationMember:

@@ -34,3 +34,32 @@ def test_organization_detail_and_department_parent_are_organization_scoped(
     )
     assert child.status_code == 404
     assert child.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_identity_dictionary_lists_members_with_roles_and_permissions(client, admin):
+    listed = client.get("/api/v1/identities", headers=admin["headers"])
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()["data"]
+    assert rows, "组织内至少应有一名有效成员"
+    mine = next(row for row in rows if "project.read" in row["permissions"])
+    assert mine["name"]
+    assert mine["role"]
+    assert mine["userId"].count("@") == 1
+
+
+def test_enterprise_profile_aggregates_projects_and_budget(client, admin):
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={"code": f"ent-{uuid.uuid4().hex[:6]}", "name": "企业主体校验", "budget": 500},
+    )
+    assert created.status_code == 201, created.text
+
+    profile = client.get("/api/v1/orgs/enterprise", headers=admin["headers"])
+    assert profile.status_code == 200, profile.text
+    data = profile.json()["data"]
+    assert data["name"]
+    assert data["projects"] >= 1
+    assert data["budget"] >= 500
+    assert data["members"] >= 1
+    assert {policy["name"] for policy in data["policies"]} >= {"项目预算合计", "审核节点"}

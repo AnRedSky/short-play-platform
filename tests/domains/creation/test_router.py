@@ -438,3 +438,55 @@ def test_character_delete_is_denied_for_non_project_members(client, admin):
     denied = client.delete(f"/api/v1/characters/{character['id']}", headers=headers)
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "PERMISSION_DENIED"
+
+
+def test_project_shot_list_takes_latest_storyboard(client, admin):
+    project = _create_project(client, admin)
+    project_id = project["record_id"]
+    episode = client.post(
+        f"/api/v1/projects/{project_id}/episodes",
+        headers=_headers(admin),
+        json={"episode_number": 1, "title": "第一集"},
+    ).json()["data"]
+    first = client.post(
+        f"/api/v1/episodes/{episode['id']}/storyboards",
+        headers=_headers(admin),
+        json={"version_number": 1},
+    ).json()["data"]
+    client.post(
+        f"/api/v1/storyboards/{first['id']}/shots",
+        headers=_headers(admin),
+        json={"shot_number": 1, "shot_size": "wide", "description": "旧版镜头"},
+    )
+    second = client.post(
+        f"/api/v1/episodes/{episode['id']}/storyboards",
+        headers=_headers(admin),
+        json={"version_number": 2},
+    ).json()["data"]
+    client.post(
+        f"/api/v1/storyboards/{second['id']}/shots",
+        headers=_headers(admin),
+        json={"shot_number": 1, "shot_size": "medium", "description": "新版镜头"},
+    )
+    client.post(
+        f"/api/v1/storyboards/{second['id']}/shots",
+        headers=_headers(admin),
+        json={"shot_number": 2, "shot_size": "close_up", "description": "新版特写"},
+    )
+
+    listed = client.get(
+        f"/api/v1/projects/{project_id}/shots", headers=_headers(admin)
+    )
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()["data"]
+    assert [row["desc"] for row in rows] == ["新版镜头", "新版特写"]
+    assert rows[0]["frame"] == "中景"
+    assert rows[1]["frame"] == "近景"
+    assert rows[0]["project"] == project["id"]
+    assert rows[0]["ep"] == 1
+    assert rows[0]["no"] == "SH-01"
+
+    filtered = client.get(
+        f"/api/v1/projects/{project_id}/shots?status=draft", headers=_headers(admin)
+    )
+    assert len(filtered.json()["data"]) == 2

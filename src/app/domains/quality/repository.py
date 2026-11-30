@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domains.quality.models import QualityIssue, QualityReport, QualityRule
+from app.domains.quality.models import QualityIssue, QualityReport, QualityRework, QualityRule
 
 
 def list_rules(db: Session, level: str | None = None) -> list[QualityRule]:
@@ -42,6 +42,75 @@ def add_issue(db: Session, **values) -> QualityIssue:
     db.add(issue)
     db.flush()
     return issue
+
+
+def get_report_by_code(db: Session, code: str) -> QualityReport | None:
+    return db.scalar(select(QualityReport).where(QualityReport.code == code))
+
+
+def rework_count(db: Session, project_id: UUID) -> int:
+    return int(
+        db.scalar(
+            select(func.count(QualityRework.id)).where(QualityRework.project_id == project_id)
+        )
+        or 0
+    )
+
+
+def count_reworks_for_target(db: Session, project_id: UUID, target: str) -> int:
+    return int(
+        db.scalar(
+            select(func.count(QualityRework.id)).where(
+                QualityRework.project_id == project_id,
+                QualityRework.target == target,
+            )
+        )
+        or 0
+    )
+
+
+def find_open_rework(db: Session, project_id: UUID, target: str) -> QualityRework | None:
+    return db.scalar(
+        select(QualityRework).where(
+            QualityRework.project_id == project_id,
+            QualityRework.target == target,
+            QualityRework.status == "进行中",
+        )
+    )
+
+
+def add_rework(db: Session, **values) -> QualityRework:
+    rework = QualityRework(**values)
+    db.add(rework)
+    db.flush()
+    return rework
+
+
+def list_reworks(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    status: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[list[QualityRework], int]:
+    if not project_ids:
+        return [], 0
+    conditions = [QualityRework.project_id.in_(project_ids)]
+    if project_id is not None:
+        conditions.append(QualityRework.project_id == project_id)
+    if status:
+        conditions.append(QualityRework.status == status)
+    query = (
+        select(QualityRework)
+        .where(*conditions)
+        .order_by(QualityRework.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    total = int(db.scalar(select(func.count(QualityRework.id)).where(*conditions)) or 0)
+    return list(db.scalars(query).all()), total
 
 
 def list_reports(

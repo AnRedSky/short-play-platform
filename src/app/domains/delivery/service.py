@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.domains.assets import service as assets_service
@@ -175,6 +175,86 @@ def create_timeline(
         resource_type="timeline_version",
         resource_id=str(timeline.id),
         details={"code": timeline.code, "episode": timeline.episode_number},
+    )
+    return timeline
+
+
+def _timeline_refs(tracks: list) -> list[str]:
+    """收集轨道片段引用的素材编号，用于重建时判断片段是否失效。"""
+    refs: list[str] = []
+    for track in tracks or []:
+        if not isinstance(track, dict):
+            continue
+        for item in track.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            ref = item.get("asset") or item.get("assetCode") or item.get("assetId")
+            if ref:
+                refs.append(str(ref))
+    return refs
+
+
+def _as_uuids(refs: list[str]) -> list[UUID]:
+    values: list[UUID] = []
+    for ref in refs:
+        try:
+            values.append(UUID(ref))
+        except ValueError:
+            continue
+    return values
+
+
+def rebuild_timeline(
+    db: Session, *, timeline: TimelineVersion, actor_user_id: UUID
+) -> TimelineVersion:
+    """按当前轨道内容重建索引：重算轨道数、片段数、失效片段与校验和。"""
+    if timeline.status != TIMELINE_DRAFT:
+        raise AppError(
+            "只允许重建编辑中的时间线版本",
+            code=ErrorCode.TIMELINE_NOT_DRAFT,
+            status_code=409,
+            details={"timeline": timeline.code, "status": timeline.status},
+        )
+    project_id = timeline.project_id
+    tracks = timeline.tracks or []
+    track_count = sum(1 for track in tracks if isinstance(track, dict))
+    clip_count = 0
+    for track in tracks:
+        if isinstance(track, dict):
+            clip_count += len(track.get("items") or [])
+
+    refs = _timeline_refs(tracks)
+    known: set[str] = set()
+    if refs:
+        from app.domains.assets.models import MediaAsset
+
+        for asset in db.scalars(
+            select(MediaAsset).where(
+                MediaAsset.project_id == project_id,
+                or_(MediaAsset.code.in_(refs), MediaAsset.id.in_(_as_uuids(refs))),
+            )
+        ).all():
+            known.add(asset.code)
+            known.add(str(asset.id))
+    stale = sum(1 for ref in refs if ref not in known)
+
+    timeline.track_count = track_count
+    timeline.clip_count = clip_count
+    timeline.stale_clips = stale
+    timeline.checksum = _timeline_checksum(timeline)
+    db.flush()
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action="post.timeline.rebuild",
+        resource_type="timeline_version",
+        resource_id=str(timeline.id),
+        details={
+            "code": timeline.code,
+            "tracks": track_count,
+            "clips": clip_count,
+            "stale": stale,
+        },
     )
     return timeline
 

@@ -26,9 +26,6 @@ from frontend_api_scan import backend_routes, classify, scan  # noqa: E402  # is
 
 # 后端尚未提供、前端仍保留 mock 实现的接口。路径为归一化后的形式。
 MOCK_ONLY_ENDPOINTS: dict[str, str] = {
-    # 身份与分析：真实后端只有 /auth/me 与项目/成本维度，没有身份字典和企业分析聚合。
-    "/identities": "身份字典（真实后端由 /auth/me 返回单一身份与权限）",
-    "/analytics/{param}": "企业/个人分析聚合报表",
     # 素材：真实后端只有项目级素材上传与版本，没有全局素材库与分类字典。
     "/assets": "全局素材创建（真实为 /projects/{id}/assets 上传 + 登记）",
     # 创作：故事、创意方案与剧本编辑闭环后端尚未建。
@@ -39,26 +36,19 @@ MOCK_ONLY_ENDPOINTS: dict[str, str] = {
     "/scripts/{param}/review": "剧本审核（真实为 /script-versions/{id}/reviews）",
     "/reviews": "创作域审核列表（真实为 /scripts/{id}/reviews 或项目级终审）",
     "/characters": "角色创建（真实为 /projects/{id}/characters）",
-    # 导演与视频：镜头清单与任务尝试列表后端未建。
-    "/shots": "项目镜头清单（真实为 /storyboards/{id}/shots）",
+    # 导演与视频：镜头清单的演示分支，真实分支改调 /projects/{id}/shots；
+    # 任务尝试列表同样随任务详情返回。
+    "/shots": "项目镜头清单的演示分支（真实为 /projects/{id}/shots）",
     "/generation/tasks/{param}/attempts": "任务尝试列表（真实随任务详情返回）",
-    # 后期：时间线、分集与质检执行仍是 mock 契约。
-    "/tracks": "时间线轨道字典",
-    # 真实接口为 /projects/{id}/episodes/{n}/outputs，需绑定成片素材。
+    # 后期：分集输出与质检执行仍是演示分支，真实分支已改调项目级接口。
     "/episodes/{param}/output": "单集输出的演示传输层分支（真实走项目级成片输出）",
-    "/timelines/{param}/rebuild": "时间线片段重建",
     "/quality/run": "质检执行（真实为 /projects/{id}/quality/runs）",
-    "/quality-reports/{param}/accept": "质检报告人工确认",
-    "/rework": "返工单创建（真实分支同样无对应接口）",
-    "/projects/{param}/quality/reworks": "返工单创建（后端未提供）",
+    "/rework": "返工单创建（真实为 /projects/{id}/quality/reworks）",
     # 项目聚合已由后端提供（摘要与工作流自带阶段链、状态定义与可执行动作）。
-    # 视频：mock 分支路径与全局任务接口，真实后端只有项目级任务。
+    # 视频：mock 分支路径，真实分支已改调项目级任务接口；手工改单在真实模式下
+    # 语义落到“推进一次调度”，后端不允许人工改写任务终态。
     "/generation/tasks": "生成任务创建的 mock 分支（真实为 /projects/{id}/generation/tasks）",
-    "/generation-tasks": "全局生成任务列表与改单",
-    "/generation-tasks/{param}": "生成任务手工改单（真实为调度一次）",
-    # 平台：企业主体与业务配置未建（首页聚合已由后端提供）。
-    "/orgs/enterprise": "企业主体详情（真实为 /organizations）",
-    "/ops/config": "平台业务配置",
+    "/generation-tasks/{param}": "生成任务手工改单（真实为调度一次，不允许改写终态）",
     # 开发态：演示数据重置只在 mock 服务里存在，真实模式由 service 直接拒绝。
     "/mock/reset": "演示数据重置（仅 mock 传输层）",
 }

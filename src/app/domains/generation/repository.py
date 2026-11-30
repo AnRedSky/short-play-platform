@@ -235,6 +235,39 @@ def count_tasks(db: Session, *, project_id: UUID, status: str | None) -> int:
     return int(db.scalar(query) or 0)
 
 
+def list_tasks_in_projects(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    status: str | None = None,
+    capability: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[GenerationTask], int]:
+    """跨项目任务列表：只允许查询可访问项目，避免越权读任务输入。"""
+    if not project_ids:
+        return [], 0
+    conditions = [GenerationTask.project_id.in_(project_ids)]
+    if project_id is not None:
+        conditions.append(GenerationTask.project_id == project_id)
+    if status:
+        conditions.append(GenerationTask.status == status)
+    if capability:
+        conditions.append(GenerationTask.capability == capability)
+    rows = list(
+        db.scalars(
+            select(GenerationTask)
+            .where(*conditions)
+            .order_by(GenerationTask.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+    )
+    total = int(db.scalar(select(func.count(GenerationTask.id)).where(*conditions)) or 0)
+    return rows, total
+
+
 def has_non_terminal_tasks(db: Session, project_id: UUID) -> bool:
     return (
         db.scalar(

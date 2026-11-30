@@ -18,9 +18,11 @@ from app.domains.generation.schemas import (
     ProviderHealthRead,
     TaskAttemptRead,
 )
+from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.infrastructure.providers.registry import ProviderRegistry, get_registry
 from app.public.constants import IDEMPOTENCY_KEY_HEADER
+from app.public.exceptions import not_found
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["generation"])
@@ -100,6 +102,51 @@ def list_generation_tasks(
         [generation_service.serialize_task(task) for task in rows],
         {"total": total, "page": page, "page_size": page_size},
     )
+
+
+@router.get("/generation-tasks")
+def list_visible_tasks(
+    project: str | None = None,
+    status: str | None = None,
+    capability: str | None = None,
+    limit: int | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    principal: Principal = Depends(require_permission("task.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """跨项目任务列表：按可访问项目收口，兼容规格页的 limit 取数。"""
+    project_ids = projects_repo.list_accessible_project_ids(
+        db,
+        principal.organization_id,
+        user_id=principal.user.id,
+        manage="project.manage" in principal.permissions,
+    )
+    project_id = None
+    if project:
+        try:
+            project_id = UUID(project)
+        except ValueError:
+            row = projects_repo.get_project_by_code(db, principal.organization_id, project)
+            if row is None:
+                raise not_found("Project not found") from None
+            project_id = row.id
+        if project_id not in project_ids:
+            raise not_found("Project not found")
+    size = limit or page_size
+    rows, total = generation_service.list_tasks_in_projects(
+        db,
+        project_ids=project_ids,
+        project_id=project_id,
+        status=status,
+        capability=capability,
+        offset=(page - 1) * page_size,
+        limit=size,
+    )
+    meta = {"total": total, "page": page, "page_size": page_size}
+    if limit:
+        meta["limit"] = size
+    return envelope([generation_service.serialize_task(task) for task in rows], meta)
 
 
 @router.post("/projects/{project_id}/generation/tasks", status_code=201)

@@ -5,7 +5,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from app.domains.delivery.models import DeliveryPackage
+from app.domains.delivery.models import DeliveryPackage, TimelineVersion
 from app.domains.projects.models import Project
 from app.infrastructure import storage
 from app.infrastructure.media import MediaBinaries
@@ -419,3 +419,51 @@ def test_download_detects_a_tampered_package(client, admin, db_session, tmp_path
     )
     assert rejected.status_code == 409
     assert rejected.json()["error"]["code"] == "DELIVERY_CHECKSUM_MISMATCH"
+
+
+
+def test_track_dictionary_lists_canonical_track_kinds(client, admin):
+    listed = client.get("/api/v1/tracks", headers=admin["headers"])
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()["data"]
+    kinds = [row["kind"] for row in rows]
+    assert kinds[0] == "video"
+    assert "subtitle" in kinds
+    assert all(row["name"] and row["tone"] for row in rows)
+
+
+def test_timeline_rebuild_recounts_clips_and_detects_stale_references(client, admin, db_session):
+    project = _project(client, admin, db_session)
+    timeline = _timeline(client, admin, project["record_id"], 1)
+    assert timeline["clips"] == 2
+
+    row = db_session.get(TimelineVersion, uuid.UUID(timeline["record_id"]))
+    row.tracks = [
+        {
+            "name": "V1",
+            "items": [
+                {"label": "E1-S01", "asset": "素材-000001"},
+                {"label": "E1-S02", "asset": "素材-999999"},
+            ],
+        },
+        {"name": "A1", "items": [{"label": "E1-A01"}]},
+    ]
+    db_session.commit()
+
+    rebuilt = client.post(
+        f"/api/v1/timelines/{timeline['id']}/rebuild", headers=admin["headers"]
+    )
+    assert rebuilt.status_code == 200, rebuilt.text
+    data = rebuilt.json()["data"]
+    assert data["tracks"] == 2
+    assert data["clips"] == 3
+    assert data["stale"] == 2
+    assert data["checksum"] != timeline["checksum"]
+
+    frozen = _freeze(client, admin, timeline["record_id"])
+    rejected = client.post(
+        f"/api/v1/timelines/{timeline['id']}/rebuild", headers=admin["headers"]
+    )
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["error"]["code"] == "TIMELINE_NOT_DRAFT"
+    assert frozen["status"] == "已冻结"

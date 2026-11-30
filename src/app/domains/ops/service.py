@@ -21,12 +21,14 @@ from app.config.settings import get_settings
 from app.dependencies.pagination import PaginationParams
 from app.domains.audit import repository as audit_repo
 from app.domains.audit.models import AuditLog
+from app.domains.generation.models import GenerationTask
 from app.domains.health import service as health_service
 from app.domains.models import repository as models_repo
 from app.domains.models.constants import PROVIDER_KINDS
 from app.domains.notifications.models import Notification
 from app.domains.ops import repository as ops_repo
 from app.domains.ops.models import BackupRun
+from app.domains.projects.models import Project
 from app.infrastructure import redis as redis_infra
 from app.infrastructure.providers.registry import get_registry
 from app.utils.datetime import utcnow
@@ -550,6 +552,91 @@ def serialize_backup(run: BackupRun) -> dict[str, Any]:
     }
 
 
+def platform_config(db: Session, *, organization_id: UUID) -> dict[str, Any]:
+    """平台参数页：只暴露真实生效的运行参数，不填充未接入的策略值。"""
+    settings = get_settings()
+    profiles = sum(
+        models_repo.count_models_by_capability(db, organization_id=organization_id).values()
+    )
+    providers = models_repo.list_providers(db, organization_id=organization_id)
+    max_attempts = db.scalar(
+        select(func.max(GenerationTask.max_attempts)).where(
+            GenerationTask.project_id.in_(
+                select(Project.id).where(Project.organization_id == organization_id)
+            )
+        )
+    )
+    rows = [
+        {
+            "key": "单次上传上限",
+            "value": _human_bytes(settings.max_upload_size),
+            "note": "直传与普通上传共用同一上限",
+        },
+        {
+            "key": "直传链接有效期",
+            "value": f"{settings.direct_upload_ttl_minutes} 分钟",
+            "note": "过期后需重新申请上传地址",
+        },
+        {
+            "key": "访问令牌有效期",
+            "value": f"{settings.access_token_ttl_minutes} 分钟",
+            "note": "刷新令牌有效期 " + f"{settings.refresh_token_ttl_days} 天",
+        },
+        {
+            "key": "密码最小长度",
+            "value": f"{settings.password_min_length} 位",
+            "note": "由账号服务在注册与改密时强制",
+        },
+        {
+            "key": "任务最大重试次数",
+            "value": f"{int(max_attempts or 0)} 次" if max_attempts else "未创建过任务",
+            "note": "取当前组织已建任务的最大值",
+        },
+        {
+            "key": "模型供应商",
+            "value": f"{len(providers)} 个供应商 · {profiles} 个模型档案",
+            "note": "仅统计本组织已登记供应商",
+        },
+        {
+            "key": "备份命令",
+            "value": "已配置" if settings.backup_command else "未配置",
+            "note": "未配置时备份只写入元数据快照",
+        },
+        {
+            "key": "存储根目录",
+            "value": settings.storage_root,
+            "note": "素材、成片与备份文件的落盘位置",
+        },
+    ]
+    retention = [
+        {
+            "object": "临时生成素材",
+            "period": f"{settings.direct_upload_ttl_minutes} 分钟直传有效期",
+            "action": "过期链接失效",
+            "note": "文件本身由素材版本与清理任务管理",
+        },
+        {
+            "object": "交付包与成片输出",
+            "period": "长期保留",
+            "action": "冻结版本，不清理",
+            "note": "交付校验和写入交付包清单",
+        },
+        {
+            "object": "操作日志",
+            "period": "长期保留",
+            "action": "只追加不修改",
+            "note": "审计表由数据库权限约束",
+        },
+        {
+            "object": "备份",
+            "period": "由备份计划决定",
+            "action": "按备份运行记录保留",
+            "note": f"当前备份目标目录：{backup_root()}",
+        },
+    ]
+    return {"platformConfig": rows, "retention": retention}
+
+
 __all__ = [
     "backup_root",
     "create_backup",
@@ -557,6 +644,7 @@ __all__ = [
     "list_backups",
     "logs",
     "overview",
+    "platform_config",
     "queues",
     "serialize_backup",
 ]

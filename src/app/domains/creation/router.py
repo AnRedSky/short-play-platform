@@ -64,6 +64,23 @@ def _request_id(request: Request) -> str | None:
 # --- episodes -----------------------------------------------------------------
 
 
+@router.get("/projects/{project_id}/shots")
+def list_project_shots(
+    project_id: UUID,
+    episode_number: int | None = None,
+    status: str | None = None,
+    limit: int = Query(default=200, ge=1, le=1000),
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """项目镜头清单：每集取最新分镜版本，导演与配音页面共用同一口径。"""
+    project = _access(db, principal, project_id)
+    rows = creation_service.list_project_shots(
+        db, project=project, episode_number=episode_number, status=status, limit=limit
+    )
+    return envelope(rows, {"total": len(rows)})
+
+
 @router.get("/projects/{project_id}/episodes")
 def list_episodes(
     project_id: UUID,

@@ -498,3 +498,37 @@ def test_task_list_is_scoped_and_filterable(client, admin):
     assert succeeded.status_code == 200
     assert [row["id"] for row in succeeded.json()["data"]] == [first["id"]]
     assert second["status"] == "queued"
+
+
+def test_global_task_list_is_scoped_and_accepts_project_ref(client, admin):
+    project = _project(client, admin)
+    created, _ = _create_task(client, admin, project["record_id"])
+    assert created.status_code == 201, created.text
+    task = created.json()["data"]
+
+    listed = client.get("/api/v1/generation-tasks", headers=admin["headers"])
+    assert listed.status_code == 200, listed.text
+    ids = [row["id"] for row in listed.json()["data"]]
+    assert task["id"] in ids
+
+    by_project = client.get(
+        "/api/v1/generation-tasks",
+        headers=admin["headers"],
+        params={"project": project["id"], "limit": 5},
+    )
+    assert by_project.status_code == 200, by_project.text
+    assert [row["id"] for row in by_project.json()["data"]] == [task["id"]]
+    assert by_project.json()["meta"]["limit"] == 5
+
+    limited = client.get(
+        "/api/v1/generation-tasks", headers=admin["headers"], params={"limit": 5}
+    )
+    assert limited.status_code == 200, limited.text
+    assert limited.json()["meta"]["limit"] == 5
+
+    missing = client.get(
+        "/api/v1/generation-tasks",
+        headers=admin["headers"],
+        params={"project": "不存在的项目编号"},
+    )
+    assert missing.status_code == 404

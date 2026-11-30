@@ -3,6 +3,7 @@
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domains.creation import repository as creation_repo
@@ -244,6 +245,65 @@ def list_project_assets(db: Session, kind: str, project_id: UUID) -> list:
 
 def list_shots(db: Session, storyboard_id: UUID) -> list[Shot]:
     return creation_repo.list_shots(db, storyboard_id)
+
+
+SHOT_SIZE_LABELS = {
+    "extreme_wide": "大远景",
+    "wide": "全景",
+    "medium": "中景",
+    "close_up": "近景",
+    "extreme_close_up": "特写",
+}
+
+
+def list_project_shots(
+    db: Session,
+    *,
+    project: Any,
+    episode_number: int | None = None,
+    status: str | None = None,
+    limit: int = 200,
+) -> list[dict]:
+    """项目镜头清单：每集只取最新分镜版本的镜头，供导演与配音页面统一取数。"""
+    rows = db.execute(
+        select(Shot, Storyboard, Episode)
+        .join(Storyboard, Shot.storyboard_id == Storyboard.id)
+        .join(Episode, Storyboard.episode_id == Episode.id)
+        .where(Episode.project_id == project.id)
+        .order_by(Episode.episode_number, Storyboard.version_number, Shot.shot_number)
+    ).all()
+    latest: dict[UUID, tuple[int, UUID]] = {}
+    for _, storyboard, episode in rows:
+        current = latest.get(episode.id)
+        if current is None or storyboard.version_number > current[0]:
+            latest[episode.id] = (storyboard.version_number, storyboard.id)
+
+    out: list[dict] = []
+    for shot, storyboard, episode in rows:
+        if latest.get(episode.id, (0, None))[1] != storyboard.id:
+            continue
+        if episode_number is not None and episode.episode_number != episode_number:
+            continue
+        if status and shot.status != status:
+            continue
+        out.append(
+            {
+                "id": f"SH-{project.code}-E{episode.episode_number:02d}-{shot.shot_number:02d}",
+                "record_id": str(shot.id),
+                "project": project.code,
+                "ep": episode.episode_number,
+                "episodeTitle": episode.title,
+                "storyboard": f"{episode.episode_number:02d} / v{storyboard.version_number}",
+                "no": f"SH-{shot.shot_number:02d}",
+                "order": shot.shot_number,
+                "frame": SHOT_SIZE_LABELS.get(shot.shot_size, shot.shot_size),
+                "desc": shot.description,
+                "status": shot.status,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
 
 
 def list_shot_contracts(db: Session, shot_id: UUID) -> list[ShotContract]:

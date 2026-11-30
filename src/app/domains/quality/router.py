@@ -13,7 +13,11 @@ from app.domains.projects import service as projects_service
 from app.domains.quality import repository as quality_repo
 from app.domains.quality import service as quality_service
 from app.domains.quality.constants import QUALITY_ENGINE, QUALITY_LEVELS
-from app.domains.quality.schemas import QualityRunRequest
+from app.domains.quality.schemas import (
+    QualityAcceptRequest,
+    QualityReworkCreate,
+    QualityRunRequest,
+)
 from app.public.exceptions import not_found
 from app.public.schemas import envelope
 
@@ -138,3 +142,75 @@ def run_quality(
     db.commit()
     db.refresh(report)
     return envelope(quality_service.serialize_report(report))
+
+
+@router.post("/quality-reports/{code}/accept")
+def accept_report(
+    code: str,
+    payload: QualityAcceptRequest,
+    principal: Principal = Depends(require_permission("quality.operate")),
+    db: Session = Depends(get_db),
+) -> dict:
+    report = quality_service.get_report_or_404(db, code)
+    if report.project_id not in _accessible_ids(db, principal):
+        raise not_found("Quality report not found")
+    report = quality_service.accept_report(
+        db, report=report, note=payload.note, actor_user_id=principal.user.id
+    )
+    db.commit()
+    db.refresh(report)
+    return envelope(quality_service.serialize_report(report))
+
+
+@router.get("/quality-reworks")
+def list_reworks(
+    project: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    pagination: PaginationParams = Depends(get_pagination),
+    principal: Principal = Depends(require_permission("quality.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """返工台账列表；``limit`` 兼容规格页的取数参数。"""
+    size = limit or pagination.limit
+    rows, total = quality_service.list_reworks(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=_project_filter(db, principal, project),
+        status=status,
+        offset=pagination.offset,
+        limit=size,
+    )
+    meta = pagination.meta(total)
+    if limit:
+        meta["limit"] = size
+    return envelope([quality_service.serialize_rework(row) for row in rows], meta)
+
+
+@router.post("/projects/{project_id}/quality/reworks", status_code=201)
+def create_rework(
+    project_id: UUID,
+    payload: QualityReworkCreate,
+    principal: Principal = Depends(require_permission("quality.operate")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="quality.operate",
+        for_update=True,
+    )
+    rework = quality_service.create_rework(
+        db,
+        project=project,
+        target=payload.target,
+        type=payload.type,
+        report_code=payload.report,
+        note=payload.note,
+        actor_user_id=principal.user.id,
+    )
+    db.commit()
+    db.refresh(rework)
+    return envelope(quality_service.serialize_rework(rework))

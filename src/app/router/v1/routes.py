@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from app.domains.analytics.router import router as analytics_router
 from app.domains.assets.router import router as assets_router
 from app.domains.audit.router import router as audit_router
 from app.domains.auth.router import router as auth_router
@@ -10,6 +11,7 @@ from app.domains.creation.router import router as creation_router
 from app.domains.delivery.router import router as delivery_router
 from app.domains.generation.router import router as generation_router
 from app.domains.health.router import router as health_router
+from app.domains.identity.router import router as identity_router
 from app.domains.models.router import router as models_router
 from app.domains.notifications.router import router as notifications_router
 from app.domains.ops.router import router as ops_router
@@ -29,6 +31,8 @@ for domain_router in (
     users_router,
     roles_router,
     organizations_router,
+    identity_router,
+    analytics_router,
     overview_router,
     projects_router,
     creation_router,

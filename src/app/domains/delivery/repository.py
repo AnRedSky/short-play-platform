@@ -18,6 +18,10 @@ def get_timeline(db: Session, timeline_id: UUID) -> TimelineVersion | None:
     return db.get(TimelineVersion, timeline_id)
 
 
+def get_timeline_by_code(db: Session, code: str) -> TimelineVersion | None:
+    return db.scalar(select(TimelineVersion).where(TimelineVersion.code == code))
+
+
 def list_timelines(
     db: Session, project_id: UUID, episode_number: int | None = None
 ) -> list[TimelineVersion]:

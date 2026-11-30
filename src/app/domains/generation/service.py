@@ -73,6 +73,27 @@ def list_tasks(
     )
 
 
+def list_tasks_in_projects(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None,
+    status: str | None,
+    capability: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[GenerationTask], int]:
+    return generation_repo.list_tasks_in_projects(
+        db,
+        project_ids=project_ids,
+        project_id=project_id,
+        status=status,
+        capability=capability,
+        offset=offset,
+        limit=limit,
+    )
+
+
 def resolve_capability(raw: str) -> Capability:
     try:
         return Capability(raw)
