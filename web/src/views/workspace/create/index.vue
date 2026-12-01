@@ -412,7 +412,7 @@ const savedEdits = ref<Record<string, Record<string, string>>>(loadJson(EDIT_KEY
 const draftEdits = ref<Record<string, Record<string, string>>>({})
 const storedAi = loadJson<Partial<AiParams>>(AI_KEY)
 const ai = ref<AiParams>({
-  model: storedAi.model || '视频模型 A',
+  model: storedAi.model || '按能力路由',
   ratio: storedAi.ratio || '1080×1920 · 竖屏',
   maxDuration: storedAi.maxDuration ?? 6,
   consistency: storedAi.consistency ?? 65,

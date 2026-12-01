@@ -79,10 +79,12 @@
           <small>作用于本集生成任务</small>
         </div>
         <label class="rp-field">
-          <span>视频模型</span>
+          <span>视频能力</span>
           <select :value="ai.model" @change="patch('model', ($event.target as HTMLSelectElement).value)">
             <option v-for="model in models" :key="model" :value="model">{{ model }}</option>
+            <option v-if="models.length === 0" :value="ai.model">按能力路由（多帧合成或外部视频网关）</option>
           </select>
+          <small class="muted">列表来自本项目用过的模型；平台不自带视频推理，能力由多帧合成适配器或外部网关承担。</small>
         </label>
         <label class="rp-field">
           <span>画幅</span>

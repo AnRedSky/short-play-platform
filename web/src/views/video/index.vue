@@ -1,6 +1,6 @@
 <template>
   <section class="page">
-    <PageHeader kicker="VIDEO / PRODUCTION" title="视频生产队列" desc="任务队列与并发控制；提交前校验镜头契约、预算与重复任务，失败重试受 maxAttempts 约束。">
+    <PageHeader kicker="VIDEO / PRODUCTION" title="视频生产队列" desc="任务队列与并发控制；提交前校验镜头契约、预算与重复任务，失败重试受 maxAttempts 约束。平台不自带视频推理：视频任务由多帧合成适配器（图像端点逐帧 + 本机合成）或外部视频模型网关承担。">
       <HeadActions>
         <button class="btn" @click="$router.push('/tasks/list')">全部任务</button>
         <button class="btn" @click="advance">推进队列</button>
