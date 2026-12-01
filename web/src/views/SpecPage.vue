@@ -47,8 +47,13 @@
           :empty-hint="spec.emptyHint || '调整筛选条件或先创建一条记录。'"
           @row-click="openRow"
         >
-          <template v-if="spec.rowActions || rowPanel" #actions="{ row }">
+          <template v-if="spec.rowActions || rowPanel || audioTable" #actions="{ row }">
             <button v-if="rowPanel" type="button" class="link-btn" @click="openRow(row)">详情</button>
+            <AudioPreview
+              v-if="audioTable && row.recordId"
+              :asset-id="String(row.recordId)"
+              :name="String(row.name ?? '')"
+            />
             <button v-for="action in visibleRowActions(row)" :key="action.label" class="link-btn" :class="{ danger: action.danger }" @click="run(action)">
               {{ action.label }}
             </button>
@@ -113,9 +118,13 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import HeadActions from '../components/ui/HeadActions.vue'
 import StatCards from '../components/ui/StatCards.vue'
 import DataTable from '../components/ui/DataTable.vue'
+import AudioPreview from '../components/ds/AudioPreview.vue'
 import AppDrawer from '../components/ui/AppDrawer.vue'
 import { useRoutePanel } from '../composables/useRoutePanel'
 import { SPECS, type PageAction } from './specs'
+
+/** 音频资产表带混音说明列：只有这张表给试听入口，其他规格页不受影响。 */
+const audioTable = computed(() => spec.value.table.columns.some((column) => column.key === 'mix'))
 import { groupFor } from './spec-groups'
 
 const route = useRoute()
