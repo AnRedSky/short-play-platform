@@ -413,6 +413,163 @@ def test_inprocess_loop_runs_due_checks_with_the_lease(
     assert row["due"] is False
 
 
+def test_trend_counts_a_tail_task_under_the_version_that_finished_it(
+    client, admin, db_session
+) -> None:
+    """完成口径：第一版创建、第二版才跑完的任务归到第二版，并标出跨版完成。"""
+    from sqlalchemy import select, update
+
+    from app.domains.models.models import CapabilityRouteSwitch
+
+    _provider_with_models(client, admin, ["gateway-text-1", "gateway-text-2"])
+    profiles = client.get("/api/v1/model-profiles", headers=admin["headers"]).json()["data"]
+    first, second = profiles[0], profiles[1]
+    project_id = _project(client, admin)
+    client.post(
+        "/api/v1/capabilities/text_generation/route",
+        headers=admin["headers"],
+        json={"primary_id": first["id"], "fallback": "无", "reason": "第一版"},
+    )
+    client.post(
+        "/api/v1/capabilities/text_generation/route",
+        headers=admin["headers"],
+        json={"primary_id": second["id"], "fallback": "无", "reason": "第二版"},
+    )
+    # 两版都落在过去，才有稳定的「第一版窗口 / 第二版窗口」可断言。
+    switches = list(
+        db_session.scalars(
+            select(CapabilityRouteSwitch).order_by(CapabilityRouteSwitch.route_version)
+        )
+    )
+    base = utcnow() - timedelta(minutes=20)
+    db_session.execute(
+        update(CapabilityRouteSwitch)
+        .where(CapabilityRouteSwitch.id == switches[0].id)
+        .values(switched_at=base)
+    )
+    db_session.execute(
+        update(CapabilityRouteSwitch)
+        .where(CapabilityRouteSwitch.id == switches[1].id)
+        .values(switched_at=base + timedelta(minutes=10))
+    )
+    # 第一版创建、第一版跑完的常规样本。
+    _finished_task(
+        db_session,
+        project_id,
+        model=first["model"],
+        status="succeeded",
+        duration_ms=1000,
+        created_at=base + timedelta(minutes=2),
+        finished_at=base + timedelta(minutes=3),
+    )
+    # 第一版创建、第二版上线后才跑完的长尾任务。
+    tail = _finished_task(
+        db_session,
+        project_id,
+        model=first["model"],
+        status="succeeded",
+        duration_ms=3000,
+        created_at=base + timedelta(minutes=5),
+        finished_at=base + timedelta(minutes=15),
+    )
+    db_session.flush()
+    trend = client.get(
+        "/api/v1/capabilities/text_generation/route-trend", headers=admin["headers"]
+    ).json()["data"]
+    first_version, second_version = trend["versions"][0], trend["versions"][1]
+    # 创建口径：第一版 2 条，第二版 0 条。
+    assert first_version["samples"] == 2
+    assert second_version["samples"] == 0
+    # 完成口径：长尾任务落在第二版窗口，并标为跨版完成。
+    assert first_version["completed"]["samples"] == 1
+    assert second_version["completed"]["samples"] == 1
+    assert second_version["completed"]["carriedOver"] == 1
+    assert second_version["completed"]["avgDurationMs"] == 3000
+    assert trend["carriedOver"] == 1
+    assert tail.status == "succeeded"
+
+
+def test_auto_register_turns_new_upstream_models_into_pending_profiles(
+    client, admin, monkeypatch
+) -> None:
+    """开关开启时，上游新增模型登记为「待验证」档案；关闭时只记差集。"""
+    from app.config.settings import get_settings
+
+    provider = _provider_with_models(client, admin, ["gateway-text-1"])
+    settings = get_settings()
+    monkeypatch.setattr(settings, "model_upstream_auto_register_enabled", True, raising=False)
+
+    result = client.post(
+        "/api/v1/providers/upstream-check", headers=admin["headers"]
+    ).json()["data"]
+    checked = next(item for item in result["checked"] if item["provider"] == provider["code"])
+    assert checked["pendingAdd"] == ["gateway-text-2"]
+    assert checked["registered"], checked
+
+    profiles = client.get("/api/v1/model-profiles", headers=admin["headers"]).json()["data"]
+    added = [item for item in profiles if item["model"] == "gateway-text-2"]
+    assert len(added) == 1
+    assert added[0]["status"] == "待验证"
+    assert "自动登记" in added[0]["note"]
+
+    # 再巡检一次不会重复建档。
+    again = client.post(
+        "/api/v1/providers/upstream-check", headers=admin["headers"]
+    ).json()["data"]
+    row = next(item for item in again["checked"] if item["provider"] == provider["code"])
+    assert row["pendingAdd"] == []
+    assert row["registered"] == []
+    listed = client.get("/api/v1/model-profiles", headers=admin["headers"]).json()["data"]
+    assert len([item for item in listed if item["model"] == "gateway-text-2"]) == 1
+
+
+def test_inprocess_loop_backs_off_after_redis_failures(client, admin, monkeypatch) -> None:
+    """Redis 不可用时不空转：记失败、返回 redis，并让下一轮间隔翻倍。"""
+    _provider_with_models(client, admin, ["gateway-text-1"])
+    from app.domains.models import upstream_loop
+
+    upstream_loop.reset_state()
+    monkeypatch.setattr(upstream_loop, "acquire_lease", lambda **_: False)
+    monkeypatch.setattr(upstream_loop, "lease_state", lambda: "unknown")
+
+    first = upstream_loop.run_once()
+    assert first == {"skipped": "redis"}
+    assert upstream_loop.status()["consecutiveFailures"] == 1
+    assert upstream_loop.next_delay_seconds() == 600
+
+    upstream_loop.run_once()
+    assert upstream_loop.next_delay_seconds() == 1200
+
+    body = client.get("/api/v1/health/inspection").json()
+    assert body["inspection"]["leaseState"] == "unknown"
+    assert body["inspection"]["lastSkipped"] == "redis"
+    assert body["inspection"]["consecutiveFailures"] == 2
+    upstream_loop.reset_state()
+
+
+def test_inspection_status_reports_a_finished_round(client, admin, db_session, monkeypatch) -> None:
+    """健康检查能看到上一轮结果：跑完一轮后时间、结果与租约状态都有值。"""
+    _provider_with_models(client, admin, ["gateway-text-1"])
+    from app.domains.models import upstream_loop
+
+    upstream_loop.reset_state()
+    monkeypatch.setattr(upstream_loop, "SessionFactory", lambda: _SessionAdapter(db_session))
+    monkeypatch.setattr(upstream_loop, "acquire_lease", lambda **_: True)
+    monkeypatch.setattr(upstream_loop, "release_lease", lambda: None)
+    monkeypatch.setattr(upstream_loop, "lease_state", lambda: "free")
+
+    result = upstream_loop.run_once()
+    assert result["checked"] >= 1
+
+    body = client.get("/api/v1/health/inspection").json()
+    inspection = body["inspection"]
+    assert inspection["lastRunAt"]
+    assert inspection["lastResult"]["checked"] == result["checked"]
+    assert inspection["leaseState"] == "free"
+    assert inspection["consecutiveFailures"] == 0
+    upstream_loop.reset_state()
+
+
 def test_receipt_compares_the_first_run_against_the_previous_baseline(
     client, admin, db_session
 ) -> None:

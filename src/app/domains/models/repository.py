@@ -368,26 +368,35 @@ def task_stats_between(
     *,
     organization_id: UUID,
     capability: str,
-    model_id: str,
+    model_id: str | None = None,
     start,
     end,
+    basis: str = "created",
     limit: int = 200,
 ) -> dict:
     """某个版本模型在 [start, end) 区间的任务统计：总次数、成功与失败、平均耗时。
 
-    版本趋势要看清「这一版到底跑得怎么样」，所以只算该版本模型的终态任务；
-    耗时取每次尝试的毫秒数，失败任务不参与平均耗时。
+    版本趋势要看清「这一版到底跑得怎么样」，所以只算终态任务；耗时取每次尝试
+    的毫秒数，失败任务不参与平均耗时。``model_id`` 为空表示不限模型，用于按
+    完成时间复盘「这一版上线后实际跑完的任务」。``basis`` 决定按创建时间还是
+    按完成时间归版：按完成时间统计时额外给出 ``carriedOver``，即创建于更早
+    版本、跑到这一版才结束的长尾任务数量。
     """
+    if basis not in ("created", "finished"):
+        raise ValueError(f"unknown basis: {basis}")
+    stamp = GenerationTask.finished_at if basis == "finished" else GenerationTask.created_at
+    conditions = [
+        Project.organization_id == organization_id,
+        GenerationTask.capability == capability,
+        stamp >= start,
+        stamp < end,
+    ]
+    if model_id:
+        conditions.append(GenerationTask.model_code == model_id)
     statement = (
         select(GenerationTask.status, func.count(GenerationTask.id))
         .join(Project, Project.id == GenerationTask.project_id)
-        .where(
-            Project.organization_id == organization_id,
-            GenerationTask.capability == capability,
-            GenerationTask.model_code == model_id,
-            GenerationTask.created_at >= start,
-            GenerationTask.created_at < end,
-        )
+        .where(*conditions)
         .group_by(GenerationTask.status)
     )
     counts = {str(status): int(count) for status, count in db.execute(statement).all()}
@@ -400,24 +409,31 @@ def task_stats_between(
         .join(GenerationTask, GenerationTask.id == TaskAttempt.task_id)
         .join(Project, Project.id == GenerationTask.project_id)
         .where(
-            Project.organization_id == organization_id,
-            GenerationTask.capability == capability,
-            GenerationTask.model_code == model_id,
-            GenerationTask.created_at >= start,
-            GenerationTask.created_at < end,
+            *conditions,
             GenerationTask.status == "succeeded",
             TaskAttempt.duration_ms.is_not(None),
         )
-        .order_by(GenerationTask.created_at)
+        .order_by(stamp)
         .limit(limit)
     )
     durations = [int(value) for value in db.scalars(durations_statement).all() if value]
+    carried_over = 0
+    if basis == "finished":
+        carried_over = int(
+            db.scalar(
+                select(func.count(GenerationTask.id))
+                .join(Project, Project.id == GenerationTask.project_id)
+                .where(*conditions, GenerationTask.created_at < start)
+            )
+            or 0
+        )
     return {
         "total": total,
         "succeeded": succeeded,
         "failed": failed,
         "avgDurationMs": int(sum(durations) / len(durations)) if durations else 0,
         "firstDurationMs": durations[0] if durations else None,
+        "carriedOver": carried_over,
     }
 
 

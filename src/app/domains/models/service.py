@@ -29,6 +29,7 @@ from app.domains.models.constants import (
     MODE_ENTERPRISE,
     MODEL_PROFILE_ID_PREFIX,
     PROFILE_STATUS_ENABLED,
+    PROFILE_STATUS_PENDING,
     PROVIDER_ID_PREFIX,
     PROVIDER_KINDS,
     PROVIDER_STATUS_ENABLED,
@@ -881,6 +882,63 @@ def auto_fill_routes(
     return {"filled": filled, "total": len(filled)}
 
 
+def _auto_register_upstream(
+    db: Session, *, organization_id: UUID, provider: ModelProviderConfig, models: list[str]
+) -> dict:
+    """巡检发现新增模型时登记为「待验证」档案，把「发现」接到「可用」的第一步。
+
+    默认关闭：巡检的职责是比对与提醒，自动写档案要显式开启。登记不设主路由，
+    也不把档案置为启用，仍要管理员验证后再上线。单个模型失败不影响整轮巡检。
+    """
+    if not get_settings().model_upstream_auto_register_enabled:
+        return {"enabled": False, "created": [], "errors": []}
+    usable = [
+        item
+        for item in (capability_spec(str(code or "")) for code in (provider.capabilities or []))
+        if item is not None
+        and item.provider_capability is not None
+        and item.code in routable_capabilities(provider.adapter)
+    ]
+    # 上游清单不给模型能力，只有单一能力供应商才能安全推断；多能力一律留给人工选。
+    if len(usable) != 1:
+        return {
+            "enabled": True,
+            "created": [],
+            "errors": [
+                {
+                    "model": "",
+                    "detail": (
+                        f"供应商声明了 {len(usable)} 个可接入能力，"
+                        "无法推断模型归属，请手动获取模型"
+                    ),
+                }
+            ],
+        }
+    spec = usable[0]
+    created: list[str] = []
+    errors: list[dict] = []
+    for model in models:
+        try:
+            profile = create_profile(
+                db,
+                organization_id=organization_id,
+                actor_user_id=None,
+                payload=ModelProfileCreate(
+                    provider=provider.code,
+                    model=model,
+                    cap=spec.code,
+                    status=PROFILE_STATUS_PENDING,
+                    source="自定义接入",
+                    note=f"上游巡检自动登记（{provider.name}），验证后再启用",
+                ),
+            )
+        except AppError as error:
+            errors.append({"model": model, "detail": error.message[:200]})
+            continue
+        created.append(profile.code)
+    return {"enabled": True, "capability": spec.code, "created": created, "errors": errors}
+
+
 def upstream_check(
     db: Session, *, organization_id: UUID, only_due: bool = False
 ) -> dict:
@@ -888,7 +946,8 @@ def upstream_check(
 
     对齐成熟网关的「检测所有上游更新」：一次批量检查，结果挂在供应商行上，
     真正写回仍要走「获取模型」，避免巡检顺手改了线上配置。``only_due`` 只处理
-    到期（或从未巡检）的供应商，供常驻任务按间隔巡检使用。
+    到期（或从未巡检）的供应商，供常驻任务按间隔巡检使用。显式开启
+    ``MODEL_UPSTREAM_AUTO_REGISTER_ENABLED`` 时，新增模型会登记为「待验证」档案。
     """
     providers = models_repo.list_providers(db, organization_id=organization_id)
     counts = models_repo.models_by_provider(db, organization_id=organization_id)
@@ -896,6 +955,7 @@ def upstream_check(
     checked: list[dict] = []
     failed: list[dict] = []
     skipped: list[str] = []
+    registered: list[dict] = []
     for provider in providers:
         if provider.status != PROVIDER_STATUS_ENABLED:
             skipped.append(provider.code)
@@ -920,6 +980,22 @@ def upstream_check(
         known = set(known_models)
         pending_add = [model for model in upstream if model not in known]
         pending_remove = [model for model in known_models if model not in set(upstream)]
+        auto = (
+            _auto_register_upstream(
+                db, organization_id=organization_id, provider=provider, models=pending_add
+            )
+            if pending_add
+            else {"enabled": False, "created": [], "errors": []}
+        )
+        if auto["created"] or auto["errors"]:
+            registered.append(
+                {
+                    "provider": provider.code,
+                    "name": provider.name,
+                    "created": auto["created"],
+                    "errors": auto["errors"],
+                }
+            )
         checked.append(
             {
                 "provider": provider.code,
@@ -927,6 +1003,7 @@ def upstream_check(
                 "upstream": len(upstream),
                 "pendingAdd": pending_add,
                 "pendingRemove": pending_remove,
+                "registered": auto["created"],
                 "due": True,
             }
         )
@@ -935,6 +1012,7 @@ def upstream_check(
         "checked": checked,
         "failed": failed,
         "skipped": skipped,
+        "registered": registered,
         "checkedAt": _fmt(now),
         "intervalMinutes": upstream_check_interval_minutes(),
         "onlyDue": only_due,
@@ -1567,6 +1645,16 @@ def route_switch_trend(
             start=switch.switched_at,
             end=end,
         )
+        # 完成口径：按实际结束时间归版、不限模型，才能看见跨版本才跑完的长尾任务。
+        finished = models_repo.task_stats_between(
+            db,
+            organization_id=organization_id,
+            capability=spec.code,
+            model_id=None,
+            start=switch.switched_at,
+            end=end,
+            basis="finished",
+        )
         versions.append(
             {
                 "version": switch.route_version,
@@ -1584,6 +1672,19 @@ def route_switch_trend(
                 ),
                 "firstDurationMs": stats["firstDurationMs"],
                 "avgDurationMs": stats["avgDurationMs"],
+                "completed": {
+                    "samples": finished["total"],
+                    "succeeded": finished["succeeded"],
+                    "failed": finished["failed"],
+                    "successRate": (
+                        round(finished["succeeded"] / finished["total"] * 100, 1)
+                        if finished["total"]
+                        else 0
+                    ),
+                    "firstDurationMs": finished["firstDurationMs"],
+                    "avgDurationMs": finished["avgDurationMs"],
+                    "carriedOver": finished["carriedOver"],
+                },
             }
         )
     comparable = [item for item in versions if item["samples"] and item["avgDurationMs"]]
@@ -1604,6 +1705,7 @@ def route_switch_trend(
         "available": True,
         "trend": trend,
         "deltaMs": delta_ms,
+        "carriedOver": sum(item["completed"]["carriedOver"] for item in versions),
         "versions": versions,
     }
 

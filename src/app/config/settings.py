@@ -164,6 +164,10 @@ class Settings(BaseSettings):
     model_upstream_inprocess_enabled: bool = Field(
         default=True, validation_alias="MODEL_UPSTREAM_INPROCESS_ENABLED"
     )
+    # 巡检发现上游新增模型时自动登记为「待验证」档案；默认关闭，避免巡检改动线上配置。
+    model_upstream_auto_register_enabled: bool = Field(
+        default=False, validation_alias="MODEL_UPSTREAM_AUTO_REGISTER_ENABLED"
+    )
 
     @field_validator("app_env", mode="before")
     @classmethod

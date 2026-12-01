@@ -21,3 +21,9 @@ def readiness(response: Response):
     if not ready:
         return JSONResponse(payload, status_code=503)
     return payload
+
+
+@router.get("/health/inspection", summary="Upstream inspection status")
+def inspection() -> dict:
+    """上游巡检的常驻状态：不参与就绪判定，只回答「还在不在跑」。"""
+    return {"status": "ok", "inspection": health_service.inspection()}
