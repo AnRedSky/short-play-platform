@@ -741,6 +741,8 @@ const providerPanel: SpecRowPanel = {
     { key: 'masked', label: '凭据掩码' },
     { key: 'capabilities', label: '能力范围' },
     { key: 'models', label: '已登记模型' },
+    { key: 'upstreamHint', label: '上游变更（待新增 / 待移除）' },
+    { key: 'upstreamCheckedAt', label: '最近巡检时间' },
     { key: 'region', label: '区域' },
     { key: 'quota', label: '额度' },
     { key: 'test', label: '连通性' },
@@ -924,6 +926,48 @@ const PROVIDER_AUTH_TYPES = [
   { value: 'none', label: '无需认证' },
 ]
 
+async function promoteProfile(row: Row, ctx: SpecContext) {
+  try {
+    const impact = await http.get<Row>(`/model-profiles/${encodeURIComponent(String(row.id))}/route-impact`)
+    if (impact.unchanged) {
+      ctx.ui.toast(`能力「${String(impact.cap)}」的主模型已经是 ${String(row.id)}，无需切换`)
+      return
+    }
+    const current = impact.currentPrimary as Row | null | undefined
+    const alternatives = (impact.alternatives as Row[] | undefined) ?? []
+    const activeTasks = Number(impact.activeTasks ?? 0)
+    ctx.ui.openDialog({
+      title: `设为主模型 · ${String(impact.cap)}`,
+      subtitle: `当前主模型：${current ? `${String(current.id)} · ${String(current.model)}` : '未配置'}；切换后新任务按新模型执行，${activeTasks ? `执行中 ${activeTasks} 个任务按原快照完成，不受影响。` : '当前没有执行中任务。'}同能力还有 ${alternatives.length} 个可选档案。`,
+      wide: true,
+      submitLabel: '确认切换',
+      fields: [
+        { key: 'target', label: '目标模型', value: `${String(row.id)} · ${String(row.model)} · ${String(row.providerName)}` },
+        { key: 'io', label: '输入 → 输出', value: String(row.io ?? '—') },
+        { key: 'limits', label: '使用限制', value: String(row.limits ?? '—') },
+        { key: 'price', label: '计费单价', value: String(row.price ?? '—') },
+        { key: 'fallback', label: '降级策略', type: 'select', value: '无', options: [
+          { value: '无', label: '无（失败即按任务状态处理）' },
+          { value: '自动降级 → 通知并保留任务', label: '自动降级 → 通知并保留任务' },
+          { value: '单模型 → 失败即挂起', label: '单模型 → 失败即挂起' },
+        ] },
+        { key: 'reason', label: '切换原因', required: true, placeholder: '例如：新模型画质更稳，按验收样片切换' },
+      ],
+      onSubmit: async (values) => {
+        await http.post(`/capabilities/${String(impact.capability)}/route`, {
+          primary_id: String(row.id),
+          fallback: String(values.fallback ?? '无'),
+          reason: String(values.reason ?? '').trim(),
+        })
+        ctx.ui.toast(`已把 ${String(row.id)} 设为「${String(impact.cap)}」主模型`)
+        await ctx.reload()
+      },
+    })
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '无法读取切换影响', 'bad')
+  }
+}
+
 async function syncProviderModels(row: Row, ctx: SpecContext) {
   try {
     const [preview, capabilities] = await Promise.all([
@@ -970,6 +1014,25 @@ async function syncProviderModels(row: Row, ctx: SpecContext) {
     })
   } catch (err) {
     ctx.ui.toast((err as Error).message || '无法读取上游模型清单', 'bad')
+  }
+}
+
+async function checkUpstream(ctx: SpecContext) {
+  try {
+    const result = await http.post<Row>('/providers/upstream-check', {})
+    const checked = (result.checked as Row[] | undefined) ?? []
+    const failed = (result.failed as Row[] | undefined) ?? []
+    const pending = checked.filter((item) => Number(item.pendingAdd ?? 0) + Number(item.pendingRemove ?? 0) > 0)
+    const parts = [
+      pending.length
+        ? `待处理：${pending.map((item) => `${String(item.name)}（新增 ${Number(item.pendingAdd ?? 0)} / 移除 ${Number(item.pendingRemove ?? 0)}）`).join('、')}`
+        : `已检查 ${checked.length} 家，没有上游变更`,
+    ]
+    if (failed.length) parts.push(`失败 ${failed.length} 家：${failed.map((item) => String(item.name)).join('、')}`)
+    ctx.ui.toast(parts.join('；'), failed.length ? 'bad' : 'ok')
+    await ctx.reload()
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '巡检上游失败', 'bad')
   }
 }
 
@@ -1718,6 +1781,9 @@ export const SPECS: Record<string, PageSpec> = {
       ],
     },
     rowPanel: modelProfilePanel,
+    rowActions: (row) => [
+      { label: '设为主模型', permission: 'models.manage', run: (ctx) => { void promoteProfile(row, ctx) } },
+    ],
     actions: [
       { label: '新增档案', tone: 'primary', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
     ],
@@ -1742,7 +1808,7 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '供应商', value: rows.length },
       { label: '已验证', value: rows.filter((row) => String(row.test ?? '').startsWith('已验证')).length },
       { label: '已登记模型', value: rows.reduce((sum, row) => sum + Number(row.models ?? 0), 0) },
-      { label: '待处理', value: rows.filter((row) => row.status === '启用' && !String(row.test ?? '').startsWith('已验证')).length },
+      { label: '上游待处理', value: rows.filter((row) => Number(row.pendingAdd ?? 0) + Number(row.pendingRemove ?? 0) > 0).length },
     ],
     table: {
       endpoint: '/providers',
@@ -1754,6 +1820,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('kind', '适配器'),
         col('endpoint', '端点'),
         col('models', '模型数'),
+        col('upstreamHint', '上游变更'),
         col('test', '连通性'),
         col('status', '状态', { pill: true }),
       ],
@@ -1766,6 +1833,7 @@ export const SPECS: Record<string, PageSpec> = {
     ],
     actions: [
       { label: '一键接入', tone: 'primary', permission: 'models.manage', run: (ctx) => { void quickConnect(ctx) } },
+      { label: '巡检上游', permission: 'models.manage', run: (ctx) => { void checkUpstream(ctx) } },
       { label: '补齐路由', permission: 'models.manage', run: (ctx) => { void autoFillRoutes(ctx) } },
       { label: '登记供应商', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
       { label: '新增档案', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },

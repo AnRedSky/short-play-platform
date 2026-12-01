@@ -173,8 +173,16 @@ async function loadCandidates(row: Row) {
 async function selectCandidate(row: Row) {
   const shot = activeShot.value
   if (!shot) return
-  await directorApi.selectCandidate(shotRef(shot), String(row.task_id ?? ''))
-  ui.toast(`已选用 ${row.id}，下游剪辑只认这一条`)
+  const result = await directorApi.selectCandidate(shotRef(shot), String(row.task_id ?? ''))
+  const timeline = result?.timeline as Row | undefined
+  if (timeline?.applied) {
+    ui.toast(
+      `已选用 ${row.id}，并回填到时间线 ${String(timeline.timeline ?? '')}${timeline.created ? '（新建版本）' : ''}`,
+      'ok',
+    )
+  } else {
+    ui.toast(`已选用 ${row.id}；${String(timeline?.reason ?? '下游剪辑只认这一条')}`, 'info')
+  }
   await loadCandidates(shot)
 }
 
