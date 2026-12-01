@@ -31,6 +31,18 @@ class EpisodeOutputCreate(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class RenderRequest(BaseModel):
+    """按冻结时间线渲染成片：画幅与帧率可选，默认竖屏 1080×1920、25 帧。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    timeline_version_id: UUID | None = None
+    width: int = Field(default=1080, ge=240, le=3840)
+    height: int = Field(default=1920, ge=240, le=3840)
+    fps: int = Field(default=25, ge=12, le=60)
+    note: str = Field(default="", max_length=2000)
+
+
 class EpisodeOutputBatchItem(BaseModel):
     """批量输出的一集：不指定时间线与素材时，由后端按集自动配对。"""
 

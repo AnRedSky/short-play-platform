@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.domains.delivery.constants import TIMELINE_FROZEN
 from app.domains.delivery.models import (
     DeliveryPackage,
     EpisodeOutput,
@@ -56,6 +57,22 @@ def latest_timeline(
         .where(
             TimelineVersion.project_id == project_id,
             TimelineVersion.episode_number == episode_number,
+        )
+        .order_by(TimelineVersion.version_number.desc())
+        .limit(1)
+    )
+
+
+def latest_frozen_timeline(
+    db: Session, project_id: UUID, episode_number: int
+) -> TimelineVersion | None:
+    """该集最新的冻结时间线：渲染成片默认按它出片，草稿不参与。"""
+    return db.scalar(
+        select(TimelineVersion)
+        .where(
+            TimelineVersion.project_id == project_id,
+            TimelineVersion.episode_number == episode_number,
+            TimelineVersion.status == TIMELINE_FROZEN,
         )
         .order_by(TimelineVersion.version_number.desc())
         .limit(1)

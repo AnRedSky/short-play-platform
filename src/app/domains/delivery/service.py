@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.domains.assets import repository as assets_repo
 from app.domains.assets import service as assets_service
 from app.domains.audit import service as audit_service
 from app.domains.creation.models import Episode
@@ -38,7 +39,7 @@ from app.domains.delivery.schemas import DeliveryCreate, FinalReviewRequest, Tim
 from app.domains.projects import service as projects_service
 from app.domains.projects.state_machine import normalize_status
 from app.domains.users.models import User
-from app.infrastructure import storage
+from app.infrastructure import media, storage
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, not_found, validation_error
 from app.utils.datetime import utcnow
@@ -595,6 +596,216 @@ def _auto_output_asset(db: Session, project_id: UUID, episode_number: int) -> An
         return None
     candidates.sort(key=lambda row: (row.episode_number is None, row.formal_version_id is None))
     return candidates[0]
+
+
+def _file_checksum(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _timeline_clips(db: Session, project: Any, timeline: TimelineVersion) -> list[dict]:
+    """把时间线视频轨的片段翻译成渲染输入：素材文件、镜头时长、是否带原声。"""
+    entries: list[dict] = []
+    for track in timeline.tracks or []:
+        if not isinstance(track, dict) or str(track.get("kind") or "") != "video":
+            continue
+        for item in track.get("items") or []:
+            if isinstance(item, dict) and item.get("asset"):
+                entries.append(item)
+    if not entries:
+        raise AppError(
+            "Video track has no clip bound to an asset",
+            code=ErrorCode.TIMELINE_NO_CLIP,
+            status_code=409,
+            details={"hint": "先在镜头清单选中该镜头的产物，片段才会带上素材编号"},
+        )
+
+    entries.sort(key=lambda item: int(item.get("start") or 0))
+    clips: list[dict] = []
+    missing: list[str] = []
+    for item in entries:
+        code = str(item.get("asset"))
+        asset = assets_repo.get_asset_by_code(db, project_id=project.id, code=code)
+        if asset is None:
+            missing.append(code)
+            continue
+        path = storage.resolve(asset.storage_key)
+        if not path.is_file():
+            missing.append(code)
+            continue
+        try:
+            probed = media.probe(path)
+        except AppError:
+            discovered = {"duration_ms": None, "has_audio": False}
+        else:
+            discovered = probed
+        span = int(item.get("end") or 0) - int(item.get("start") or 0)
+        if span <= 0:
+            span = int(discovered.get("duration_ms") or 0)
+        if span <= 0:
+            span = 3000
+        clips.append(
+            {
+                "path": path,
+                "durationMs": span,
+                "hasAudio": bool(discovered.get("has_audio")),
+                "isImage": asset.kind == "image",
+                "code": code,
+            }
+        )
+    if missing:
+        raise AppError(
+            "Time line references assets whose files are missing",
+            code=ErrorCode.ASSET_FILE_MISSING,
+            status_code=409,
+            details={"assets": missing},
+        )
+    if not clips:
+        raise AppError(
+            "Video track has no clip bound to an asset",
+            code=ErrorCode.TIMELINE_NO_CLIP,
+            status_code=409,
+            details={"hint": "先在镜头清单选中该镜头的产物，片段才会带上素材编号"},
+        )
+    return clips
+
+
+def _timeline_subtitles(timeline: TimelineVersion) -> list[dict]:
+    """字幕轨里带文本的片段转成字幕条目；只有占位名的轨道不生成字幕流。"""
+    entries: list[dict] = []
+    for track in timeline.tracks or []:
+        if not isinstance(track, dict) or str(track.get("kind") or "") != "subtitle":
+            continue
+        for item in track.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            start = int(item.get("start") or 0)
+            end = int(item.get("end") or 0)
+            entries.append({"startMs": start, "endMs": max(end, start + 800), "text": text})
+    entries.sort(key=lambda entry: entry["startMs"])
+    return entries
+
+
+def render_episode_output(
+    db: Session,
+    *,
+    project: Any,
+    episode_number: int,
+    timeline: TimelineVersion,
+    note: str,
+    actor_user_id: UUID,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 25,
+) -> tuple[EpisodeOutput, Any, dict]:
+    """把冻结时间线渲染成一条成片，登记为素材后再生成集输出。
+
+    这是「时间线 → 可校验 MP4」的唯一入口：先校验冻结与校验和，再按视频轨顺序取
+    素材文件拼接，保留片段原声、补齐静音、内嵌字幕轨文本，最后用 ffprobe 复核
+    时长偏差与视频流，才允许登记成品。
+    """
+    _ensure_post_state(project)
+    if timeline.project_id != project.id or timeline.episode_number != episode_number:
+        raise validation_error("Timeline does not belong to this episode")
+    if timeline.status != TIMELINE_FROZEN:
+        raise AppError(
+            "Time line must be frozen before rendering",
+            code=ErrorCode.TIMELINE_NOT_FROZEN,
+            status_code=409,
+            details={"timeline": timeline.code, "status": timeline.status},
+        )
+    if timeline.checksum != _timeline_checksum(timeline):
+        raise AppError(
+            "Time line content no longer matches its checksum",
+            code=ErrorCode.TIMELINE_CHECKSUM_MISMATCH,
+            status_code=409,
+            details={"timeline": timeline.code},
+        )
+    if delivery_repo.find_output(db, project.id, episode_number, timeline.id) is not None:
+        raise AppError(
+            "This episode already has an output for the frozen time line",
+            code=ErrorCode.OUTPUT_ALREADY_EXISTS,
+            status_code=409,
+            details={"episode": episode_number, "timeline": timeline.code},
+        )
+
+    clips = _timeline_clips(db, project, timeline)
+    subtitles = _timeline_subtitles(timeline)
+    output_key = storage.build_key(
+        project.id, f"episode-{episode_number:02d}-render.mp4", prefix="renders"
+    )
+    output_path = storage.resolve(output_key)
+    probed = media.render_timeline(
+        clips,
+        output_path,
+        subtitles=subtitles,
+        width=width,
+        height=height,
+        fps=fps,
+    )
+    expected_ms = int(probed.get("expectedDurationMs") or 0)
+    actual_ms = int(probed.get("duration_ms") or 0)
+    if not probed.get("has_video"):
+        raise AppError(
+            "Rendered file has no video stream",
+            code=ErrorCode.MEDIA_RENDER_FAILED,
+            status_code=422,
+            details={"output": output_key},
+        )
+    if expected_ms and actual_ms and abs(actual_ms - expected_ms) > max(1500, expected_ms * 0.2):
+        raise AppError(
+            "Rendered duration deviates from the time line",
+            code=ErrorCode.MEDIA_RENDER_FAILED,
+            status_code=422,
+            details={"expectedMs": expected_ms, "actualMs": actual_ms},
+        )
+
+    asset = assets_service.ensure_generated_asset(
+        db,
+        project=project,
+        storage_key=output_key,
+        mime_type="video/mp4",
+        size_bytes=output_path.stat().st_size,
+        checksum=_file_checksum(output_path),
+        label=f"第 {episode_number} 集成片（时间线渲染）",
+        actor_user_id=actor_user_id,
+        episode_number=episode_number,
+    )
+    output = create_output(
+        db,
+        project=project,
+        episode_number=episode_number,
+        timeline=timeline,
+        asset=asset,
+        note=note or f"时间线 {timeline.code} 渲染成片",
+        actor_user_id=actor_user_id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action="post.episode.render",
+        resource_type="episode_output",
+        resource_id=str(output.id),
+        details={
+            "episode": episode_number,
+            "timeline": timeline.code,
+            "clips": len(clips),
+            "subtitles": len(subtitles),
+            "duration_ms": actual_ms,
+            "width": width,
+            "height": height,
+            "fps": fps,
+            "asset": asset.code,
+        },
+    )
+    return output, asset, probed
+
 
 
 def create_outputs_batch(

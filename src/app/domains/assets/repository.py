@@ -19,6 +19,15 @@ def get_asset(db: Session, asset_id: UUID) -> MediaAsset | None:
     return db.get(MediaAsset, asset_id)
 
 
+def get_asset_by_code(db: Session, *, project_id: UUID, code: str) -> MediaAsset | None:
+    """按业务编号在项目内找素材：时间线片段存的是编号，渲染时据此定位文件。"""
+    return db.scalar(
+        select(MediaAsset).where(
+            MediaAsset.project_id == project_id, MediaAsset.code == code
+        )
+    )
+
+
 def list_assets(
     db: Session, project_id: UUID, kind: str | None = None, episode_number: int | None = None
 ) -> list[MediaAsset]:

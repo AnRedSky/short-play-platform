@@ -17,11 +17,13 @@ from app.domains.delivery.schemas import (
     EpisodeOutputBatchCreate,
     EpisodeOutputCreate,
     FinalReviewRequest,
+    RenderRequest,
     TimelineCreate,
 )
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
-from app.public.exceptions import not_found
+from app.public.constants import ErrorCode
+from app.public.exceptions import AppError, not_found
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["post-production"])
@@ -194,6 +196,56 @@ def create_output(
             db, output, quality_result=report.result if report is not None else None
         )
     )
+
+
+@router.post("/projects/{project_id}/episodes/{episode_number}/render", status_code=201)
+def render_episode_output(
+    project_id: UUID,
+    episode_number: int,
+    payload: RenderRequest,
+    principal: Principal = Depends(require_permission("post.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按该集的冻结时间线渲染成片：不出片就不产生集输出，页面端据此判断是否可交付。"""
+    project = _project(db, principal, project_id, need="post.write", for_update=True)
+    if payload.timeline_version_id is not None:
+        timeline = delivery_service.require_timeline(db, payload.timeline_version_id)
+    else:
+        timeline = delivery_repo.latest_frozen_timeline(db, project.id, episode_number)
+        if timeline is None:
+            raise AppError(
+                "Time line must be frozen before rendering",
+                code=ErrorCode.TIMELINE_NOT_FROZEN,
+                status_code=409,
+                details={"episode": episode_number},
+            )
+    output, asset, probed = delivery_service.render_episode_output(
+        db,
+        project=project,
+        episode_number=episode_number,
+        timeline=timeline,
+        note=payload.note,
+        actor_user_id=principal.user.id,
+        width=payload.width,
+        height=payload.height,
+        fps=payload.fps,
+    )
+    db.commit()
+    db.refresh(output)
+    report = delivery_repo.latest_quality_report(db, project.id)
+    body = delivery_service.serialize_output(
+        db, output, quality_result=report.result if report is not None else None
+    )
+    body["render"] = {
+        "asset": asset.code,
+        "durationMs": probed.get("duration_ms"),
+        "expectedDurationMs": probed.get("expectedDurationMs"),
+        "hasAudio": probed.get("has_audio"),
+        "hasSubtitle": probed.get("has_subtitle"),
+        "width": probed.get("width"),
+        "height": probed.get("height"),
+    }
+    return envelope(body)
 
 
 @router.post("/projects/{project_id}/episodes/outputs/batch")

@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from app.config.settings import get_settings
@@ -71,6 +72,7 @@ def probe(path: Path) -> dict:
         "codec": (video or audio or {}).get("codec_name"),
         "has_video": video is not None,
         "has_audio": audio is not None,
+        "has_subtitle": any(s.get("codec_type") == "subtitle" for s in streams),
     }
     if video is not None:
         result["width"] = int(video.get("width") or 0)
@@ -140,3 +142,147 @@ def render_image_sequence(
             details={"stderr": completed.stderr[-400:]},
         )
     return probe(output)
+
+
+def _srt_timestamp(milliseconds: int) -> str:
+    total = max(int(milliseconds), 0)
+    hours, remainder = divmod(total, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+
+def _write_srt(entries: list[dict], target: Path) -> None:
+    lines: list[str] = []
+    for index, entry in enumerate(entries, start=1):
+        text = str(entry.get("text") or "").strip()
+        if not text:
+            continue
+        start = int(entry.get("startMs") or 0)
+        end = max(int(entry.get("endMs") or 0), start + 800)
+        lines += [str(index), f"{_srt_timestamp(start)} --> {_srt_timestamp(end)}", text, ""]
+    target.write_text("\n".join(lines), encoding="utf-8")
+
+
+def render_timeline(
+    clips: list[dict],
+    output: Path,
+    *,
+    subtitles: list[dict] | None = None,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 25,
+) -> dict:
+    """把时间线的镜头片段合成一条成片，保留片段原声并内嵌字幕。
+
+    每段按时间线的毫秒时长裁切、归一画幅与帧率后首尾相接；没有音轨的片段补同长
+    静音，保证 concat 的音频通道对齐。字幕写成 srt 以 mov_text 内嵌，播放器可开关，
+    不做烧录。成片必须能被 ffprobe 读出视频流，否则一律按失败处理。
+    """
+    if not clips:
+        raise AppError(
+            "Time line has no video clip to render", code="VALIDATION_ERROR", status_code=422
+        )
+    binaries = MediaBinaries()
+    ffmpeg = binaries.require_ffmpeg()
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    command: list[str] = [ffmpeg, "-y"]
+    chains: list[str] = []
+    concat_inputs: list[str] = []
+    total_ms = 0
+    for index, clip in enumerate(clips):
+        path = Path(clip["path"])
+        if not path.is_file():
+            raise AppError(
+                "Clip file is missing on disk",
+                code="ASSET_FILE_MISSING",
+                status_code=409,
+                details={"path": str(path)},
+            )
+        span = max(int(clip.get("durationMs") or 0), 200)
+        total_ms += span
+        seconds = span / 1000
+        if clip.get("isImage"):
+            # 单帧静图按镜头时长铺成一段视频，和真实片段一起参与拼接。
+            command += ["-loop", "1", "-t", f"{seconds:.3f}", "-i", str(path)]
+        else:
+            command += ["-i", str(path)]
+        chains.append(
+            f"[{index}:v]trim=duration={seconds:.3f},setpts=PTS-STARTPTS,"
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},"
+            f"format=yuv420p[v{index}]"
+        )
+        if clip.get("hasAudio"):
+            chains.append(
+                f"[{index}:a]atrim=duration={seconds:.3f},asetpts=PTS-STARTPTS,"
+                f"aformat=sample_rates=48000:channel_layouts=stereo[a{index}]"
+            )
+        else:
+            chains.append(
+                f"anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.3f}[a{index}]"
+            )
+        concat_inputs += [f"[v{index}]", f"[a{index}]"]
+
+    chains.append(
+        f"{''.join(concat_inputs)}concat=n={len(clips)}:v=1:a=1[v][a]"
+    )
+
+    subtitle_index = len(clips)
+    has_subtitles = False
+    temp_dir: Path | None = None
+    if subtitles:
+        temp_dir = Path(tempfile.mkdtemp(prefix="timeline-srt-"))
+        srt_path = temp_dir / "subtitle.srt"
+        _write_srt(subtitles, srt_path)
+        if srt_path.stat().st_size > 0:
+            command += ["-i", str(srt_path)]
+            has_subtitles = True
+
+    command += [
+        "-filter_complex",
+        ";".join(chains),
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+    ]
+    if has_subtitles:
+        command += ["-map", f"{subtitle_index}:s", "-c:s", "mov_text"]
+    command += [
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(fps),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        "-t",
+        f"{total_ms / 1000:.3f}",
+        str(output),
+    ]
+
+    completed = subprocess.run(  # noqa: S603 - fixed binary, no shell
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if temp_dir is not None:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+    if completed.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+        raise AppError(
+            "FFmpeg failed to render the time line",
+            code="MEDIA_RENDER_FAILED",
+            status_code=422,
+            details={"stderr": completed.stderr[-400:]},
+        )
+    probed = probe(output)
+    probed["expectedDurationMs"] = total_ms
+    return probed
