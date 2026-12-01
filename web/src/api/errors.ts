@@ -22,6 +22,7 @@ const NEXT_STEP: Record<string, string> = {
   ILLEGAL_TRANSITION: '项目工作台：刷新后按当前阶段给出的动作继续',
   STATE_CONFLICT: '项目工作台：刷新页面后重试',
   DELIVERY_CHECKLIST_INCOMPLETE: '交付：按交付清单补齐缺失项',
+  REVIEW_OUTDATED: '最终成片审核：成片已换版，重新提交终审后再交付',
   QUALITY_ISSUES_OPEN: '质检：先关闭阻断项再确认结论',
   REVIEW_ALREADY_DECIDED: '剧本审核：该版本已有结论，不可重复提交',
 }

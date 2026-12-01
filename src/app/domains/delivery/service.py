@@ -878,6 +878,8 @@ def serialize_review(db: Session, review: FinalReview) -> dict:    return {
         "auditor": _actor_name(db, review.actor_user_id),
         "note": review.note,
         "at": _stamp(review.created_at),
+        "episodes": len(review.reviewed_outputs or []),
+        "digest": (review.outputs_digest or "")[:12],
     }
 
 
@@ -907,12 +909,15 @@ def create_final_review(
         )
 
     decision = FINAL_APPROVED if payload.result == "通过" else FINAL_REJECTED
+    snapshot = _output_snapshot(_latest_outputs(delivery_repo.list_outputs(db, project.id)))
     review = FinalReview(
         project_id=project.id,
         decision=decision,
         note=payload.note,
         quality_report_id=report.id,
         actor_user_id=actor_user_id,
+        reviewed_outputs=snapshot,
+        outputs_digest=_outputs_digest(snapshot),
     )
     db.add(review)
     db.flush()
@@ -951,6 +956,30 @@ def _latest_outputs(outputs: list[EpisodeOutput]) -> dict[int, EpisodeOutput]:
     return latest
 
 
+def _output_snapshot(outputs: dict[int, EpisodeOutput]) -> list[dict]:
+    """终审要绑定的成片快照：集号、输出、时间线与校验和，逐集留痕。"""
+    return [
+        {
+            "episode": number,
+            "output": str(output.id),
+            "timeline": str(output.timeline_version_id),
+            "checksum": output.checksum,
+        }
+        for number, output in sorted(outputs.items())
+    ]
+
+
+def _outputs_digest(snapshot: list[dict]) -> str:
+    return _checksum(snapshot)
+
+
+def review_matches_outputs(review: FinalReview | None, outputs: dict[int, EpisodeOutput]) -> bool:
+    """终审是否仍然对得上当前成片：换一版输出后旧终审自动失效。"""
+    if review is None or review.decision != FINAL_APPROVED:
+        return False
+    return review.outputs_digest == _outputs_digest(_output_snapshot(outputs))
+
+
 def delivery_checklist(db: Session, project: Any) -> list[dict]:
     outputs = delivery_repo.list_outputs(db, project.id)
     latest_outputs = _latest_outputs(outputs)
@@ -972,6 +1001,7 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
     quality_ok = report is not None and report.result == "PASS"
     review = delivery_repo.latest_review(db, project.id)
     review_ok = review is not None and review.decision == FINAL_APPROVED
+    review_current = review_matches_outputs(review, latest_outputs)
     completed = normalize_status(project.status) == "已完成"
 
     return [
@@ -998,7 +1028,13 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
         {
             "item": "终审通过",
             "required": True,
-            "status": "已就绪" if review_ok and completed else "未通过",
+            "status": (
+                "已就绪"
+                if review_ok and completed and review_current
+                else "终审已过期（成片已换版）"
+                if review_ok and not review_current
+                else "未通过"
+            ),
         },
         {
             "item": "校验和留存",
@@ -1114,6 +1150,18 @@ def create_delivery(
             status_code=409,
             details={"status": project.status},
         )
+    latest = _latest_outputs(delivery_repo.list_outputs(db, project.id))
+    review = delivery_repo.latest_review(db, project.id)
+    if review is not None and review.decision == FINAL_APPROVED and not review_matches_outputs(
+        review, latest
+    ):
+        raise AppError(
+            "Final review no longer matches the current episode outputs",
+            code=ErrorCode.REVIEW_OUTDATED,
+            status_code=409,
+            details={"review": str(review.id), "reviewed": len(review.reviewed_outputs or [])},
+        )
+
     checklist = delivery_checklist(db, project)
     missing = [row for row in checklist if row["required"] and row["status"] != "已就绪"]
     if missing:
@@ -1124,7 +1172,7 @@ def create_delivery(
             details={"missing": [row["item"] for row in missing]},
         )
 
-    outputs = _latest_outputs(delivery_repo.list_outputs(db, project.id))
+    outputs = latest
     package_code = f"DP-{project.code}-01"
     generated_at = utcnow()
     archive_bytes, manifest, file_count = _write_delivery_archive(

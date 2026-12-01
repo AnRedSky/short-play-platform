@@ -98,6 +98,9 @@ class FinalReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     actor_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # 终审当时绑定的成片快照（集号、输出、时间线、校验和）：成片换版后旧终审自动失效。
+    reviewed_outputs: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    outputs_digest: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     project = relationship("Project", lazy="joined")
 
 

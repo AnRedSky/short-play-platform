@@ -42,6 +42,7 @@
             <time>{{ review.at }}</time>
             <b>{{ review.node }} · {{ review.result }}</b>
             <p>{{ review.auditor }} · {{ review.note }}</p>
+            <p class="muted">绑定成片 {{ review.episodes }} 集 · 校验 {{ review.digest || '—' }}</p>
           </div>
           <EmptyState v-if="!reviews.length" title="暂无审核记录" desc="终审通过或退回后，结论与操作人会在这里留痕。" compact />
         </div>
