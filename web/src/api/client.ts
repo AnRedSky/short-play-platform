@@ -55,6 +55,15 @@ export const http = {
     })
     return envelope.data
   },
+  /** 直传二进制体：内容类型由调用方给定，不做 JSON 序列化也不加默认头。 */
+  async put<T>(path: string, body: Blob, contentType: string): Promise<T> {
+    const envelope = await apiRequest<ApiEnvelope<T>>(path, {
+      method: 'PUT',
+      body,
+      headers: { 'Content-Type': contentType },
+    })
+    return envelope.data
+  },
   async del<T>(path: string): Promise<T> {
     const envelope = await apiRequest<ApiEnvelope<T>>(path, { method: 'DELETE' })
     return envelope.data

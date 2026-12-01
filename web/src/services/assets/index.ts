@@ -26,13 +26,44 @@ export const assetApi = {
     const rows = Array.isArray(data) ? data : data.items ?? []
     return rows.map(toAssetReferenceRow)
   },
-  /** 素材入库是项目级文件上传，必须带真实文件体。 */
+  /**
+   * 素材入库走三段式直传：签发会话 → 上传字节 → 完成登记。
+   * 会话带单次上限与过期时间，完成登记后由后端探测尺寸与时长并写校验和，
+   * 因此大文件不必挤在一次请求里，也能对上传结果做一致性校验。
+   */
   upload: async (project: string, file: File, options: { title?: string; episodeNumber?: number } = {}) => {
-    const form = new FormData()
-    form.append('file', file)
-    if (options.title) form.append('title', options.title)
-    if (options.episodeNumber) form.append('episode_number', String(options.episodeNumber))
-    return http.postForm<Row>(`/projects/${projectRef(project)}/assets`, form)
+    const ref = projectRef(project)
+    const session = await http.post<Row>(`/projects/${ref}/asset-uploads`, {
+      filename: file.name,
+      mime_type: file.type || 'application/octet-stream',
+      title: options.title ?? '',
+      episode_number: options.episodeNumber ?? null,
+      max_bytes: file.size,
+    })
+    const uploadId = String(session.upload_id ?? '')
+    if (!uploadId) throw new Error('上传会话未返回编号，请重试')
+    const limit = Number(session.max_bytes ?? 0)
+    if (limit > 0 && file.size > limit) {
+      throw new Error(`文件超过本环境单次上传上限（${Math.round(limit / 1024 / 1024)} 兆），请先在本地压缩`)
+    }
+    const token = String(session.upload_url ?? '').split('token=')[1] ?? ''
+    if (!token) throw new Error('上传会话未返回直传凭证，请重试')
+    await http.put(`/asset-uploads/${uploadId}/content?token=${encodeURIComponent(token)}`, file, file.type || 'application/octet-stream')
+    const checksum = await sha256Hex(file)
+    return http.post<Row>(`/projects/${ref}/asset-uploads/${uploadId}/complete`, {
+      ...(checksum ? { checksum } : {}),
+      ...(options.title ? { title: options.title } : {}),
+    })
   },
+}
+
+/**
+ * 完成登记时的校验和：后端按同一算法比对，避免上传被截断。
+ * 非安全上下文取不到摘要能力时返回空，登记仍可完成（由后端记录自身校验和）。
+ */
+async function sha256Hex(file: File): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
