@@ -43,8 +43,13 @@ from app.domains.models.constants import (
     routable_capabilities,
 )
 from app.domains.models.models import CapabilityRoute, ModelProfile, ModelProviderConfig
+from app.domains.models.schemas import (
+    CapabilityRouteUpdate,
+    ModelProfileCreate,
+    ProviderCreate,
+)
 from app.domains.projects.models import Project
-from app.infrastructure.providers.base import Capability
+from app.infrastructure.providers.base import Capability, ProviderError
 from app.infrastructure.providers.frame_sequence import (
     ADAPTER_CODE as ADAPTER_FRAME_SEQUENCE,
 )
@@ -383,6 +388,220 @@ def probe_provider(db: Session, provider: ModelProviderConfig) -> dict:
     return {"code": provider.code, "healthy": health.healthy, "detail": health.detail}
 
 
+def _ephemeral_provider(
+    *,
+    organization_id: UUID,
+    base_url: str,
+    api_key: str,
+    adapter: str,
+    auth_type: str,
+    capabilities: list[str] | None = None,
+) -> ModelProviderConfig:
+    """未登记的临时连接对象：只用来拉取上游模型清单或试连通。"""
+    return ModelProviderConfig(
+        organization_id=organization_id,
+        code="ephemeral",
+        name="临时连接",
+        adapter=adapter,
+        base_url=base_url,
+        auth_type=auth_type,
+        auth_header="Authorization",
+        auth_scheme="Bearer",
+        credential_ciphertext=encrypt_secret(api_key) if api_key else None,
+        credential_hint=mask_secret(api_key),
+        capabilities=list(capabilities or []),
+        region="境内",
+        status=PROVIDER_STATUS_ENABLED,
+        default_for=[],
+        request_timeout_seconds=30,
+        extra_config={},
+    )
+
+
+def _probe_connection(
+    *,
+    organization_id: UUID,
+    base_url: str,
+    api_key: str,
+    adapter: str,
+    auth_type: str,
+) -> dict:
+    """在落库前用临时连接对象试一次连通性，失败不产生任何配置残留。"""
+    endpoint = validate_provider_endpoint(base_url, adapter=adapter)
+    key = (api_key or "").strip()
+    provider = _ephemeral_provider(
+        organization_id=organization_id,
+        base_url=endpoint,
+        api_key=key,
+        adapter=adapter,
+        auth_type=auth_type,
+    )
+    health = _build_adapter(provider).health()
+    return {"healthy": health.healthy, "detail": health.detail, "endpoint": endpoint}
+
+
+def discover_models(
+    db: Session,
+    *,
+    organization_id: UUID,
+    base_url: str,
+    api_key: str,
+    adapter: str = "openai_compatible",
+    auth_type: str = "bearer",
+) -> list[str]:
+    """读取上游网关的模型清单，供「一键接入」直接勾选。
+
+    对应 OpenAI 兼容的 ``GET /v1/models``；与成熟网关的「填入默认模型」同口径。
+    """
+    endpoint = validate_provider_endpoint(base_url, adapter=adapter)
+    key = (api_key or "").strip()
+    if adapter != "mock" and auth_type != "none" and not key:
+        raise validation_error("读取模型清单需要 API Key（或显式选择无需认证）")
+    provider = _ephemeral_provider(
+        organization_id=organization_id,
+        base_url=endpoint,
+        api_key=key,
+        adapter=adapter,
+        auth_type=auth_type,
+    )
+    try:
+        models = _build_adapter(provider).list_models()
+    except ProviderError as error:
+        raise AppError(
+            f"读取模型清单失败：{error.message}",
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            status_code=409,
+            details={"endpoint": endpoint, "reason": error.code},
+        ) from None
+    if not models:
+        raise AppError(
+            "上游没有返回可用模型，请确认地址是否指向 OpenAI 兼容的 /v1 根路径",
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            status_code=409,
+            details={"endpoint": endpoint},
+        )
+    return models
+
+
+def quick_connect(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID | None,
+    payload,
+) -> dict:
+    """一键接入：连接、模型档案与能力路由一次配好。
+
+    对齐 LiteLLM 的 ``model_list`` 与 New API 的渠道模型：管理员只填名称、地址、
+    密钥与模型名，连通性验证、模型登记与路由补齐由后端完成；说明、限额、计费与
+    许可都可选，缺省按能力族填默认值。
+    """
+    items = [item for item in payload.models if str(item.model or "").strip()]
+    if not items:
+        raise validation_error("请至少填写一个模型标识")
+    specs = []
+    for item in items:
+        cap = str(item.cap or payload.cap or "text_generation").strip()
+        spec = capability_spec(cap)
+        if spec is None:
+            raise validation_error(f"未知能力族 '{cap}'")
+        if spec.provider_capability is None or spec.code not in integrated_capabilities():
+            raise validation_error(f"能力「{spec.name}」尚未接入，不能接入模型")
+        specs.append(spec)
+    capability_names = []
+    for spec in specs:
+        if spec.name not in capability_names:
+            capability_names.append(spec.name)
+
+    code = str(payload.code or "").strip() or models_repo.next_provider_code(
+        db, organization_id=organization_id, prefix="gw"
+    )
+    # 先探连通性再建档：连不上就不留半成品供应商，管理员改完地址直接重试。
+    probe = _probe_connection(
+        organization_id=organization_id,
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+        adapter=payload.adapter,
+        auth_type=payload.auth_type,
+    )
+    if not probe["healthy"]:
+        raise AppError(
+            f"网关连通性验证未通过：{probe['detail'][:200]}",
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            status_code=409,
+            details={"endpoint": payload.base_url, "detail": probe["detail"][:300]},
+        )
+
+    provider = create_provider(
+        db,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        payload=ProviderCreate(
+            code=code,
+            name=payload.name,
+            adapter=payload.adapter,
+            base_url=payload.base_url,
+            auth_type=payload.auth_type,
+            api_key=payload.api_key,
+            capabilities=capability_names,
+            status="启用",
+            timeout_seconds=payload.timeout_seconds,
+        ),
+    )
+    probe = probe_provider(db, provider)
+    if not probe["healthy"]:
+        raise AppError(
+            f"网关连通性验证未通过：{probe['detail'][:200]}",
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            status_code=409,
+            details={"provider": provider.code, "detail": probe["detail"][:300]},
+        )
+
+    profiles = []
+    for item, spec in zip(items, specs, strict=True):
+        profile = create_profile(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            payload=ModelProfileCreate(
+                provider=provider.code,
+                model=str(item.model).strip(),
+                cap=spec.name,
+                status="启用",
+                source="自定义接入",
+                note=str(item.note or "").strip(),
+            ),
+        )
+        profiles.append(profile)
+
+    routes = []
+    for profile in profiles:
+        existing = models_repo.get_route(
+            db, organization_id=organization_id, capability=profile.capability
+        )
+        if existing is not None and existing.primary_profile_id is not None:
+            continue
+        route = update_route(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            capability_value=profile.capability,
+            payload=CapabilityRouteUpdate(
+                primary_id=profile.code,
+                fallback="无",
+                reason=f"一键接入自动登记（{provider.name}）",
+            ),
+        )
+        routes.append(route)
+
+    return {
+        "provider": serialize_provider(provider),
+        "profiles": [serialize_profile(profile) for profile in profiles],
+        "routes": [route.capability for route in routes],
+        "verified": True,
+    }
+
+
 def probe_all_providers(db: Session, *, organization_id: UUID) -> dict:
     tested = 0
     skipped = 0
@@ -407,6 +626,21 @@ def probe_all_providers(db: Session, *, organization_id: UUID) -> dict:
 
 
 # ------------------------------------------------------------------------ profiles
+
+
+def _profile_defaults(spec, payload) -> dict[str, str]:
+    """说明性字段全部可选，缺省按能力族填可读默认值。
+
+    成熟网关（LiteLLM 的 model_list、New API 的渠道模型）只要求「对外名称 +
+    上游模型名 + 连接凭据」，说明、限额、计费与许可都是选填。这里对齐同一口径：
+    不填就按能力族给默认值，绝不因为说明没写而拦住配置。
+    """
+    return {
+        "io_spec": (payload.io_spec or "").strip() or spec.io,
+        "limits": (payload.limits or "").strip() or "未声明",
+        "price_note": (payload.price_note or "").strip() or f"按上游计费（{spec.unit}）",
+        "license": (payload.license or "").strip() or "遵循上游许可条款",
+    }
 
 
 def create_profile(
@@ -451,14 +685,7 @@ def create_profile(
             f"供应商 {provider.name} 下已存在模型 {model_id}（{existing.code}）",
             {"code": ErrorCode.CONFLICT},
         )
-    for field, label in (
-        ("io_spec", "输入输出"),
-        ("limits", "使用限制"),
-        ("price_note", "计费单价"),
-        ("license", "许可条款"),
-    ):
-        if not str(getattr(payload, field) or "").strip():
-            raise validation_error(f"请填写{label}")
+    defaults = _profile_defaults(spec, payload)
     profile = models_repo.create_profile(
         db,
         organization_id=organization_id,
@@ -468,11 +695,11 @@ def create_profile(
         provider_id=provider.id,
         model_id=model_id,
         capability=spec.code,
-        io_spec=payload.io_spec.strip(),
-        limits=payload.limits.strip(),
-        price_note=payload.price_note.strip(),
+        io_spec=defaults["io_spec"],
+        limits=defaults["limits"],
+        price_note=defaults["price_note"],
         currency=payload.currency or "CNY",
-        license_text=payload.license.strip(),
+        license_text=defaults["license"],
         status=payload.status or PROFILE_STATUS_ENABLED,
         source=payload.source,
         params=dict(payload.params or {}),
@@ -776,6 +1003,13 @@ def resolve_generation_target(
         if profile is None:
             continue
         return _ensure_profile_usable(profile)
+    # 没配路由不等于没配置：按能力挑一个已启用、供应商已验证的模型即可派发。
+    # 路由表因此从「必须登记」变成「可选覆盖」，与成熟网关「同能力取首个可用」一致。
+    fallback = models_repo.first_usable_profile(
+        db, organization_id=organization_id, capabilities=frozenset(families)
+    )
+    if fallback is not None:
+        return _ensure_profile_usable(fallback)
     if get_settings().mock_providers_enabled:
         return None
     raise _provider_not_configured(capability=capability, provider="", reason="能力没有可用路由")

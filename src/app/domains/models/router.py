@@ -12,10 +12,12 @@ from app.domains.models import repository as models_repo
 from app.domains.models import service as models_service
 from app.domains.models.schemas import (
     CapabilityRouteUpdate,
+    ModelDiscoverRequest,
     ModelProfileCreate,
     ModelProfileUpdate,
     ProviderCreate,
     ProviderUpdate,
+    QuickConnectRequest,
 )
 from app.public.exceptions import not_found, permission_denied
 from app.public.schemas import envelope
@@ -139,6 +141,56 @@ def test_provider(
             "detail": result["detail"],
         }
     )
+
+
+@router.post("/providers/quick-connect", status_code=201)
+def quick_connect_provider(
+    payload: QuickConnectRequest,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """一键接入：填地址、密钥与模型名即可，验证、建档与路由由后端补齐。"""
+    organization_id = _organization_id(principal)
+    result = models_service.quick_connect(
+        db,
+        organization_id=organization_id,
+        actor_user_id=principal.user.id,
+        payload=payload,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.quick_connected",
+        resource_type="model_provider",
+        resource_id=result["provider"]["code"],
+        details={
+            "endpoint": result["provider"]["endpoint"],
+            "models": [item["model"] for item in result["profiles"]],
+            "routes": result["routes"],
+        },
+    )
+    db.commit()
+    return envelope(result)
+
+
+@router.post("/providers/discover-models")
+def discover_provider_models(
+    payload: ModelDiscoverRequest,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """读取上游模型清单，供接入向导勾选；密钥只用于本次请求，不落库。"""
+    organization_id = _organization_id(principal)
+    models = models_service.discover_models(
+        db,
+        organization_id=organization_id,
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+        adapter=payload.adapter,
+        auth_type=payload.auth_type,
+    )
+    return envelope({"models": models, "total": len(models)})
 
 
 @router.post("/providers/test-all")

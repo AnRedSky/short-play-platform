@@ -149,6 +149,30 @@ def find_profile_for_model(
     )
 
 
+def first_usable_profile(
+    db: Session, *, organization_id: UUID, capabilities: frozenset[str]
+) -> ModelProfile | None:
+    """按能力挑第一个可用模型：档案启用、供应商启用且已通过验证。
+
+    没有显式能力路由时的兜底选择，顺序按档案创建时间，结果可复现。
+    """
+    if not capabilities:
+        return None
+    return db.scalar(
+        select(ModelProfile)
+        .join(ModelProviderConfig, ModelProviderConfig.id == ModelProfile.provider_id)
+        .where(
+            ModelProfile.organization_id == organization_id,
+            ModelProfile.capability.in_(sorted(capabilities)),
+            ModelProfile.status == "启用",
+            ModelProviderConfig.status == "启用",
+            ModelProviderConfig.verify_status == "已验证",
+        )
+        .order_by(ModelProfile.created_at)
+        .limit(1)
+    )
+
+
 def next_profile_code(db: Session, *, organization_id: UUID, prefix: str) -> str:
     rows = list(
         db.scalars(

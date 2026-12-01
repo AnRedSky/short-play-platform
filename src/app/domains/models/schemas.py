@@ -85,3 +85,40 @@ class CapabilityRouteUpdate(BaseModel):
     backup_id: str = Field(default="", max_length=20)
     fallback: str = Field(min_length=1, max_length=200)
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class QuickConnectModel(BaseModel):
+    """一键接入里的一个模型：只要模型标识，能力可按模型单独声明。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1, max_length=120)
+    cap: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=200)
+
+
+class QuickConnectRequest(BaseModel):
+    """一键接入：连接信息 + 模型清单，其余由后端补齐。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
+    base_url: str = Field(min_length=1, max_length=300)
+    api_key: str = Field(default="", max_length=4096)
+    code: str | None = Field(default=None, max_length=40)
+    adapter: Literal["openai_compatible", "frame_sequence"] = "openai_compatible"
+    auth_type: Literal["bearer", "header", "none"] = "bearer"
+    cap: str = Field(default="text_generation", max_length=40)
+    timeout_seconds: int = Field(default=60, ge=1, le=300)
+    models: list[QuickConnectModel] = Field(min_length=1, max_length=32)
+
+
+class ModelDiscoverRequest(BaseModel):
+    """读取上游模型清单：只用于接入向导，不落库。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str = Field(min_length=1, max_length=300)
+    api_key: str = Field(default="", max_length=4096)
+    adapter: Literal["openai_compatible", "frame_sequence"] = "openai_compatible"
+    auth_type: Literal["bearer", "header", "none"] = "bearer"
