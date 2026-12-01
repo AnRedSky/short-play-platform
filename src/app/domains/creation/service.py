@@ -848,7 +848,7 @@ def _assert_version_editable(db: Session, version: ScriptVersion) -> None:
 
 
 def _validate_blocks(blocks: list[Any], scenes: dict[UUID, ScriptScene]) -> None:
-    """段落入参校验：内容不能空，场次必须属于目标版本。"""
+    """段落入参校验：内容不能空，场次必须属于基准版或最新版之一。"""
     for index, item in enumerate(blocks, start=1):
         if not str(item.content or "").strip():
             raise AppError(
@@ -891,33 +891,167 @@ def _persist_blocks(
     version.content = render_blocks_text(rows, scenes)
 
 
+def _block_signature(row: Any) -> tuple[str, str, str]:
+    """段落比对只看类型、说话人与内容：三处都没动才算「同一段没被改」。"""
+    return (
+        str(getattr(row, "block_type", "")),
+        str(getattr(row, "speaker", "") or "").strip(),
+        str(getattr(row, "content", "") or "").strip(),
+    )
+
+
+class _BlockDraft:
+    """合并时把最新版段落包成与入参同形的对象，交给同一段落库逻辑。"""
+
+    __slots__ = ("block_type", "content", "note", "scene_id", "speaker")
+
+    def __init__(self, row: ScriptBlock) -> None:
+        self.block_type = row.block_type
+        self.speaker = row.speaker
+        self.content = row.content
+        self.note = row.note
+        self.scene_id = row.script_scene_id
+
+
+def _merge_blocks(
+    db: Session,
+    *,
+    base: ScriptVersion,
+    latest: ScriptVersion,
+    blocks: list[Any],
+) -> tuple[list[Any], list[dict]]:
+    """三方合并：以最新版为底，只把「相对基准版确实改过」的段替换进来。
+
+    同段被两人改过、同段被他人删掉、客户端携带的段版本已落后，三种情况都算冲突并原样回报，
+    由调用方决定提示还是重试；不同段各改各的，互不覆盖。
+    """
+    base_blocks = {row.block_number: row for row in creation_repo.list_script_blocks(db, base.id)}
+    latest_blocks = {
+        row.block_number: row for row in creation_repo.list_script_blocks(db, latest.id)
+    }
+    conflicts: list[dict] = []
+    replacements: dict[int, Any] = {}
+    appended: list[Any] = []
+    for item in blocks:
+        number = getattr(item, "base_block_number", None)
+        if number is None:
+            appended.append(item)
+            continue
+        base_row = base_blocks.get(number)
+        if base_row is None:
+            appended.append(item)
+            continue
+        latest_row = latest_blocks.get(number)
+        if latest_row is None:
+            conflicts.append(
+                {
+                    "block_number": number,
+                    "reason": "该段已被他人删除",
+                }
+            )
+            continue
+        base_signature = _block_signature(base_row)
+        if _block_signature(item) == base_signature:
+            # 这一段没动过：整段让位给最新版，避免把别人刚改好的内容冲回去。
+            continue
+        if _block_signature(latest_row) != base_signature:
+            conflicts.append({"block_number": number, "reason": "该段已被他人修改"})
+            continue
+        replacements[number] = item
+
+    merged: list[Any] = []
+    for number in sorted(latest_blocks):
+        merged.append(replacements.get(number) or _BlockDraft(latest_blocks[number]))
+    merged.extend(appended)
+    return merged, conflicts
+
+
+def _stale_block_conflicts(
+    db: Session, *, version: ScriptVersion, blocks: list[Any]
+) -> list[dict]:
+    """客户端带来的段修订号落后于库内时先拦下来，避免拿旧内容覆盖新内容。"""
+    rows = {row.block_number: row for row in creation_repo.list_script_blocks(db, version.id)}
+    conflicts: list[dict] = []
+    for item in blocks:
+        number = getattr(item, "base_block_number", None)
+        declared = getattr(item, "base_revision", None)
+        if number is None or declared is None:
+            continue
+        row = rows.get(number)
+        if row is not None and row.revision > int(declared):
+            conflicts.append({"block_number": number, "reason": "该段版本落后，请刷新后重试"})
+    return conflicts
+
+
 def save_script_blocks(
     db: Session,
     *,
     version: ScriptVersion,
     blocks: list[Any],
     actor_user_id: UUID | None,
-) -> ScriptVersion:
+    base: ScriptVersion | None = None,
+) -> tuple[ScriptVersion, dict]:
     """按段保存正文：基于给定版本生成新版本，旧版本保持不可变。
 
-    段落顺序即提交顺序，编号在新版本内从 1 连续重排；场次归属必须属于同一版本，
-    空段落直接拒绝，避免保存出一版「有段落但没内容」的正文。
+    若同一份剧本已有更新版本（他人先保存过），按三方合并处理：以最新版为底，只覆盖相对
+    基准版真正改过的段落；同段撞改、同段被删、段版本落后都会以冲突回报，不落半成品。
+    段落顺序即提交顺序，编号在新版本内从 1 连续重排；空段落直接拒绝。
     """
-    _assert_version_editable(db, version)
-    scenes = {scene.id: scene for scene in creation_repo.list_script_scenes(db, version.id)}
+    base_version = base or version
+    _assert_version_editable(db, base_version)
+    latest = creation_repo.latest_script_version(db, base_version.script_id)
+    stale = _stale_block_conflicts(db, version=base_version, blocks=blocks)
+    if stale:
+        raise AppError(
+            "正文有段落版本落后，请刷新后重试",
+            code=ErrorCode.SCRIPT_BLOCK_CONFLICT,
+            status_code=409,
+            details={
+                "base_version": base_version.version_number,
+                "latest_version": (latest or base_version).version_number,
+                "blocks": stale,
+            },
+        )
+    merged = False
+    if latest is not None and latest.id != base_version.id and blocks:
+        blocks, conflicts = _merge_blocks(db, base=base_version, latest=latest, blocks=blocks)
+        if conflicts:
+            raise AppError(
+                "正文有段落被他人改过，请先确认冲突段落",
+                code=ErrorCode.SCRIPT_BLOCK_CONFLICT,
+                status_code=409,
+                details={
+                    "base_version": base_version.version_number,
+                    "latest_version": latest.version_number,
+                    "blocks": conflicts,
+                },
+            )
+        merged = True
+
+    base_scenes = creation_repo.list_script_scenes(db, base_version.id)
+    scenes = {scene.id: scene for scene in base_scenes}
+    if latest is not None and latest.id != base_version.id:
+        scenes.update(
+            {scene.id: scene for scene in creation_repo.list_script_scenes(db, latest.id)}
+        )
     _validate_blocks(blocks, scenes)
 
     new_version = ScriptVersion(
-        script_id=version.script_id,
+        script_id=base_version.script_id,
         version_number=next_version_number(
-            db, ScriptVersion, ScriptVersion.script_id, version.script_id
+            db, ScriptVersion, ScriptVersion.script_id, base_version.script_id
         ),
         content="",
         created_by=actor_user_id,
     )
     creation_repo.add_row(db, new_version)
     _persist_blocks(db, version=new_version, blocks=blocks, scenes=scenes)
-    return new_version
+    return new_version, {
+        "merged": merged,
+        "basedOn": base_version.version_number,
+        "latestVersion": (latest or base_version).version_number,
+        "blocks": len(blocks),
+    }
 
 
 def save_episode_blocks(
@@ -926,7 +1060,7 @@ def save_episode_blocks(
     episode: Episode,
     blocks: list[Any],
     actor_user_id: UUID | None,
-) -> tuple[Script, ScriptVersion]:
+) -> tuple[Script, ScriptVersion, dict]:
     """按集保存：一集尚无剧本或版本时按需建起，再走同一套段落保存规则。
 
     新建的版本本身就是第一版，段落直接写进它，不先落一版空壳再生成第二版。
@@ -938,10 +1072,10 @@ def save_episode_blocks(
         )
     version = creation_repo.latest_script_version(db, script.id)
     if version is not None:
-        saved = save_script_blocks(
+        saved, meta = save_script_blocks(
             db, version=version, blocks=blocks, actor_user_id=actor_user_id
         )
-        return script, saved
+        return script, saved, meta
 
     version = create_script_version(
         db, script_id=script.id, content="", created_by=actor_user_id
@@ -949,7 +1083,12 @@ def save_episode_blocks(
     scenes = {scene.id: scene for scene in creation_repo.list_script_scenes(db, version.id)}
     _validate_blocks(blocks, scenes)
     _persist_blocks(db, version=version, blocks=blocks, scenes=scenes)
-    return script, version
+    return script, version, {
+        "merged": False,
+        "basedOn": version.version_number,
+        "latestVersion": version.version_number,
+        "blocks": len(blocks),
+    }
 
 
 def create_production_asset(

@@ -133,7 +133,11 @@ class ScriptDialogueRead(BaseModel):
 
 
 class ScriptBlockInput(BaseModel):
-    """一段正文的入参：类型限定五类，场次只作归属，为空表示尚未归场。"""
+    """一段正文的入参：类型限定五类，场次只作归属，为空表示尚未归场。
+
+    ``base_block_number`` 与 ``base_revision`` 记录「这段是从基准版第几段、哪个修订号
+    改过来的」：服务端据此做三方合并，同段撞改才报冲突，不同段各改各的互不覆盖。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -142,6 +146,8 @@ class ScriptBlockInput(BaseModel):
     content: str = Field(min_length=1, max_length=5000)
     note: str = Field(default="", max_length=200)
     scene_id: UUID | None = None
+    base_block_number: int | None = Field(default=None, ge=1, le=9999)
+    base_revision: int | None = Field(default=None, ge=1)
 
 
 class ScriptBlocksSave(BaseModel):
@@ -151,6 +157,7 @@ class ScriptBlocksSave(BaseModel):
 
     blocks: list[ScriptBlockInput] = Field(min_length=1, max_length=500)
     note: str = Field(default="", max_length=200)
+    base_version_id: UUID | None = None
 
 
 class ScriptBlockRead(BaseModel):

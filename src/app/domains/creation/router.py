@@ -52,7 +52,8 @@ from app.domains.creation.schemas import (
 )
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
-from app.public.exceptions import not_found
+from app.public.constants import ErrorCode
+from app.public.exceptions import AppError, not_found
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["creation"])
@@ -351,8 +352,22 @@ def save_script_blocks(
         need="creation.write",
     )
     version = creation_service.get_script_version_or_404(db, version_id)
-    saved = creation_service.save_script_blocks(
-        db, version=version, blocks=payload.blocks, actor_user_id=principal.user.id
+    base = version
+    if payload.base_version_id is not None and payload.base_version_id != version.id:
+        base = creation_service.get_script_version_or_404(db, payload.base_version_id)
+        if base.script_id != version.script_id:
+            raise AppError(
+                "基准版本不属于同一份剧本",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                details={"base_version_id": str(base.id), "script_id": str(version.script_id)},
+            )
+    saved, meta = creation_service.save_script_blocks(
+        db,
+        version=version,
+        blocks=payload.blocks,
+        actor_user_id=principal.user.id,
+        base=base,
     )
     audit_service.record(
         db,
@@ -362,9 +377,10 @@ def save_script_blocks(
         resource_id=str(saved.id),
         request_id=_request_id(request),
         details={
-            "source_version": str(version.id),
+            "source_version": str(base.id),
             "version_number": saved.version_number,
             "blocks": len(payload.blocks),
+            "merged": meta["merged"],
             "note": payload.note,
         },
     )
@@ -377,6 +393,7 @@ def save_script_blocks(
             "blocks": [
                 ScriptBlockRead.model_validate(row).model_dump(mode="json") for row in rows
             ],
+            "merge": meta,
         }
     )
 
@@ -397,7 +414,7 @@ def save_episode_script_blocks(
         need="creation.write",
     )
     episode = creation_service.get_episode_or_404(db, episode_id)
-    script, saved = creation_service.save_episode_blocks(
+    script, saved, meta = creation_service.save_episode_blocks(
         db, episode=episode, blocks=payload.blocks, actor_user_id=principal.user.id
     )
     audit_service.record(
@@ -426,6 +443,7 @@ def save_episode_script_blocks(
             "blocks": [
                 ScriptBlockRead.model_validate(row).model_dump(mode="json") for row in rows
             ],
+            "merge": meta,
         }
     )
 

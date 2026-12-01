@@ -204,11 +204,13 @@ def test_blank_block_is_rejected(client, admin) -> None:
 
 
 def test_block_cannot_point_at_a_scene_from_another_version(client, admin) -> None:
+    """跨剧本的场次一律拒绝；同一剧本内基准版与最新版的场次都允许（合并要用到）。"""
     project = _project(client, admin)
     episode = _episode(client, admin, project["record_id"])
     script = _script(client, admin, episode["id"])
     version = _version(client, admin, script["id"])
-    other_version = _version(client, admin, script["id"], "另一版")
+    other_script = _script(client, admin, episode["id"])
+    other_version = _version(client, admin, other_script["id"], "另一版")
     foreign_scene = _scene(client, admin, other_version["id"], 1, "别处")
 
     response = _save(
@@ -219,6 +221,16 @@ def test_block_cannot_point_at_a_scene_from_another_version(client, admin) -> No
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    latest = _version(client, admin, script["id"], "同剧本新版")
+    latest_scene = _scene(client, admin, latest["id"], 1, "旧书店")
+    allowed = _save(
+        client,
+        admin,
+        version["id"],
+        [{"block_type": "动作", "content": "归场到新版场次", "scene_id": latest_scene["id"]}],
+    )
+    assert allowed.status_code == 201, allowed.text
 
 
 def test_member_without_creation_write_can_read_but_not_save(client, admin) -> None:

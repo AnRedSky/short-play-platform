@@ -23,6 +23,8 @@ class ErrorCode(StrEnum):
     REVIEW_ALREADY_DECIDED = "REVIEW_ALREADY_DECIDED"
     # 已有评审结论的剧本版本锁定：正文改动须落到新版本，不能就地改写。
     SCRIPT_VERSION_LOCKED = "SCRIPT_VERSION_LOCKED"
+    # 同一段落被两人改过或已被他人删除：不落半成品，交回冲突清单让用户确认。
+    SCRIPT_BLOCK_CONFLICT = "SCRIPT_BLOCK_CONFLICT"
 
     # media / asset pipeline
     ASSET_FILE_MISSING = "ASSET_FILE_MISSING"
