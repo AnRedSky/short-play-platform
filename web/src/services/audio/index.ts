@@ -1,4 +1,5 @@
 import { http } from '../../api/client'
+import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import {
   toAudioAssetBody,
@@ -64,4 +65,14 @@ export const audioApi = {
     })
     return { ...result, rows: result.rows.map(toSubtitleRow) }
   },
+}
+
+/** 试听取链：由后端签发限时地址，播放器不再携带登录态。 */
+export const audioPlaybackApi = {
+  signedUrl: (assetId: string) =>
+    http.get<{ url: string; expires_at?: number }>(
+      `/assets/${encodeURIComponent(assetId)}/signed-url`,
+    ),
+  pendingFile: (project: string) =>
+    http.get<{ items?: Row[] } | Row[]>(`/audio-assets/pending-file?project=${encodeURIComponent(project)}`),
 }
