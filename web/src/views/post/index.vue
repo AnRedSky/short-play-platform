@@ -21,7 +21,7 @@
           <h3 class="card-title">轨道视图</h3>
           <p class="card-sub">片段宽度按镜头时长比例渲染；白色片段表示待重生成。</p>
         </div>
-        <span class="pill" :class="timeline?.stale ? 'warn' : 'ok'">{{ timeline?.stale ? '存在过期片段' : '全部最新' }}</span>
+        <span class="pill" :class="timeline?.stale || timeline?.sourceStale ? 'warn' : 'ok'">{{ timeline?.stale ? '存在过期片段' : timeline?.sourceStale ? '上游已变更' : '全部最新' }}</span>
       </div>
       <div class="timeline-lanes">
         <div v-for="track in tracks" :key="track.name" class="lane">
@@ -90,9 +90,10 @@
           <dt>时基</dt><dd>{{ String(activeTimeline.timebase ?? '—').replace('PTS', '时间戳') }}</dd>
           <dt>状态</dt><dd>{{ activeTimeline.status }}</dd>
           <dt>过期片段</dt><dd>{{ activeTimeline.stale ? `${activeTimeline.stale} 个` : '无' }}</dd>
+          <dt>上游来源</dt><dd>{{ sourceLabel(activeTimeline) }}</dd>
         </dl>
-        <div class="notice" :class="activeTimeline.stale ? 'warn' : 'ok'">
-          {{ activeTimeline.stale ? `有 ${activeTimeline.stale} 个过期片段，质检与分集输出会被阻断；重建索引只刷新片段引用，不覆盖已输出成片。` : '当前没有过期片段，质检与分集输出未被阻断；重建索引只刷新片段引用，不覆盖已输出成片。' }}
+        <div class="notice" :class="activeTimeline.stale || activeTimeline.sourceStale ? 'warn' : 'ok'">
+          {{ activeTimeline.sourceStale ? '剧本或分镜在建版后已变更，这一版不能直接冻结；先重建片段索引同步上游，再冻结出片。' : activeTimeline.stale ? `有 ${activeTimeline.stale} 个过期片段，质检与分集输出会被阻断；重建索引只刷新片段引用，不覆盖已输出成片。` : '当前没有过期片段，质检与分集输出未被阻断；重建索引只刷新片段引用，不覆盖已输出成片。' }}
         </div>
       </div>
       <p v-else class="muted">记录不存在：链接中的时间线可能已删除，或不属于当前项目。</p>
@@ -296,6 +297,10 @@ async function render(row: Row) {
     ui.toast('存在过期片段，先重建片段索引再出片', 'bad')
     return
   }
+  if (row.sourceStale) {
+    ui.toast('剧本或分镜已变更，先重建片段索引同步上游再出片', 'bad')
+    return
+  }
   const yes = await ui.confirm(
     `渲染第 ${row.ep} 集成片`,
     `将按 ${row.version} 真实拼接视频轨、保留片段原声并内嵌字幕轨文本，渲染完成后自动登记成片与第 ${row.ep} 集输出；同一冻结版本只能出片一次，重新出片需先冻结新版本。`,
@@ -316,6 +321,18 @@ async function render(row: Row) {
 function formatDuration(milliseconds: number) {
   const seconds = Math.max(Math.round(milliseconds / 1000), 0)
   return `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`
+}
+
+/** 上游来源：过期时展示当前上游版本，正常时展示建版时锁定的版本。 */
+function sourceLabel(row: Row) {
+  const reference = row.sourceStale ? row.sourceNow : row.source
+  const script = reference?.script
+  const board = reference?.storyboard
+  const parts = [
+    script ? `剧本 v${script.version} ${script.status}` : '剧本未建版',
+    board ? `分镜 v${board.version} ${board.status} · ${board.shots?.length ?? 0} 镜` : '分镜未建版',
+  ]
+  return `${parts.join(' / ')}${row.sourceStale ? ' · 上游已变更' : ''}`
 }
 
 async function submitQc(row: Row | null = timeline.value) {  const blocked = timelineQcBlockReason(row)
@@ -343,17 +360,18 @@ async function rebuild(row: Row | null = timeline.value) {
     ui.toast('未选择时间线，不能重建片段索引', 'bad')
     return
   }
-  if (!Number(row.stale ?? 0)) {
-    ui.toast('当前没有过期片段，无需重建', 'ok')
+  if (!Number(row.stale ?? 0) && !row.sourceStale) {
+    ui.toast('当前没有过期片段，也无需同步上游', 'ok')
     return
   }
+  const reason = row.sourceStale ? '剧本或分镜在建版后已变更' : `有 ${row.stale} 个过期片段`
   const yes = await ui.confirm(
     '重建片段索引',
-    `将重新扫描第 ${row.ep} 集 ${row.version} 的 ${row.clips} 个片段并清除 ${row.stale} 个过期引用；已输出成片不会被覆盖。`,
+    `将重新扫描第 ${row.ep} 集 ${row.version} 的 ${row.clips} 个片段，同步当前剧本与分镜指纹并清除过期引用；已输出成片不会被覆盖。${reason}。`,
   )
   if (!yes) return
   await postApi.rebuildTimeline(String(row.version), projectStore.currentId)
-  ui.toast(`第 ${row.ep} 集片段索引已重建，过期片段已清零`)
+  ui.toast(`第 ${row.ep} 集片段索引已重建，上游指纹已同步`)
   await load()
 }
 

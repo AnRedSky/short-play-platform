@@ -76,6 +76,7 @@ def list_timelines(
 ) -> dict:
     _project(db, principal, project_id)
     rows = delivery_repo.list_timelines(db, project_id, episode_number)
+    delivery_service.annotate_source_stale(db, rows)
     return envelope(
         [delivery_service.serialize_timeline(row) for row in rows], {"total": len(rows)}
     )

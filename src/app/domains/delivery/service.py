@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from app.domains.assets import repository as assets_repo
 from app.domains.assets import service as assets_service
 from app.domains.audit import service as audit_service
-from app.domains.creation.models import Episode
+from app.domains.creation import repository as creation_repo
+from app.domains.creation.models import Episode, Script, ScriptVersion, Shot, Storyboard
 from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery.constants import (
     FINAL_APPROVED,
@@ -291,11 +292,97 @@ def serialize_timeline(timeline: TimelineVersion) -> dict:
         "timebase": f"PTS + 1/{timeline.timebase} 时基",
         "status": TIMELINE_LABELS.get(timeline.status, timeline.status),
         "stale": timeline.stale_clips,
+        "sourceStale": bool(getattr(timeline, "source_stale", False)),
+        "source": {
+            "script": (timeline.source_snapshot or {}).get("script"),
+            "storyboard": (timeline.source_snapshot or {}).get("storyboard"),
+            "digest": (timeline.source_digest or "")[:12],
+        },
+        "sourceNow": {
+            "script": (getattr(timeline, "source_now", None) or {}).get("script"),
+            "storyboard": (getattr(timeline, "source_now", None) or {}).get("storyboard"),
+        },
         "checksum": timeline.checksum,
         "note": timeline.note,
         "frozenAt": _stamp(timeline.frozen_at),
         "at": _stamp(timeline.created_at),
     }
+
+
+def _episode_source(db: Session, project_id: UUID, episode_number: int) -> dict:
+    """该集时间线上游的现状：剧本最新版本与分镜（含镜头与契约条数）。"""
+    episode = db.scalars(
+        select(Episode).where(
+            Episode.project_id == project_id, Episode.episode_number == episode_number
+        )
+    ).first()
+    if episode is None:
+        return {"script": None, "storyboard": None}
+
+    script = db.scalars(select(Script).where(Script.episode_id == episode.id)).first()
+    script_part = None
+    if script is not None:
+        version = db.scalars(
+            select(ScriptVersion)
+            .where(ScriptVersion.script_id == script.id)
+            .order_by(ScriptVersion.version_number.desc())
+        ).first()
+        if version is not None:
+            script_part = {
+                "version": version.version_number,
+                "status": version.status,
+                "digest": hashlib.sha256((version.content or "").encode("utf-8")).hexdigest()[:12],
+            }
+
+    board = db.scalars(
+        select(Storyboard)
+        .where(Storyboard.episode_id == episode.id)
+        .order_by(Storyboard.version_number.desc())
+    ).first()
+    board_part = None
+    if board is not None:
+        shots = list(
+            db.scalars(
+                select(Shot).where(Shot.storyboard_id == board.id).order_by(Shot.shot_number)
+            ).all()
+        )
+        contract_count = 0
+        if shots:
+            contracts = creation_repo.latest_contracts_by_shot(db, [shot.id for shot in shots])
+            contract_count = len(contracts)
+        board_part = {
+            "version": board.version_number,
+            "status": board.status,
+            "shots": [shot.shot_number for shot in shots],
+            "selected": [str(shot.selected_task_id) for shot in shots if shot.selected_task_id],
+            "contracts": contract_count,
+        }
+
+    return {"script": script_part, "storyboard": board_part}
+
+
+def _source_digest(source: dict) -> str:
+    return _checksum(source)
+
+
+def _source_state(db: Session, timeline: TimelineVersion) -> tuple[dict, bool]:
+    current = _episode_source(db, timeline.project_id, timeline.episode_number)
+    stale = bool(timeline.source_digest) and (
+        _source_digest(current) != timeline.source_digest
+    )
+    return current, stale
+
+
+def timeline_source_stale(db: Session, timeline: TimelineVersion) -> bool:
+    """上游是否在建版后被改过：剧本换了版本、分镜解冻或镜头契约变化。"""
+    return _source_state(db, timeline)[1]
+
+
+def annotate_source_stale(db: Session, rows: list[TimelineVersion]) -> None:
+    for row in rows:
+        current, stale = _source_state(db, row)
+        row.source_now = current
+        row.source_stale = stale
 
 
 def create_timeline(
@@ -321,6 +408,7 @@ def create_timeline(
         len(track.get("items") or []) if isinstance(track, dict) else 0
         for track in payload.tracks
     )
+    source = _episode_source(db, project.id, payload.episode_number)
     timeline = TimelineVersion(
         project_id=project.id,
         episode_number=payload.episode_number,
@@ -334,6 +422,8 @@ def create_timeline(
         stale_clips=0,
         tracks=payload.tracks,
         note=payload.note,
+        source_snapshot=source,
+        source_digest=_source_digest(source),
         created_by=actor_user_id,
     )
     timeline.checksum = _timeline_checksum(timeline)
@@ -412,6 +502,9 @@ def rebuild_timeline(
     timeline.track_count = track_count
     timeline.clip_count = clip_count
     timeline.stale_clips = stale
+    source = _episode_source(db, project_id, timeline.episode_number)
+    timeline.source_snapshot = source
+    timeline.source_digest = _source_digest(source)
     timeline.checksum = _timeline_checksum(timeline)
     db.flush()
     audit_service.record(
@@ -441,6 +534,13 @@ def freeze_timeline(
             code=ErrorCode.TIMELINE_SUPERSEDED,
             status_code=409,
             details={"timeline": timeline.code},
+        )
+    if timeline_source_stale(db, timeline):
+        raise AppError(
+            "上游剧本或分镜已变更，请先重建时间线",
+            code=ErrorCode.TIMELINE_SOURCE_STALE,
+            status_code=409,
+            details={"timeline": timeline.code, "source": timeline.source_snapshot},
         )
     checksum = _timeline_checksum(timeline)
     if checksum != timeline.checksum:
@@ -949,10 +1049,22 @@ def create_final_review(
     return review
 
 
+def _output_rank(output: EpisodeOutput) -> tuple[int, datetime]:
+    """同一集里判断哪一版输出最新：先看时间线版本号，再看创建时间。
+
+    只按创建时间排会在同一事务里失效（``now()`` 是事务开始时间，两次出片会撞同一时刻）。
+    """
+    timeline = output.timeline
+    version = int(timeline.version_number) if timeline is not None else 0
+    return (version, output.created_at)
+
+
 def _latest_outputs(outputs: list[EpisodeOutput]) -> dict[int, EpisodeOutput]:
     latest: dict[int, EpisodeOutput] = {}
     for output in outputs:
-        latest.setdefault(output.episode_number, output)
+        current = latest.get(output.episode_number)
+        if current is None or _output_rank(output) > _output_rank(current):
+            latest[output.episode_number] = output
     return latest
 
 
@@ -1276,6 +1388,7 @@ def require_timeline(db: Session, timeline_id: UUID) -> TimelineVersion:
     timeline = delivery_repo.get_timeline(db, timeline_id)
     if timeline is None:
         raise not_found("Timeline version not found")
+    annotate_source_stale(db, [timeline])
     return timeline
 
 

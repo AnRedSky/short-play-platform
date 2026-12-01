@@ -43,6 +43,9 @@ class TimelineVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     stale_clips: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tracks: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    # 建版时的上游指纹（该集剧本版本与分镜契约）：上游一变，草稿就不再可信。
+    source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_digest: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(
