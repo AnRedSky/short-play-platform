@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.assets import repository as assets_repo
 from app.domains.assets import service as assets_service
+from app.domains.audio import sources as audio_sources
 from app.domains.audit import service as audit_service
 from app.domains.creation import repository as creation_repo
 from app.domains.creation.models import Episode, Script, ScriptVersion, Shot, Storyboard
@@ -837,6 +838,18 @@ def render_episode_output(
 
     clips = _timeline_clips(db, project, timeline)
     subtitles = _timeline_subtitles(timeline)
+    video_ms = sum(int(clip["durationMs"]) for clip in clips)
+    # 音频轨取源与混音同源：先按台账判定每条片段能否取到真实文件，取不到就不出片。
+    audio_inputs, audio_problems = audio_sources.build_render_sources(
+        db, timeline=timeline, video_duration_ms=video_ms
+    )
+    if audio_problems:
+        raise AppError(
+            "时间线音频轨取不到可用音频，先把缺源片段补齐",
+            code=ErrorCode.AUDIO_TRACK_UNAVAILABLE,
+            status_code=409,
+            details={"items": audio_problems},
+        )
     output_key = storage.build_key(
         project.id, f"episode-{episode_number:02d}-render.mp4", prefix="renders"
     )
@@ -845,6 +858,7 @@ def render_episode_output(
         clips,
         output_path,
         subtitles=subtitles,
+        audio_tracks=audio_inputs,
         width=width,
         height=height,
         fps=fps,
@@ -857,6 +871,13 @@ def render_episode_output(
             code=ErrorCode.MEDIA_RENDER_FAILED,
             status_code=422,
             details={"output": output_key},
+        )
+    if audio_inputs and not probed.get("has_audio"):
+        raise AppError(
+            "Rendered file has no audio stream",
+            code=ErrorCode.MEDIA_RENDER_FAILED,
+            status_code=422,
+            details={"output": output_key, "audio": len(audio_inputs)},
         )
     if expected_ms and actual_ms and abs(actual_ms - expected_ms) > max(1500, expected_ms * 0.2):
         raise AppError(
@@ -897,6 +918,7 @@ def render_episode_output(
             "timeline": timeline.code,
             "clips": len(clips),
             "subtitles": len(subtitles),
+            "audio": len(audio_inputs),
             "duration_ms": actual_ms,
             "width": width,
             "height": height,

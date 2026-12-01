@@ -242,6 +242,7 @@ def render_episode_output(
         "durationMs": probed.get("duration_ms"),
         "expectedDurationMs": probed.get("expectedDurationMs"),
         "hasAudio": probed.get("has_audio"),
+        "audioSources": probed.get("audioSources"),
         "hasSubtitle": probed.get("has_subtitle"),
         "width": probed.get("width"),
         "height": probed.get("height"),

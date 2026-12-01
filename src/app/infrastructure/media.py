@@ -169,15 +169,18 @@ def render_timeline(
     output: Path,
     *,
     subtitles: list[dict] | None = None,
+    audio_tracks: list[dict] | None = None,
     width: int = 1080,
     height: int = 1920,
     fps: int = 25,
 ) -> dict:
-    """把时间线的镜头片段合成一条成片，保留片段原声并内嵌字幕。
+    """把时间线的镜头片段合成一条成片，保留片段原声、叠加音频轨并内嵌字幕。
 
     每段按时间线的毫秒时长裁切、归一画幅与帧率后首尾相接；没有音轨的片段补同长
-    静音，保证 concat 的音频通道对齐。字幕写成 srt 以 mov_text 内嵌，播放器可开关，
-    不做烧录。成片必须能被 ffprobe 读出视频流，否则一律按失败处理。
+    静音，保证 concat 的音频通道对齐。音频轨按自身起点做延时后与视频原声混音：对白
+    与音乐按各自的增益进入同一条音轨，终点由成片时长截断，音画不会各走一条时间轴。
+    字幕写成 srt 以 mov_text 内嵌，播放器可开关，不做烧录。成片必须能被 ffprobe 读出
+    视频流，否则一律按失败处理。
     """
     if not clips:
         raise AppError(
@@ -229,7 +232,37 @@ def render_timeline(
         f"{''.join(concat_inputs)}concat=n={len(clips)}:v=1:a=1[v][a]"
     )
 
-    subtitle_index = len(clips)
+    audio_tracks = list(audio_tracks or [])
+    audio_label = "[a]"
+    if audio_tracks:
+        mix_labels = ["[a]"]
+        for order, audio in enumerate(audio_tracks):
+            path = Path(str(audio.get("path") or ""))
+            if not path.is_file():
+                raise AppError(
+                    "Audio source file is missing on disk",
+                    code="ASSET_FILE_MISSING",
+                    status_code=409,
+                    details={"path": str(path), "audio": audio.get("code")},
+                )
+            index = len(clips) + order
+            command += ["-i", str(path)]
+            start = max(int(audio.get("startMs") or 0), 0)
+            span = max(int(audio.get("durationMs") or 0), 1)
+            gain = float(audio.get("gain") or 1.0)
+            chains.append(
+                f"[{index}:a]atrim=duration={span / 1000:.3f},asetpts=PTS-STARTPTS,"
+                f"aformat=sample_rates=48000:channel_layouts=stereo,"
+                f"volume={gain:.3f},adelay={start}|{start}[mix{order}]"
+            )
+            mix_labels.append(f"[mix{order}]")
+        chains.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:"
+            f"dropout_transition=0:normalize=0,alimiter=limit=0.95[amixed]"
+        )
+        audio_label = "[amixed]"
+
+    subtitle_index = len(clips) + len(audio_tracks)
     has_subtitles = False
     temp_dir: Path | None = None
     if subtitles:
@@ -246,7 +279,7 @@ def render_timeline(
         "-map",
         "[v]",
         "-map",
-        "[a]",
+        audio_label,
     ]
     if has_subtitles:
         command += ["-map", f"{subtitle_index}:s", "-c:s", "mov_text"]
@@ -285,4 +318,5 @@ def render_timeline(
         )
     probed = probe(output)
     probed["expectedDurationMs"] = total_ms
+    probed["audioSources"] = len(audio_tracks)
     return probed
