@@ -9,6 +9,9 @@ from app.infrastructure.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 CONTENT_STATUSES = ("draft", "in_review", "approved", "rejected", "archived")
 
+# 剧本正文段落类型：动作、对白、旁白、转场、说明。类型固定，页面只按类型渲染。
+SCRIPT_BLOCK_TYPES = ("动作", "对白", "旁白", "转场", "说明")
+
 
 class Episode(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "episodes"
@@ -110,6 +113,35 @@ class ScriptDialogue(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     order_number: Mapped[int] = mapped_column(Integer, nullable=False)
     character_name: Mapped[str] = mapped_column(String(120), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ScriptBlock(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """剧本正文段落：一集正文的最小可编辑单元，跨设备与多人编辑以此为准。
+
+    段落挂在版本上而不是直接挂在场次上：场次删改不该丢正文顺序，段落顺序由版本内
+    连续编号表达，场次只作为归属标记。``revision`` 是段落级并发基线，提交时带旧值
+    比对即可发现同段被他人改过。
+    """
+
+    __tablename__ = "script_blocks"
+    __table_args__ = (
+        UniqueConstraint(
+            "script_version_id", "block_number", name="uq_script_blocks_version_number"
+        ),
+    )
+
+    script_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("script_versions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    script_scene_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("script_scenes.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    block_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    block_type: Mapped[str] = mapped_column(String(20), nullable=False, default="动作")
+    speaker: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
 class Character(Base, UUIDPrimaryKeyMixin, TimestampMixin):
