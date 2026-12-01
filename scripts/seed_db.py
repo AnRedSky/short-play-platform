@@ -2,11 +2,14 @@
 
 两种粒度，都幂等，可反复执行：
 
-    uv run python scripts/seed_db.py          # 只同步权限目录与角色模板
+    uv run python scripts/seed_db.py          # 只同步权限目录、角色模板与缺失的角色权限
     uv run python scripts/seed_db.py --demo   # 再补齐组织、部门、账号、供应商与示例项目
 
 ``--demo`` 写入的是真实业务表里的正常数据（组织/部门/用户/角色/项目/供应商），
 不是演示专用的旁路数据；生产环境如果已有同名组织与账号，脚本只会补齐缺失项。
+
+升级场景同样靠它收口：权限目录扩容后，存量角色按模板补齐缺失的权限
+（``granted_permissions`` 会报出本次补了多少），不必重建角色或重新分配。
 """
 
 import argparse
@@ -25,13 +28,16 @@ def seed(demo: bool = False) -> dict[str, int | str | None]:
     with session_scope() as db:
         permissions = roles_service.sync_permission_catalog(db)
         organizations = organizations_repo.list_organizations(db)
+        granted = 0
         for organization in organizations:
             for template_code in roles_service.ROLE_TEMPLATES:
-                roles_service.provision_role_template(db, organization.id, template_code)
+                _, missing = roles_service.sync_role_template(db, organization.id, template_code)
+                granted += len(missing)
         result: dict[str, int | str | None] = {
             "permissions": len(permissions),
             "organizations": len(organizations),
             "role_templates": len(roles_service.ROLE_TEMPLATES),
+            "granted_permissions": granted,
         }
         if demo:
             result["demo"] = seed_demo_workspace(db).as_dict()  # type: ignore[assignment]

@@ -64,6 +64,38 @@ def provision_role_template(db: Session, organization_id: UUID, template_code: s
     )
 
 
+def sync_role_template(
+    db: Session, organization_id: UUID, template_code: str
+) -> tuple[Role, list[str]]:
+    """Create the template role, or top up the permissions it is missing.
+
+    权限目录会随版本扩容（例如新增 ``models.manage``），但存量角色是按当时
+    的模板建的：只在缺失时补建角色、从不回填权限，会让升级后的管理员一直
+    拿不到新权限。这里按模板补齐缺的权限，保留角色上额外授予的权限不动。
+    """
+    template = ROLE_TEMPLATES.get(template_code)
+    if template is None:
+        raise conflict("Unknown role template", {"template": template_code})
+    catalog = sync_permission_catalog(db)
+    role = roles_repo.get_role_by_code(db, organization_id, template_code)
+    wanted = {code for code in template["permissions"] if code in catalog}  # type: ignore[union-attr]
+    if role is None:
+        role = create_role(
+            db,
+            organization_id=organization_id,
+            code=template_code,
+            name=str(template["name"]),
+            permission_codes=sorted(wanted),
+        )
+        return role, sorted(wanted)
+    missing = sorted(wanted - set(roles_repo.permission_codes_of_role(db, role.id)))
+    if missing:
+        roles_repo.add_role_permissions(
+            db, role_id=role.id, permissions=[catalog[code] for code in missing]
+        )
+    return role, missing
+
+
 def get_role_in_organization(db: Session, role_id: UUID, organization_id: UUID) -> Role:
     role = roles_repo.get_role(db, role_id)
     if role is None or role.organization_id != organization_id:
