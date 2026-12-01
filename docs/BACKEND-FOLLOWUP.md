@@ -94,3 +94,6 @@ B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每�
 - 审计幂等键补全：项目状态转换的审计明细现在带 `idempotency_key`（生成任务创建早已带），并发用例断言「转换台账的键」与「审计行的键」一致，事后可按键回查谁改了什么。
 - 前端残留文案清理：导演页批量派发提示、助手成本导出回执、平台备份回执、阶段助手未接模型的说明，四处去掉 `mock`/「演示」字样，改为真实口径；产物扫描仍为 108 个文件无演示标记。
 - 待办（明确未做）：出片 `POST /projects/{id}/episodes/{n}/outputs` 与交付 `POST /projects/{id}/deliveries` 的并发同键用例仍未补——这两处没有 `Idempotency-Key`，去重靠自然键（时间线校验和 / 交付包冻结），并发重复会稳定回 `OUTPUT_ALREADY_EXISTS` 与 `DELIVERY_ALREADY_FROZEN`，缺的是「并发下只成功一次」的自动化证据。
+
+- 模型配置写接口漏提交（本轮修复）：`providers` / `model-profiles` / `capabilities/{cap}/route` 七个写接口此前都没 `db.commit()`，请求级会话只在结束时关闭，于是企业设置里登记供应商、登记模型档案、调整路由在真实部署里刷新即丢——单测因为共用会话看不出来。真实部署验收脚本一跑就暴露：接口回 201、库里零行。已全部补上提交，并新增 `tests/contracts/test_write_route_commit.py` 静态守住「每个写接口要么自己提交、要么委派给会提交的共用函数」。
+- 验收脚本去掉 mock 依赖：`scripts/e2e_acceptance.py` 不再需要 browser 之外的东西也不再用内置 mock 供应商，改为验真实口径——未配置供应商时派发回 `PROVIDER_NOT_CONFIGURED`、登记供应商后保持未验证、不可达网关被判验证失败、素材走三段式直传（签发 → 上传 → 完成，校验和一致）、FFmpeg 导出真实 mp4 并能下载、审计留痕、未登录写入被拒。已装过的实例会退回用 `--email/--password`（默认开发环境内置管理员）登录，不再因 bootstrap 409 卡住。

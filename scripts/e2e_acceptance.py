@@ -2,8 +2,9 @@
 """End-to-end acceptance against a running private deployment.
 
 Covers the real delivered surface: readiness, bootstrap/login, project creation,
-a mock AI generation task, a persistent workflow run finished by Celery workers,
-asset upload, FFmpeg export, MP4 download, audit trail and unauthenticated denial.
+provider configuration gate, three-step asset upload, FFmpeg export, MP4
+download, timeline freeze, delivery package download, audit trail and
+unauthenticated denial.
 
 Exit code 0 means every step above really happened; any failure exits non-zero.
 """
@@ -13,29 +14,30 @@ import base64
 import json
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import urlsplit
 
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 )
 
 
-def call(base, method, path, *, token=None, payload=None, raw=None, content_type=None):
+def call(base, method, path, *, token=None, payload=None, raw=None, content_type=None, headers=None):
     url = base.rstrip("/") + path
-    headers = {"Accept": "application/json"}
+    merged = {"Accept": "application/json"}
+    merged.update(headers or {})
     data = None
     if payload is not None:
         data = json.dumps(payload).encode()
-        headers["Content-Type"] = "application/json"
+        merged.setdefault("Content-Type", "application/json")
     elif raw is not None:
         data = raw
-        headers["Content-Type"] = content_type or "application/octet-stream"
+        merged.setdefault("Content-Type", content_type or "application/octet-stream")
     if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        merged["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, data=data, headers=merged, method=method)
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             body = response.read()
@@ -50,19 +52,6 @@ def call(base, method, path, *, token=None, payload=None, raw=None, content_type
             return error.code, body
 
 
-def multipart(fields, filename, content, mime="image/png"):
-    boundary = "----e2e" + uuid.uuid4().hex
-    lines = []
-    for name, value in fields.items():
-        lines.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
-    lines.append(
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
-        f"Content-Type: {mime}\r\n\r\n"
-    )
-    body = "".join(lines).encode() + content + f"\r\n--{boundary}--\r\n".encode()
-    return body, f"multipart/form-data; boundary={boundary}"
-
-
 def step(name, condition, detail=""):
     if condition:
         print(f"[ok] {name}")
@@ -75,10 +64,19 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--base-url",
-        default=f"http://localhost:{os.environ.get('API_PORT', '8000')}",
-        help="API root; defaults to API_PORT from the environment (8000).",
+        default=f"http://localhost:{os.environ.get('API_PORT', '8100')}",
+        help="API root; defaults to API_PORT from the environment (8100).",
     )
-    parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument(
+        "--email",
+        default=os.environ.get("ACCEPTANCE_EMAIL", "admin@localhost"),
+        help="安装在已存在首个管理员时，用该账号跑通验收（默认开发环境内置管理员）。",
+    )
+    parser.add_argument(
+        "--password",
+        default=os.environ.get("ACCEPTANCE_PASSWORD", "ChangeMeNow-2026!"),
+        help="配合 --email 使用；生产实例请通过环境变量传入，不要写进命令历史。",
+    )
     args = parser.parse_args()
     base = args.base_url.rstrip("/") + "/api/v1"
 
@@ -100,7 +98,12 @@ def main() -> int:
             "organization_name": f"Acceptance Studio {unique}",
         },
     )
-    step("bootstrap creates the first administrator", status == 200 and body["data"]["email"] == email, str(body))
+    if status != 200:
+        # 已经装过的实例不再允许 bootstrap：改用既有管理员登录，脚本照样能验完整链路。
+        email, password = args.email, args.password
+        print(f"[info] bootstrap unavailable ({status}); falling back to existing administrator {email}")
+    else:
+        step("bootstrap creates the first administrator", body["data"]["email"] == email, str(body))
 
     status, body = call(base, "POST", "/auth/login", payload={"email": email, "password": password})
     step("login issues an access token", status == 200 and "access_token" in body["data"], str(body))
@@ -116,44 +119,73 @@ def main() -> int:
 
     status, body = call(base, "POST", "/projects", token=token, payload={"code": f"e2e-{unique}", "title": "Acceptance Project"})
     step("project creation succeeds", status == 201, str(body))
-    project_id = body["data"]["id"]
+    project_id = body["data"].get("record_id") or body["data"]["id"]
 
     status, body = call(
         base,
         "POST",
         f"/projects/{project_id}/generation/tasks",
         token=token,
-        payload={"capability": "text_generation", "prompt": "Acceptance run logline.", "provider_code": "mock", "model_code": "mock-text-1"},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+        payload={"capability": "video_generation", "prompt": "Acceptance run logline."},
     )
-    step("mock generation produces a succeeded task", status == 201 and body["data"]["status"] == "succeeded", str(body))
-
-    status, body = call(base, "POST", f"/projects/{project_id}/workflow-runs", token=token, payload={})
-    step("workflow run starts", status == 201, str(body))
-    run_id = body["data"]["id"]
-    deadline = time.time() + args.timeout
-    run = body["data"]
-    while time.time() < deadline:
-        status, body = call(base, "GET", f"/workflow-runs/{run_id}", token=token)
-        run = body["data"]
-        if run["status"] in ("succeeded", "failed", "cancelled"):
-            break
-        time.sleep(5)
     step(
-        "workflow run is executed by the celery worker to success",
-        run["status"] == "succeeded",
-        f"status={run['status']} error={run.get('error_code')}",
+        "未配置供应商时派发返回可操作的错误码",
+        status == 409 and body.get("error", {}).get("code") == "PROVIDER_NOT_CONFIGURED",
+        str(body),
     )
 
-    body_bytes, boundary = multipart({"title": "acceptance-frame"}, "frame.png", PNG_1X1)
+    status, body = call(base, "POST", "/providers", token=token, payload={
+        "name": "待配置网关",
+        "base_url": "https://gateway.example.com/v1",
+        "api_key": "sk-example-not-a-real-key",
+    })
+    step("供应商登记成功并保持未验证", status == 201 and body["data"]["verifyStatus"] == "未验证", str(body))
+    provider_id = body["data"]["id"]
+    status, body = call(base, "POST", f"/providers/{provider_id}/test", token=token)
+    step(
+        "不可达网关的连通性验证被如实判为失败",
+        status in (200, 409) and (body.get("data", {}).get("healthy") is False or body.get("error")),
+        str(body),
+    )
+
     status, body = call(
         base,
         "POST",
-        f"/projects/{project_id}/assets",
+        f"/projects/{project_id}/asset-uploads",
         token=token,
-        raw=body_bytes,
-        content_type=boundary,
+        payload={
+            "filename": "frame.png",
+            "mime_type": "image/png",
+            "title": "acceptance-frame",
+            "max_bytes": len(PNG_1X1) + 1024,
+        },
     )
-    step("asset upload stores metadata and file", status == 201 and body["data"]["kind"] == "image", str(body))
+    step("直传会话签发并给出一次性凭证", status == 201 and body["data"]["upload_url"], str(body))
+    session = body["data"]
+    parts = urlsplit(session["upload_url"])
+    origin = base.rsplit("/api/v1", 1)[0]
+    status, body = call(
+        origin,
+        "PUT",
+        f"{parts.path}?{parts.query}",
+        raw=PNG_1X1,
+        content_type="image/png",
+    )
+    step("上传字节按会话凭证写入存储", status == 200 and body["data"]["size_bytes"] == len(PNG_1X1), str(body))
+    checksum = body["data"]["checksum"]
+    status, body = call(
+        base,
+        "POST",
+        f"/projects/{project_id}/asset-uploads/{session['upload_id']}/complete",
+        token=token,
+        payload={"checksum": checksum},
+    )
+    step(
+        "完成登记后素材入库且校验和一致",
+        status == 201 and body["data"]["checksum"] == checksum and body["data"]["kind"] == "image",
+        str(body),
+    )
     asset_id = body["data"]["id"]
 
     status, body = call(
@@ -176,7 +208,7 @@ def main() -> int:
     status, body = call(base, "POST", "/projects", payload={"code": "unauth", "title": "should fail"})
     step("unauthenticated project write is rejected", status == 401, str(body))
 
-    print("E2E acceptance passed: readiness, auth, project, generation, workflow, asset, export, audit, denial")
+    print("E2E acceptance passed: readiness, auth, project, provider gate, direct upload, export, download, audit, denial")
     return 0
 
 

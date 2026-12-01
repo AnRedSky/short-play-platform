@@ -80,6 +80,7 @@ def create_provider(
             "endpoint": provider.base_url,
         },
     )
+    db.commit()
     return envelope(models_service.serialize_provider(provider))
 
 
@@ -107,6 +108,7 @@ def update_provider(
             "capabilities": list(provider.capabilities or []),
         },
     )
+    db.commit()
     return envelope(models_service.serialize_provider(provider))
 
 
@@ -129,6 +131,7 @@ def test_provider(
         result="success" if result["healthy"] else "failure",
         details={"healthy": result["healthy"], "detail": result["detail"][:200]},
     )
+    db.commit()
     return envelope(
         {
             "provider": models_service.serialize_provider(provider),
@@ -157,6 +160,7 @@ def test_all_providers(
             "failed": result["failedNames"],
         },
     )
+    db.commit()
     return envelope(result)
 
 
@@ -207,6 +211,7 @@ def create_model_profile(
             "license": profile.license,
         },
     )
+    db.commit()
     return envelope(models_service.serialize_profile(profile))
 
 
@@ -238,6 +243,7 @@ def update_model_profile(
             "config_version": profile.config_version,
         },
     )
+    db.commit()
     return envelope(models_service.serialize_profile(profile))
 
 
@@ -306,4 +312,5 @@ def update_capability_route(
             "version": route.version,
         },
     )
+    db.commit()
     return envelope(row)
