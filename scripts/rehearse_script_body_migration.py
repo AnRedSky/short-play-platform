@@ -205,7 +205,9 @@ def main() -> int:
     _run_alembic(args.database_url, "downgrade", BASE_REVISION)
     with engine.begin() as connection:
         # 允许在同一个副本库反复演练：先清掉上一次的演练数据（组织级联到正文）。
-        connection.execute(text("DELETE FROM organizations WHERE id = :org"), {"org": ORGANIZATION_ID})
+        connection.execute(
+            text("DELETE FROM organizations WHERE id = :org"), {"org": ORGANIZATION_ID}
+        )
         _seed(connection)
     print(f"已在副本库写入一版存量正文：{len(SCENES)} 场、{len(DIALOGUES)} 条对白")
 
