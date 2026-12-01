@@ -1,0 +1,95 @@
+import { expect, test } from '@playwright/test'
+import { Api, login } from './support/api'
+
+/**
+ * 模型配置界面：换主模型前先给影响预览，上游巡检把待新增 / 待移除提示到行上。
+ *
+ * 默认跳过，验收时开启：`E2E_PROVIDER_SMOKE=1`，网关地址与密钥用
+ * `E2E_GATEWAY_BASE_URL`、`E2E_GATEWAY_API_KEY` 指定；后端需允许访问私有网段。
+ */
+const ENABLED = process.env.E2E_PROVIDER_SMOKE === '1'
+const BASE_URL = process.env.E2E_GATEWAY_BASE_URL ?? 'http://127.0.0.1:11435/v1'
+const API_KEY = process.env.E2E_GATEWAY_API_KEY ?? 'local-dev'
+const IMAGE_MODEL = process.env.E2E_IMAGE_MODEL ?? 'sd-1.5-ggml'
+const TEXT_MODEL = process.env.E2E_TEXT_MODEL ?? 'gemma-4-e4b-it-artemis-q4-0'
+const ALT_TEXT_MODEL = process.env.E2E_ALT_TEXT_MODEL ?? 'qwen3.5-9b-deepseek-v4-flash'
+const ADMIN = { email: 'admin@example.com', password: 'Admin#2026' }
+
+test.skip(!ENABLED, '未开启真实供应商冒烟：设置 E2E_PROVIDER_SMOKE=1 与网关地址后重跑')
+
+async function loginAsAdmin(page: import('@playwright/test').Page) {
+  await page.goto('/login')
+  await page.getByLabel('账号').fill(ADMIN.email)
+  await page.getByLabel('口令').fill(ADMIN.password)
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page).toHaveURL(/\/home/, { timeout: 30_000 })
+}
+
+test('换主模型与上游巡检：影响先预览，行上直接提示待新增', async ({ page, request }) => {
+  const api = new Api(request, await login(request, ADMIN))
+  const code = `e2e-ops-${Date.now().toString(36)}`
+  // 只登记一个模型，其余上游模型留给巡检报「待新增」。
+  const connected = await api.post<{ provider: { code: string }; profiles: Array<{ id: string }> }>(
+    '/providers/quick-connect',
+    {
+      code,
+      name: '界面验收巡检网关',
+      base_url: BASE_URL,
+      api_key: API_KEY,
+      cap: 'image_generation',
+      timeout_seconds: 240,
+      models: [{ model: IMAGE_MODEL, cap: 'image_generation' }],
+    },
+  )
+  expect(connected.profiles.length).toBe(1)
+  const preview = await api.get<{ new: string[] }>(`/providers/${code}/model-preview`)
+  const pendingAdd = preview.new.length
+  expect(pendingAdd).toBeGreaterThan(0)
+
+  await loginAsAdmin(page)
+  await page.goto('/models/providers')
+  const row = page.locator('tr', { hasText: code })
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  // 巡检前还没比对过。
+  await expect(row).toContainText('未巡检')
+
+  await page.getByRole('button', { name: '巡检上游' }).click()
+  await expect(page.locator('.toast').filter({ hasText: /已检查|巡检/ })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(row).toContainText(`+${pendingAdd}`, { timeout: 30_000 })
+  const listed = await api.get<Array<{ code: string; upstreamCheckedAt: string }>>('/providers')
+  expect(listed.find((item) => item.code === code)?.upstreamCheckedAt ?? '—').not.toBe('—')
+
+  // 换主模型：先看影响预览，再提交。
+  await api.post('/providers/quick-connect', {
+    name: '界面验收备用文本网关',
+    base_url: BASE_URL,
+    api_key: API_KEY,
+    cap: 'text_generation',
+    timeout_seconds: 240,
+    models: [
+      { model: TEXT_MODEL, cap: 'text_generation' },
+      { model: ALT_TEXT_MODEL, cap: 'text_generation' },
+    ],
+  })
+
+  await page.goto('/models/config')
+  const altRow = page.locator('tr', { hasText: ALT_TEXT_MODEL }).first()
+  await expect(altRow).toBeVisible({ timeout: 30_000 })
+  await altRow.getByRole('button', { name: '设为主模型' }).click()
+
+  const dialog = page.locator('.dialog, [role="dialog"]').first()
+  await expect(dialog).toBeVisible({ timeout: 30_000 })
+  await expect(dialog).toContainText('当前主模型')
+  await expect(dialog).toContainText('同能力还有')
+  await dialog.getByLabel('切换原因').fill('界面验收：主模型切换')
+  await dialog.getByRole('button', { name: '确认切换' }).click()
+  await expect(page.locator('.toast').filter({ hasText: '设为主模型' }).or(
+    page.locator('.toast').filter({ hasText: '已把' }),
+  )).toBeVisible({ timeout: 30_000 })
+
+  const capabilities = await api.get<Array<{ code: string; routePrimary: string }>>('/capabilities')
+  const text = capabilities.find((item) => item.code === 'text_generation')
+  expect(text?.routePrimary ?? '').toContain(ALT_TEXT_MODEL)
+})

@@ -78,8 +78,8 @@ test('获取模型：上游清单先预览，写回后档案页出现该模型',
   await expect
     .poll(
       async () => {
-        const profiles = await api.get<Array<{ model: string }>>('/model-profiles')
-        return profiles.filter((item) => item.model === MODEL).length
+        const profiles = await api.get<Array<{ model: string; provider: string }>>('/model-profiles')
+        return profiles.filter((item) => item.model === MODEL && item.provider === code).length
       },
       { timeout: 30_000, intervals: [1_000, 2_000] },
     )
