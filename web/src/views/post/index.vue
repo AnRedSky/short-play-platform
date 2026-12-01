@@ -164,20 +164,33 @@ function open(row: Row) {
   panel.open(String(row.id ?? ''))
 }
 
-/** 新建时间线：轨道按该集镜头自动铺好，避免用户从空白轨开始拼。 */
+/** 新建时间线：轨道按该集镜头自动铺好，避免用户从空白轨开始拼。
+ *
+ * 轨道类型与片段字段跟后端轨道字典对齐：类型用 `video/dialogue/subtitle`，
+ * 片段给 `id/label/start/end`（毫秒），这样重建时片段时间与素材引用都能对上。
+ */
 async function tracksForEpisode(episode: number): Promise<Row[]> {
   const summary = await projectApi.summary(projectStore.currentId)
   const shots = (Array.isArray(summary.shots) ? summary.shots : []).filter(
     (row) => Number((row as Row).ep ?? 0) === episode,
   ) as Row[]
-  const videoItems = shots.map((shot, index) => ({
-    label: String(shot.id ?? `SH-${index + 1}`),
-    w: Number(shot.duration ?? 3) || 3,
-  }))
+  let cursor = 0
+  const videoItems = shots.map((shot, index) => {
+    const seconds = Number(shot.duration ?? 3) || 3
+    const label = String(shot.id ?? `SH-${index + 1}`)
+    const item = { id: label, label, start: cursor, end: cursor + seconds * 1000 }
+    cursor = item.end
+    return item
+  })
+  if (!videoItems.length) {
+    videoItems.push({ id: 'PLACEHOLDER', label: '待合成片段', start: 0, end: 8000 })
+    cursor = 8000
+  }
+  const tail = Math.max(cursor, 4000)
   return [
-    { kind: 'video', name: '视频轨', items: videoItems.length ? videoItems : [{ label: '待合成片段', w: 8 }] },
-    { kind: 'audio', name: '音频轨', items: [{ label: '对白混音', w: 4 }, { label: '配乐', w: 2 }] },
-    { kind: 'subtitle', name: '字幕轨', items: [{ label: '简体中文字幕', w: 4 }] },
+    { kind: 'video', name: '视频轨', items: videoItems },
+    { kind: 'dialogue', name: '对白轨', items: [{ id: 'A1', label: '对白混音', start: 0, end: tail }] },
+    { kind: 'subtitle', name: '字幕轨', items: [{ id: 'S1', label: '简体中文字幕', start: 0, end: tail }] },
   ]
 }
 
@@ -225,7 +238,8 @@ async function freeze(row: Row) {
     `将冻结第 ${row.ep} 集 ${row.version}；冻结后该版本不可编辑，出片只认冻结版本。`,
   )
   if (!yes) return
-  await postApi.freezeTimeline(String(row.id ?? ''))
+  // 列表把业务编号放在 id、内部标识放在 record_id；冻结端点要的是内部标识。
+  await postApi.freezeTimeline(String(row.record_id ?? row.id ?? ''))
   ui.toast(`第 ${row.ep} 集 ${row.version} 已冻结，可以出片`)
   await load()
 }
