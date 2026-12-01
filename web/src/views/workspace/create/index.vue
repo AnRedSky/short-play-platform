@@ -1393,7 +1393,7 @@ async function save() {
 }
 
 function demo(label: string) {
-  ui.toast(`${label}：布局演示，尚未接入后端裁决`, 'info')
+  ui.toast(`${label}：布局预览，尚未接入后端裁决`, 'info')
 }
 
 async function exportEpisode() {

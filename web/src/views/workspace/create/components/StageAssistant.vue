@@ -322,7 +322,7 @@ function send() {
     replyTimer = window.setTimeout(() => {
       messages.value.push({
         role: 'ai',
-        text: `已记录「${text}」。演示环境未接入模型，我先把它作为待办挂在${props.stage.label}，涉及内容的修改仍需在中央区域确认。`,
+        text: `已记录「${text}」。当前未接入模型，我先把它作为待办挂在${props.stage.label}，涉及内容的修改仍需在中央区域确认。`,
       })
       scrollToEnd()
     }, 400)

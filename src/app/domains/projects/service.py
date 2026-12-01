@@ -383,6 +383,8 @@ def transition_project(
             "to": target_status,
             "reason": reason_text,
             "expected_state": expected_state,
+            # 幂等键同时进审计，事后能按键把「回执」与「谁改了什么」对上。
+            "idempotency_key": idempotency_key or "",
         },
     )
     notifications_service.notify_project_transition(

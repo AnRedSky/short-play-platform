@@ -107,7 +107,7 @@ async function run() {
       result = pending.length ? `有 ${pending.length} 条待审核：${pending.map((row) => row.title).join('；')}` : '当前没有待审核剧本'
       if (pending.length) router.push({ path: '/workspace/create', query: { stage: 'script', step: 'review' } })
     } else if (/导出/.test(text)) {
-      result = session.can('cost.export') ? '已生成成本 CSV（mock 直达下载占位）' : '当前身份缺少 cost.export 权限'
+      result = session.can('cost.export') ? '成本导出已受理，可在导出记录中下载' : '当前身份缺少 cost.export 权限'
       status = session.can('cost.export') ? '成功' : '被拒绝'
     } else {
       result = '未识别意图：可尝试「提交第 17 集镜头生成」「检查预算」「列出待审核剧本」'

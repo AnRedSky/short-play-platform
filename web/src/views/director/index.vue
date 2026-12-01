@@ -162,7 +162,7 @@ async function batchSubmit() {
   for (const row of visible.value.slice(0, 10)) {
     await directorApi.createTask({ project: projectStore.currentId, ep: row.ep, scene: row.scene, shot: row.no, kind: '视频生成', model: row.model, input: row.refs })
   }
-  ui.toast(`已提交 ${Math.min(10, visible.value.length)} 个镜头任务（mock 限额 10）`)
+  ui.toast(`已提交 ${Math.min(10, visible.value.length)} 个镜头任务（单次最多 10 条）`)
 }
 
 function copyId(row: Row) {

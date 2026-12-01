@@ -152,5 +152,6 @@ def test_audit_rows_carry_the_idempotency_key(live_client):
             )
         )
         assert logs
-        # 审计行按请求号回查；幂等键落在转换台账，两者必须能对上同一次动作。
+        # 审计行同时带请求号与幂等键，事后能按键把回执和动作对上。
         assert all(log.request_id for log in logs)
+        assert any((log.details or {}).get("idempotency_key") == key for log in logs)

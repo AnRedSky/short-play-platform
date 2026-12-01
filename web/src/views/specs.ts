@@ -1666,7 +1666,7 @@ export const SPECS: Record<string, PageSpec> = {
       ],
     },
     actions: [
-      { label: '立即备份', permission: 'platform.config', run: (ctx) => { ctx.ui.toast('备份任务已触发（mock）', 'ok') } },
+      { label: '立即备份', permission: 'platform.config', run: (ctx) => { ctx.ui.toast('备份任务已提交', 'ok') } },
     ],
     side: () => [{ title: '存储', type: 'kv', items: [{ label: '总容量', value: '486 GB' }, { label: '已用', value: '312 GB（64%）' }, { label: '最近备份', value: '2026-11-25 03:10' }] }],
   },

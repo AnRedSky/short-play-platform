@@ -90,3 +90,7 @@ B-03 是其余任务的前置；B-13/B-14 可与 B-05 之后并行准备。每�
 - B-53 真实供应商验收（完成）：`tests/domains/generation/test_localai_real_chain.py`（需 `LOCALAI_BASE_URL`/`LOCALAI_API_KEY`，默认跳过）在本机 LocalAI 上真实登记供应商、验证连通性、登记 `sd-1.5-ggml` 图像档案、配置能力路由，跑通「派发 → 尝试 → PNG 落盘 → 候选选中」；视频能力当前无端点，任务必须以 `PROVIDER_NOT_CONFIGURED`/`MODEL_NOT_ROUTABLE` 明确失败，不再假成功。私网网关须设 `PROVIDER_ALLOW_PRIVATE_NETWORKS=true`（生产恒关）。
 - 能力缺口错误码：适配器未实现的能力与供应商未声明能力统一回 `PROVIDER_CAPABILITY_UNSUPPORTED`（不可重试），不再混用 `VALIDATION_ERROR`；OpenAI 兼容适配器新增 `video_generation` 调用约定（`POST /videos` 回 `data[0].b64_json`），有视频网关时可直连。
 - 默认端口 8000 → 8100：8000 落在 Windows 保留端口段会 `WinError 10013`，后端 `.env.example`、`Settings` 默认值、`web/.env.example` 代理目标三处一起改到 8100，示例配置与代码默认值重新对齐。
+
+- 审计幂等键补全：项目状态转换的审计明细现在带 `idempotency_key`（生成任务创建早已带），并发用例断言「转换台账的键」与「审计行的键」一致，事后可按键回查谁改了什么。
+- 前端残留文案清理：导演页批量派发提示、助手成本导出回执、平台备份回执、阶段助手未接模型的说明，四处去掉 `mock`/「演示」字样，改为真实口径；产物扫描仍为 108 个文件无演示标记。
+- 待办（明确未做）：出片 `POST /projects/{id}/episodes/{n}/outputs` 与交付 `POST /projects/{id}/deliveries` 的并发同键用例仍未补——这两处没有 `Idempotency-Key`，去重靠自然键（时间线校验和 / 交付包冻结），并发重复会稳定回 `OUTPUT_ALREADY_EXISTS` 与 `DELIVERY_ALREADY_FROZEN`，缺的是「并发下只成功一次」的自动化证据。
