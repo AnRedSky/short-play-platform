@@ -10,6 +10,17 @@ export const EPISODE_TITLE = '第 1 集 界面验收来信'
  * 「生产中」，直接进后期页会被阶段守卫拦住。这里按真实状态机走一遍前置步骤。
  */
 export async function projectInPost(api: Api): Promise<{ projectId: string; code: string }> {
+  const stage = await projectInProduction(api)
+  await api.transition(stage.projectId, 'toPost')
+  return { projectId: stage.projectId, code: stage.code }
+}
+
+/** 停在「生产中」：分镜已固化、镜头与契约齐备，可派发生成任务。 */
+export async function projectInProduction(api: Api): Promise<{
+  projectId: string
+  code: string
+  shotId: string
+}> {
   const code = `POST-${Date.now().toString(36).toUpperCase()}`
   const project = await api.post<{ record_id: string; id: string }>('/projects', {
     code,
@@ -54,8 +65,7 @@ export async function projectInPost(api: Api): Promise<{ projectId: string; code
   await api.post(`/shots/${shot.id}/contracts`, { payload: { size: 'wide', duration: 6 } })
   await api.post(`/storyboards/${storyboard.id}/freeze`)
   await api.transition(projectId, 'confirmPlan', { key: `${code}-plan` })
-  await api.transition(projectId, 'toPost')
-  return { projectId, code: project.id }
+  return { projectId, code: project.id, shotId: shot.id }
 }
 
 /**
