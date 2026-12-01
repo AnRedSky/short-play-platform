@@ -1031,6 +1031,11 @@ async function checkUpstream(ctx: SpecContext) {
         : `已检查 ${checked.length} 家，没有上游变更`,
     ]
     if (failed.length) parts.push(`失败 ${failed.length} 家：${failed.map((item) => String(item.name)).join('、')}`)
+    const registered = ((result.registered as Row[] | undefined) ?? []).reduce(
+      (total, item) => total + ((item.created as string[] | undefined)?.length ?? 0),
+      0,
+    )
+    if (registered) parts.push(`自动登记 ${registered} 个待验证档案`)
     ctx.ui.toast(parts.join('；'), failed.length ? 'bad' : 'ok')
     await ctx.reload()
   } catch (err) {
@@ -1053,6 +1058,11 @@ async function checkUpstreamDue(ctx: SpecContext) {
       `间隔 ${interval} 分钟`,
     ]
     if (failed.length) parts.push(`失败 ${failed.length} 家：${failed.map((item) => String(item.name)).join('、')}`)
+    const registered = ((result.registered as Row[] | undefined) ?? []).reduce(
+      (total, item) => total + ((item.created as string[] | undefined)?.length ?? 0),
+      0,
+    )
+    if (registered) parts.push(`自动登记 ${registered} 个待验证档案`)
     ctx.ui.toast(parts.join('；'), failed.length ? 'bad' : 'ok')
     await ctx.reload()
   } catch (err) {
@@ -1107,13 +1117,14 @@ async function showRouteTrend(row: Row, ctx: SpecContext) {
       return
     }
     const versions = (trend.versions as Row[] | undefined) ?? []
-    const lines = versions.map(
-      (item) =>
-        `第 ${Number(item.version ?? 0)} 版 · ${String(item.model ?? '—')}（${String(item.switchedAt ?? '—')} → ${String(item.until ?? '至今')}）：${Number(item.samples ?? 0)} 次，成功 ${Number(item.succeeded ?? 0)} / 失败 ${Number(item.failed ?? 0)}，成功率 ${String(item.successRate ?? 0)}%，首轮 ${item.firstDurationMs === null || item.firstDurationMs === undefined ? '—' : `${Number(item.firstDurationMs)} 毫秒`}，平均 ${Number(item.avgDurationMs ?? 0)} 毫秒`,
-    )
+    const lines = versions.map((item) => {
+      const completed = (item.completed as Row | undefined) ?? {}
+      const carried = Number(completed.carriedOver ?? 0)
+      return `第 ${Number(item.version ?? 0)} 版 · ${String(item.model ?? '—')}（${String(item.switchedAt ?? '—')} → ${String(item.until ?? '至今')}）：创建口径 ${Number(item.samples ?? 0)} 次，成功 ${Number(item.succeeded ?? 0)} / 失败 ${Number(item.failed ?? 0)}，成功率 ${String(item.successRate ?? 0)}%，首轮 ${item.firstDurationMs === null || item.firstDurationMs === undefined ? '—' : `${Number(item.firstDurationMs)} 毫秒`}，平均 ${Number(item.avgDurationMs ?? 0)} 毫秒；完成口径 ${Number(completed.samples ?? 0)} 次，成功率 ${String(completed.successRate ?? 0)}%，平均 ${Number(completed.avgDurationMs ?? 0)} 毫秒${carried ? `，其中跨版完成 ${carried} 条` : ''}`
+    })
     ctx.ui.openDialog({
       title: `收益趋势 · ${String(trend.cap ?? capability)}`,
-      subtitle: `${String(trend.trend ?? '样本不足')}${Number(trend.deltaMs ?? 0) ? `（最近两版相差 ${Number(trend.deltaMs)} 毫秒）` : ''}；共 ${versions.length} 个版本，按上线时间排序`,
+      subtitle: `${String(trend.trend ?? '样本不足')}${Number(trend.deltaMs ?? 0) ? `（最近两版相差 ${Number(trend.deltaMs)} 毫秒）` : ''}；共 ${versions.length} 个版本，按上线时间排序${Number(trend.carriedOver ?? 0) ? `；跨版完成合计 ${Number(trend.carriedOver)} 条，已按实际完成时间归入对应版本` : ''}`,
       wide: true,
       submitLabel: '关闭',
       fields: lines.map((line, index) => ({
