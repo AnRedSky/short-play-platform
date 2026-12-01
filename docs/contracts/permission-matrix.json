@@ -978,6 +978,12 @@
           "path": "/audio-assets/{code}"
         },
         {
+          "domain": "audio",
+          "handler": "attach_audio_file",
+          "method": "POST",
+          "path": "/audio-assets/{code}/file"
+        },
+        {
           "domain": "creation",
           "handler": "create_storyboard_version",
           "method": "POST",
@@ -1129,6 +1135,18 @@
           "handler": "list_subtitles",
           "method": "GET",
           "path": "/subtitles"
+        },
+        {
+          "domain": "audio",
+          "handler": "list_pending_audio_files",
+          "method": "GET",
+          "path": "/audio-assets/pending-file"
+        },
+        {
+          "domain": "audio",
+          "handler": "timeline_audio_tracks",
+          "method": "GET",
+          "path": "/timelines/{ref}/audio-tracks"
         },
         {
           "domain": "creation",
@@ -1471,6 +1489,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 209,
+  "route_count": 212,
   "unguarded": []
 }

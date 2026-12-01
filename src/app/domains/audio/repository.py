@@ -144,6 +144,15 @@ def get_media_asset(db: Session, code: str):
     return db.scalar(select(MediaAsset).where(MediaAsset.code == code))
 
 
+def get_audio_by_media(db: Session, media_asset_id: UUID) -> AudioAsset | None:
+    """按素材反查音频台账条目：时间线片段写素材编号时也能取到台账事实。"""
+    return db.scalar(
+        select(AudioAsset)
+        .where(AudioAsset.media_asset_id == media_asset_id)
+        .order_by(AudioAsset.created_at.desc())
+    )
+
+
 def list_missing_files(
     db: Session, *, project_ids: list[UUID] | None, project_id: UUID | None = None
 ) -> list[AudioAsset]:

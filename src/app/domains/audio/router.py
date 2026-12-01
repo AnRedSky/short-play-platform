@@ -10,6 +10,7 @@ from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audio import repository as audio_repo
 from app.domains.audio import service as audio_service
+from app.domains.audio import sources as audio_sources
 from app.domains.audio.schemas import (
     AudioAssetCreate,
     AudioAssetUpdate,
@@ -18,6 +19,7 @@ from app.domains.audio.schemas import (
     VoiceProfileUpdate,
 )
 from app.domains.audit import service as audit_service
+from app.domains.delivery import repository as delivery_repo
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.public.exceptions import not_found
@@ -297,4 +299,20 @@ def attach_audio_file(
     db.commit()
     db.refresh(row)
     return envelope(audio_service.serialize_audio_asset(row))
+
+
+@router.get("/timelines/{ref}/audio-tracks")
+def timeline_audio_tracks(
+    ref: str,
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """时间线音频轨取源：逐轨给出能否取到真实音频，缺源时标明原因。"""
+    try:
+        timeline = delivery_repo.get_timeline(db, UUID(ref))
+    except ValueError:
+        timeline = delivery_repo.get_timeline_by_code(db, ref)
+    if timeline is None or timeline.project_id not in _accessible_ids(db, principal):
+        raise not_found("Time line not found")
+    return envelope(audio_sources.resolve_timeline(db, timeline=timeline))
 
