@@ -38,6 +38,7 @@ DEMO_USERS = (
     ("admin@example.com", "示例企业管理员", "Admin#2026", "admin", None),
     ("owner@example.com", "示例项目负责人", "Owner#2026", "owner", "内容制作部"),
     ("staff@example.com", "示例剪辑师", "Staff#2026", "staff", "后期制作部"),
+    ("ops@example.com", "示例平台运维", "Ops#2026", "ops", "后期制作部"),
 )
 DEMO_PROJECT = {
     "code": "SP-10001",
