@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { Api, login } from './support/api'
-import { projectInPost } from './support/post-stage'
+import { EPISODE_TITLE, projectInPost } from './support/post-stage'
 
 /**
  * 后期界面闭环：时间线的「新建」与「冻结」走真实浏览器与真实接口。
@@ -39,10 +39,13 @@ test('时间线：界面新建草稿并冻结，冻结后不再给冻结入口',
 
   const select = page.locator('.tb-project select')
   await expect(select.locator(`option[value="${code}"]`)).toHaveCount(1)
-  await select.selectOption(code)
 
+  // 先落到目标页再切项目：切项目会触发重新取数，等分集换成自建项目那一条再点新建，
+  // 否则点击可能落在还没刷新的组件上（批量跑时更容易命中）。
   await page.goto('/post/timeline')
   await expect(page.locator('.app-topbar')).toBeVisible()
+  await select.selectOption(code)
+  await expect(page.locator('.toolbar select option').filter({ hasText: EPISODE_TITLE })).toHaveCount(1)
 
   await page.getByRole('button', { name: '新建时间线' }).click()
   const dialog = page.locator('.modal').first()
