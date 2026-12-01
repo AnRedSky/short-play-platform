@@ -793,10 +793,10 @@ async function addModelProfile(ctx: SpecContext) {
         { key: 'provider', label: '供应商', type: 'select', required: true, options: usable.map((provider) => ({ value: String(provider.id), label: `${provider.name} · ${provider.mode} · ${provider.masked}` })) },
         { key: 'model', label: '模型标识', required: true, placeholder: '例如 video-a-2.2' },
         { key: 'cap', label: '能力族', type: 'select', required: true, options: capabilities.map((cap) => ({ value: String(cap.cap), label: String(cap.cap) })) },
-        { key: 'io', label: '输入 → 输出', required: true, placeholder: '例如 文/图 → MP4' },
-        { key: 'limits', label: '使用限制', required: true, placeholder: '例如 ≤ 12s · ≤ 1080×1920' },
-        { key: 'price', label: '计费单价', required: true, placeholder: '例如 ¥6.3 / 秒' },
-        { key: 'license', label: '许可条款', required: true, placeholder: '例如 商用可用 · 条款已留档' },
+        { key: 'io', label: '输入 → 输出', placeholder: '留空则按能力族自动填写', hint: '例如 文/图 → MP4' },
+        { key: 'limits', label: '使用限制', placeholder: '留空则记为「未声明」', hint: '例如 ≤ 12s · ≤ 1080×1920' },
+        { key: 'price', label: '计费单价', placeholder: '留空则按上游计费单位自动填写', hint: '例如 ¥6.3 / 秒' },
+        { key: 'license', label: '许可条款', placeholder: '留空则记为「遵循上游许可条款」', hint: '例如 商用可用 · 条款已留档' },
         { key: 'note', label: '说明', type: 'textarea', rows: 2, placeholder: '补充适用边界、已验证样片或限制条件' },
       ],
       onSubmit: async (values) => {
@@ -921,6 +921,54 @@ const PROVIDER_AUTH_TYPES = [
   { value: 'header', label: 'API Key 头' },
   { value: 'none', label: '无需认证' },
 ]
+
+async function quickConnect(ctx: SpecContext) {
+  try {
+    const capabilities = await http.get<Row[]>('/capabilities')
+    const usable = capabilities.filter((cap) => Boolean(cap.implemented))
+    const options = (usable.length ? usable : capabilities).map((cap) => ({
+      value: String(cap.cap),
+      label: `${String(cap.cap)} · ${String(cap.unit ?? '按次')}`,
+    }))
+    ctx.ui.openDialog({
+      title: '一键接入模型',
+      subtitle: '填地址、密钥和模型名即可：后端会验证连通性、登记模型档案并补齐能力路由，说明与限额按上游缺省。',
+      wide: true,
+      submitLabel: '接入并验证',
+      fields: [
+        { key: 'name', label: '供应商名称', required: true, placeholder: '例如 本地图形网关' },
+        { key: 'base_url', label: '端点地址', required: true, placeholder: '例如 http://127.0.0.1:11435/v1' },
+        { key: 'api_key', label: 'API Key', placeholder: '仅提交一次，保存后只显示掩码' },
+        { key: 'adapter', label: '适配器', type: 'select', value: 'openai_compatible', options: PROVIDER_ADAPTERS },
+        { key: 'auth_type', label: '认证方式', type: 'select', value: 'bearer', options: PROVIDER_AUTH_TYPES },
+        { key: 'cap', label: '能力族', type: 'select', required: true, value: options[0]?.value ?? '文本生成', options },
+        { key: 'models', label: '模型标识', type: 'textarea', required: true, rows: 4, placeholder: '每行一个，例如：\nsd-1.5-ggml', hint: '与上游 /v1/models 返回的标识一致；按上面的能力族统一登记。' },
+        { key: 'timeout_seconds', label: '超时（秒）', type: 'number', value: 60 },
+      ],
+      onSubmit: async (values) => {
+        const models = String(values.models ?? '')
+          .split(/[\n,，]/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+        if (!models.length) throw new Error('请至少填写一个模型标识')
+        await http.post('/providers/quick-connect', {
+          name: String(values.name ?? '').trim(),
+          base_url: String(values.base_url ?? '').trim(),
+          api_key: String(values.api_key ?? ''),
+          adapter: String(values.adapter ?? 'openai_compatible'),
+          auth_type: String(values.auth_type ?? 'bearer'),
+          cap: String(values.cap ?? '文本生成'),
+          timeout_seconds: Number(values.timeout_seconds ?? 60) || 60,
+          models: models.map((model) => ({ model })),
+        })
+        ctx.ui.toast(`已接入 ${models.length} 个模型并补齐能力路由`)
+        await ctx.reload()
+      },
+    })
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '无法加载能力字典', 'bad')
+  }
+}
 
 function openProviderCreate(ctx: SpecContext) {
   ctx.ui.openDialog({
@@ -1650,7 +1698,8 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '改配置', permission: 'models.manage', run: (ctx) => { void openProviderEditor(row, ctx) } },
     ],
     actions: [
-      { label: '登记供应商', tone: 'primary', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
+      { label: '一键接入', tone: 'primary', permission: 'models.manage', run: (ctx) => { void quickConnect(ctx) } },
+      { label: '登记供应商', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
       { label: '新增档案', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
       { label: '全部测试', permission: 'models.manage', run: (ctx) => { void testAllProviders(ctx) } },
     ],
