@@ -85,3 +85,5 @@
 
 - B-53 候选产物选中（前端待接）：`GET /shots/{id}/candidates`、`POST /shots/{id}/candidates/{task_id}/select` 已可用，视频生成页「候选版本」步骤可从纯文案换成真实列表与选中动作。
 - B-54 工作台集合取数（已可用）：`pickSummary` 现在带 `scripts/dialogues/audioAssets/voiceProfiles/subtitles/timelines`，页面直接读，不必再拼接多域请求。
+
+- 前端补齐三处阻断接线（B-56）：时间线页新增「新建时间线」（按该集镜头自动铺视频/音频/字幕三轨）与「冻结版本」，交付包抽屉新增「下载交付包」（受保护二进制下载，落盘为 `<交付包编号>.zip`），镜头详情新增「候选产物」列表与「选用此版本」。服务层同步补 `createTimeline`、`freezeTimeline`、`downloadDelivery`、`candidates`、`selectCandidate`。

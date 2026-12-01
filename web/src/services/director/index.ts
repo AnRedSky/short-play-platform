@@ -28,4 +28,10 @@ export const directorApi = {
   /** 审批解冻：通过清空固化事件，驳回保留固化。 */
   decideUnfreeze: (requestId: string, approve: boolean, note: string) =>
     http.post<Row>(`/storyboard-unfreeze-requests/${requestId}/decision`, { approve, note }),
+  /** 镜头候选：按镜头取所有生成产物，可入库与可选中由后端判定。 */
+  candidates: (shotRecordId: string) =>
+    http.list<Row>(`/shots/${encodeURIComponent(shotRecordId)}/candidates`),
+  /** 选中候选：同一产物重复选中按幂等成功返回。 */
+  selectCandidate: (shotRecordId: string, taskId: string) =>
+    http.post<Row>(`/shots/${encodeURIComponent(shotRecordId)}/candidates/${encodeURIComponent(taskId)}/select`, {}),
 }

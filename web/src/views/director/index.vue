@@ -62,8 +62,29 @@
       <div v-if="activeShot" style="display: grid; gap: 12px">
         <div class="act-bar">
           <button class="btn primary" v-if="session.can('production.write')" @click="submitOne(activeShot)">提交生成</button>
+          <button class="btn" @click="loadCandidates(activeShot)">候选产物{{ candidates.length ? `（${candidates.length}）` : '' }}</button>
           <button class="btn" @click="copyId(activeShot)">复制镜头 ID</button>
         </div>
+        <div v-if="candidates.length" style="display: grid; gap: 8px">
+          <div v-for="row in candidates" :key="row.task_id" class="notice" :class="row.selected ? 'ok' : row.selectable ? 'info' : 'warn'">
+            <div style="display: flex; gap: 10px; align-items: center; justify-content: space-between">
+              <span>
+                {{ row.id }} · {{ row.provider || '未标记' }} · {{ row.size_bytes }} 字节 · {{ row.mime_type }}
+                <em v-if="row.selected" class="muted">（已选中）</em>
+                <em v-else-if="!row.selectable" class="muted">（{{ row.materialized ? '任务未成功' : '产物未落盘' }}）</em>
+              </span>
+              <button
+                v-if="row.selectable && !row.selected"
+                class="btn"
+                :disabled="!session.can('creation.write')"
+                @click="selectCandidate(row)"
+              >
+                选用此版本
+              </button>
+            </div>
+          </div>
+        </div>
+        <p v-else-if="candidatesLoaded" class="muted">该镜头还没有可入库的产物，先派发一条生成任务。</p>
         <dl class="kv-lite">
           <dt>画面</dt><dd>{{ activeShot.desc }}</dd>
           <dt>景别 / 机位 / 运镜</dt><dd>{{ activeShot.frame }} / {{ activeShot.angle }} / {{ activeShot.move }}</dd>
@@ -124,7 +145,37 @@ async function load() {
 }
 
 function open(row: Row) {
+  candidates.value = []
+  candidatesLoaded.value = false
   panel.open(String(row.id ?? ''))
+}
+
+const candidates = ref<Row[]>([])
+const candidatesLoaded = ref(false)
+
+/** 镜头候选：业务编号对不上时先取记录标识，缺标识直接提示，不发无效请求。 */
+function shotRef(row: Row): string {
+  return String(row.record_id ?? row.recordId ?? '')
+}
+
+async function loadCandidates(row: Row) {
+  const ref = shotRef(row)
+  if (!ref) {
+    ui.toast('该镜头缺少记录标识，无法读取候选产物', 'bad')
+    return
+  }
+  const result = await directorApi.candidates(ref)
+  candidates.value = result.rows
+  candidatesLoaded.value = true
+  if (!result.rows.length) ui.toast('该镜头还没有生成产物', 'info')
+}
+
+async function selectCandidate(row: Row) {
+  const shot = activeShot.value
+  if (!shot) return
+  await directorApi.selectCandidate(shotRef(shot), String(row.task_id ?? ''))
+  ui.toast(`已选用 ${row.id}，下游剪辑只认这一条`)
+  await loadCandidates(shot)
 }
 
 async function submitOne(row: Row) {

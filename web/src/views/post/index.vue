@@ -3,6 +3,7 @@
     <PageHeader kicker="POST / TIMELINE" title="时间线与剪辑" desc="时间线是分集成片的唯一合成口径：轨道、片段与时基必须可复现。">
       <HeadActions>
         <button class="btn" @click="$router.push('/post/episodes')">分集成片</button>
+        <button class="btn" v-if="session.can('post.write')" @click="createTimeline()">新建时间线</button>
         <button class="btn primary" v-if="session.can('post.write')" @click="submitQc()">提交质量检测</button>
       </HeadActions>
     </PageHeader>
@@ -73,6 +74,7 @@
     >
       <div v-if="activeTimeline" style="display: grid; gap: 12px">
         <div class="act-bar">
+          <button v-if="activeTimeline.status !== '已冻结'" class="btn primary" @click="freeze(activeTimeline)">冻结版本</button>
           <button class="btn primary" @click="submitQc(activeTimeline)">提交质检</button>
           <button class="btn" @click="rebuild(activeTimeline)">重建片段索引</button>
         </div>
@@ -98,6 +100,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { postApi } from '../../services/post'
+import { projectApi } from '../../services/projects'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { timelineQcBlockReason } from '../../composables/postGate'
 import { useSessionStore } from '../../stores/session'
@@ -159,6 +162,72 @@ async function loadTimeline() {
 
 function open(row: Row) {
   panel.open(String(row.id ?? ''))
+}
+
+/** 新建时间线：轨道按该集镜头自动铺好，避免用户从空白轨开始拼。 */
+async function tracksForEpisode(episode: number): Promise<Row[]> {
+  const summary = await projectApi.summary(projectStore.currentId)
+  const shots = (Array.isArray(summary.shots) ? summary.shots : []).filter(
+    (row) => Number((row as Row).ep ?? 0) === episode,
+  ) as Row[]
+  const videoItems = shots.map((shot, index) => ({
+    label: String(shot.id ?? `SH-${index + 1}`),
+    w: Number(shot.duration ?? 3) || 3,
+  }))
+  return [
+    { kind: 'video', name: '视频轨', items: videoItems.length ? videoItems : [{ label: '待合成片段', w: 8 }] },
+    { kind: 'audio', name: '音频轨', items: [{ label: '对白混音', w: 4 }, { label: '配乐', w: 2 }] },
+    { kind: 'subtitle', name: '字幕轨', items: [{ label: '简体中文字幕', w: 4 }] },
+  ]
+}
+
+function createTimeline() {
+  if (!episodes.value.length) {
+    ui.toast('当前项目还没有分集，先建立分集再建时间线', 'bad')
+    return
+  }
+  const firstEp = Number(timeline.value?.ep ?? episodes.value[0]?.no ?? 1)
+  ui.openDialog({
+    title: '新建时间线',
+    subtitle: '按集铺好视频、音频、字幕三条轨；草稿可被同集新版本替代，冻结后不可覆盖。',
+    submitLabel: '创建草稿',
+    fields: [
+      {
+        key: 'episode',
+        label: '集',
+        type: 'select',
+        value: String(firstEp),
+        options: episodes.value.map((row) => ({ value: String(row.no), label: `第 ${row.no} 集 · ${row.title}` })),
+      },
+      { key: 'timebase', label: '时基（帧/秒）', type: 'number', value: 25, hint: '与剪辑工程一致，常用 25 或 30。' },
+      { key: 'seconds', label: '时长（秒）', type: 'number', value: 60 },
+      { key: 'note', label: '备注', type: 'textarea', value: '', rows: 3 },
+    ],
+    async onSubmit(values) {
+      const episode = Number(values.episode)
+      const tracks = await tracksForEpisode(episode)
+      await postApi.createTimeline(projectStore.currentId, {
+        episode,
+        timebase: Number(values.timebase) || 25,
+        durationMs: Math.round((Number(values.seconds) || 60) * 1000),
+        tracks,
+        note: String(values.note ?? ''),
+      })
+      ui.toast(`第 ${episode} 集时间线草稿已创建，冻结后才能出片`)
+      await load()
+    },
+  })
+}
+
+async function freeze(row: Row) {
+  const yes = await ui.confirm(
+    '冻结时间线版本',
+    `将冻结第 ${row.ep} 集 ${row.version}；冻结后该版本不可编辑，出片只认冻结版本。`,
+  )
+  if (!yes) return
+  await postApi.freezeTimeline(String(row.id ?? ''))
+  ui.toast(`第 ${row.ep} 集 ${row.version} 已冻结，可以出片`)
+  await load()
 }
 
 async function submitQc(row: Row | null = timeline.value) {

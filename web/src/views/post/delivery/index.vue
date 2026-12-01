@@ -80,6 +80,9 @@
       @close="panel.close"
     >
       <div v-if="activeDelivery" style="display: grid; gap: 12px">
+        <div class="act-bar">
+          <button class="btn primary" v-if="session.can('delivery.read')" @click="download(activeDelivery)">下载交付包</button>
+        </div>
         <dl class="kv-lite">
           <dt>交付包</dt><dd>{{ activeDelivery.id }}</dd>
           <dt>项目</dt><dd>{{ activeDelivery.project }}</dd>
@@ -172,6 +175,24 @@ async function deliver() {
   ui.toast('交付包已生成并冻结')
   await projectStore.load()
   await load()
+}
+
+async function download(row: Row) {
+  const id = String(row.id ?? '')
+  if (!id) {
+    ui.toast('交付包编号缺失，无法下载', 'bad')
+    return
+  }
+  const blob = await postApi.downloadDelivery(id)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${id}.zip`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  ui.toast(`交付包 ${id} 已开始下载`)
 }
 
 watch(() => projectStore.currentId, () => {

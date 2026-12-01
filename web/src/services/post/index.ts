@@ -1,4 +1,5 @@
 import { http } from '../../api/client'
+import { apiDownload } from '../../api'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { qualityApi } from '../quality'
@@ -8,6 +9,24 @@ import { toDeliveryBody, toEpisodeRow, toFinalReviewBody } from './contract'
 export const postApi = {
   timelines: (project: string, limit = 40) =>
     http.list<Row>(`/projects/${projectRef(project)}/timelines`, { page_size: limit }),
+  /** 新建时间线版本：未冻结的草稿会被同集新版本替代，冻结版本永不被覆盖。 */
+  createTimeline: (
+    project: string,
+    payload: { episode: number; timebase: number; durationMs: number; tracks: Row[]; note?: string },
+  ) =>
+    http.post<Row>(`/projects/${projectRef(project)}/timelines`, {
+      episode_number: Number(payload.episode),
+      timebase: Number(payload.timebase),
+      duration_ms: Number(payload.durationMs),
+      tracks: payload.tracks,
+      note: payload.note ?? '',
+    }),
+  /** 冻结时间线：出片前置，冻结后同版本不可再编辑。 */
+  freezeTimeline: (timelineId: string) =>
+    http.post<Row>(`/timelines/${encodeURIComponent(timelineId)}/freeze`, {}),
+  /** 交付包下载：走受保护二进制下载，不解析为 JSON。 */
+  downloadDelivery: (deliveryId: string, signal?: AbortSignal) =>
+    apiDownload(`/deliveries/${encodeURIComponent(deliveryId)}/download`, { signal }),
   tracks: () => http.list<Row>('/tracks'),
   episodes: async (project: string, limit = 40) => {
     const page = await http.list<Row>(`/projects/${projectRef(project)}/episodes`, { page_size: limit })
