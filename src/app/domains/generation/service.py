@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.config.logging import get_logger
+from app.config.settings import get_settings
 from app.domains.costs import service as cost_service
 from app.domains.creation import service as creation_service
 from app.domains.generation import repository as generation_repo
@@ -125,6 +126,11 @@ def create_task(
     if existing is not None:
         return existing, False
 
+    # 未集成能力在提交时即拒绝：不建任务、不进队列、不降级（SUP-11）。
+    from app.domains.models import service as models_service
+
+    models_service.assert_capability_integrated(capability)
+
     project = db.get(Project, project_id)
     if project is None:
         raise not_found("Project not found")
@@ -160,6 +166,21 @@ def create_task(
         provider_code = str(target["provider"])
         model_code = str(target["model"])
         payload["model_snapshot"] = target
+    elif (
+        not provider_code.strip()
+        and not model_code.strip()
+        and get_settings().mock_providers_enabled
+    ):
+        # 只有显式开启内置适配器的环境（持续集成、本地联调）才有这条兜底：
+        # 模板不再写死演示模型，测试链路由这里补上内置适配器，并在快照里标记 demo。
+        provider_code = "mock"
+        model_code = f"mock-{capability.value}"
+        payload["model_snapshot"] = {
+            "profile": model_code,
+            "provider": provider_code,
+            "adapter": "mock",
+            "demo": True,
+        }
 
     task = generation_repo.create_task_row(
         db,

@@ -136,3 +136,21 @@ def find_voice_profile(db: Session, project_id: UUID, character_name: str, langu
     )
 
 
+
+def get_media_asset(db: Session, code: str):
+    """按业务码取素材：音频条目只认素材域已登记的文件。"""
+    from app.domains.assets.models import MediaAsset
+
+    return db.scalar(select(MediaAsset).where(MediaAsset.code == code))
+
+
+def list_missing_files(
+    db: Session, *, project_ids: list[UUID] | None, project_id: UUID | None = None
+) -> list[AudioAsset]:
+    """待补清单：没有文件键的音频条目，存量回填与页面提示共用同一口径。"""
+    stmt = select(AudioAsset).where(AudioAsset.storage_key == "")
+    if project_id is not None:
+        stmt = stmt.where(AudioAsset.project_id == project_id)
+    elif project_ids is not None:
+        stmt = stmt.where(AudioAsset.project_id.in_(project_ids))
+    return list(db.scalars(stmt.order_by(AudioAsset.code)))

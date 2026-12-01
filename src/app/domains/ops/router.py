@@ -88,6 +88,42 @@ def ops_logs(
     return envelope(rows, {"page": 1, "page_size": limit, "total": len(rows)})
 
 
+@router.get("/storage/usage")
+def storage_usage(
+    principal: Principal = Depends(require_permission("platform.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """存储占用与直传会话分布：容量问题先在这里看，而不是翻文件系统。"""
+    from app.domains.assets import lifecycle
+
+    return envelope(lifecycle.storage_overview(db))
+
+
+@router.post("/storage/cleanup")
+def storage_cleanup(
+    request: Request,
+    max_age_seconds: int = Query(default=3600, ge=60, le=86400),
+    principal: Principal = Depends(require_permission("platform.config")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """回收过期直传会话与残留临时文件；可重复执行，结果只减不增。"""
+    from app.domains.assets import lifecycle
+
+    result = lifecycle.run_cleanup(
+        db, actor_user_id=principal.user.id, max_age_seconds=max_age_seconds
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="ops.storage.cleanup",
+        resource_type="storage",
+        request_id=getattr(request.state, "request_id", None),
+        details=result,
+    )
+    db.commit()
+    return envelope(result)
+
+
 @router.get("/backups")
 def list_backups(
     pagination: PaginationParams = Depends(get_pagination),

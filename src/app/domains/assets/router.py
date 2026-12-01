@@ -1,5 +1,6 @@
 """Asset and export HTTP contract."""
 
+import mimetypes
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config.settings import get_settings
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
+from app.domains.assets import lifecycle, upload_policy
 from app.domains.assets import service as assets_service
 from app.domains.assets.schemas import (
     AssetDetailRead,
@@ -24,6 +26,7 @@ from app.domains.assets.schemas import (
     ExportJobRead,
     ExportRequest,
 )
+from app.domains.audit import service as audit_service
 from app.domains.projects import service as projects_service
 from app.infrastructure import storage
 from app.public.constants import ErrorCode
@@ -96,6 +99,52 @@ def read_asset_catalog(
     return envelope(assets_service.asset_catalog())
 
 
+@router.get("/assets/upload-policy")
+def read_upload_policy(
+    principal: Principal = Depends(require_permission("project.read")),
+) -> dict:
+    """上传白名单与体积上限：前端提交前用同一份口径做校验与提示。"""
+    return envelope(upload_policy.policy_payload())
+
+
+@router.get("/projects/{project_id}/storage-usage")
+def read_storage_usage(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    _project(db, principal, project_id)
+    return envelope(lifecycle.project_usage(db, project_id))
+
+
+@router.get("/media")
+def read_signed_media(
+    key: str = Query(min_length=1),
+    expires: int = Query(gt=0),
+    signature: str = Query(min_length=1),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """签名下载：链接自带过期时间与签名，过期即失效，不需要登录态。"""
+    if not storage.verify_download(key, expires_at=expires, signature=signature):
+        raise AppError(
+            "Signed link is invalid or has expired",
+            code=ErrorCode.STORAGE_SIGNATURE_INVALID,
+            status_code=403,
+        )
+    if not storage.exists(key):
+        raise AppError(
+            "The requested file is missing from storage",
+            code=ErrorCode.ASSET_FILE_MISSING,
+            status_code=404,
+        )
+    path = storage.path_of(key)
+    return FileResponse(
+        path=path,
+        media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+        filename=path.name,
+    )
+
+
 @router.get("/assets/{asset_id}")
 def read_asset(
     asset_id: UUID,
@@ -136,6 +185,35 @@ def download_asset(
         media_type=asset.mime_type,
         filename=f"{asset.id}{storage.path_of(asset.storage_key).suffix}",
     )
+
+
+@router.get("/assets/{asset_id}/signed-url")
+def read_asset_signed_url(
+    asset_id: UUID,
+    ttl_seconds: int | None = Query(default=None, ge=1, le=86400),
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """签发限时下载链接；签发动作留痕，链接本身不再携带登录态。"""
+    asset = assets_service.get_asset_or_404(db, asset_id)
+    _project(db, principal, asset.project_id)
+    if not storage.exists(asset.storage_key):
+        raise AppError(
+            "The stored file for this asset is missing",
+            code=ErrorCode.ASSET_FILE_MISSING,
+            status_code=409,
+        )
+    signed = lifecycle.build_signed_download(asset.storage_key, ttl_seconds=ttl_seconds)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="asset.download.sign",
+        resource_type="media_asset",
+        resource_id=str(asset.id),
+        details={"expires_at": signed["expires_at"]},
+    )
+    db.commit()
+    return envelope({"asset_id": str(asset.id), **signed})
 
 
 @router.post("/assets/{asset_id}/versions", status_code=201)

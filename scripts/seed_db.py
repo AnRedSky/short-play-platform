@@ -48,4 +48,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="同步权限目录与角色模板，可选补齐示例环境")
     parser.add_argument("--demo", action="store_true", help="同时创建组织、部门、账号与示例项目")
     arguments = parser.parse_args()
+    if arguments.demo:
+        # 生产库不写入示例组织与账号：它会和真实租户混在一起，事后难以分辨（DAT-07）。
+        from app.config.settings import get_settings
+
+        if get_settings().is_production:
+            raise SystemExit(
+                "生产环境禁止执行 --demo：示例组织与账号只允许在开发、测试环境创建；"
+                "生产首次初始化请使用 POST /api/v1/auth/bootstrap"
+            )
     print(seed(demo=arguments.demo))

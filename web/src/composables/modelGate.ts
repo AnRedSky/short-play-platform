@@ -127,6 +127,22 @@ export function routeImpactText(tasks: Row[], cap: string): string {
   return `当前有 ${impacted.length} 个未完成任务使用「${cap}」：${ids}${more}。执行中任务按旧路由完成，本次变更只影响之后新建的任务。`
 }
 
+/**
+ * 未集成能力禁止提交（SUP-11）：只禁用按钮不说明原因等于让用户反复试。
+ * 判定口径来自 `/models/capabilities` 的 implemented 与 submit_hint。
+ */
+export function capabilitySubmitBlockReason(capability: Row | undefined): string {
+  if (!capability) return '该能力不在能力字典中，请先确认能力清单'
+  const implemented = capability.implemented
+  if (implemented === false) {
+    const hint = String(capability.submitHint ?? capability.submit_hint ?? '')
+    const label = String(capability.cap ?? capability.code ?? capability.id ?? '')
+    if (hint) return hint
+    return `「${label}」尚未接入适配器，提交会被拒绝；系统不会降级到其他能力执行`
+  }
+  return ''
+}
+
 export function modelProfileStatusTone(status: unknown): 'ok' | 'warn' | 'bad' {
   const value = String(status ?? '')
   if (value === '启用') return 'ok'

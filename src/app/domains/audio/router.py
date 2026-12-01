@@ -13,6 +13,7 @@ from app.domains.audio import service as audio_service
 from app.domains.audio.schemas import (
     AudioAssetCreate,
     AudioAssetUpdate,
+    AudioFileAttach,
     VoiceProfileCreate,
     VoiceProfileUpdate,
 )
@@ -251,4 +252,49 @@ def list_subtitles(
     )
     return envelope([audio_service.serialize_subtitle(row) for row in rows], pagination.meta(total))
 
+
+
+@router.get("/audio-assets/pending-file")
+def list_pending_audio_files(
+    project: str | None = None,
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """待补清单：没有真实文件的音频条目，页面据此提示补传。"""
+    rows = audio_repo.list_missing_files(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=_project_filter(db, principal, project),
+    )
+    return envelope(
+        [audio_service.serialize_audio_asset(row) for row in rows], {"total": len(rows)}
+    )
+
+
+@router.post("/audio-assets/{code}/file")
+def attach_audio_file(
+    code: str,
+    payload: AudioFileAttach,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """挂接真实音频文件：只认同项目、已落盘、类型为音频的素材。"""
+    row = _audio_or_404(db, principal, code)
+    media = audio_repo.get_media_asset(db, payload.media)
+    if media is None or media.project_id != row.project_id:
+        raise not_found("Media asset not found")
+    row = audio_service.attach_media_file(db, row=row, media=media)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="audio_asset.file_attached",
+        resource_type="audio_asset",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"code": row.code, "media": media.code, "origin": row.origin},
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(audio_service.serialize_audio_asset(row))
 

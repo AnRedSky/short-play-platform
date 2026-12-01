@@ -1,0 +1,1476 @@
+{
+  "permissions": [
+    {
+      "actions": [
+        {
+          "domain": "analytics",
+          "handler": "read_analytics",
+          "method": "GET",
+          "path": "/analytics/{scope}"
+        }
+      ],
+      "code": "analytics.own",
+      "enforcement": "route",
+      "summary": "查看本人参与项目的数据"
+    },
+    {
+      "actions": [
+        {
+          "domain": "analytics",
+          "handler": "read_analytics",
+          "method": "GET",
+          "path": "/analytics/{scope}"
+        }
+      ],
+      "code": "analytics.read",
+      "enforcement": "route",
+      "summary": "查看企业整体数据"
+    },
+    {
+      "actions": [
+        {
+          "domain": "assets",
+          "handler": "run_asset_qc",
+          "method": "POST",
+          "path": "/assets/{asset_id}/qc"
+        },
+        {
+          "domain": "assets",
+          "handler": "update_asset_authorization",
+          "method": "PATCH",
+          "path": "/assets/{asset_id}/authorization"
+        },
+        {
+          "domain": "assets",
+          "handler": "formalize_asset",
+          "method": "POST",
+          "path": "/assets/{asset_id}/formalize"
+        },
+        {
+          "domain": "assets",
+          "handler": "add_asset_reference",
+          "method": "POST",
+          "path": "/assets/{asset_id}/references"
+        },
+        {
+          "domain": "assets",
+          "handler": "delete_asset_reference",
+          "method": "DELETE",
+          "path": "/assets/{asset_id}/references/{reference_id}"
+        }
+      ],
+      "code": "asset.manage",
+      "enforcement": "route",
+      "summary": "登记、质检、授权与正式化素材"
+    },
+    {
+      "actions": [],
+      "alias_of": "project.read",
+      "code": "asset.read",
+      "enforcement": "alias",
+      "summary": "查看素材库与素材详情"
+    },
+    {
+      "actions": [],
+      "alias_of": "audit.read",
+      "code": "audit.export",
+      "enforcement": "alias",
+      "summary": "导出审计记录"
+    },
+    {
+      "actions": [
+        {
+          "domain": "audit",
+          "handler": "list_audit_logs",
+          "method": "GET",
+          "path": ""
+        }
+      ],
+      "code": "audit.read",
+      "enforcement": "route",
+      "summary": "查看审计记录"
+    },
+    {
+      "actions": [
+        {
+          "domain": "compliance",
+          "handler": "list_rights",
+          "method": "GET",
+          "path": "/rights"
+        },
+        {
+          "domain": "governance",
+          "handler": "list_risks",
+          "method": "GET",
+          "path": "/risks"
+        }
+      ],
+      "code": "compliance.read",
+      "enforcement": "route",
+      "summary": "查看合规规则与风险结论"
+    },
+    {
+      "actions": [
+        {
+          "domain": "compliance",
+          "handler": "create_right",
+          "method": "POST",
+          "path": "/rights"
+        }
+      ],
+      "code": "compliance.write",
+      "enforcement": "route",
+      "summary": "维护合规规则与处置结论"
+    },
+    {
+      "actions": [],
+      "alias_of": "cost.read",
+      "code": "cost.export",
+      "enforcement": "alias",
+      "summary": "导出成本与预算报表"
+    },
+    {
+      "actions": [
+        {
+          "domain": "costs",
+          "handler": "update_budget",
+          "method": "PATCH",
+          "path": "/projects/{project_id}/budget"
+        }
+      ],
+      "code": "cost.manage",
+      "enforcement": "route",
+      "summary": "设置预算与成本策略"
+    },
+    {
+      "actions": [
+        {
+          "domain": "costs",
+          "handler": "list_costs",
+          "method": "GET",
+          "path": "/costs"
+        },
+        {
+          "domain": "costs",
+          "handler": "cost_summary",
+          "method": "GET",
+          "path": "/costs/summary"
+        },
+        {
+          "domain": "costs",
+          "handler": "list_budgets",
+          "method": "GET",
+          "path": "/budgets"
+        },
+        {
+          "domain": "costs",
+          "handler": "project_costs",
+          "method": "GET",
+          "path": "/projects/{project_id}/costs"
+        },
+        {
+          "domain": "governance",
+          "handler": "list_invocations",
+          "method": "GET",
+          "path": "/invocations"
+        }
+      ],
+      "code": "cost.read",
+      "enforcement": "route",
+      "summary": "查看项目成本"
+    },
+    {
+      "actions": [
+        {
+          "domain": "assets",
+          "handler": "upload_asset",
+          "method": "POST",
+          "path": "/projects/{project_id}/assets"
+        },
+        {
+          "domain": "assets",
+          "handler": "upload_asset_version",
+          "method": "POST",
+          "path": "/assets/{asset_id}/versions"
+        },
+        {
+          "domain": "assets",
+          "handler": "create_asset_upload",
+          "method": "POST",
+          "path": "/projects/{project_id}/asset-uploads"
+        },
+        {
+          "domain": "assets",
+          "handler": "complete_asset_upload",
+          "method": "POST",
+          "path": "/projects/{project_id}/asset-uploads/{upload_id}/complete"
+        },
+        {
+          "domain": "assets",
+          "handler": "create_export",
+          "method": "POST",
+          "path": "/projects/{project_id}/exports"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_episode",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_story",
+          "method": "POST",
+          "path": "/projects/{project_id}/stories"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_story_bible",
+          "method": "POST",
+          "path": "/projects/{project_id}/story-bibles"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_script",
+          "method": "POST",
+          "path": "/episodes/{episode_id}/scripts"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_script_version",
+          "method": "POST",
+          "path": "/scripts/{script_id}/versions"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_brief",
+          "method": "POST",
+          "path": "/briefs"
+        },
+        {
+          "domain": "creation",
+          "handler": "generate_creative_plans",
+          "method": "POST",
+          "path": "/creative-plans/generate"
+        },
+        {
+          "domain": "creation",
+          "handler": "select_creative_plan",
+          "method": "POST",
+          "path": "/creative-plans/{code}/select"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_blank_script",
+          "method": "POST",
+          "path": "/scripts/blank"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_script_scene",
+          "method": "POST",
+          "path": "/script-versions/{version_id}/scenes"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_dialogue",
+          "method": "POST",
+          "path": "/script-scenes/{scene_id}/dialogues"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_character",
+          "method": "POST",
+          "path": "/projects/{project_id}/characters"
+        },
+        {
+          "domain": "creation",
+          "handler": "delete_character",
+          "method": "DELETE",
+          "path": "/characters/{character_id}"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_character_version",
+          "method": "POST",
+          "path": "/characters/{character_id}/versions"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_production_scene",
+          "method": "POST",
+          "path": "/projects/{project_id}/scenes"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_scene_version",
+          "method": "POST",
+          "path": "/scenes/{scene_id}/versions"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_prop",
+          "method": "POST",
+          "path": "/projects/{project_id}/props"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_prop_version",
+          "method": "POST",
+          "path": "/props/{prop_id}/versions"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_storyboard",
+          "method": "POST",
+          "path": "/episodes/{episode_id}/storyboards"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_shot",
+          "method": "POST",
+          "path": "/storyboards/{storyboard_id}/shots"
+        },
+        {
+          "domain": "creation",
+          "handler": "update_shot_grammar",
+          "method": "PATCH",
+          "path": "/storyboards/{storyboard_id}/shots/grammar"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_shot_contract",
+          "method": "POST",
+          "path": "/shots/{shot_id}/contracts"
+        },
+        {
+          "domain": "creation",
+          "handler": "select_shot_candidate",
+          "method": "POST",
+          "path": "/shots/{shot_id}/candidates/{task_id}/select"
+        },
+        {
+          "domain": "generation",
+          "handler": "create_generation_task",
+          "method": "POST",
+          "path": "/projects/{project_id}/generation/tasks"
+        },
+        {
+          "domain": "generation",
+          "handler": "cancel_generation_task",
+          "method": "POST",
+          "path": "/generation/tasks/{task_id}/cancel"
+        },
+        {
+          "domain": "workflow",
+          "handler": "start_workflow_run",
+          "method": "POST",
+          "path": "/projects/{project_id}/workflow-runs"
+        },
+        {
+          "domain": "workflow",
+          "handler": "cancel_workflow_run",
+          "method": "POST",
+          "path": "/workflow-runs/{run_id}/cancel"
+        },
+        {
+          "domain": "workflow",
+          "handler": "recover_workflow_run",
+          "method": "POST",
+          "path": "/workflow-runs/{run_id}/recover"
+        }
+      ],
+      "code": "creation.write",
+      "enforcement": "route",
+      "summary": "编写剧本、人物、分镜等项目内容"
+    },
+    {
+      "actions": [
+        {
+          "domain": "delivery",
+          "handler": "create_delivery",
+          "method": "POST",
+          "path": "/projects/{project_id}/deliveries"
+        }
+      ],
+      "code": "delivery.execute",
+      "enforcement": "route",
+      "summary": "生成并交付交付包"
+    },
+    {
+      "actions": [
+        {
+          "domain": "delivery",
+          "handler": "delivery_checklist",
+          "method": "GET",
+          "path": "/projects/{project_id}/delivery-checklist"
+        },
+        {
+          "domain": "delivery",
+          "handler": "list_deliveries",
+          "method": "GET",
+          "path": "/deliveries"
+        },
+        {
+          "domain": "delivery",
+          "handler": "read_delivery",
+          "method": "GET",
+          "path": "/deliveries/{ref}"
+        },
+        {
+          "domain": "delivery",
+          "handler": "download_delivery",
+          "method": "GET",
+          "path": "/deliveries/{ref}/download"
+        }
+      ],
+      "code": "delivery.read",
+      "enforcement": "route",
+      "summary": "查看交付包"
+    },
+    {
+      "actions": [],
+      "alias_of": "creation.write",
+      "code": "director.write",
+      "enforcement": "alias",
+      "summary": "编排镜头生产计划与镜头契约"
+    },
+    {
+      "actions": [],
+      "alias_of": "org.manage",
+      "code": "enterprise.edit",
+      "enforcement": "alias",
+      "summary": "修改企业主体信息与设置"
+    },
+    {
+      "actions": [
+        {
+          "domain": "governance",
+          "handler": "list_grants",
+          "method": "GET",
+          "path": "/orgs/grants"
+        },
+        {
+          "domain": "governance",
+          "handler": "list_handovers",
+          "method": "GET",
+          "path": "/orgs/handovers"
+        }
+      ],
+      "code": "enterprise.read",
+      "enforcement": "route",
+      "summary": "查看企业主体信息"
+    },
+    {
+      "actions": [
+        {
+          "domain": "delivery",
+          "handler": "create_review",
+          "method": "POST",
+          "path": "/projects/{project_id}/reviews"
+        }
+      ],
+      "code": "final.review",
+      "enforcement": "route",
+      "summary": "执行最终成片审核"
+    },
+    {
+      "actions": [
+        {
+          "domain": "roles",
+          "handler": "list_roles",
+          "method": "GET",
+          "path": ""
+        },
+        {
+          "domain": "roles",
+          "handler": "create_role",
+          "method": "POST",
+          "path": ""
+        },
+        {
+          "domain": "roles",
+          "handler": "read_role",
+          "method": "GET",
+          "path": "/{role_id}"
+        },
+        {
+          "domain": "roles",
+          "handler": "assign_role",
+          "method": "POST",
+          "path": "/{role_id}/assignments"
+        },
+        {
+          "domain": "roles",
+          "handler": "unassign_role",
+          "method": "DELETE",
+          "path": "/{role_id}/assignments/{user_id}"
+        }
+      ],
+      "code": "grant.manage",
+      "enforcement": "route",
+      "summary": "管理角色、授权与权限"
+    },
+    {
+      "actions": [
+        {
+          "domain": "models",
+          "handler": "list_providers",
+          "method": "GET",
+          "path": "/providers"
+        },
+        {
+          "domain": "models",
+          "handler": "create_provider",
+          "method": "POST",
+          "path": "/providers"
+        },
+        {
+          "domain": "models",
+          "handler": "update_provider",
+          "method": "PATCH",
+          "path": "/providers/{provider_code}"
+        },
+        {
+          "domain": "models",
+          "handler": "test_provider",
+          "method": "POST",
+          "path": "/providers/{provider_code}/test"
+        },
+        {
+          "domain": "models",
+          "handler": "profile_route_impact",
+          "method": "GET",
+          "path": "/model-profiles/{profile_code}/route-impact"
+        },
+        {
+          "domain": "models",
+          "handler": "capability_route_receipt",
+          "method": "GET",
+          "path": "/capabilities/{capability}/route-receipt"
+        },
+        {
+          "domain": "models",
+          "handler": "capability_route_trend",
+          "method": "GET",
+          "path": "/capabilities/{capability}/route-trend"
+        },
+        {
+          "domain": "models",
+          "handler": "quick_connect_provider",
+          "method": "POST",
+          "path": "/providers/quick-connect"
+        },
+        {
+          "domain": "models",
+          "handler": "upstream_check_plan",
+          "method": "GET",
+          "path": "/providers/upstream-plan"
+        },
+        {
+          "domain": "models",
+          "handler": "check_upstream_models",
+          "method": "POST",
+          "path": "/providers/upstream-check"
+        },
+        {
+          "domain": "models",
+          "handler": "preview_provider_models",
+          "method": "GET",
+          "path": "/providers/{provider_code}/model-preview"
+        },
+        {
+          "domain": "models",
+          "handler": "sync_provider_models",
+          "method": "POST",
+          "path": "/providers/{provider_code}/sync-models"
+        },
+        {
+          "domain": "models",
+          "handler": "discover_provider_models",
+          "method": "POST",
+          "path": "/providers/discover-models"
+        },
+        {
+          "domain": "models",
+          "handler": "test_all_providers",
+          "method": "POST",
+          "path": "/providers/test-all"
+        },
+        {
+          "domain": "models",
+          "handler": "list_model_profiles",
+          "method": "GET",
+          "path": "/model-profiles"
+        },
+        {
+          "domain": "models",
+          "handler": "create_model_profile",
+          "method": "POST",
+          "path": "/model-profiles"
+        },
+        {
+          "domain": "models",
+          "handler": "update_model_profile",
+          "method": "PATCH",
+          "path": "/model-profiles/{profile_code}"
+        },
+        {
+          "domain": "models",
+          "handler": "list_capabilities",
+          "method": "GET",
+          "path": "/capabilities"
+        },
+        {
+          "domain": "models",
+          "handler": "capability_impact",
+          "method": "GET",
+          "path": "/capabilities/{capability}/impact"
+        },
+        {
+          "domain": "models",
+          "handler": "update_capability_route",
+          "method": "POST",
+          "path": "/capabilities/{capability}/route"
+        },
+        {
+          "domain": "models",
+          "handler": "auto_fill_capability_routes",
+          "method": "POST",
+          "path": "/capabilities/auto-route"
+        }
+      ],
+      "code": "models.manage",
+      "enforcement": "route",
+      "summary": "管理企业级供应商与模型配置"
+    },
+    {
+      "actions": [
+        {
+          "domain": "models",
+          "handler": "list_providers",
+          "method": "GET",
+          "path": "/providers"
+        },
+        {
+          "domain": "models",
+          "handler": "list_model_profiles",
+          "method": "GET",
+          "path": "/model-profiles"
+        },
+        {
+          "domain": "models",
+          "handler": "list_capabilities",
+          "method": "GET",
+          "path": "/capabilities"
+        }
+      ],
+      "code": "models.own",
+      "enforcement": "route",
+      "summary": "管理自有的模型资源"
+    },
+    {
+      "actions": [
+        {
+          "domain": "notifications",
+          "handler": "list_notifications",
+          "method": "GET",
+          "path": ""
+        },
+        {
+          "domain": "notifications",
+          "handler": "read_all_notifications",
+          "method": "POST",
+          "path": "/read-all"
+        },
+        {
+          "domain": "notifications",
+          "handler": "read_notification",
+          "method": "POST",
+          "path": "/{notification_id}/read"
+        }
+      ],
+      "code": "notify.handle",
+      "enforcement": "route",
+      "summary": "处理通知与升级事项"
+    },
+    {
+      "actions": [
+        {
+          "domain": "organizations",
+          "handler": "create_department",
+          "method": "POST",
+          "path": "/departments"
+        },
+        {
+          "domain": "organizations",
+          "handler": "update_department",
+          "method": "PATCH",
+          "path": "/departments/{department_id}"
+        },
+        {
+          "domain": "organizations",
+          "handler": "delete_department",
+          "method": "DELETE",
+          "path": "/departments/{department_id}"
+        },
+        {
+          "domain": "organizations",
+          "handler": "update_member",
+          "method": "PATCH",
+          "path": "/members/{user_id}"
+        },
+        {
+          "domain": "organizations",
+          "handler": "offboard_member",
+          "method": "POST",
+          "path": "/members/{user_id}/offboard"
+        },
+        {
+          "domain": "users",
+          "handler": "create_user",
+          "method": "POST",
+          "path": ""
+        },
+        {
+          "domain": "users",
+          "handler": "update_user",
+          "method": "PATCH",
+          "path": "/{user_id}"
+        }
+      ],
+      "code": "org.manage",
+      "enforcement": "route",
+      "summary": "管理组织架构与成员"
+    },
+    {
+      "actions": [
+        {
+          "domain": "identity",
+          "handler": "list_identities",
+          "method": "GET",
+          "path": "/identities"
+        },
+        {
+          "domain": "identity",
+          "handler": "read_enterprise",
+          "method": "GET",
+          "path": "/orgs/enterprise"
+        },
+        {
+          "domain": "organizations",
+          "handler": "list_organizations",
+          "method": "GET",
+          "path": ""
+        },
+        {
+          "domain": "organizations",
+          "handler": "list_departments",
+          "method": "GET",
+          "path": "/departments"
+        },
+        {
+          "domain": "organizations",
+          "handler": "read_department",
+          "method": "GET",
+          "path": "/departments/{department_id}"
+        },
+        {
+          "domain": "organizations",
+          "handler": "list_members",
+          "method": "GET",
+          "path": "/members"
+        },
+        {
+          "domain": "organizations",
+          "handler": "read_member",
+          "method": "GET",
+          "path": "/members/{user_id}"
+        },
+        {
+          "domain": "organizations",
+          "handler": "list_offboarding",
+          "method": "GET",
+          "path": "/offboarding"
+        },
+        {
+          "domain": "organizations",
+          "handler": "read_organization",
+          "method": "GET",
+          "path": "/{organization_id}"
+        },
+        {
+          "domain": "users",
+          "handler": "list_users",
+          "method": "GET",
+          "path": ""
+        },
+        {
+          "domain": "users",
+          "handler": "read_user",
+          "method": "GET",
+          "path": "/{user_id}"
+        }
+      ],
+      "code": "org.read",
+      "enforcement": "route",
+      "summary": "查看组织架构与成员"
+    },
+    {
+      "actions": [
+        {
+          "domain": "generation",
+          "handler": "dispatch_queue",
+          "method": "POST",
+          "path": "/generation/queue/dispatch"
+        },
+        {
+          "domain": "generation",
+          "handler": "recover_queue",
+          "method": "POST",
+          "path": "/generation/queue/recover"
+        },
+        {
+          "domain": "generation",
+          "handler": "provider_callback",
+          "method": "POST",
+          "path": "/generation/providers/{provider_code}/callbacks"
+        },
+        {
+          "domain": "ops",
+          "handler": "ops_config",
+          "method": "GET",
+          "path": "/config"
+        },
+        {
+          "domain": "ops",
+          "handler": "storage_cleanup",
+          "method": "POST",
+          "path": "/storage/cleanup"
+        },
+        {
+          "domain": "ops",
+          "handler": "trigger_backup",
+          "method": "POST",
+          "path": "/backups"
+        }
+      ],
+      "code": "platform.config",
+      "enforcement": "route",
+      "summary": "修改平台级配置"
+    },
+    {
+      "actions": [
+        {
+          "domain": "governance",
+          "handler": "list_video_capabilities",
+          "method": "GET",
+          "path": "/video-capabilities"
+        },
+        {
+          "domain": "ops",
+          "handler": "ops_health",
+          "method": "GET",
+          "path": "/health"
+        },
+        {
+          "domain": "ops",
+          "handler": "ops_overview",
+          "method": "GET",
+          "path": "/overview"
+        },
+        {
+          "domain": "ops",
+          "handler": "ops_queues",
+          "method": "GET",
+          "path": "/queues"
+        },
+        {
+          "domain": "ops",
+          "handler": "ops_logs",
+          "method": "GET",
+          "path": "/logs"
+        },
+        {
+          "domain": "ops",
+          "handler": "storage_usage",
+          "method": "GET",
+          "path": "/storage/usage"
+        },
+        {
+          "domain": "ops",
+          "handler": "list_backups",
+          "method": "GET",
+          "path": "/backups"
+        }
+      ],
+      "code": "platform.read",
+      "enforcement": "route",
+      "summary": "查看平台状态与参数"
+    },
+    {
+      "actions": [
+        {
+          "domain": "delivery",
+          "handler": "create_timeline",
+          "method": "POST",
+          "path": "/projects/{project_id}/timelines"
+        },
+        {
+          "domain": "delivery",
+          "handler": "rebuild_timeline",
+          "method": "POST",
+          "path": "/timelines/{ref}/rebuild"
+        },
+        {
+          "domain": "delivery",
+          "handler": "freeze_timeline",
+          "method": "POST",
+          "path": "/timelines/{ref}/freeze"
+        },
+        {
+          "domain": "delivery",
+          "handler": "create_output",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/{episode_number}/outputs"
+        },
+        {
+          "domain": "delivery",
+          "handler": "render_episode_output",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/{episode_number}/render"
+        },
+        {
+          "domain": "delivery",
+          "handler": "create_outputs_batch",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/outputs/batch"
+        }
+      ],
+      "code": "post.write",
+      "enforcement": "route",
+      "summary": "开展后期制作工作"
+    },
+    {
+      "actions": [
+        {
+          "domain": "audio",
+          "handler": "create_voice_profile",
+          "method": "POST",
+          "path": "/voice-profiles"
+        },
+        {
+          "domain": "audio",
+          "handler": "update_voice_profile",
+          "method": "PATCH",
+          "path": "/voice-profiles/{code}"
+        },
+        {
+          "domain": "audio",
+          "handler": "create_audio_asset",
+          "method": "POST",
+          "path": "/audio-assets"
+        },
+        {
+          "domain": "audio",
+          "handler": "update_audio_asset",
+          "method": "PATCH",
+          "path": "/audio-assets/{code}"
+        },
+        {
+          "domain": "creation",
+          "handler": "create_storyboard_version",
+          "method": "POST",
+          "path": "/storyboards/{storyboard_id}/versions"
+        },
+        {
+          "domain": "creation",
+          "handler": "backfill_shot_contracts",
+          "method": "POST",
+          "path": "/storyboards/{storyboard_id}/contracts/backfill"
+        },
+        {
+          "domain": "creation",
+          "handler": "request_storyboard_unfreeze",
+          "method": "POST",
+          "path": "/storyboards/{storyboard_id}/unfreeze-requests"
+        },
+        {
+          "domain": "creation",
+          "handler": "freeze_storyboard",
+          "method": "POST",
+          "path": "/storyboards/{storyboard_id}/freeze"
+        }
+      ],
+      "code": "production.write",
+      "enforcement": "route",
+      "summary": "开展生产制作工作"
+    },
+    {
+      "actions": [
+        {
+          "domain": "projects",
+          "handler": "create_project",
+          "method": "POST",
+          "path": ""
+        }
+      ],
+      "code": "project.create",
+      "enforcement": "route",
+      "summary": "创建项目"
+    },
+    {
+      "actions": [
+        {
+          "domain": "creation",
+          "handler": "decide_storyboard_unfreeze",
+          "method": "POST",
+          "path": "/storyboard-unfreeze-requests/{request_id}/decision"
+        },
+        {
+          "domain": "projects",
+          "handler": "update_project",
+          "method": "PATCH",
+          "path": "/{project_id}"
+        },
+        {
+          "domain": "projects",
+          "handler": "add_project_member",
+          "method": "POST",
+          "path": "/{project_id}/members"
+        },
+        {
+          "domain": "projects",
+          "handler": "update_project_member",
+          "method": "PATCH",
+          "path": "/{project_id}/members/{user_id}"
+        },
+        {
+          "domain": "projects",
+          "handler": "remove_project_member",
+          "method": "DELETE",
+          "path": "/{project_id}/members/{user_id}"
+        }
+      ],
+      "code": "project.manage",
+      "enforcement": "route",
+      "summary": "管理项目成员与生命周期"
+    },
+    {
+      "actions": [
+        {
+          "domain": "analytics",
+          "handler": "read_analytics",
+          "method": "GET",
+          "path": "/analytics/{scope}"
+        },
+        {
+          "domain": "assets",
+          "handler": "list_assets",
+          "method": "GET",
+          "path": "/projects/{project_id}/assets"
+        },
+        {
+          "domain": "assets",
+          "handler": "read_asset_catalog",
+          "method": "GET",
+          "path": "/assets/catalog"
+        },
+        {
+          "domain": "assets",
+          "handler": "read_upload_policy",
+          "method": "GET",
+          "path": "/assets/upload-policy"
+        },
+        {
+          "domain": "assets",
+          "handler": "read_storage_usage",
+          "method": "GET",
+          "path": "/projects/{project_id}/storage-usage"
+        },
+        {
+          "domain": "assets",
+          "handler": "read_asset",
+          "method": "GET",
+          "path": "/assets/{asset_id}"
+        },
+        {
+          "domain": "assets",
+          "handler": "download_asset",
+          "method": "GET",
+          "path": "/assets/{asset_id}/download"
+        },
+        {
+          "domain": "assets",
+          "handler": "read_asset_signed_url",
+          "method": "GET",
+          "path": "/assets/{asset_id}/signed-url"
+        },
+        {
+          "domain": "assets",
+          "handler": "list_asset_references",
+          "method": "GET",
+          "path": "/assets/{asset_id}/references"
+        },
+        {
+          "domain": "audio",
+          "handler": "list_voice_profiles",
+          "method": "GET",
+          "path": "/voice-profiles"
+        },
+        {
+          "domain": "audio",
+          "handler": "list_audio_assets",
+          "method": "GET",
+          "path": "/audio-assets"
+        },
+        {
+          "domain": "audio",
+          "handler": "list_subtitles",
+          "method": "GET",
+          "path": "/subtitles"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_project_shots",
+          "method": "GET",
+          "path": "/projects/{project_id}/shots"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_episodes",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes"
+        },
+        {
+          "domain": "creation",
+          "handler": "read_episode",
+          "method": "GET",
+          "path": "/episodes/{episode_id}"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_stories",
+          "method": "GET",
+          "path": "/projects/{project_id}/stories"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_story_bibles",
+          "method": "GET",
+          "path": "/projects/{project_id}/story-bibles"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_script_versions",
+          "method": "GET",
+          "path": "/scripts/{script_id}/versions"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_script_scenes",
+          "method": "GET",
+          "path": "/script-versions/{version_id}/scenes"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_characters",
+          "method": "GET",
+          "path": "/projects/{project_id}/characters"
+        },
+        {
+          "domain": "creation",
+          "handler": "read_character",
+          "method": "GET",
+          "path": "/characters/{character_id}"
+        },
+        {
+          "domain": "creation",
+          "handler": "diff_storyboard_version",
+          "method": "GET",
+          "path": "/storyboards/{storyboard_id}/diff"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_project_storyboard_plans",
+          "method": "GET",
+          "path": "/projects/{project_id}/storyboard-plans"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_project_locations",
+          "method": "GET",
+          "path": "/projects/{project_id}/locations"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_production_scenes",
+          "method": "GET",
+          "path": "/projects/{project_id}/scenes"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_props",
+          "method": "GET",
+          "path": "/projects/{project_id}/props"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_shots",
+          "method": "GET",
+          "path": "/storyboards/{storyboard_id}/shots"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_shot_contracts",
+          "method": "GET",
+          "path": "/shots/{shot_id}/contracts"
+        },
+        {
+          "domain": "creation",
+          "handler": "list_shot_candidates",
+          "method": "GET",
+          "path": "/shots/{shot_id}/candidates"
+        },
+        {
+          "domain": "delivery",
+          "handler": "list_timelines",
+          "method": "GET",
+          "path": "/projects/{project_id}/timelines"
+        },
+        {
+          "domain": "delivery",
+          "handler": "read_timeline",
+          "method": "GET",
+          "path": "/timelines/{ref}"
+        },
+        {
+          "domain": "delivery",
+          "handler": "track_kinds",
+          "method": "GET",
+          "path": "/tracks"
+        },
+        {
+          "domain": "delivery",
+          "handler": "list_outputs",
+          "method": "GET",
+          "path": "/projects/{project_id}/episode-outputs"
+        },
+        {
+          "domain": "delivery",
+          "handler": "list_reviews",
+          "method": "GET",
+          "path": "/projects/{project_id}/reviews"
+        },
+        {
+          "domain": "generation",
+          "handler": "list_providers",
+          "method": "GET",
+          "path": "/models/providers"
+        },
+        {
+          "domain": "generation",
+          "handler": "read_generation_task",
+          "method": "GET",
+          "path": "/generation/tasks/{task_id}"
+        },
+        {
+          "domain": "overview",
+          "handler": "read_home",
+          "method": "GET",
+          "path": "/workspace/home"
+        },
+        {
+          "domain": "projects",
+          "handler": "list_projects",
+          "method": "GET",
+          "path": ""
+        },
+        {
+          "domain": "projects",
+          "handler": "read_project",
+          "method": "GET",
+          "path": "/{project_id}"
+        },
+        {
+          "domain": "projects",
+          "handler": "read_project_summary",
+          "method": "GET",
+          "path": "/{project_id}/summary"
+        },
+        {
+          "domain": "projects",
+          "handler": "read_project_workflow",
+          "method": "GET",
+          "path": "/{project_id}/workflow"
+        },
+        {
+          "domain": "projects",
+          "handler": "transition_project",
+          "method": "POST",
+          "path": "/{project_id}/transitions"
+        },
+        {
+          "domain": "projects",
+          "handler": "list_project_members",
+          "method": "GET",
+          "path": "/{project_id}/members"
+        },
+        {
+          "domain": "workflow",
+          "handler": "read_workflow_definition",
+          "method": "GET",
+          "path": "/projects/{project_id}/workflows"
+        },
+        {
+          "domain": "workflow",
+          "handler": "list_workflow_runs",
+          "method": "GET",
+          "path": "/projects/{project_id}/workflow-runs"
+        },
+        {
+          "domain": "workflow",
+          "handler": "read_workflow_run",
+          "method": "GET",
+          "path": "/workflow-runs/{run_id}"
+        }
+      ],
+      "code": "project.read",
+      "enforcement": "route",
+      "summary": "查看项目及项目内资源"
+    },
+    {
+      "actions": [
+        {
+          "domain": "quality",
+          "handler": "run_quality",
+          "method": "POST",
+          "path": "/projects/{project_id}/quality/runs"
+        },
+        {
+          "domain": "quality",
+          "handler": "accept_report",
+          "method": "POST",
+          "path": "/quality-reports/{code}/accept"
+        },
+        {
+          "domain": "quality",
+          "handler": "create_rework",
+          "method": "POST",
+          "path": "/projects/{project_id}/quality/reworks"
+        }
+      ],
+      "code": "quality.operate",
+      "enforcement": "route",
+      "summary": "执行质量检查与返工处置"
+    },
+    {
+      "actions": [
+        {
+          "domain": "quality",
+          "handler": "quality_levels",
+          "method": "GET",
+          "path": "/quality-levels"
+        },
+        {
+          "domain": "quality",
+          "handler": "quality_rules",
+          "method": "GET",
+          "path": "/quality/rules"
+        },
+        {
+          "domain": "quality",
+          "handler": "list_reports",
+          "method": "GET",
+          "path": "/quality-reports"
+        },
+        {
+          "domain": "quality",
+          "handler": "list_issues",
+          "method": "GET",
+          "path": "/quality-issues"
+        },
+        {
+          "domain": "quality",
+          "handler": "list_reworks",
+          "method": "GET",
+          "path": "/quality-reworks"
+        }
+      ],
+      "code": "quality.read",
+      "enforcement": "route",
+      "summary": "查看质量结果"
+    },
+    {
+      "actions": [
+        {
+          "domain": "creation",
+          "handler": "list_script_reviews",
+          "method": "GET",
+          "path": "/scripts/{script_id}/reviews"
+        },
+        {
+          "domain": "creation",
+          "handler": "review_script_version",
+          "method": "POST",
+          "path": "/script-versions/{version_id}/reviews"
+        },
+        {
+          "domain": "creation",
+          "handler": "review_script",
+          "method": "POST",
+          "path": "/scripts/{script_id}/review"
+        }
+      ],
+      "code": "script.review",
+      "enforcement": "route",
+      "summary": "审核剧本"
+    },
+    {
+      "actions": [
+        {
+          "domain": "generation",
+          "handler": "pause_generation_task",
+          "method": "POST",
+          "path": "/generation/tasks/{task_id}/pause"
+        },
+        {
+          "domain": "generation",
+          "handler": "resume_generation_task",
+          "method": "POST",
+          "path": "/generation/tasks/{task_id}/resume"
+        },
+        {
+          "domain": "generation",
+          "handler": "retry_generation_task",
+          "method": "POST",
+          "path": "/generation/tasks/{task_id}/retry"
+        }
+      ],
+      "code": "task.operate",
+      "enforcement": "route",
+      "summary": "操作生产任务（重试、取消、暂停）"
+    },
+    {
+      "actions": [
+        {
+          "domain": "generation",
+          "handler": "list_generation_tasks",
+          "method": "GET",
+          "path": "/projects/{project_id}/generation/tasks"
+        },
+        {
+          "domain": "generation",
+          "handler": "list_visible_tasks",
+          "method": "GET",
+          "path": "/generation-tasks"
+        }
+      ],
+      "code": "task.read",
+      "enforcement": "route",
+      "summary": "查看生产任务与调用记录"
+    }
+  ],
+  "route_count": 209,
+  "unguarded": []
+}

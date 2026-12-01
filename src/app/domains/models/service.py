@@ -1332,13 +1332,20 @@ def serialize_route(route: CapabilityRoute | None, profiles: dict[UUID, ModelPro
 
 def serialize_capabilities(db: Session, *, organization_id: UUID) -> list[dict]:
     counts = models_repo.count_models_by_capability(db, organization_id=organization_id)
-    routes = {
-        route.capability: route
-        for route in models_repo.list_routes(db, organization_id=organization_id)
-    }
     profiles = {
         profile.id: profile
         for profile in models_repo.list_profiles(db, organization_id=organization_id)
+    }
+    if get_settings().is_production:
+        # 生产口径的模型数按可见档案重算，演示模型不计入「已有模型」
+        visible = visible_profiles(list(profiles.values()))
+        counts = {}
+        for profile in visible:
+            counts[profile.capability] = counts.get(profile.capability, 0) + 1
+        profiles = {profile.id: profile for profile in visible}
+    routes = {
+        route.capability: route
+        for route in models_repo.list_routes(db, organization_id=organization_id)
     }
     rows: list[dict] = []
     integrated = integrated_capabilities()
@@ -1352,6 +1359,12 @@ def serialize_capabilities(db: Session, *, organization_id: UUID) -> list[dict]:
             "unit": spec.unit,
             "models": counts.get(spec.code, 0),
             "implemented": implemented,
+            "degrade_policy": "allowed" if implemented else "forbidden",
+            "submit_hint": (
+                ""
+                if implemented
+                else "该能力尚未接入适配器，提交会被拒绝；不会降级到其他能力执行"
+            ),
         }
         row.update(serialize_route(routes.get(spec.code), profiles))
         rows.append(row)
@@ -1407,6 +1420,62 @@ def _ensure_profile_usable(profile: ModelProfile) -> dict:
     return _snapshot(profile)
 
 
+def is_demo_provider(provider) -> bool:
+    """演示供应商：内置 mock 适配器，或其编号落在 mock 前缀下（VID-10）。"""
+    code = str(getattr(provider, "code", "") or "")
+    adapter = str(getattr(provider, "adapter", "") or "")
+    return adapter == "mock" or code.startswith("mock")
+
+
+def is_demo_profile(profile) -> bool:
+    provider = getattr(profile, "provider", None)
+    if provider is not None and is_demo_provider(provider):
+        return True
+    return str(getattr(profile, "model_id", "") or "").startswith("mock-") or str(
+        getattr(profile, "code", "") or ""
+    ).startswith("mock")
+
+
+def visible_providers(providers: list) -> list:
+    """生产环境不展示演示供应商；历史任务仍按原快照可查（VID-10）。"""
+    if not get_settings().is_production:
+        return list(providers)
+    return [provider for provider in providers if not is_demo_provider(provider)]
+
+
+def visible_profiles(profiles: list) -> list:
+    if not get_settings().is_production:
+        return list(profiles)
+    return [profile for profile in profiles if not is_demo_profile(profile)]
+
+
+def assert_capability_integrated(capability: Capability) -> None:
+    """未集成能力在提交前就拒绝（SUP-11）。
+
+    以前的做法是「先建任务、执行时失败」，用户看到的是排队中的任务最后变红；
+    更容易被误解成「再试一次就好」。这里改成提交即报错，并明确写出为什么不能做、
+    允许怎么做，界面按同一份口径禁用提交按钮。
+    """
+    families = _families_for(capability)
+    integrated = integrated_capabilities()
+    if any(family in integrated for family in families):
+        return
+    label = capability_label(capability.value)
+    raise AppError(
+        f"「{label}」尚未接入任何已适配的供应商能力，无法提交生产任务；"
+        "该能力不会降级为其他能力执行，请先在能力字典中接入适配器并完成验证",
+        code=ErrorCode.CAPABILITY_NOT_INTEGRATED,
+        status_code=409,
+        details={
+            "capability": capability.value,
+            "capability_label": label,
+            "families": list(families),
+            "integrated_families": sorted(integrated),
+            "degrade_policy": "forbidden",
+        },
+    )
+
+
 def resolve_generation_target(
     db: Session,
     *,
@@ -1427,13 +1496,20 @@ def resolve_generation_target(
     families = _families_for(capability)
     provider_code = provider_code.strip()
     model_code = model_code.strip()
-    # 历史上把内置适配器名当参数传的调用方：只有测试与显式开启的环境放行，
-    # 其他环境一律报「供应商未配置」，绝不静默回落到内置适配器。
-    if provider_code == BUILTIN_PROVIDER_CODE or model_code.startswith("mock-"):
+    # 内置适配器（mock 家族）只在显式开启的环境可用：生产环境点名演示模型一律拒绝，
+    # 错误码单列，避免和「供应商没配」混为一谈（VID-10、SUP-06）。
+    if provider_code.startswith(BUILTIN_PROVIDER_CODE) or model_code.startswith("mock-"):
         if get_settings().mock_providers_enabled:
             return None
-        raise _provider_not_configured(
-            capability=capability, provider=provider_code, reason="内置适配器仅在测试环境可用"
+        raise AppError(
+            "演示模型已从生产环境下线：请改用企业已登记的供应商与模型档案",
+            code=ErrorCode.DEMO_ARTIFACT_FORBIDDEN,
+            status_code=409,
+            details={
+                "provider": provider_code,
+                "model": model_code,
+                "capability": capability.value,
+            },
         )
     unspecified = not provider_code and not model_code
     if not unspecified:

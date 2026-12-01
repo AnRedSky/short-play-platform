@@ -133,6 +133,14 @@ class Settings(BaseSettings):
     storage_root: str = "storage"
     max_upload_size: int = 500 * 1024 * 1024
     direct_upload_ttl_minutes: int = 15
+    # 项目级存储配额：项目内全部素材版本落盘体积之和的上限，0 表示不限制。
+    project_storage_quota_bytes: int = Field(
+        default=20 * 1024 * 1024 * 1024, validation_alias="PROJECT_STORAGE_QUOTA_BYTES"
+    )
+    # 签名下载链接有效期：链接内嵌过期时间与签名，过期即失效。
+    storage_signed_url_ttl_seconds: int = Field(
+        default=600, validation_alias="STORAGE_SIGNED_URL_TTL_SECONDS"
+    )
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
 

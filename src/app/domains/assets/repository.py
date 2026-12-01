@@ -49,6 +49,43 @@ def list_versions(db: Session, asset_id: UUID) -> list[AssetVersion]:
     )
 
 
+def project_occupied_bytes(db: Session, project_id: UUID) -> int:
+    """项目已占用的落盘体积：当前素材 + 全部历史版本，不含导出产物。"""
+    assets_total = db.scalar(
+        select(func.coalesce(func.sum(MediaAsset.size_bytes), 0)).where(
+            MediaAsset.project_id == project_id
+        )
+    )
+    versions_total = db.scalar(
+        select(func.coalesce(func.sum(AssetVersion.size_bytes), 0))
+        .join(MediaAsset, MediaAsset.id == AssetVersion.asset_id)
+        .where(MediaAsset.project_id == project_id)
+    )
+    return int(assets_total or 0) + int(versions_total or 0)
+
+
+def list_expired_upload_sessions(db: Session, *, now, limit: int = 500) -> list[AssetUploadSession]:
+    """待写入或已写入但未登记的会话，超过有效期即视为可回收。"""
+    return list(
+        db.scalars(
+            select(AssetUploadSession)
+            .where(
+                AssetUploadSession.expires_at <= now,
+                AssetUploadSession.status.in_(("pending", "uploaded")),
+            )
+            .order_by(AssetUploadSession.expires_at)
+            .limit(limit)
+        ).all()
+    )
+
+
+def count_sessions_by_status(db: Session) -> dict[str, int]:
+    rows = db.execute(
+        select(AssetUploadSession.status, func.count()).group_by(AssetUploadSession.status)
+    ).all()
+    return {str(status): int(count) for status, count in rows}
+
+
 def next_version_number(db: Session, asset_id: UUID) -> int:
     latest = db.scalar(
         select(func.max(AssetVersion.version_number)).where(AssetVersion.asset_id == asset_id)

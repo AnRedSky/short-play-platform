@@ -47,3 +47,11 @@ class AudioAssetUpdate(BaseModel):
     used_in: str | None = Field(default=None, max_length=160)
     mix_note: str | None = Field(default=None, max_length=160)
     status: Literal["待审核", "已通过", "已停用"] | None = None
+
+
+class AudioFileAttach(BaseModel):
+    """把已上传或已合成的音频素材挂到音频条目。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    media: str = Field(min_length=1, max_length=40)

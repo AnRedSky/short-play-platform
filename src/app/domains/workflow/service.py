@@ -41,7 +41,7 @@ from app.domains.workflow.models import (
 from app.infrastructure.providers.base import Capability
 from app.infrastructure.providers.registry import ProviderRegistry
 from app.public.constants import ErrorCode
-from app.public.exceptions import conflict, not_found, validation_error
+from app.public.exceptions import AppError, conflict, not_found, validation_error
 from app.utils.datetime import utcnow
 
 
@@ -80,6 +80,23 @@ def get_or_create_workflow(
         ),
     )
     return workflow, version
+
+
+def _assert_capabilities_integrated(definition: dict) -> None:
+    """建单前检查：模板里出现未集成能力，就不该生成一个注定失败的运行实例。"""
+    from app.domains.models import service as models_service
+
+    for node in definition.get("nodes") or []:
+        if node.get("type", "generation") != "generation":
+            continue
+        raw = str((node.get("payload") or {}).get("capability", "text_generation"))
+        try:
+            capability = Capability(raw)
+        except ValueError:
+            raise validation_error(
+                f"节点 '{node.get('key')}' 引用了未知能力 '{raw}'"
+            ) from None
+        models_service.assert_capability_integrated(capability)
 
 
 def _assert_valid_definition(definition: dict) -> None:
@@ -161,6 +178,8 @@ def create_run(
     workflow, version = get_or_create_workflow(db, project_id, workflow_code)
     if version is None or not (version.definition or {}).get("nodes"):
         raise validation_error("Workflow has no runnable version")
+
+    _assert_capabilities_integrated(version.definition)
 
     run = workflow_repo.add_row(
         db,
@@ -405,18 +424,23 @@ def execute_node_run(
             db, node, ErrorCode.WORKFLOW_NODE_INVALID, f"Unknown capability {capability_name}"
         )
 
-    task, _ = generation_service.create_task(
-        db,
-        project_id=run.project_id,
-        capability=capability,
-        prompt=str(payload.get("prompt", "")),
-        parameters=dict(payload.get("parameters") or {}),
-        model_code=str(payload.get("model_code", "mock-default")),
-        provider_code=str(payload.get("provider_code", "mock")),
-        idempotency_key=f"wf:{run.id}:{node.node_key}:{node.attempt_count}",
-        requested_by=run.triggered_by,
-        max_attempts=1,
-    )
+    # 模型只在派发时解析：模板不写死供应商，节点点名了模型才用点名的那个。
+    # 未配置可用模型时把「供应商未配置」记成节点失败，不回落内置适配器。
+    try:
+        task, _ = generation_service.create_task(
+            db,
+            project_id=run.project_id,
+            capability=capability,
+            prompt=str(payload.get("prompt", "")),
+            parameters=dict(payload.get("parameters") or {}),
+            model_code=str(payload.get("model_code") or ""),
+            provider_code=str(payload.get("provider_code") or ""),
+            idempotency_key=f"wf:{run.id}:{node.node_key}:{node.attempt_count}",
+            requested_by=run.triggered_by,
+            max_attempts=1,
+        )
+    except AppError as exc:
+        return fail_node(db, node, str(exc.code), exc.message)
     node.generation_task_id = task.id
     db.flush()
 

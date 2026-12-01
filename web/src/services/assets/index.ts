@@ -1,4 +1,5 @@
 import { http } from '../../api/client'
+import { FALLBACK_POLICY, uploadBlockReason, type UploadPolicy } from '../../composables/uploadGuard'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { toAssetReferenceRow, toAssetRow, toKindLabels } from './contract'
@@ -6,10 +7,23 @@ import { toAssetReferenceRow, toAssetRow, toKindLabels } from './contract'
 /** 素材分类字典一年内不会变，取一次缓存；失败时退回内置标签，不阻断列表。 */
 let kindLabelsCache: Promise<Record<string, string>> | null = null
 
+/** 上传白名单与体积上限：与后端同一份口径，取一次缓存，失败退回内置清单。 */
+let uploadPolicyCache: Promise<UploadPolicy> | null = null
+
 /** 资产域：素材分类字典、项目素材库、引用关系与入库登记 */
 export const assetApi = {
   /** 分类字典：种类、来源、状态、质检与授权口径由后端下发。 */
   catalog: () => http.get<Row>('/assets/catalog'),
+  /** 上传白名单与上限：失败时退回内置清单，保证界面仍能给出提示。 */
+  uploadPolicy: (): Promise<UploadPolicy> => {
+    if (!uploadPolicyCache) {
+      uploadPolicyCache = http
+        .get<UploadPolicy>('/assets/upload-policy')
+        .then((policy) => ({ ...FALLBACK_POLICY, ...policy }))
+        .catch(() => FALLBACK_POLICY)
+    }
+    return uploadPolicyCache
+  },
   list: async (project: string, limit = 100) => {
     const page = await http.list<Row>(`/projects/${projectRef(project)}/assets`, { page_size: limit })
     if (!kindLabelsCache) {
@@ -33,6 +47,10 @@ export const assetApi = {
    */
   upload: async (project: string, file: File, options: { title?: string; episodeNumber?: number } = {}) => {
     const ref = projectRef(project)
+    // 提交前先按后端口径拦一次：类型不对不该等传完才被拒。
+    const policy = await assetApi.uploadPolicy()
+    const blocked = uploadBlockReason(file, policy)
+    if (blocked) throw new Error(blocked)
     const session = await http.post<Row>(`/projects/${ref}/asset-uploads`, {
       filename: file.name,
       mime_type: file.type || 'application/octet-stream',

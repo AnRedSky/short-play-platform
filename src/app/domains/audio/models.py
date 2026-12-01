@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.infrastructure.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 VOICE_STATUSES = ("启用", "停用")
-AUDIO_ASSET_KINDS = ("配乐", "音效", "底噪")
+AUDIO_ASSET_KINDS = ("对白", "配乐", "音效", "底噪")
 AUDIO_ASSET_STATUSES = ("待审核", "已通过", "已停用")
 SUBTITLE_STATUSES = ("待校对", "处理中", "已通过", "需重做")
 
@@ -61,6 +61,17 @@ class AudioAsset(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     used_in: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     mix_note: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="待审核")
+    storage_key: Mapped[str] = mapped_column(
+        String(300), nullable=False, default="", server_default=""
+    )
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    sample_rate: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    origin: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="存量待补", server_default="存量待补"
+    )
+    media_asset_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
+    )
     created_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

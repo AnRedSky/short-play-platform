@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
 from app.domains.assets import repository as assets_repo
+from app.domains.assets import upload_policy
 from app.domains.assets.constants import (
     ASSET_FORMAL,
     ASSET_QC_PASSED,
@@ -95,24 +96,22 @@ def create_from_upload(
     created_by: UUID | None,
     episode_number: int | None = None,
 ) -> MediaAsset:
-    settings = get_settings()
     if episode_number is not None and episode_number < 1:
         raise validation_error("Episode number must be a positive integer")
-    if not data:
-        raise validation_error("Uploaded file is empty")
-    if len(data) > settings.max_upload_size:
-        raise AppError(
-            "Uploaded file exceeds the configured size limit",
-            code=ErrorCode.PAYLOAD_TOO_LARGE,
-            status_code=413,
-            details={"limit_bytes": settings.max_upload_size},
-        )
+    # 白名单与两个体积上限都在落盘之前判定：拒绝的请求不产生孤儿文件，也不占配额。
+    decision = upload_policy.validate_upload(
+        filename,
+        mime_type,
+        len(data),
+        occupied_bytes=assets_repo.project_occupied_bytes(db, project_id),
+    )
+    mime_type = decision.mime_type
 
     checksum = storage.checksum_of(data)
     storage_key = storage.build_key(project_id, filename)
     stored = storage.write_bytes(storage_key, data)
 
-    kind = kind_for_mime(mime_type)
+    kind = decision.kind
     metadata: dict = {}
     width = height = duration_ms = None
     if kind in PROBED_KINDS:
@@ -226,8 +225,11 @@ def ensure_generated_asset(
 def add_version(
     db: Session, asset: MediaAsset, data: bytes, note: str | None = None
 ) -> AssetVersion:
-    if not data:
-        raise validation_error("Uploaded file is empty")
+    upload_policy.assert_within_limits(
+        len(data),
+        occupied_bytes=assets_repo.project_occupied_bytes(db, asset.project_id),
+        filename=f"{asset.code}-v",
+    )
     checksum = storage.checksum_of(data)
     storage_key = storage.build_key(asset.project_id, f"{asset.id}-v", prefix="asset-versions")
     storage.write_bytes(storage_key, data)
@@ -392,6 +394,8 @@ def create_direct_upload(
     api_prefix: str,
 ) -> tuple[AssetUploadSession, str]:
     settings = get_settings()
+    # 直传在「申请地址」时就要判类型：否则用户把整段内容传完才被拒，等于白传。
+    decision = upload_policy.resolve_type(payload.filename, payload.mime_type)
     max_bytes = payload.max_bytes or settings.max_upload_size
     max_bytes = min(int(max_bytes), settings.max_upload_size)
     token = secrets.token_urlsafe(32)
@@ -402,7 +406,7 @@ def create_direct_upload(
         token_hash=token_hash,
         storage_key=storage_key,
         filename=payload.filename,
-        mime_type=payload.mime_type or DEFAULT_MIME_TYPE,
+        mime_type=decision.mime_type,
         title=payload.title,
         episode_number=getattr(payload, "episode_number", None),
         max_bytes=max_bytes,
@@ -462,11 +466,12 @@ def upload_direct_content(
             status_code=413,
             details={"limit_bytes": session.max_bytes},
         )
+    # 会话申请时的类型与真实上传声明的类型都要过白名单：改 Content-Type 绕不过去。
+    decision = upload_policy.resolve_type(session.filename, mime_type or session.mime_type)
     storage.write_bytes(session.storage_key, data)
     session.checksum = storage.checksum_of(data)
     session.size_bytes = len(data)
-    if mime_type and mime_type != DEFAULT_MIME_TYPE:
-        session.mime_type = mime_type
+    session.mime_type = decision.mime_type
     session.status = UPLOAD_UPLOADED
     db.flush()
     return session
@@ -517,6 +522,12 @@ def complete_direct_upload(
             code=ErrorCode.ASSET_FILE_MISSING,
             status_code=409,
         )
+    # 登记才真正占配额：申请地址时不占，避免并发申请把项目额度锁死。
+    upload_policy.assert_within_limits(
+        int(session.size_bytes or 0),
+        occupied_bytes=assets_repo.project_occupied_bytes(db, session.project_id),
+        filename=session.filename,
+    )
     kind = kind_for_mime(session.mime_type)
     metadata: dict = {}
     width = height = duration_ms = None

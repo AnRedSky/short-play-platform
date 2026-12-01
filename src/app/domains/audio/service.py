@@ -48,6 +48,12 @@ def serialize_audio_asset(row: AudioAsset) -> dict:
         "source": row.source,
         "used_in": row.used_in,
         "mix_note": row.mix_note,
+        "storage_key": row.storage_key,
+        "duration_ms": row.duration_ms,
+        "sample_rate": row.sample_rate,
+        "origin": row.origin,
+        "media_asset_id": str(row.media_asset_id) if row.media_asset_id else None,
+        "file_missing": _file_missing(row),
         "status": row.status,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         **_serialize_rights(row),
@@ -148,3 +154,37 @@ def update_audio_asset(db: Session, *, row: AudioAsset, payload: dict) -> AudioA
     db.flush()
     return row
 
+
+def _file_missing(row: AudioAsset) -> bool:
+    """文件丢失判定统一在后端做：没有键或磁盘上已不存在都算缺文件。"""
+    from app.infrastructure import storage
+
+    return not row.storage_key or not storage.exists(row.storage_key)
+
+
+def attach_media_file(db: Session, *, row: AudioAsset, media) -> AudioAsset:
+    """把素材域已登记的文件挂到音频条目，时长与采样率以素材事实为准。"""
+    from app.infrastructure import storage
+
+    if media.kind != "audio":
+        raise ValidationError("只有音频素材可以挂到音频条目", code="audio_media_kind_mismatch")
+    if not storage.exists(media.storage_key):
+        raise ValidationError("素材文件已丢失，不能挂到音频条目", code="audio_media_file_missing")
+    metadata = media.metadata_json or {}
+    row.media_asset_id = media.id
+    row.storage_key = media.storage_key
+    row.duration_ms = int(media.duration_ms or 0)
+    row.sample_rate = int(metadata.get("sample_rate") or 0)
+    # 合成产物与人工上传来源不同，混音与结算按此区分。
+    row.origin = "合成" if media.source == "generation" else "上传"
+    db.flush()
+    return row
+
+
+def backfill_missing_audio(db: Session, *, project_ids: list | None = None) -> dict:
+    """存量回填：没有文件的条目一律打标，可重复执行且结果幂等。"""
+    rows = audio_repo.list_missing_files(db, project_ids=project_ids)
+    for row in rows:
+        row.origin = "存量待补"
+    db.flush()
+    return {"marked": len(rows), "codes": [row.code for row in rows]}

@@ -25,6 +25,8 @@ test-results/
 .env.production
 .env.*
 !.env.example
+# 测试环境覆盖层不含任何凭据，随仓库提供以保证测试口径一致
+!.env.test
 *.pem
 *.key
 

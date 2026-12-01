@@ -131,6 +131,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { assetApi } from '../../services/assets'
 import { assetRightsBlockReason } from '../../composables/assetGate'
+import { policyHint } from '../../composables/uploadGuard'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useTableQuery } from '../../composables/useTableQuery'
 import { useSessionStore } from '../../stores/session'
@@ -224,13 +225,14 @@ function copy(row: Row) {
 }
 
 /** 真实模式的入库是文件上传：后端按文件类型判定素材种类，并记录归属分集。 */
-function uploadReal() {
+async function uploadReal() {
+  const policy = await assetApi.uploadPolicy()
   ui.openDialog({
     title: '登记资产',
     subtitle: '上传文件后由后端识别素材种类并写入项目素材库；填写集号可让该素材参与对应集的成片输出匹配。',
     wide: true,
     fields: [
-      { key: 'file', label: '素材文件', type: 'file', required: true, hint: '图片、视频、音频与文档分别归入对应类别。' },
+      { key: 'file', label: '素材文件', type: 'file', required: true, hint: policyHint(policy) },
       { key: 'title', label: '资产名', required: true, placeholder: '例如：第 2 集成片 v3' },
       { key: 'episode', label: '归属分集', type: 'number', hint: '留空表示未绑定分集；成片输出只会优先匹配本集素材。' },
     ],
@@ -253,7 +255,7 @@ function uploadReal() {
 }
 
 function upload() {
-  uploadReal()
+  void uploadReal()
 }
 
 watch(() => panel.activeId.value, (id) => {

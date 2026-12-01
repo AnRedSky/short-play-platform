@@ -6,9 +6,24 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from app.config.settings import get_settings
-from app.dependencies.db import get_db
-from app.main import app
+# 测试进程必须在导入应用配置前锁定测试环境：否则本地 .env 会把开发环境参数
+# （尤其是 BOOTSTRAP_ADMIN_ENABLED=true）带进测试，启动钩子会向被测库写入引导管理员，
+# 后续 /auth/bootstrap 夹具必然 409。TEST_DATABASE_URL 优先于 DATABASE_URL。
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("BOOTSTRAP_ADMIN_ENABLED", "false")
+if os.environ.get("TEST_DATABASE_URL"):
+    os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+
+from app.config.settings import get_settings  # noqa: E402
+from app.dependencies.db import get_db  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+def _is_dedicated_test_database(url: str) -> bool:
+    """只有独立测试库才允许清理残留数据；共享开发库不做任何破坏性操作。"""
+    if os.environ.get("TEST_DATABASE_URL"):
+        return True
+    return url.rsplit("/", 1)[-1].split("?")[0].endswith("_test")
 
 
 @pytest.fixture(scope="session")
@@ -25,6 +40,27 @@ def engine():
         pytest.skip(f"PostgreSQL is not reachable for integration tests: {exc}")
     yield created
     created.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def clean_dedicated_test_database(engine):
+    """专用测试库先重建 schema 再迁移到 head：残留业务数据与缺失的种子数据一起归位。"""
+    if not _is_dedicated_test_database(str(engine.url)):
+        yield
+        return
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    repo_root = Path(__file__).resolve().parents[1]
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+    alembic_config = Config(str(repo_root / "alembic.ini"))
+    alembic_config.set_main_option("script_location", str(repo_root / "migrations"))
+    command.upgrade(alembic_config, "head")
+    yield
 
 
 @pytest.fixture()

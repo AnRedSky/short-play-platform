@@ -67,6 +67,10 @@ jobs:
         run: uv run ruff check .
       - name: Apply migrations to an empty PostgreSQL database
         run: uv run alembic upgrade head
+      - name: Permission matrix gate
+        run: uv run python scripts/check_permission_matrix.py
+      - name: Production state gate
+        run: uv run python scripts/check_production_state.py
       - name: Pytest
         run: |
           set -euo pipefail

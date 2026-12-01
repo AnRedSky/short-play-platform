@@ -103,3 +103,18 @@ def require_permission(code: str):
         return principal
 
     return dependency
+
+
+def require_any_permission(*codes: str):
+    """任一权限即可通过：用于同一动作有多种授权口径的接口（如自持模型与企业模型）。"""
+    required = tuple(dict.fromkeys(codes))
+
+    def dependency(principal: Principal = Depends(get_principal)) -> Principal:
+        if not principal.permissions.intersection(required):
+            raise permission_denied(
+                "One of the following permissions is required: " + ", ".join(required),
+                {"required_any": list(required)},
+            )
+        return principal
+
+    return dependency

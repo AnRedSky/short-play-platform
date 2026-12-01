@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.dependencies.auth import Principal, require_permission
+from app.dependencies.auth import Principal, require_any_permission
 from app.dependencies.db import get_db
 from app.domains.analytics import service as analytics_service
 from app.public.exceptions import permission_denied
@@ -15,7 +15,9 @@ router = APIRouter(tags=["analytics"])
 @router.get("/analytics/{scope}")
 def read_analytics(
     scope: str,
-    principal: Principal = Depends(require_permission("project.read")),
+    principal: Principal = Depends(
+        require_any_permission("project.read", "analytics.read", "analytics.own")
+    ),
     db: Session = Depends(get_db),
 ) -> dict:
     """产能与成本分析；``scope`` 只接受企业与企业内个人两个口径。"""

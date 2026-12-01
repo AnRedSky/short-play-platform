@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.dependencies.auth import Principal, require_permission
+from app.dependencies.auth import Principal, require_any_permission, require_permission
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
 from app.domains.models import repository as models_repo
@@ -47,11 +47,13 @@ def _get_provider(db: Session, organization_id: UUID, code: str):
 
 @router.get("/providers")
 def list_providers(
-    principal: Principal = Depends(require_permission(MANAGE)),
+    principal: Principal = Depends(require_any_permission(MANAGE, "models.own")),
     db: Session = Depends(get_db),
 ) -> dict:
     organization_id = _organization_id(principal)
-    providers = models_repo.list_providers(db, organization_id=organization_id)
+    providers = models_service.visible_providers(
+        models_repo.list_providers(db, organization_id=organization_id)
+    )
     counts = models_repo.models_by_provider(db, organization_id=organization_id)
     return envelope(
         [
@@ -373,12 +375,14 @@ def test_all_providers(
 def list_model_profiles(
     capability: str | None = None,
     status: str | None = None,
-    principal: Principal = Depends(require_permission(MANAGE)),
+    principal: Principal = Depends(require_any_permission(MANAGE, "models.own")),
     db: Session = Depends(get_db),
 ) -> dict:
     organization_id = _organization_id(principal)
-    profiles = models_repo.list_profiles(
-        db, organization_id=organization_id, capability=capability, status=status
+    profiles = models_service.visible_profiles(
+        models_repo.list_profiles(
+            db, organization_id=organization_id, capability=capability, status=status
+        )
     )
     return envelope(
         [models_service.serialize_profile(profile) for profile in profiles],
@@ -454,7 +458,7 @@ def update_model_profile(
 
 @router.get("/capabilities")
 def list_capabilities(
-    principal: Principal = Depends(require_permission(MANAGE)),
+    principal: Principal = Depends(require_any_permission(MANAGE, "models.own")),
     db: Session = Depends(get_db),
 ) -> dict:
     organization_id = _organization_id(principal)
