@@ -59,9 +59,43 @@ export function checklistReady(checklist: Row[]): boolean {
   return checklist.every((item) => item.status === '已就绪' || !item.required)
 }
 
-function qualityPass(project?: Row): boolean {
+/**
+ * 终审「通过」本身就是交付清单里的一项，不能反过来当终审的前置条件。
+ *
+ * 交付清单里的「终审通过」要等审核完成后才会变成已就绪；如果终审入口拿整张
+ * 清单卡通过，页面就永远点不动（接口层却能过）。这里只把终审之前就该具备的
+ * 必需项当作前置。
+ */
+export function reviewChecklistMissing(checklist: Row[]): Row[] {
+  return checklist.filter(
+    (item) => Boolean(item.required) && String(item.item ?? '') !== '终审通过' && item.status !== '已就绪',
+  )
+}
+
+export function reviewChecklistReady(checklist: Row[]): boolean {
+  return reviewChecklistMissing(checklist).length === 0
+}
+
+/**
+ * 质检结论只看后端口径：报告结果是 `PASS / REVIEW_REQUIRED / FAIL`，
+ * 项目卡片上也可能显示中文「通过 / 良好」。先排否定词，再认通过口径，
+ * 避免把「未通过」当成「通过」。
+ */
+export function qualityPass(project?: Row): boolean {
   const quality = String(project?.quality ?? '')
-  return quality.includes('通过') || quality.includes('良好')
+  if (/FAIL|REVIEW_REQUIRED|未通过|不通过|退回/.test(quality)) return false
+  return /PASS|通过|良好/.test(quality)
+}
+
+/** 交付清单里的质检项由后端按最新报告算出，项目卡片上没有质检字段时以它为准。 */
+function checklistQualityOk(checklist: Row[]): boolean {
+  const item = checklist.find((row) => String(row.item ?? '').includes('质检报告'))
+  return item ? String(item.status ?? '') === '已就绪' : false
+}
+
+/** 终审前的质检口径：项目卡片结论或清单质检项任一通过即可。 */
+export function reviewQualityReady(project: Row | undefined, checklist: Row[]): boolean {
+  return qualityPass(project) || checklistQualityOk(checklist)
 }
 
 /** 终审退回只要求项目仍在待审节点；终审通过还要求集数、质检与交付清单同时满足。 */
@@ -74,8 +108,10 @@ export function reviewBlockReason(project: Row | undefined, result: '通过' | '
   const done = Number(project?.done ?? 0)
   const episodes = Number(project?.episodes ?? 0)
   if (done < episodes) return `集数未完整（${done}/${episodes}），不能终审通过`
-  if (!qualityPass(project)) return `质检结论为「${project?.quality || '未检测'}」，有阻断项时不能终审通过`
-  const missing = checklist.filter((item) => item.required && item.status !== '已就绪')
+  if (!reviewQualityReady(project, checklist)) {
+    return `质检结论为「${project?.quality || '未检测'}」，有阻断项时不能终审通过`
+  }
+  const missing = reviewChecklistMissing(checklist)
   if (missing.length) return `${missing.length} 项必需交付物未就绪（${missing[0].item}），不能终审通过`
   return null
 }

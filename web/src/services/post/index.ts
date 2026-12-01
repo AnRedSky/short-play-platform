@@ -24,6 +24,19 @@ export const postApi = {
   /** 冻结时间线：出片前置，冻结后同版本不可再编辑。 */
   freezeTimeline: (timelineId: string) =>
     http.post<Row>(`/timelines/${encodeURIComponent(timelineId)}/freeze`, {}),
+  /** 按冻结时间线真实渲染成片：后端拼接视频轨、保留原声、内嵌字幕并登记集输出。 */
+  renderEpisode: (
+    project: string,
+    no: string,
+    payload: { timelineId?: string; width?: number; height?: number; fps?: number; note?: string } = {},
+  ) =>
+    http.post<Row>(`/projects/${projectRef(project)}/episodes/${no}/render`, {
+      timeline_version_id: payload.timelineId || null,
+      width: Number(payload.width ?? 1080),
+      height: Number(payload.height ?? 1920),
+      fps: Number(payload.fps ?? 25),
+      note: payload.note ?? '',
+    }),
   /** 交付包下载：走受保护二进制下载，不解析为 JSON。 */
   downloadDelivery: (deliveryId: string, signal?: AbortSignal) =>
     apiDownload(`/deliveries/${encodeURIComponent(deliveryId)}/download`, { signal }),

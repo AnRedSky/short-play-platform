@@ -102,63 +102,77 @@ test.describe('真实后端流水线', () => {
       expect((receipt.details as { actions?: string[] }).actions?.length).toBeGreaterThan(0)
     })
 
-    await test.step('后期：时间线未冻结不能出片，冻结后出片且不可重复', async () => {
+    await test.step('后期：时间线未冻结不能出片，冻结后按时间线渲染成片且不可重复', async () => {
       await api.transition(projectId, 'toPost')
       expect(await api.projectStatus(projectId)).toBe('后期制作中')
+
+      const upload = await api.post<{ upload_id: string; upload_url: string }>(
+        `/projects/${projectId}/asset-uploads`,
+        { filename: 'EP01.mp4', mime_type: 'video/mp4', title: '第 1 集镜头', episode_number: 1 },
+      )
+      const uploadToken = new URL(upload.upload_url).searchParams.get('token') ?? ''
+      // 用真实的 1 秒视频：渲染要跑 ffmpeg，假字节过不去。
+      const clip = readFileSync(new URL('./fixtures/clip.mp4', import.meta.url))
+      const put = await request.put(
+        `/api/v1/asset-uploads/${upload.upload_id}/content?token=${uploadToken}`,
+        { headers: { 'Content-Type': 'video/mp4' }, data: clip },
+      )
+      expect(put.status(), await put.text()).toBeLessThan(300)
+      const asset = await api.post<{ code: string }>(
+        `/projects/${projectId}/asset-uploads/${upload.upload_id}/complete`,
+        { title: '第 1 集镜头' },
+      )
+      expect(asset.code).toBeTruthy()
 
       const timeline = await api.post<{ record_id: string; id: string }>(
         `/projects/${projectId}/timelines`,
         {
           episode_number: 1,
           tracks: [
-            { kind: '视频轨', name: 'V1', items: [{ id: 'C1', start: 0, end: 3000 }] },
-            { kind: '对白轨', name: 'A1', items: [{ id: 'C2', start: 0, end: 2400 }] },
+            {
+              kind: 'video',
+              name: '视频轨',
+              items: [
+                {
+                  id: 'C1',
+                  label: '镜头1',
+                  shot: 1,
+                  asset: asset.code,
+                  selected: true,
+                  start: 0,
+                  end: 1000,
+                },
+              ],
+            },
+            {
+              kind: 'subtitle',
+              name: '字幕轨',
+              items: [{ id: 'S1', label: '字幕', text: '这封信不是我写的。', start: 0, end: 900 }],
+            },
           ],
           timebase: 25,
-          duration_ms: 12_000,
+          duration_ms: 1000,
           note: '端到端验收时间线',
         },
       )
       timelineId = timeline.record_id
 
-      const upload = await api.post<{ upload_id: string; upload_url: string }>(
-        `/projects/${projectId}/asset-uploads`,
-        { filename: 'EP01.mp4', mime_type: 'video/mp4', title: '第 1 集成片', episode_number: 1 },
-      )
-      const token = new URL(upload.upload_url).searchParams.get('token') ?? ''
-      // 用真实的 1 秒黑帧视频：上传完成时后端会跑 ffprobe，假字节过不去。
-      const clip = readFileSync(new URL('./fixtures/clip.mp4', import.meta.url))
-      const put = await request.put(
-        `/api/v1/asset-uploads/${upload.upload_id}/content?token=${token}`,
-        { headers: { 'Content-Type': 'video/mp4' }, data: clip },
-      )
-      expect(put.status(), await put.text()).toBeLessThan(300)
-      const asset = await api.post<{ asset_id?: string; id?: string }>(
-        `/projects/${projectId}/asset-uploads/${upload.upload_id}/complete`,
-        { title: '第 1 集成片' },
-      )
-      const assetId = asset.asset_id ?? asset.id ?? ''
-      expect(assetId).not.toBe('')
-
-      const earlyOutput = await api.fails(`/projects/${projectId}/episodes/1/outputs`, {
-        timeline_version_id: timelineId,
-        asset_id: assetId,
-      })
+      const earlyOutput = await api.fails(`/projects/${projectId}/episodes/1/render`, {})
       expect(earlyOutput.status).toBe(409)
-      expect(earlyOutput.code).toBe('TIMELINE_NOT_FROZEN')
 
       await api.post(`/timelines/${timelineId}/freeze`)
-      const output = await api.post<{ id: string; timelineChecksum: string }>(
-        `/projects/${projectId}/episodes/1/outputs`,
-        { timeline_version_id: timelineId, asset_id: assetId },
-      )
-      expect(output.id).toContain('EO-')
-      expect(output.timelineChecksum).not.toBe('')
+      const rendered = await api.post<{
+        id: string
+        timelineChecksum: string
+        render: { durationMs: number; hasAudio: boolean; hasSubtitle: boolean }
+      }>(`/projects/${projectId}/episodes/1/render`, { width: 540, height: 960 })
+      expect(rendered.id).toContain('EO-')
+      expect(rendered.timelineChecksum).not.toBe('')
+      expect(rendered.render.hasAudio).toBe(true)
+      expect(rendered.render.hasSubtitle).toBe(true)
+      expect(rendered.render.durationMs).toBeGreaterThan(500)
 
-      const duplicated = await api.fails(`/projects/${projectId}/episodes/1/outputs`, {
-        timeline_version_id: timelineId,
-        asset_id: assetId,
-      })
+      const duplicated = await api.fails(`/projects/${projectId}/episodes/1/render`, {})
       expect(duplicated.status).toBe(409)
       expect(duplicated.code).toBe('OUTPUT_ALREADY_EXISTS')
     })

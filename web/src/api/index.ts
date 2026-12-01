@@ -1,4 +1,5 @@
 import type { ApiEnvelope, ApiErrorBody } from '../types/api'
+import { resolveProjectPath } from '../services/projects/registry'
 
 export class ApiError extends Error {
   readonly status: number
@@ -52,10 +53,14 @@ async function parseError(response: Response) {
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { auth = true, ...init } = options
-  const response = await fetch(`${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`, {
-    ...init,
-    headers: buildHeaders(init, auth),
-  })
+  const resolved = await resolveProjectPath(path)
+  const response = await fetch(
+    `${API_BASE_URL}${resolved.startsWith('/') ? resolved : `/${resolved}`}`,
+    {
+      ...init,
+      headers: buildHeaders(init, auth),
+    },
+  )
   if (!response.ok) throw await parseError(response)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T

@@ -17,6 +17,7 @@
     <div style="margin-top: 18px">
       <DataTable :columns="columns" :rows="episodes" row-key="id" wide clickable @row-click="open">
         <template #actions="{ row }">
+          <button class="link-btn" @click="render(row)" v-if="session.can('post.write')">渲染成片</button>
           <button class="link-btn" @click="output(row)">输出</button>
           <button class="link-btn" @click="qc(row)">质检</button>
           <button class="link-btn" @click="openTimeline(row)">时间线</button>
@@ -33,6 +34,7 @@
     >
       <div v-if="activeEpisode" style="display: grid; gap: 12px">
         <div class="act-bar">
+          <button class="btn primary" @click="render(activeEpisode)">渲染成片</button>
           <button class="btn primary" @click="output(activeEpisode)">输出成片</button>
           <button class="btn" @click="qc(activeEpisode)">提交质检</button>
           <button class="btn" @click="openTimeline(activeEpisode)">查看时间线</button>
@@ -192,8 +194,42 @@ async function outputWithAsset(row: Row, timeline: Row | null) {
   })
 }
 
-async function qc(row: Row) {
+/** 渲染成片：由后端按该集冻结时间线拼接视频轨并直接生成集输出。
+ *
+ * 页面端不再要求用户先去素材库找片：点一次就完成「出片 + 登记素材 + 建集输出」。
+ */
+async function render(row: Row) {
   const timeline = timelineFor(row)
+  if (!timeline) {
+    ui.toast(`第 ${row.no} 集还没有时间线，先到时间线页铺轨并冻结`, 'bad')
+    return
+  }
+  if (String(timeline.status ?? '') !== '已冻结') {
+    ui.toast(`第 ${row.no} 集时间线尚未冻结，先冻结后再渲染`, 'bad')
+    return
+  }
+  const yes = await ui.confirm(
+    `渲染第 ${row.no} 集成片`,
+    `将按 ${timeline.version} 真实拼接视频轨、保留原声并内嵌字幕文本，渲染完成后自动登记成片并生成第 ${row.no} 集输出；同一冻结版本只能出片一次。`,
+  )
+  if (!yes) return
+  const result = await postApi.renderEpisode(projectId.value, String(row.no), {
+    timelineId: timeline.record_id ? String(timeline.record_id) : undefined,
+  })
+  const duration = Number(result?.render?.durationMs ?? 0)
+  ui.toast(
+    `第 ${row.no} 集成片已渲染${duration ? `，时长 ${formatDuration(duration)}` : ''}`,
+    'ok',
+  )
+  await load()
+}
+
+function formatDuration(milliseconds: number) {
+  const seconds = Math.max(Math.round(milliseconds / 1000), 0)
+  return `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`
+}
+
+async function qc(row: Row) {  const timeline = timelineFor(row)
   const blocked = timelineQcBlockReason(timeline)
   if (blocked) {
     ui.toast(`第 ${row.no} 集${blocked}`, 'bad')

@@ -76,7 +76,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { postApi } from '../../../services/post'
-import { checklistReady as checklistIsReady, reviewBlockReason } from '../../../composables/postGate'
+import { reviewChecklistReady as checklistIsReady, reviewBlockReason, reviewQualityReady } from '../../../composables/postGate'
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
@@ -94,10 +94,7 @@ const checklist = ref<Row[]>([])
 const reviews = ref<Row[]>([])
 
 const epComplete = computed(() => Number(projectStore.current?.done ?? 0) >= Number(projectStore.current?.episodes ?? 1))
-const qcPass = computed(() => {
-  const quality = String(projectStore.current?.quality ?? '')
-  return quality.includes('良好') || quality.includes('通过')
-})
+const qcPass = computed(() => reviewQualityReady(projectStore.current, checklist.value))
 const checklistReady = computed(() => checklistIsReady(checklist.value))
 
 async function load() {

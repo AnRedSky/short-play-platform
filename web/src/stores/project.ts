@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Row } from '../services/types.ts'
 import { projectApi } from '../services/projects'
+import { markProjectRefsReady, rememberProject } from '../services/projects/registry'
 
 const STORAGE_KEY = 'sp_studio_project'
 
@@ -23,10 +24,19 @@ export const useProjectStore = defineStore('project', () => {
       }
     } finally {
       loading.value = false
+      // 无论列表是否取到都放行：页面后续请求最多等一次，不会被外壳启动卡住。
+      markProjectRefsReady()
     }
   }
 
+  /** 切项目时同步登记业务编号到内部编号的映射。
+   *
+   * 页面普遍用业务编号取数，后端路径参数却只认内部编号；如果只依赖列表加载时
+   * 登记，切项目瞬间发出的请求可能还没建立映射，会被后端按 422 拒掉、整页空白。
+   */
   function select(id: string) {
+    const row = projects.value.find((item) => item.id === id)
+    if (row) rememberProject(row)
     currentId.value = id
     localStorage.setItem(STORAGE_KEY, id)
   }

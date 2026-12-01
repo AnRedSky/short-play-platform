@@ -55,11 +55,14 @@
           </dl>
         </div>
         <div class="card">
-          <div class="card-head"><h3 class="card-title">输出前置</h3></div>
+          <div class="card-head"><h3 class="card-title">出片前置</h3></div>
           <div class="checklist">
-            <div class="ck"><i class="on">✓</i><span>视频轨无缺口</span></div>
-            <div class="ck"><i class="on">✓</i><span>音频轨已混音</span></div>
-            <div class="ck"><i class="on">✓</i><span>字幕轨时基对齐</span></div>
+            <div class="ck"><i :class="{ on: isFrozen }">{{ isFrozen ? '✓' : '' }}</i><span>时间线已冻结</span></div>
+            <div class="ck">
+              <i :class="{ on: boundClipCount > 0 && boundClipCount === videoClipCount }">{{ boundClipCount === videoClipCount && boundClipCount > 0 ? '✓' : '' }}</i>
+              <span>视频片段已绑素材 {{ boundClipCount }}/{{ videoClipCount }}</span>
+            </div>
+            <div class="ck"><i :class="{ on: subtitleLineCount > 0 }">{{ subtitleLineCount > 0 ? '✓' : '' }}</i><span>字幕文本 {{ subtitleLineCount }} 条</span></div>
             <div class="ck"><i :class="{ on: !timeline?.stale }">{{ timeline?.stale ? '' : '✓' }}</i><span>无过期片段</span></div>
           </div>
         </div>
@@ -75,6 +78,7 @@
       <div v-if="activeTimeline" style="display: grid; gap: 12px">
         <div class="act-bar">
           <button v-if="activeTimeline.status !== '已冻结'" class="btn primary" @click="freeze(activeTimeline)">冻结版本</button>
+          <button v-if="activeTimeline.status === '已冻结'" class="btn primary" @click="render(activeTimeline)">渲染成片</button>
           <button class="btn primary" @click="submitQc(activeTimeline)">提交质检</button>
           <button class="btn" @click="rebuild(activeTimeline)">重建片段索引</button>
         </div>
@@ -126,6 +130,25 @@ const panel = useRoutePanel('post-timeline')
 const activeTimeline = computed(() => timelines.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
 const timebaseText = computed(() => String(timeline.value?.timebase ?? '—').replace('PTS', '时间戳'))
 
+/** 出片前置只看真实轨道：视频片段是否绑了素材、字幕轨有没有可写进成片的文本。 */
+const timelineTracks = computed<Row[]>(() =>
+  Array.isArray(timeline.value?.trackItems) ? (timeline.value?.trackItems as Row[]) : [],
+)
+const videoClips = computed<Row[]>(() =>
+  timelineTracks.value
+    .filter((track) => String(track.kind ?? '') === 'video')
+    .flatMap((track) => (Array.isArray(track.items) ? (track.items as Row[]) : [])),
+)
+const videoClipCount = computed(() => videoClips.value.length)
+const boundClipCount = computed(() => videoClips.value.filter((clip) => Boolean(clip.asset)).length)
+const subtitleLineCount = computed(() =>
+  timelineTracks.value
+    .filter((track) => String(track.kind ?? '') === 'subtitle')
+    .flatMap((track) => (Array.isArray(track.items) ? (track.items as Row[]) : []))
+    .filter((line) => String(line.text ?? '').trim()).length,
+)
+const isFrozen = computed(() => String(timeline.value?.status ?? '') === '已冻结')
+
 const columns: Column[] = [
   { key: 'ep', label: '集', width: '48px', nowrap: true },
   { key: 'version', label: '版本', mono: true, nowrap: true },
@@ -170,6 +193,25 @@ function open(row: Row) {
  * 片段给 `id/label/start/end`（毫秒），这样重建时片段时间与素材引用都能对上。
  */
 async function tracksForEpisode(episode: number): Promise<Row[]> {
+  // 选中镜头产物时后端会把这集的草稿时间线自动填好（片段带素材编号）；
+  // 再点「新建时间线」时必须沿用这些绑定，否则新版本会把素材引用抹掉、渲染必然空轨。
+  const previous = timelines.value.find(
+    (row) => Number(row.ep) === episode && Array.isArray(row.trackItems),
+  )
+  if (previous) {
+    const inherited = (previous.trackItems as Row[]).map((track) => ({
+      kind: String(track.kind ?? ''),
+      name: String(track.name ?? ''),
+      items: Array.isArray(track.items) ? track.items : [],
+    }))
+    const hasBoundClip = inherited.some(
+      (track) =>
+        track.kind === 'video' &&
+        (track.items as Row[]).some((item) => Boolean(item.asset)),
+    )
+    if (hasBoundClip) return inherited
+  }
+
   const summary = await projectApi.summary(projectStore.currentId)
   const shots = (Array.isArray(summary.shots) ? summary.shots : []).filter(
     (row) => Number((row as Row).ep ?? 0) === episode,
@@ -244,8 +286,39 @@ async function freeze(row: Row) {
   await load()
 }
 
-async function submitQc(row: Row | null = timeline.value) {
-  const blocked = timelineQcBlockReason(row)
+/** 渲染成片：按冻结时间线真实拼接视频轨，成功后自动登记成片并生成集输出。
+ *
+ * 这是「时间线 → 可播放 MP4」的页面入口；不渲染就没有可交付的成片，
+ * 所以冻结版本的操作区直接给出这一个按钮，避免用户去素材库手工找片。
+ */
+async function render(row: Row) {
+  if (Number(row.stale ?? 0)) {
+    ui.toast('存在过期片段，先重建片段索引再出片', 'bad')
+    return
+  }
+  const yes = await ui.confirm(
+    `渲染第 ${row.ep} 集成片`,
+    `将按 ${row.version} 真实拼接视频轨、保留片段原声并内嵌字幕轨文本，渲染完成后自动登记成片与第 ${row.ep} 集输出；同一冻结版本只能出片一次，重新出片需先冻结新版本。`,
+  )
+  if (!yes) return
+  const result = await postApi.renderEpisode(projectStore.currentId, String(row.ep), {
+    timelineId: row.record_id ? String(row.record_id) : undefined,
+  })
+  const duration = Number(result?.render?.durationMs ?? 0)
+  const subtitle = result?.render?.hasSubtitle ? '，含内嵌字幕' : ''
+  ui.toast(
+    `第 ${row.ep} 集成片已渲染${duration ? `，时长 ${formatDuration(duration)}` : ''}${subtitle}，可在分集成片页查看`,
+    'ok',
+  )
+  await load()
+}
+
+function formatDuration(milliseconds: number) {
+  const seconds = Math.max(Math.round(milliseconds / 1000), 0)
+  return `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`
+}
+
+async function submitQc(row: Row | null = timeline.value) {  const blocked = timelineQcBlockReason(row)
   if (blocked) {
     ui.toast(blocked, 'bad')
     return
