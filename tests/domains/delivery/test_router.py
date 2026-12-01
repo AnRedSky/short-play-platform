@@ -467,3 +467,47 @@ def test_timeline_rebuild_recounts_clips_and_detects_stale_references(client, ad
     assert rejected.status_code == 409, rejected.text
     assert rejected.json()["error"]["code"] == "TIMELINE_NOT_DRAFT"
     assert frozen["status"] == "已冻结"
+
+
+def test_timeline_ref_accepts_the_business_code_from_the_list(client, admin, db_session):
+    """列表把业务编号放在 id、内部标识放在 record_id，读与冻结两条路径都要认业务编号。"""
+    project = _project(client, admin, db_session)
+    timeline = _timeline(client, admin, project["record_id"], 1)
+
+    read = client.get(f"/api/v1/timelines/{timeline['id']}", headers=admin["headers"])
+    assert read.status_code == 200, read.text
+    assert read.json()["data"]["record_id"] == timeline["record_id"]
+
+    frozen = client.post(f"/api/v1/timelines/{timeline['id']}/freeze", headers=admin["headers"])
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()["data"]["status"] == "已冻结"
+
+    again = client.get(f"/api/v1/timelines/{timeline['record_id']}", headers=admin["headers"])
+    assert again.json()["data"]["status"] == "已冻结"
+
+    missing = client.get("/api/v1/timelines/TL-NOT-EXIST", headers=admin["headers"])
+    assert missing.status_code == 404
+
+
+def test_delivery_ref_accepts_the_business_code_for_read_and_download(
+    client, admin, db_session, tmp_path
+):
+    project, *_ = _prepare_complete_project(client, admin, db_session, tmp_path)
+    package = client.post(
+        f"/api/v1/projects/{project['record_id']}/deliveries",
+        headers=admin["headers"],
+        json={"receiver": "企业内容库"},
+    ).json()["data"]
+
+    read = client.get(f"/api/v1/deliveries/{package['id']}", headers=admin["headers"])
+    assert read.status_code == 200, read.text
+    assert read.json()["data"]["record_id"] == package["record_id"]
+
+    download = client.get(
+        f"/api/v1/deliveries/{package['id']}/download", headers=admin["headers"]
+    )
+    assert download.status_code == 200, download.text
+    assert hashlib.sha256(download.content).hexdigest() == package["checksum"]
+
+    missing = client.get("/api/v1/deliveries/DP-NOT-EXIST/download", headers=admin["headers"])
+    assert missing.status_code == 404

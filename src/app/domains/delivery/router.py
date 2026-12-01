@@ -33,8 +33,18 @@ def _timeline_by_ref(db: Session, ref: str):
     except ValueError:
         timeline = delivery_repo.get_timeline_by_code(db, ref)
     if timeline is None:
-        raise not_found("Time line not found", details={"timeline": ref})
+        raise not_found("Time line not found")
     return timeline
+
+
+def _package_by_ref(db: Session, ref: str):
+    try:
+        package = delivery_repo.get_package(db, UUID(ref))
+    except ValueError:
+        package = delivery_repo.get_package_by_code(db, ref)
+    if package is None:
+        raise not_found("Delivery package not found")
+    return package
 
 
 def _project(
@@ -85,13 +95,14 @@ def create_timeline(
     return envelope(delivery_service.serialize_timeline(timeline))
 
 
-@router.get("/timelines/{timeline_id}")
+@router.get("/timelines/{ref}")
 def read_timeline(
-    timeline_id: UUID,
+    ref: str,
     principal: Principal = Depends(require_permission("project.read")),
     db: Session = Depends(get_db),
 ) -> dict:
-    timeline = delivery_service.require_timeline(db, timeline_id)
+    """读时间线：路径参数既接受内部标识，也接受列表下发的业务编号。"""
+    timeline = _timeline_by_ref(db, ref)
     _project(db, principal, timeline.project_id)
     return envelope(delivery_service.serialize_timeline(timeline))
 
@@ -124,13 +135,14 @@ def track_kinds(
     return envelope(rows, {"total": len(rows)})
 
 
-@router.post("/timelines/{timeline_id}/freeze")
+@router.post("/timelines/{ref}/freeze")
 def freeze_timeline(
-    timeline_id: UUID,
+    ref: str,
     principal: Principal = Depends(require_permission("post.write")),
     db: Session = Depends(get_db),
 ) -> dict:
-    timeline = delivery_service.require_timeline(db, timeline_id)
+    """冻结时间线：路径参数既接受内部标识，也接受列表下发的业务编号。"""
+    timeline = _timeline_by_ref(db, ref)
     _project(db, principal, timeline.project_id, need="post.write", for_update=True)
     delivery_service.freeze_timeline(db, timeline=timeline, actor_user_id=principal.user.id)
     db.commit()
@@ -329,24 +341,25 @@ def create_delivery(
     return envelope(delivery_service.serialize_package(db, package))
 
 
-@router.get("/deliveries/{package_id}")
+@router.get("/deliveries/{ref}")
 def read_delivery(
-    package_id: UUID,
+    ref: str,
     principal: Principal = Depends(require_permission("delivery.read")),
     db: Session = Depends(get_db),
 ) -> dict:
-    package = delivery_service.require_package(db, package_id)
+    package = _package_by_ref(db, ref)
     _project(db, principal, package.project_id, need="delivery.read")
     return envelope(delivery_service.serialize_package(db, package))
 
 
-@router.get("/deliveries/{package_id}/download")
+@router.get("/deliveries/{ref}/download")
 def download_delivery(
-    package_id: UUID,
+    ref: str,
     principal: Principal = Depends(require_permission("delivery.read")),
     db: Session = Depends(get_db),
 ) -> FileResponse:
-    package = delivery_service.require_package(db, package_id)
+    """下载交付包：路径参数既接受内部标识，也接受列表下发的业务编号。"""
+    package = _package_by_ref(db, ref)
     _project(db, principal, package.project_id, need="delivery.read")
     path = delivery_service.verify_package_file(package)
     return FileResponse(

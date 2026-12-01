@@ -118,6 +118,10 @@ def get_package(db: Session, package_id: UUID) -> DeliveryPackage | None:
     return db.get(DeliveryPackage, package_id)
 
 
+def get_package_by_code(db: Session, code: str) -> DeliveryPackage | None:
+    return db.scalar(select(DeliveryPackage).where(DeliveryPackage.code == code))
+
+
 def find_package_for_project(db: Session, project_id: UUID) -> DeliveryPackage | None:
     return db.scalar(
         select(DeliveryPackage).where(DeliveryPackage.project_id == project_id).limit(1)
