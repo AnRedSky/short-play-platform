@@ -100,6 +100,18 @@ test('换主模型与上游巡检：影响先预览，行上直接提示待新�
   await expect(receipt).toContainText('切换前基线')
   await expect(receipt).toContainText('切换后首轮')
   await expect(receipt).toContainText('等待首轮')
+
+  // 收益趋势：把刚切过的两版摆在一起，缺样本时如实说样本不足。
+  await receipt.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(receipt).toBeHidden({ timeout: 15_000 })
+  await altRow.getByRole('button', { name: '收益趋势' }).click()
+  const trend = page.locator('.dialog, [role="dialog"]').first()
+  await expect(trend).toBeVisible({ timeout: 30_000 })
+  await expect(trend).toContainText('收益趋势')
+  await expect(trend).toContainText('个版本')
+  await expect(trend).toContainText('第 3 版')
+  await expect(trend.locator('textarea').first()).toHaveValue(/成功率/)
+  await expect(trend.locator('textarea').last()).toHaveValue(new RegExp(ALT_TEXT_MODEL))
 })
 
 test('常驻巡检：到期项按钮按间隔判断，未到期不重复打上游', async ({ page, request }) => {

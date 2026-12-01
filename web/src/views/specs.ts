@@ -1098,6 +1098,37 @@ async function showRouteReceipt(row: Row, ctx: SpecContext) {
   }
 }
 
+async function showRouteTrend(row: Row, ctx: SpecContext) {
+  try {
+    const capability = String(row.capability ?? row.cap ?? '')
+    const trend = await http.get<Row>(`/capabilities/${encodeURIComponent(capability)}/route-trend`)
+    if (!trend.available) {
+      ctx.ui.toast(String(trend.reason ?? '该能力还没有换主模型的记录'), 'info')
+      return
+    }
+    const versions = (trend.versions as Row[] | undefined) ?? []
+    const lines = versions.map(
+      (item) =>
+        `第 ${Number(item.version ?? 0)} 版 · ${String(item.model ?? '—')}（${String(item.switchedAt ?? '—')} → ${String(item.until ?? '至今')}）：${Number(item.samples ?? 0)} 次，成功 ${Number(item.succeeded ?? 0)} / 失败 ${Number(item.failed ?? 0)}，成功率 ${String(item.successRate ?? 0)}%，首轮 ${item.firstDurationMs === null || item.firstDurationMs === undefined ? '—' : `${Number(item.firstDurationMs)} 毫秒`}，平均 ${Number(item.avgDurationMs ?? 0)} 毫秒`,
+    )
+    ctx.ui.openDialog({
+      title: `收益趋势 · ${String(trend.cap ?? capability)}`,
+      subtitle: `${String(trend.trend ?? '样本不足')}${Number(trend.deltaMs ?? 0) ? `（最近两版相差 ${Number(trend.deltaMs)} 毫秒）` : ''}；共 ${versions.length} 个版本，按上线时间排序`,
+      wide: true,
+      submitLabel: '关闭',
+      fields: lines.map((line, index) => ({
+        key: `v${index}`,
+        label: `第 ${Number(versions[index]?.version ?? index + 1)} 版`,
+        value: line,
+        type: 'textarea' as const,
+        rows: 2,
+      })),
+    })
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '无法读取收益趋势', 'bad')
+  }
+}
+
 async function autoFillRoutes(ctx: SpecContext) {
   try {
     const result = await http.post<Row>('/capabilities/auto-route', {})
@@ -1846,6 +1877,7 @@ export const SPECS: Record<string, PageSpec> = {
     rowActions: (row) => [
       { label: '设为主模型', permission: 'models.manage', run: (ctx) => { void promoteProfile(row, ctx) } },
       { label: '切换回执', permission: 'models.manage', run: (ctx) => { void showRouteReceipt(row, ctx) } },
+      { label: '收益趋势', permission: 'models.manage', run: (ctx) => { void showRouteTrend(row, ctx) } },
     ],
     actions: [
       { label: '新增档案', tone: 'primary', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
