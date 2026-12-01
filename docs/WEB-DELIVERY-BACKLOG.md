@@ -87,3 +87,5 @@
 - B-54 工作台集合取数（已可用）：`pickSummary` 现在带 `scripts/dialogues/audioAssets/voiceProfiles/subtitles/timelines`，页面直接读，不必再拼接多域请求。
 
 - 前端补齐三处阻断接线（B-56）：时间线页新增「新建时间线」（按该集镜头自动铺视频/音频/字幕三轨）与「冻结版本」，交付包抽屉新增「下载交付包」（受保护二进制下载，落盘为 `<交付包编号>.zip`），镜头详情新增「候选产物」列表与「选用此版本」。服务层同步补 `createTimeline`、`freezeTimeline`、`downloadDelivery`、`candidates`、`selectCandidate`。
+
+- B-57 视频产出物真实化 + 供应商登记入口：新增「多帧合成」适配器（`frame_sequence`），用图像端点逐帧出关键帧再由本机 ffmpeg 编码为 H.264 MP4，视频能力因此在没有视频模型的环境也能产出可入库成片；真实网关用例已覆盖「登记供应商 → 视频档案 → 视频路由 → 派发 → `.mp4` 落盘 → 候选可选中」。供应商页补齐「登记供应商」「改配置」「新增档案」三个入口，供应商未声明能力时按适配器可执行能力全集登记。

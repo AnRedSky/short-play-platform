@@ -45,6 +45,10 @@ from app.domains.models.constants import (
 from app.domains.models.models import CapabilityRoute, ModelProfile, ModelProviderConfig
 from app.domains.projects.models import Project
 from app.infrastructure.providers.base import Capability
+from app.infrastructure.providers.frame_sequence import (
+    ADAPTER_CODE as ADAPTER_FRAME_SEQUENCE,
+)
+from app.infrastructure.providers.frame_sequence import FrameSequenceProvider
 from app.infrastructure.providers.openai_compatible import (
     OpenAICompatibleProvider,
     RemoteProviderConfig,
@@ -147,11 +151,13 @@ def serialize_profile(profile: ModelProfile) -> dict:
 
 
 def _normalize_capabilities(adapter: str, capabilities: list[str]) -> list[str]:
-    if not capabilities:
-        raise validation_error("供应商至少声明一项能力")
     allowed = ADAPTER_CAPABILITIES.get(adapter)
     if allowed is None:
         raise validation_error(f"适配器 '{adapter}' 尚不支持接入")
+    # 未显式声明能力时按适配器可执行的能力全集登记：界面只选适配器即可跑通，
+    # 少选漏选不会变成「供应商登记了但没有能力」的空配置。
+    if not capabilities:
+        capabilities = sorted(allowed)
     normalized: list[str] = []
     for raw in capabilities:
         spec = capability_spec(str(raw))
@@ -186,7 +192,7 @@ def validate_provider_endpoint(base_url: str, *, adapter: str) -> str:
 
 
 def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
-    if provider.adapter != "openai_compatible":
+    if provider.adapter not in {"openai_compatible", ADAPTER_FRAME_SEQUENCE}:
         raise validation_error(f"适配器 '{provider.adapter}' 没有可用的运行时实现")
     try:
         api_key = decrypt_secret(provider.credential_ciphertext or "")
@@ -199,19 +205,21 @@ def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
         and spec.provider_capability is not None
     )
     extra = provider.extra_config or {}
-    return OpenAICompatibleProvider(
-        RemoteProviderConfig(
-            code=provider.code,
-            base_url=provider.base_url,
-            api_key=api_key,
-            auth_type=provider.auth_type,
-            auth_header=provider.auth_header,
-            auth_scheme=provider.auth_scheme,
-            capabilities=capabilities,
-            timeout_seconds=float(provider.request_timeout_seconds),
-            paths=dict(extra.get("paths") or {}),
-        )
+    config = RemoteProviderConfig(
+        code=provider.code,
+        base_url=provider.base_url,
+        api_key=api_key,
+        auth_type=provider.auth_type,
+        auth_header=provider.auth_header,
+        auth_scheme=provider.auth_scheme,
+        capabilities=capabilities,
+        timeout_seconds=float(provider.request_timeout_seconds),
+        paths=dict(extra.get("paths") or {}),
     )
+    # 多帧合成适配器：视频能力由「关键帧 + 本机 ffmpeg」实现，其余协议保持一致。
+    if provider.adapter == ADAPTER_FRAME_SEQUENCE:
+        return FrameSequenceProvider(config)
+    return OpenAICompatibleProvider(config)
 
 
 def create_provider(
@@ -799,7 +807,7 @@ def registry_for_organization(db: Session, *, organization_id: UUID) -> Provider
             continue
         if provider.verify_status != VERIFY_STATUS_VERIFIED:
             continue
-        if provider.adapter != "openai_compatible":
+        if provider.adapter not in {"openai_compatible", ADAPTER_FRAME_SEQUENCE}:
             continue
         try:
             registry.register(_build_adapter(provider))

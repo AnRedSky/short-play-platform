@@ -168,8 +168,9 @@ def test_connectivity_probe_sets_verified_and_route_becomes_available(client, ad
     assert rows["文本生成"]["routePrimary"] == "MP-01 · gateway-text-1"
     assert rows["文本生成"]["routeMode"] == "单模型"
     assert rows["文本生成"]["implemented"] is True
-    # Video, music and digital-human families have no real adapter yet.
-    assert rows["视频生成"]["implemented"] is False
+    # 视频生成已由「多帧合成」适配器补齐；音乐、数字人等仍没有真实适配器。
+    assert rows["视频生成"]["implemented"] is True
+    assert rows["音乐生成"]["implemented"] is False
     assert rows["语音识别"]["implemented"] is False
 
 
@@ -206,6 +207,30 @@ def test_provider_rejects_a_capability_without_a_real_adapter(client, admin) -> 
     )
     assert response.status_code == 422, response.text
     assert "视频生成" in response.json()["error"]["message"]
+
+
+def test_provider_without_declared_capabilities_uses_adapter_defaults(client, admin) -> None:
+    """界面只选适配器时不传能力：按适配器可执行的能力全集登记，不落成空配置。"""
+    response = client.post(
+        "/api/v1/providers",
+        headers=admin["headers"],
+        json={
+            "name": "多帧合成网关",
+            "adapter": "frame_sequence",
+            "base_url": BASE_URL,
+            "api_key": API_KEY,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["data"]["capabilities"] == "图像生成 / 视频生成"
+
+    text_only = client.post(
+        "/api/v1/providers",
+        headers=admin["headers"],
+        json={"name": "兼容网关", "base_url": BASE_URL, "api_key": API_KEY},
+    )
+    assert text_only.status_code == 201, text_only.text
+    assert "视频生成" not in text_only.json()["data"]["capabilities"]
 
 
 def test_route_refuses_a_backup_identical_to_primary(client, admin) -> None:

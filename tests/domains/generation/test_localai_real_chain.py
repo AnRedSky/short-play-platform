@@ -10,7 +10,6 @@
 import os
 import time
 import uuid
-from pathlib import Path
 
 import pytest
 
@@ -148,26 +147,86 @@ def test_real_provider_runs_dispatch_to_selected_candidate(client, admin, db_ses
     assert selected.status_code == 200, selected.text
     assert selected.json()["data"]["selected"] is True
 
-    # 视频能力目前没有可用端点：必须给出「去补配置」的明确回执，而不是静默假成功。
+    # 视频能力：用「多帧合成」适配器把关键帧合成为真实 mp4，再走候选选中。
+    video_provider = client.post(
+        "/api/v1/providers",
+        headers=admin["headers"],
+        json={
+            "code": f"frames-{uuid.uuid4().hex[:4]}",
+            "name": "本地多帧合成",
+            "adapter": "frame_sequence",
+            "base_url": BASE_URL,
+            "auth_type": "bearer",
+            "api_key": API_KEY,
+            "capabilities": ["image_generation", "video_generation"],
+            "region": "本地",
+            "timeout_seconds": 240,
+        },
+    )
+    assert video_provider.status_code == 201, video_provider.text
+    video_code = video_provider.json()["data"]["code"]
+    video_health = client.post(
+        f"/api/v1/providers/{video_code}/test", headers=admin["headers"]
+    )
+    assert video_health.status_code == 200, video_health.text
+    assert video_health.json()["data"]["healthy"] is True
+    video_profile = client.post(
+        "/api/v1/model-profiles",
+        headers=admin["headers"],
+        json={
+            "provider": video_code,
+            "model": IMAGE_MODEL,
+            "cap": "video_generation",
+            "io_spec": "文本 → 关键帧 → MP4",
+            "limits": "单次 ≤24 帧，≤256×256",
+            "price_note": "本地算力自付",
+            "license": "本地部署，模型许可遵循上游",
+            "status": "启用",
+        },
+    )
+    assert video_profile.status_code == 201, video_profile.text
+    video_route = client.post(
+        "/api/v1/capabilities/video_generation/route",
+        headers=admin["headers"],
+        json={
+            "primary_id": video_profile.json()["data"]["id"],
+            "fallback": "无",
+            "reason": "本地多帧合成验收",
+        },
+    )
+    assert video_route.status_code == 200, video_route.text
+
     video = client.post(
         f"/api/v1/projects/{project['record_id']}/generation/tasks",
         headers={**admin["headers"], "Idempotency-Key": uuid.uuid4().hex},
         json={
             "capability": "video_generation",
-            "prompt": "雨夜推镜",
+            "prompt": "雨夜推镜，霓虹倒影",
             "shot_id": str(shot.id),
+            "parameters": {"frames": 2, "fps": 2, "size": 256},
         },
     )
     assert video.status_code == 201, video.text
     video_id = video.json()["data"]["id"]
-    client.post("/api/v1/generation/queue/dispatch?limit=5", headers=admin["headers"])
-    video_detail = client.get(
-        f"/api/v1/generation/tasks/{video_id}", headers=admin["headers"]
+    video_detail: dict = {}
+    for _ in range(6):
+        client.post("/api/v1/generation/queue/dispatch?limit=5", headers=admin["headers"])
+        video_detail = client.get(
+            f"/api/v1/generation/tasks/{video_id}", headers=admin["headers"]
+        ).json()["data"]
+        if video_detail["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(10)
+    assert video_detail["status"] == "succeeded", video_detail
+    video_output = video_detail["result_payload"]
+    assert video_output["storage_key"].endswith(".mp4"), video_output
+    assert video_output["size_bytes"] > 0, video_output
+    assert storage.exists(video_output["storage_key"]) is True
+
+    video_candidates = client.get(
+        f"/api/v1/shots/{shot.id}/candidates?capability=video_generation",
+        headers=admin["headers"],
     ).json()["data"]
-    assert video_detail["status"] == "failed", video_detail
-    assert video_detail["error_code"] in (
-        "PROVIDER_NOT_CONFIGURED",
-        "MODEL_NOT_ROUTABLE",
-        "MODEL_NOT_REGISTERED",
-    ), video_detail
-    assert Path(output["storage_key"]).name
+    assert len(video_candidates) == 1
+    assert video_candidates[0]["selectable"] is True
+    assert video_candidates[0]["mime_type"] == "video/mp4"

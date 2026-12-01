@@ -124,12 +124,13 @@ CAPABILITY_LABELS: dict[str, str] = {spec.code: spec.name for spec in CAPABILITY
 
 PROVIDER_KINDS: dict[str, str] = {
     "openai_compatible": "OpenAI 兼容",
+    "frame_sequence": "多帧合成",
     "mock": "内置 Mock",
 }
 BUILTIN_PROVIDER_KINDS = frozenset({"mock"})
 # Adapters that can really execute a request; mock adapters never make a
 # capability routable in production.
-REAL_ADAPTERS: tuple[str, ...] = ("openai_compatible",)
+REAL_ADAPTERS: tuple[str, ...] = ("openai_compatible", "frame_sequence")
 
 # Capabilities each adapter can really execute. Anything absent is reported as
 # "not integrated" instead of being silently routed to a placeholder.
@@ -137,6 +138,7 @@ ADAPTER_CAPABILITIES: dict[str, frozenset[str]] = {
     "openai_compatible": frozenset(
         {"text_generation", "reasoning", "image_generation", "image_edit", "tts"}
     ),
+    "frame_sequence": frozenset({"video_generation", "image_generation"}),
     "mock": frozenset({"text_generation", "image_generation", "video_generation", "tts"}),
 }
 

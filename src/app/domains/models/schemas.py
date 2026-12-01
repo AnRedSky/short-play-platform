@@ -10,7 +10,7 @@ class ProviderCreate(BaseModel):
 
     code: str | None = Field(default=None, max_length=40)
     name: str = Field(min_length=1, max_length=120)
-    adapter: Literal["openai_compatible", "mock"] = "openai_compatible"
+    adapter: Literal["openai_compatible", "frame_sequence", "mock"] = "openai_compatible"
     base_url: str = Field(default="", max_length=300)
     auth_type: Literal["bearer", "header", "none"] = "bearer"
     auth_header: str = Field(default="Authorization", max_length=80)
