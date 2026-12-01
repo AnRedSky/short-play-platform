@@ -32,6 +32,7 @@ from app.domains.creation.models import (
     Storyboard,
     StoryboardUnfreezeRequest,
 )
+from app.domains.creation.script_body import render_blocks_text
 from app.domains.projects import service as projects_service
 from app.domains.projects.models import Project
 from app.domains.projects.state_machine import normalize_status
@@ -846,27 +847,6 @@ def _assert_version_editable(db: Session, version: ScriptVersion) -> None:
     )
 
 
-def _render_blocks_text(blocks: list[ScriptBlock], scenes: dict[UUID, ScriptScene]) -> str:
-    """段落渲染成整篇纯文本：版本行上的正文快照，导出与旧读取方据此仍可取全文。"""
-    lines: list[str] = []
-    current: UUID | None = None
-    for block in blocks:
-        scene = scenes.get(block.script_scene_id) if block.script_scene_id else None
-        if scene is not None and scene.id != current:
-            current = scene.id
-            header = f"第 {scene.scene_number} 场 {scene.location} {scene.time_of_day}".strip()
-            lines.append(header)
-        if block.block_type == "对白":
-            lines.append(f"{block.speaker}：{block.content}" if block.speaker else block.content)
-        elif block.block_type == "旁白":
-            lines.append(f"旁白：{block.content}")
-        elif block.block_type == "转场":
-            lines.append(f"【{block.content}】")
-        else:
-            lines.append(block.content)
-    return "\n".join(lines)
-
-
 def _validate_blocks(blocks: list[Any], scenes: dict[UUID, ScriptScene]) -> None:
     """段落入参校验：内容不能空，场次必须属于目标版本。"""
     for index, item in enumerate(blocks, start=1):
@@ -908,7 +888,7 @@ def _persist_blocks(
         db.add(row)
         rows.append(row)
     db.flush()
-    version.content = _render_blocks_text(rows, scenes)
+    version.content = render_blocks_text(rows, scenes)
 
 
 def save_script_blocks(

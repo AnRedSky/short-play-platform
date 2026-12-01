@@ -224,10 +224,22 @@ def main() -> int:
         leftover = connection.execute(
             text("SELECT to_regclass('public.script_blocks') IS NOT NULL")
         ).scalar()
+        legacy_counts = connection.execute(
+            text(
+                "SELECT (SELECT count(*) FROM script_scenes WHERE script_version_id = :version), "
+                "(SELECT count(*) FROM script_dialogues d JOIN script_scenes sc "
+                "ON sc.id = d.script_scene_id WHERE sc.script_version_id = :version), "
+                "(SELECT count(*) FROM script_versions WHERE id = :version)"
+            ),
+            {"version": VERSION_ID},
+        ).one()
     if leftover:
         print("回退后段落表仍然存在")
         return 1
-    print("回退后段落表已移除")
+    if tuple(int(value) for value in legacy_counts) != (len(SCENES), len(DIALOGUES), 1):
+        print(f"回退后旧结构数据不完整：{tuple(legacy_counts)}")
+        return 1
+    print("回退后段落表已移除，旧结构（场次、对白、原文）完整保留")
 
     _run_alembic(args.database_url, "upgrade", "head")
     with engine.connect() as connection:

@@ -52,3 +52,40 @@ def legacy_block_rows(scenes: list[dict], dialogues: list[dict]) -> list[dict]:
                 }
             )
     return rows
+
+
+def render_blocks_text(blocks: list, scenes: dict) -> str:
+    """段落渲染成整篇纯文本：版本行上的正文快照，导出与旧读取方据此仍可取全文。
+
+    ``blocks`` 可以是段落行对象，也可以是迁移时的字典行，两者都按同样格式落到文本：
+    换场先写场头，对白写作「人物：台词」，旁白加前缀，转场加方括号。
+    """
+
+    def _field(row, name: str):
+        return row.get(name) if isinstance(row, dict) else getattr(row, name, None)
+
+    lines: list[str] = []
+    current = None
+    for block in blocks:
+        scene_id = _field(block, "script_scene_id")
+        scene = scenes.get(scene_id) if scene_id else None
+        if scene is not None and scene_id != current:
+            current = scene_id
+            number = scene.get("scene_number") if isinstance(scene, dict) else scene.scene_number
+            location = scene.get("location") if isinstance(scene, dict) else scene.location
+            time_of_day = (
+                scene.get("time_of_day") if isinstance(scene, dict) else scene.time_of_day
+            )
+            lines.append(f"第 {number} 场 {location} {time_of_day}".strip())
+        block_type = _field(block, "block_type")
+        content = _field(block, "content") or ""
+        speaker = _field(block, "speaker") or ""
+        if block_type == BLOCK_DIALOGUE:
+            lines.append(f"{speaker}：{content}" if speaker else content)
+        elif block_type == "旁白":
+            lines.append(f"旁白：{content}")
+        elif block_type == "转场":
+            lines.append(f"【{content}】")
+        else:
+            lines.append(content)
+    return "\n".join(lines)
