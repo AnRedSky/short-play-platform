@@ -146,8 +146,30 @@ class ScriptBlockInput(BaseModel):
     content: str = Field(min_length=1, max_length=5000)
     note: str = Field(default="", max_length=200)
     scene_id: UUID | None = None
+    scene_number: int | None = Field(default=None, ge=1, le=999)
     base_block_number: int | None = Field(default=None, ge=1, le=9999)
     base_revision: int | None = Field(default=None, ge=1)
+
+
+class ScriptSceneDraft(BaseModel):
+    """按集保存时带上的场次骨架：场次号在集内唯一，段落用场次号归场。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scene_number: int = Field(ge=1, le=999)
+    location: str = Field(default="", max_length=200)
+    time_of_day: str = Field(default="", max_length=60)
+    summary: str = Field(default="", max_length=2000)
+
+
+class EpisodeScriptSave(BaseModel):
+    """按集整篇保存：场次骨架 + 段落，段落用场次号归场，未归场的段落允许存在。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scenes: list[ScriptSceneDraft] = Field(default_factory=list, max_length=200)
+    blocks: list[ScriptBlockInput] = Field(default_factory=list, max_length=500)
+    note: str = Field(default="", max_length=200)
 
 
 class ScriptBlocksSave(BaseModel):

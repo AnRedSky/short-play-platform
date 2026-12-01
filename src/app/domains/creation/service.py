@@ -991,12 +991,14 @@ def save_script_blocks(
     blocks: list[Any],
     actor_user_id: UUID | None,
     base: ScriptVersion | None = None,
+    scene_drafts: list[Any] | None = None,
 ) -> tuple[ScriptVersion, dict]:
     """按段保存正文：基于给定版本生成新版本，旧版本保持不可变。
 
     若同一份剧本已有更新版本（他人先保存过），按三方合并处理：以最新版为底，只覆盖相对
     基准版真正改过的段落；同段撞改、同段被删、段版本落后都会以冲突回报，不落半成品。
     段落顺序即提交顺序，编号在新版本内从 1 连续重排；空段落直接拒绝。
+    带 ``scene_drafts`` 时按场次号把场次骨架一并克隆进新版本，段落据此归场。
     """
     base_version = base or version
     _assert_version_editable(db, base_version)
@@ -1046,7 +1048,12 @@ def save_script_blocks(
         created_by=actor_user_id,
     )
     creation_repo.add_row(db, new_version)
-    _persist_blocks(db, version=new_version, blocks=blocks, scenes=scenes)
+    cloned: dict[int, ScriptScene] = {}
+    if scene_drafts:
+        cloned = _clone_scene_drafts(db, version=new_version, drafts=scene_drafts)
+        _bind_scenes(blocks, cloned=cloned, scenes=scenes)
+    render_scenes = {**scenes, **{row.id: row for row in cloned.values()}}
+    _persist_blocks(db, version=new_version, blocks=blocks, scenes=render_scenes)
     return new_version, {
         "merged": merged,
         "basedOn": base_version.version_number,
@@ -1055,16 +1062,57 @@ def save_script_blocks(
     }
 
 
+def _clone_scene_drafts(
+    db: Session, *, version: ScriptVersion, drafts: list[Any]
+) -> dict[int, ScriptScene]:
+    """把提交的场次骨架克隆进新版本，场次号在集内唯一，重复直接拒绝。"""
+    cloned: dict[int, ScriptScene] = {}
+    for draft in drafts:
+        number = int(draft.scene_number)
+        if number in cloned:
+            raise ValidationError("场次号重复", details={"scene_number": number})
+        row = ScriptScene(
+            script_version_id=version.id,
+            scene_number=number,
+            location=str(getattr(draft, "location", "") or "").strip(),
+            time_of_day=str(getattr(draft, "time_of_day", "") or "").strip(),
+            summary=str(getattr(draft, "summary", "") or "").strip(),
+        )
+        db.add(row)
+        cloned[number] = row
+    db.flush()
+    return cloned
+
+
+def _bind_scenes(
+    blocks: list[Any], *, cloned: dict[int, ScriptScene], scenes: dict[UUID, ScriptScene]
+) -> None:
+    """段落按场次号落到新克隆的场次行上；场次号不在提交骨架内直接拒绝。"""
+    number_of_scene = {scene_id: scene.scene_number for scene_id, scene in scenes.items()}
+    for item in blocks:
+        number = getattr(item, "scene_number", None)
+        if not number:
+            number = number_of_scene.get(getattr(item, "scene_id", None))
+        if not number:
+            continue
+        number = int(number)
+        if number not in cloned:
+            raise ValidationError("段落归属的场次不在本次提交里", details={"scene_number": number})
+        item.scene_id = cloned[number].id
+
+
 def save_episode_blocks(
     db: Session,
     *,
     episode: Episode,
     blocks: list[Any],
     actor_user_id: UUID | None,
+    scene_drafts: list[Any] | None = None,
 ) -> tuple[Script, ScriptVersion, dict]:
     """按集保存：一集尚无剧本或版本时按需建起，再走同一套段落保存规则。
 
     新建的版本本身就是第一版，段落直接写进它，不先落一版空壳再生成第二版。
+    带场次骨架时，场次随段落一起克隆进新版本，读回即可按场还原整篇结构。
     """
     script = creation_repo.latest_script_of_episode(db, episode.id)
     if script is None:
@@ -1074,14 +1122,22 @@ def save_episode_blocks(
     version = creation_repo.latest_script_version(db, script.id)
     if version is not None:
         saved, meta = save_script_blocks(
-            db, version=version, blocks=blocks, actor_user_id=actor_user_id
+            db,
+            version=version,
+            blocks=blocks,
+            actor_user_id=actor_user_id,
+            scene_drafts=scene_drafts,
         )
         return script, saved, meta
 
     version = create_script_version(
         db, script_id=script.id, content="", created_by=actor_user_id
     )
-    scenes = {scene.id: scene for scene in creation_repo.list_script_scenes(db, version.id)}
+    cloned: dict[int, ScriptScene] = {}
+    if scene_drafts:
+        cloned = _clone_scene_drafts(db, version=version, drafts=scene_drafts)
+        _bind_scenes(blocks, cloned=cloned, scenes={})
+    scenes = {row.id: row for row in cloned.values()}
     _validate_blocks(blocks, scenes)
     _persist_blocks(db, version=version, blocks=blocks, scenes=scenes)
     return script, version, {
@@ -1090,6 +1146,51 @@ def save_episode_blocks(
         "latestVersion": version.version_number,
         "blocks": len(blocks),
     }
+
+
+def read_episode_script(db: Session, episode: Episode) -> dict:
+    """按集读整篇正文：版本信息、按场分组的段落与未归场段落，供工作台直接铺成编辑器。"""
+    empty = {
+        "episode_id": str(episode.id),
+        "script_id": None,
+        "version_id": None,
+        "version_number": None,
+        "scenes": [],
+        "unbound_blocks": [],
+    }
+    script = creation_repo.latest_script_of_episode(db, episode.id)
+    if script is None:
+        return empty
+    version = creation_repo.latest_script_version(db, script.id)
+    if version is None:
+        return {**empty, "script_id": str(script.id)}
+    scenes = creation_repo.list_script_scenes(db, version.id)
+    blocks = creation_repo.list_script_blocks(db, version.id)
+    grouped: dict[UUID, list[Any]] = {}
+    unbound: list[Any] = []
+    for row in blocks:
+        if row.script_scene_id is None:
+            unbound.append(row)
+        else:
+            grouped.setdefault(row.script_scene_id, []).append(row)
+    payload = {
+        "episode_id": str(episode.id),
+        "script_id": str(script.id),
+        "version_id": str(version.id),
+        "version_number": version.version_number,
+        "scenes": [
+            {
+                "scene_number": scene.scene_number,
+                "location": scene.location,
+                "time_of_day": scene.time_of_day,
+                "summary": scene.summary,
+                "blocks": grouped.get(scene.id, []),
+            }
+            for scene in scenes
+        ],
+        "unbound_blocks": unbound,
+    }
+    return payload
 
 
 def create_production_asset(
@@ -1641,3 +1742,4 @@ def _attach_selected_artifact(
         return {"applied": False, "reason": "时间线未处于可编辑状态，本次未回填"}
     result["asset"] = asset.code
     return result
+

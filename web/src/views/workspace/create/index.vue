@@ -358,6 +358,7 @@ import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
+import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
@@ -698,6 +699,47 @@ function persistWorkspace() {
   versions.value = loadVersions(projectId)
 }
 
+/** 剧本正文双写：本地工作区照旧即时落盘，同时把这一集整篇推到云端。 */
+const episodeDeps = {
+  readEpisodeScript: (episodeId: string) => creationApi.readEpisodeScript(episodeId),
+  saveEpisodeScript: (episodeId: string, payload: Record<string, unknown>) =>
+    creationApi.saveEpisodeScript(episodeId, payload),
+}
+/** 云端回填期间不再反向推送，避免刚读回来就被当成用户改动写一遍。 */
+let hydratingScript = false
+
+function episodeIdOf(no: number): string {
+  const row = episodeRows.value.find((item) => Number(item.no) === no)
+  return String(row?.id ?? '')
+}
+
+/** 正文改动推云端：失败只提示，不回滚本地，用户写的字不丢。 */
+async function pushEpisodeScript(no: number, doc: string) {
+  const episodeId = episodeIdOf(no)
+  if (!episodeId || hydratingScript) return
+  const result = await saveEpisodeDoc(episodeDeps, episodeId, doc)
+  if (!result.ok) {
+    ui.toast(result.message, 'info')
+    return
+  }
+  ui.toast(`第 ${no} 集正文已同步到云端（第 ${result.versionNumber ?? 1} 版）`, 'ok')
+}
+
+/** 本地没有这一集正文时向云端要一份，读到就铺进工作区。 */
+async function pullEpisodeScript(no: number) {
+  if (content.value[`script.${no}`]?.doc) return
+  const episodeId = episodeIdOf(no)
+  if (!episodeId) return
+  const result = await loadEpisodeDoc(episodeDeps, episodeId)
+  if (!result.ok || !result.doc) return
+  hydratingScript = true
+  try {
+    await applyContent({ scope: `script.${no}`, source: 'auto', values: { doc: result.doc } })
+  } finally {
+    hydratingScript = false
+  }
+}
+
 function switchStage(key: StageKey) {
   if (stage.value !== key) lastSteps.value[stage.value] = step.value
   stage.value = key
@@ -963,6 +1005,10 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   content.value = current
   persistWorkspace()
   savedAt.value = '刚刚'
+  /** 正文改动双写：本地已落盘，紧接着推一份整篇到云端。 */
+  if (payload.scope.startsWith('script.') && payload.values.doc) {
+    void pushEpisodeScript(Number(payload.scope.split('.')[1] ?? 0), payload.values.doc)
+  }
 
   if (payload.scope === 'idea' && payload.values.premise) {
     saving.value = true
@@ -1520,8 +1566,12 @@ watch(
 )
 watch(ep, () => {
   selectFirstShot()
+  void pullEpisodeScript(ep.value)
   void router.replace({ query: { ...route.query, ep: String(ep.value) } })
 })
+
+/** 集列表就绪后补一次云端正文回填：本地没有正文的旧项目由此接上云端内容。 */
+watch(episodeRows, () => void pullEpisodeScript(ep.value))
 
 onMounted(() => {
   window.addEventListener('keydown', onWorkspaceKeydown)

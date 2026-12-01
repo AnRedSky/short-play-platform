@@ -24,6 +24,7 @@ from app.domains.creation.schemas import (
     CreativePlanSelect,
     EpisodeCreate,
     EpisodeRead,
+    EpisodeScriptSave,
     ScriptBlockRead,
     ScriptBlocksSave,
     ScriptCreate,
@@ -412,24 +413,69 @@ def save_script_blocks(
     )
 
 
+@router.get("/episodes/{episode_id}/script-blocks")
+def read_episode_script_blocks(
+    episode_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按集读整篇正文：场次骨架与段落一起给出，工作台据此直接铺开编辑器。"""
+    _access(db, principal, creation_service.project_of_episode(db, episode_id))
+    episode = creation_service.get_episode_or_404(db, episode_id)
+    payload = creation_service.read_episode_script(db, episode)
+    return envelope(
+        {
+            **payload,
+            "scenes": [
+                {
+                    **scene,
+                    "blocks": [
+                        ScriptBlockRead.model_validate(row).model_dump(mode="json")
+                        for row in scene["blocks"]
+                    ],
+                }
+                for scene in payload["scenes"]
+            ],
+            "unbound_blocks": [
+                ScriptBlockRead.model_validate(row).model_dump(mode="json")
+                for row in payload["unbound_blocks"]
+            ],
+        }
+    )
+
+
 @router.post("/episodes/{episode_id}/script-blocks", status_code=201)
 def save_episode_script_blocks(
     episode_id: UUID,
-    payload: ScriptBlocksSave,
+    payload: EpisodeScriptSave,
     request: Request,
     principal: Principal = Depends(require_permission("creation.write")),
     db: Session = Depends(get_db),
 ) -> dict:
-    """按集保存正文：一集还没有剧本或版本时自动建起，保存后同样落到新版本。"""
+    """按集保存正文：一集还没有剧本或版本时自动建起，保存后同样落到新版本。
+
+    带场次骨架时场次随段落克隆进新版本，下一次读回即可按场还原，不再依赖旧版场次。
+    """
     _access(
         db,
         principal,
         creation_service.project_of_episode(db, episode_id),
         need="creation.write",
     )
+    if not payload.blocks:
+        raise AppError(
+            "正文不能是空的",
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            details={"fields": ["blocks"]},
+        )
     episode = creation_service.get_episode_or_404(db, episode_id)
     script, saved, meta = creation_service.save_episode_blocks(
-        db, episode=episode, blocks=payload.blocks, actor_user_id=principal.user.id
+        db,
+        episode=episode,
+        blocks=payload.blocks,
+        actor_user_id=principal.user.id,
+        scene_drafts=payload.scenes,
     )
     audit_service.record(
         db,
@@ -443,6 +489,7 @@ def save_episode_script_blocks(
             "script_id": str(script.id),
             "version_number": saved.version_number,
             "blocks": len(payload.blocks),
+            "scenes": len(payload.scenes),
             "note": payload.note,
         },
     )

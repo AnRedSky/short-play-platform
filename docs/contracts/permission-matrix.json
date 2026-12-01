@@ -1210,6 +1210,12 @@
         },
         {
           "domain": "creation",
+          "handler": "read_episode_script_blocks",
+          "method": "GET",
+          "path": "/episodes/{episode_id}/script-blocks"
+        },
+        {
+          "domain": "creation",
           "handler": "list_script_scenes",
           "method": "GET",
           "path": "/script-versions/{version_id}/scenes"
@@ -1513,6 +1519,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 216,
+  "route_count": 217,
   "unguarded": []
 }

@@ -18,6 +18,12 @@ export const creationApi = {
   /** 审核前的待处理项清单：未绑定人物、空场次、超时长，逐项带定位。 */
   listScriptPendingItems: (versionId: string) =>
     http.get<Row>(`/script-versions/${encodeURIComponent(versionId)}/pending-items`),
+  /** 按集读整篇正文：场次骨架与段落一起给出。 */
+  readEpisodeScript: (episodeId: string) =>
+    http.get<Row>(`/episodes/${encodeURIComponent(episodeId)}/script-blocks`),
+  /** 按集整篇保存：场次随段落克隆进新版本。 */
+  saveEpisodeScript: (episodeId: string, payload: Record<string, unknown>) =>
+    http.post<Row>(`/episodes/${encodeURIComponent(episodeId)}/script-blocks`, payload),
   /** 一版正文的段落序列：工作台读写正文的唯一数据源。 */
   listScriptBlocks: (versionId: string) =>
     http.get<Row[]>(`/script-versions/${encodeURIComponent(versionId)}/blocks`),
