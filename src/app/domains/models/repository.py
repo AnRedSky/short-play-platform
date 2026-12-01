@@ -309,6 +309,19 @@ def count_profiles_by_provider(db: Session, *, organization_id: UUID) -> dict[UU
     return {provider_id: int(count) for provider_id, count in rows}
 
 
+def models_by_provider(db: Session, *, organization_id: UUID) -> dict[UUID, list[str]]:
+    """每家供应商已登记的模型名，用于和上游清单做差集。"""
+    rows = db.execute(
+        select(ModelProfile.provider_id, ModelProfile.model_id)
+        .where(ModelProfile.organization_id == organization_id)
+        .order_by(ModelProfile.created_at)
+    ).all()
+    grouped: dict[UUID, list[str]] = {}
+    for provider_id, model_id in rows:
+        grouped.setdefault(provider_id, []).append(model_id)
+    return grouped
+
+
 def list_profiles_for_provider(
     db: Session, *, organization_id: UUID, provider_id: UUID
 ) -> list[ModelProfile]:

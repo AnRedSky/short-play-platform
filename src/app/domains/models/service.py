@@ -89,7 +89,10 @@ def _capability_names(codes: list[str]) -> list[str]:
 
 
 def serialize_provider(
-    provider: ModelProviderConfig, *, model_count: int | None = None
+    provider: ModelProviderConfig,
+    *,
+    model_count: int | None = None,
+    known_models: list[str] | None = None,
 ) -> dict:
     """Provider row shaped for the model configuration pages.
 
@@ -106,6 +109,9 @@ def serialize_provider(
     else:
         test = "未验证"
     default_for = _capability_names(list(provider.default_for or []))
+    upstream = list(provider.upstream_models or [])
+    known = set(known_models or [])
+    upstream_set = set(upstream)
     return {
         "id": provider.code,
         "code": provider.code,
@@ -130,7 +136,31 @@ def serialize_provider(
         "configVersion": provider.config_version,
         "updatedAt": _fmt(provider.updated_at),
         "lastError": provider.verify_error or "",
+        "upstreamCheckedAt": (
+            _fmt(provider.upstream_checked_at) if provider.upstream_checked_at else "—"
+        ),
+        "pendingAdd": len([model for model in upstream if model not in known]),
+        "pendingRemove": len([model for model in known if model not in upstream_set]),
+        "upstreamHint": _upstream_hint(
+            added=len([model for model in upstream if model not in known]),
+            removed=len([model for model in known if model not in upstream_set]),
+            checked=provider.upstream_checked_at is not None,
+        ),
     }
+
+
+def _upstream_hint(*, added: int, removed: int, checked: bool) -> str:
+    """供应商名旁的待处理提示，与成熟网关的「+N / -N」同口径。"""
+    if not checked:
+        return "未巡检"
+    if not added and not removed:
+        return "无变更"
+    parts = []
+    if added:
+        parts.append(f"+{added}")
+    if removed:
+        parts.append(f"-{removed}")
+    return " / ".join(parts)
 
 
 def serialize_profile(profile: ModelProfile) -> dict:
@@ -615,6 +645,12 @@ def _require_provider(
     return provider
 
 
+def _remember_upstream(provider: ModelProviderConfig, upstream: list[str]) -> None:
+    """记住最近一次拉到的上游清单，供应商行据此显示待新增与待移除。"""
+    provider.upstream_models = list(upstream)
+    provider.upstream_checked_at = utcnow()
+
+
 def preview_provider_models(
     db: Session, *, organization_id: UUID, provider_code: str
 ) -> dict:
@@ -803,6 +839,55 @@ def auto_fill_routes(
             }
         )
     return {"filled": filled, "total": len(filled)}
+
+
+def upstream_check(db: Session, *, organization_id: UUID) -> dict:
+    """巡检所有启用供应商的上游清单，只记录待新增/待移除，不改动任何档案。
+
+    对齐成熟网关的「检测所有上游更新」：一次批量检查，结果挂在供应商行上，
+    真正写回仍要走「获取模型」，避免巡检顺手改了线上配置。
+    """
+    providers = models_repo.list_providers(db, organization_id=organization_id)
+    counts = models_repo.models_by_provider(db, organization_id=organization_id)
+    checked: list[dict] = []
+    failed: list[dict] = []
+    skipped: list[str] = []
+    for provider in providers:
+        if provider.status != PROVIDER_STATUS_ENABLED:
+            skipped.append(provider.code)
+            continue
+        try:
+            upstream = _upstream_models(db=db, provider=provider, organization_id=organization_id)
+        except AppError as error:
+            failed.append(
+                {
+                    "provider": provider.code,
+                    "name": provider.name,
+                    "detail": error.message[:200],
+                }
+            )
+            continue
+        _remember_upstream(provider, upstream)
+        known_models = counts.get(provider.id, [])
+        known = set(known_models)
+        pending_add = [model for model in upstream if model not in known]
+        pending_remove = [model for model in known_models if model not in set(upstream)]
+        checked.append(
+            {
+                "provider": provider.code,
+                "name": provider.name,
+                "upstream": len(upstream),
+                "pendingAdd": pending_add,
+                "pendingRemove": pending_remove,
+            }
+        )
+    db.flush()
+    return {
+        "checked": checked,
+        "failed": failed,
+        "skipped": skipped,
+        "checkedAt": _fmt(utcnow()),
+    }
 
 
 def probe_all_providers(db: Session, *, organization_id: UUID) -> dict:
@@ -1258,6 +1343,60 @@ def registry_for_project(db: Session, *, project_id: UUID) -> ProviderRegistry:
     if project is None:
         return build_registry()
     return registry_for_organization(db, organization_id=project.organization_id)
+
+
+def route_impact_for_profile(
+    db: Session, *, organization_id: UUID, profile_code: str
+) -> dict:
+    """把某个档案设为主模型之前，先算清会改什么、影响多少执行中任务。
+
+    成熟网关把「换主模型」当成一次显式变更：先看当前主模型与受影响范围，确认后
+    才写库。这里不直接改路由，只返回预览，提交仍走路由更新接口并留审计。
+    """
+    profile = models_repo.get_profile_by_code(
+        db, organization_id=organization_id, code=profile_code
+    )
+    if profile is None:
+        raise not_found(f"模型档案 {profile_code} 不存在")
+    if profile.status != PROFILE_STATUS_ENABLED:
+        raise conflict(
+            f"档案 {profile.code} 当前状态为「{profile.status}」，请先启用再设为主模型",
+            {"code": "PROFILE_DISABLED"},
+        )
+    provider = models_repo.get_provider(db, profile.provider_id)
+    if provider is None or provider.status != PROVIDER_STATUS_ENABLED:
+        raise conflict(
+            f"供应商 {provider.code if provider else '—'} 未启用，不能设为主模型",
+            {"code": "PROVIDER_DISABLED"},
+        )
+    if provider.verify_status != VERIFY_STATUS_VERIFIED:
+        raise conflict(
+            f"供应商 {provider.name} 尚未通过连通性验证，不能设为主模型",
+            {"code": "PROVIDER_UNVERIFIED"},
+        )
+    route = models_repo.get_route(
+        db, organization_id=organization_id, capability=profile.capability
+    )
+    current = None
+    if route is not None and route.primary_profile_id is not None:
+        current = models_repo.get_profile(db, route.primary_profile_id)
+    affected = impact(db, organization_id=organization_id, capability_value=profile.capability)
+    siblings = [
+        item
+        for item in models_repo.list_profiles(db, organization_id=organization_id)
+        if item.capability == profile.capability and item.id != profile.id
+    ]
+    return {
+        "capability": profile.capability,
+        "cap": capability_label(profile.capability),
+        "target": serialize_profile(profile),
+        "currentPrimary": serialize_profile(current) if current is not None else None,
+        "unchanged": current is not None and current.id == profile.id,
+        "activeTasks": affected["count"],
+        "alternatives": [
+            {"id": item.code, "model": item.model_id, "status": item.status} for item in siblings
+        ],
+    }
 
 
 def impact(db: Session, *, organization_id: UUID, capability_value: str) -> dict:

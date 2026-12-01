@@ -55,6 +55,11 @@ class ModelProviderConfig(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     verify_status: Mapped[str] = mapped_column(String(20), nullable=False, default="未验证")
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verify_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # 最近一次「获取模型」拉到的上游清单；与已登记档案的差集就是待新增/待移除。
+    upstream_models: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    upstream_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     default_for: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     request_timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     extra_config: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

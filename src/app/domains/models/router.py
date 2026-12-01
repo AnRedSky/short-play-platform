@@ -51,11 +51,13 @@ def list_providers(
 ) -> dict:
     organization_id = _organization_id(principal)
     providers = models_repo.list_providers(db, organization_id=organization_id)
-    counts = models_repo.count_profiles_by_provider(db, organization_id=organization_id)
+    counts = models_repo.models_by_provider(db, organization_id=organization_id)
     return envelope(
         [
             models_service.serialize_provider(
-                provider, model_count=counts.get(provider.id, 0)
+                provider,
+                model_count=len(counts.get(provider.id, [])),
+                known_models=counts.get(provider.id, []),
             )
             for provider in providers
         ],
@@ -150,6 +152,21 @@ def test_provider(
     )
 
 
+@router.get("/model-profiles/{profile_code}/route-impact")
+def profile_route_impact(
+    profile_code: str,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """把档案设为主模型前的预览：当前主模型、同能力备选、受影响执行中任务。"""
+    organization_id = _organization_id(principal)
+    return envelope(
+        models_service.route_impact_for_profile(
+            db, organization_id=organization_id, profile_code=profile_code
+        )
+    )
+
+
 @router.post("/providers/quick-connect", status_code=201)
 def quick_connect_provider(
     payload: QuickConnectRequest,
@@ -175,6 +192,33 @@ def quick_connect_provider(
             "endpoint": result["provider"]["endpoint"],
             "models": [item["model"] for item in result["profiles"]],
             "routes": result["routes"],
+        },
+    )
+    db.commit()
+    return envelope(result)
+
+
+@router.post("/providers/upstream-check")
+def check_upstream_models(
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """批量巡检上游清单：只记录待新增与待移除，不改动已登记档案。"""
+    organization_id = _organization_id(principal)
+    result = models_service.upstream_check(db, organization_id=organization_id)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.upstream_checked",
+        resource_type="model_provider",
+        result="failure" if result["failed"] else "success",
+        details={
+            "checked": [item["provider"] for item in result["checked"]],
+            "failed": [item["provider"] for item in result["failed"]],
+            "pending": {
+                item["provider"]: len(item["pendingAdd"]) for item in result["checked"]
+            },
         },
     )
     db.commit()
