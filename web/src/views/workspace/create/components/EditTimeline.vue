@@ -48,6 +48,15 @@
         </div>
       </div>
     </div>
+    <div v-if="!collapsed && audio.length" class="tl-audio">
+      <span class="tl-audio-title">音频试听</span>
+      <AudioPreview
+        v-for="row in audio"
+        :key="String(row.id ?? row.name)"
+        :asset-id="String(row.recordId ?? '')"
+        :name="String(row.name ?? '')"
+      />
+    </div>
   </section>
 </template>
 
@@ -56,6 +65,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
+import AudioPreview from '../../../../components/ds/AudioPreview.vue'
 import { buildShotClips, layOutAudio, timecode, type ShotClip } from '../helpers'
 
 const props = defineProps<{
@@ -277,4 +287,6 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 @media (prefers-reduced-motion: reduce) {
   .tl-clip { transition: none; }
 }
+.tl-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line, #2a2f3a); }
+.tl-audio-title { font-size: 12px; opacity: 0.7; }
 </style>
