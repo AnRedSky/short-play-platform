@@ -188,3 +188,43 @@ def backfill_missing_audio(db: Session, *, project_ids: list | None = None) -> d
         row.origin = "存量待补"
     db.flush()
     return {"marked": len(rows), "codes": [row.code for row in rows]}
+
+def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset | None:
+    """合成成功回写：先登记素材，再落一行音频台账；无文件或非音频一律不建行。"""
+    from app.domains.assets import service as assets_service
+
+    key = str(output.get("storage_key") or "")
+    mime = str(output.get("mime_type") or "")
+    if not key or not mime.startswith("audio/"):
+        return None
+    project = db.get(Project, task.project_id)
+    if project is None:
+        return None
+    capability = getattr(task.capability, "value", str(task.capability))
+    asset = assets_service.ensure_generated_asset(
+        db,
+        project=project,
+        storage_key=key,
+        mime_type=mime,
+        size_bytes=int(output.get("size_bytes") or 0),
+        checksum=str(output.get("checksum") or ""),
+        label=f"{capability} 合成音频",
+        actor_user_id=None,
+    )
+    row = AudioAsset(
+        project_id=project.id,
+        code=audio_repo.next_audio_code(db),
+        kind="对白" if capability == "tts" else "配乐",
+        name=f"{project.title}·合成音频",
+        source="平台合成",
+        rights_note="平台内部合成，不涉及第三方授权",
+        status="已通过",
+        storage_key=asset.storage_key,
+        duration_ms=int(asset.duration_ms or 0),
+        sample_rate=int((asset.metadata_json or {}).get("sample_rate") or 0),
+        origin="合成",
+        media_asset_id=asset.id,
+    )
+    db.add(row)
+    db.flush()
+    return row

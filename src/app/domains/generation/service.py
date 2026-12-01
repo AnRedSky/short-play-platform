@@ -238,6 +238,24 @@ def _record_success(
     task.error_code = None
     task.error_message = None
     task.finished_at = finished_at
+    _writeback_audio_asset(db, task, output)
+
+
+
+_AUDIO_CAPABILITIES = {"tts", "music_generation"}
+
+
+def _writeback_audio_asset(db: Session, task: GenerationTask, output: dict) -> None:
+    """语音与音乐合成成功后回写音频台账：旁路动作，不改判已成功的任务事实。"""
+    from app.domains.audio import service as audio_service
+
+    capability = getattr(task.capability, "value", str(task.capability))
+    if capability not in _AUDIO_CAPABILITIES:
+        return
+    try:
+        audio_service.register_synthesis_result(db, task=task, output=output)
+    except Exception:  # noqa: BLE001 - 回写失败只记日志，任务已成功
+        logger.exception("generation task %s audio writeback failed", task.id)
 
 
 _EXTENSION_BY_MIME = {
