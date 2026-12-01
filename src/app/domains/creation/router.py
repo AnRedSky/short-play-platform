@@ -10,6 +10,7 @@ from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
 from app.domains.creation import repository as creation_repo
 from app.domains.creation import service as creation_service
+from app.domains.creation.pending import collect_pending_items, pending_summary
 from app.domains.creation.schemas import (
     AssetCreate,
     AssetDetailRead,
@@ -334,6 +335,19 @@ def list_script_blocks(
     return envelope(
         [ScriptBlockRead.model_validate(row).model_dump(mode="json") for row in rows]
     )
+
+
+@router.get("/script-versions/{version_id}/pending-items")
+def list_script_pending_items(
+    version_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """审核前的待处理项清单：未绑定人物、空场次、超时长，逐项带定位信息。"""
+    _access(db, principal, creation_service.project_of_script_version(db, version_id))
+    version = creation_service.get_script_version_or_404(db, version_id)
+    items = collect_pending_items(db, version)
+    return envelope({"version_id": str(version.id), "items": items, **pending_summary(items)})
 
 
 @router.post("/script-versions/{version_id}/blocks", status_code=201)

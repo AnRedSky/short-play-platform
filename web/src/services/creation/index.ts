@@ -15,6 +15,9 @@ export const creationApi = {
   selectCreativePlan: (id: string, project: string) => http.post<Row>(`/creative-plans/${id}/select`, { project }),
   createBlankScript: (payload: Record<string, unknown>) => http.post<Row>('/scripts/blank', payload),
   reviewScript: (scriptId: string, payload: Record<string, unknown>) => http.post(`/scripts/${scriptId}/review`, payload),
+  /** 审核前的待处理项清单：未绑定人物、空场次、超时长，逐项带定位。 */
+  listScriptPendingItems: (versionId: string) =>
+    http.get<Row>(`/script-versions/${encodeURIComponent(versionId)}/pending-items`),
   /** 人物档案挂在项目下：创建后由后端回传档案字段，页面不用自己补。 */
   createCharacter: async (payload: Record<string, unknown>) => {
     const created = await http.post<Row>(

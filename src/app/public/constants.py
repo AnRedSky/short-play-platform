@@ -25,6 +25,8 @@ class ErrorCode(StrEnum):
     SCRIPT_VERSION_LOCKED = "SCRIPT_VERSION_LOCKED"
     # 同一段落被两人改过或已被他人删除：不落半成品，交回冲突清单让用户确认。
     SCRIPT_BLOCK_CONFLICT = "SCRIPT_BLOCK_CONFLICT"
+    # 正文仍有未绑定人物、空场次、超时长等待处理项：先改完再提交审核。
+    SCRIPT_PENDING_ITEMS = "SCRIPT_PENDING_ITEMS"
 
     # media / asset pipeline
     ASSET_FILE_MISSING = "ASSET_FILE_MISSING"

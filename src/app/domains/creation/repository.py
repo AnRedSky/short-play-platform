@@ -140,6 +140,26 @@ def list_script_scenes(db: Session, version_id: UUID) -> list[ScriptScene]:
     )
 
 
+def list_script_scenes_by_ids(db: Session, scene_ids: set[UUID]) -> list[ScriptScene]:
+    """按编号集合取场次（可能跨多个版本），供正文段落归属与审核清单核对。"""
+    if not scene_ids:
+        return []
+    return list(db.scalars(select(ScriptScene).where(ScriptScene.id.in_(scene_ids))).all())
+
+
+def list_dialogues_for_scenes(db: Session, scene_ids: list[UUID]) -> list[ScriptDialogue]:
+    """批量取多条场次下的对白，供审核前清单一次算完，避免逐场查询。"""
+    if not scene_ids:
+        return []
+    return list(
+        db.scalars(
+            select(ScriptDialogue)
+            .where(ScriptDialogue.script_scene_id.in_(scene_ids))
+            .order_by(ScriptDialogue.script_scene_id, ScriptDialogue.order_number)
+        ).all()
+    )
+
+
 def list_project_assets(db: Session, model: type, project_id: UUID) -> list:
     return list(
         db.scalars(select(model).where(model.project_id == project_id).order_by(model.name)).all()

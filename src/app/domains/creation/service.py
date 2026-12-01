@@ -32,6 +32,7 @@ from app.domains.creation.models import (
     Storyboard,
     StoryboardUnfreezeRequest,
 )
+from app.domains.creation.pending import collect_pending_items
 from app.domains.creation.script_body import render_blocks_text
 from app.domains.projects import service as projects_service
 from app.domains.projects.models import Project
@@ -1263,6 +1264,20 @@ def review_script_version(
         )
 
     reason_text = (reason or "").strip()
+    if decision == "approve":
+        pending = collect_pending_items(db, version)
+        if pending:
+            raise AppError(
+                "正文还有待处理项，请改完后再提交审核",
+                code=ErrorCode.SCRIPT_PENDING_ITEMS,
+                status_code=409,
+                details={
+                    "script_version_id": str(version.id),
+                    "version_number": version.version_number,
+                    "items": pending,
+                    "total": len(pending),
+                },
+            )
     action = "approveScript" if decision == "approve" else "rejectScript"
     review = ScriptReview(
         project_id=project.id,
