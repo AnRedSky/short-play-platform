@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
@@ -149,6 +150,75 @@ def create_from_upload(
         size_bytes=len(data),
         mime_type=asset.mime_type,
         note="initial upload",
+    )
+    return asset
+
+
+def ensure_generated_asset(
+    db: Session,
+    *,
+    project: Any,
+    storage_key: str,
+    mime_type: str,
+    size_bytes: int,
+    checksum: str,
+    label: str,
+    actor_user_id: UUID | None,
+    episode_number: int | None = None,
+) -> MediaAsset:
+    """把生成产物的落盘文件登记成素材，供时间线与交付直接引用。
+
+    同一 storage_key 只登记一次：重复选中、重试选中都复用已有素材，不会在素材
+    台账里堆同名条目。
+    """
+    existing = db.scalar(select(MediaAsset).where(MediaAsset.storage_key == storage_key))
+    if existing is not None:
+        return existing
+
+    kind = kind_for_mime(mime_type)
+    metadata: dict = {}
+    width = height = duration_ms = None
+    if kind in PROBED_KINDS:
+        stored = storage.resolve(storage_key)
+        if stored is not None and stored.exists():
+            # 探测只补元数据：探不出来也照样入库，不让一条坏文件挡住整条回填。
+            try:
+                metadata = media_service.probe(stored)
+            except Exception:  # noqa: BLE001 - 探测失败降级为无元数据
+                metadata = {}
+            width, height = metadata.get("width"), metadata.get("height")
+            duration_ms = metadata.get("duration_ms")
+
+    asset = assets_repo.create_asset_row(
+        db,
+        project_id=project.id,
+        kind=kind,
+        title=label[:200],
+        episode_number=episode_number,
+        storage_key=storage_key,
+        mime_type=mime_type or DEFAULT_MIME_TYPE,
+        size_bytes=max(int(size_bytes or 0), 0),
+        checksum=checksum,
+        width=width,
+        height=height,
+        duration_ms=duration_ms,
+        status=ASSET_REGISTERED,
+        source="generation",
+        qc_status=QC_PENDING,
+        authorization_status="pending",
+        reference_count=0,
+        created_by=actor_user_id,
+        metadata_json=metadata,
+    )
+    assets_repo.add_version_row(
+        db,
+        asset_id=asset.id,
+        version_number=1,
+        storage_key=storage_key,
+        checksum=checksum,
+        size_bytes=max(int(size_bytes or 0), 0),
+        mime_type=asset.mime_type,
+        note="generated artifact",
     )
     return asset
 

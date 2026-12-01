@@ -93,6 +93,176 @@ def _ensure_post_state(project: Any) -> None:
         )
 
 
+def attach_shot_artifact(
+    db: Session,
+    *,
+    project: Any,
+    episode_number: int,
+    shot_number: int,
+    shot_label: str,
+    asset_code: str,
+    duration_ms: int,
+    actor_user_id: UUID | None,
+) -> dict:
+    """把选中的镜头产物挂到该集草稿时间线，让「选完就能剪」成为默认结果。
+
+    只动草稿：该集已有草稿就更新或追加视频轨片段，没有就自动建一版；已冻结的
+    时间线不动（冻结代表已对外定版），项目还没进后期也不硬造时间线。任何一步
+    不满足都只是「不回填」，不阻断候选选中本身。
+    """
+    if normalize_status(project.status) not in POST_STATUSES:
+        return {"applied": False, "reason": "项目尚未进入后期制作，暂时不回填时间线"}
+
+    latest = delivery_repo.latest_timeline(db, project.id, episode_number)
+    if latest is not None and latest.status == TIMELINE_FROZEN:
+        return {
+            "applied": False,
+            "reason": f"第 {episode_number} 集时间线已冻结（{latest.code}），未自动回填",
+        }
+
+    if latest is None:
+        tracks = _tracks_with_shot([], shot_number, shot_label, asset_code, duration_ms)
+        timeline = create_timeline(
+            db,
+            project=project,
+            payload=TimelineCreate(
+                episode_number=episode_number,
+                tracks=tracks,
+                duration_ms=max(duration_ms, 0),
+                note="选中镜头产物后自动建版",
+            ),
+            actor_user_id=actor_user_id,
+        )
+        return {
+            "applied": True,
+            "created": True,
+            "timeline": timeline.code,
+            "version": timeline.version_number,
+        }
+
+    tracks = _tracks_with_shot(
+        latest.tracks or [], shot_number, shot_label, asset_code, duration_ms
+    )
+    latest.tracks = tracks
+    latest.duration_ms = max(int(latest.duration_ms or 0), _tracks_duration(tracks))
+    rebuild_timeline(db, timeline=latest, actor_user_id=actor_user_id)
+    return {
+        "applied": True,
+        "created": False,
+        "timeline": latest.code,
+        "version": latest.version_number,
+    }
+
+
+def _tracks_with_shot(
+    tracks: list,
+    shot_number: int,
+    shot_label: str,
+    asset_code: str,
+    duration_ms: int,
+) -> list:
+    """在视频轨里按镜号定位片段：已有就换成新素材，没有就补一条并按镜号重排。"""
+    normalized: list[dict] = []
+    found_video = False
+    for track in tracks or []:
+        if not isinstance(track, dict):
+            continue
+        item = dict(track)
+        if str(item.get("kind") or "") == "video" and not found_video:
+            found_video = True
+            item["items"] = _upsert_shot_clip(
+                list(item.get("items") or []), shot_number, shot_label, asset_code, duration_ms
+            )
+        normalized.append(item)
+    clip = _shot_clip(shot_number, shot_label, asset_code, duration_ms)
+    if not found_video:
+        normalized.insert(
+            0,
+            {"kind": "video", "name": "视频轨", "items": [clip]},
+        )
+        return normalized
+    # 没有该镜头时 _upsert_shot_clip 已经追加，这里只需保证尾部轨道覆盖整集时长。
+    tail = _tracks_duration(normalized)
+    for track in normalized:
+        if str(track.get("kind") or "") == "video":
+            continue
+        items = track.get("items") or []
+        for entry in items:
+            if isinstance(entry, dict) and duration_ms and not entry.get("asset"):
+                entry["end"] = max(int(entry.get("end") or 0), tail)
+    return normalized
+
+
+def _upsert_shot_clip(
+    items: list, shot_number: int, shot_label: str, asset_code: str, duration_ms: int
+) -> list:
+    clip = _shot_clip(shot_number, shot_label, asset_code, duration_ms)
+    replaced = False
+    output: list[dict] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        same_shot = str(entry.get("shot") or "") == str(shot_number) or str(
+            entry.get("id") or ""
+        ) == shot_label
+        if same_shot and not replaced:
+            merged = dict(entry)
+            merged.update({"asset": asset_code, "label": shot_label, "selected": True})
+            merged["end"] = int(merged.get("start") or 0) + duration_ms
+            output.append(merged)
+            replaced = True
+            continue
+        output.append(dict(entry))
+    if not replaced:
+        output.append(clip)
+    return _resequence_video(output)
+
+
+def _shot_clip(shot_number: int, shot_label: str, asset_code: str, duration_ms: int) -> dict:
+    return {
+        "id": shot_label,
+        "label": shot_label,
+        "shot": shot_number,
+        "asset": asset_code,
+        "selected": True,
+        "start": 0,
+        "end": max(int(duration_ms), 0),
+    }
+
+
+def _resequence_video(items: list[dict]) -> list[dict]:
+    """视频轨按镜号顺序首尾相接，避免自动回填后片段重叠或留空。"""
+    ordered = sorted(
+        items,
+        key=lambda entry: (
+            int(entry.get("shot") or 0) or 10**6,
+            str(entry.get("id") or ""),
+        ),
+    )
+    cursor = 0
+    for entry in ordered:
+        span = max(int(entry.get("end") or 0) - int(entry.get("start") or 0), 0)
+        if span <= 0:
+            span = max(int(entry.get("end") or 0), 0) or 3000
+        entry["start"] = cursor
+        entry["end"] = cursor + span
+        cursor = entry["end"]
+    return ordered
+
+
+def _tracks_duration(tracks: list) -> int:
+    total = 0
+    for track in tracks or []:
+        if not isinstance(track, dict):
+            continue
+        if str(track.get("kind") or "") != "video":
+            continue
+        for entry in track.get("items") or []:
+            if isinstance(entry, dict):
+                total = max(total, int(entry.get("end") or 0))
+    return total
+
+
 def _timeline_checksum(timeline: TimelineVersion) -> str:
     return _checksum(
         {

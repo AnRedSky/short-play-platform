@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config.logging import get_logger
 from app.domains.creation import repository as creation_repo
 from app.domains.creation.models import (
     Character,
@@ -1296,4 +1297,65 @@ def select_shot_candidate(
         shot.selected_at = datetime.now(UTC)
         shot.selected_by = actor_user_id
         db.flush()
-    return serialize_shot_candidate(task, shot)
+    candidate = serialize_shot_candidate(task, shot)
+    candidate["timeline"] = _attach_selected_artifact(
+        db, shot=shot, output=output, actor_user_id=actor_user_id
+    )
+    return candidate
+
+
+def _attach_selected_artifact(
+    db: Session, *, shot: Any, output: dict, actor_user_id: UUID | None
+) -> dict:
+    """选中候选后顺手把成片挂进该集草稿时间线，省掉「再手动传一次成片」。
+
+    回填失败不影响选中本身：返回里说明原因，界面照常提示已选用。
+    """
+    from app.domains.assets import service as assets_service
+    from app.domains.creation.models import Episode, Storyboard
+    from app.domains.delivery import service as delivery_service
+    from app.domains.projects.models import Project
+
+    storyboard = db.get(Storyboard, shot.storyboard_id)
+    episode = db.get(Episode, storyboard.episode_id) if storyboard is not None else None
+    project = db.get(Project, episode.project_id) if episode is not None else None
+    if episode is None or project is None:
+        return {"applied": False, "reason": "镜头没有归属分集，未回填时间线"}
+
+    storage_key = str(output.get("storage_key") or "")
+    try:
+        asset = assets_service.ensure_generated_asset(
+            db,
+            project=project,
+            storage_key=storage_key,
+            mime_type=str(output.get("mime_type") or ""),
+            size_bytes=int(output.get("size_bytes") or 0),
+            checksum=str(output.get("checksum") or ""),
+            label=f"{project.code} 第 {episode.episode_number} 集 镜头 {shot.shot_number:02d}",
+            actor_user_id=actor_user_id,
+            episode_number=episode.episode_number,
+        )
+    except Exception as error:  # noqa: BLE001 - 素材入库失败只影响回填，不影响选中
+        get_logger(__name__).warning(
+            "autofill asset failed: shot=%s storage_key=%s error=%s",
+            shot.id,
+            storage_key,
+            error,
+        )
+        return {"applied": False, "reason": "产物未能登记为素材，未回填时间线"}
+
+    try:
+        result = delivery_service.attach_shot_artifact(
+            db,
+            project=project,
+            episode_number=episode.episode_number,
+            shot_number=shot.shot_number,
+            shot_label=f"SH-{shot.shot_number:02d}",
+            asset_code=asset.code,
+            duration_ms=max(int(shot.duration_seconds or 0) * 1000, 3000),
+            actor_user_id=actor_user_id,
+        )
+    except Exception:  # noqa: BLE001 - 时间线侧限制（如冻结）不应让选中失败
+        return {"applied": False, "reason": "时间线未处于可编辑状态，本次未回填"}
+    result["asset"] = asset.code
+    return result

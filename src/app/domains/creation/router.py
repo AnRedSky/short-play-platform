@@ -1274,7 +1274,11 @@ def select_shot_candidate(
         resource_type="shot",
         resource_id=str(shot_id),
         request_id=_request_id(request),
-        details={"task_id": str(task_id), "storage_key": candidate["storage_key"]},
+        details={
+            "task_id": str(task_id),
+            "storage_key": candidate["storage_key"],
+            "timeline": candidate.get("timeline", {}),
+        },
     )
     db.commit()
     return envelope(candidate)
