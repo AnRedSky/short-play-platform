@@ -25,6 +25,19 @@ def _scope(session):
     yield session
 
 
+class _SessionAdapter:
+    """包一层会话：常驻任务会 close，不能把用例自己的事务关掉。"""
+
+    def __init__(self, session) -> None:
+        self._session = session
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    def close(self) -> None:
+        return None
+
+
 @pytest.fixture(autouse=True)
 def gateway(monkeypatch: pytest.MonkeyPatch):
     def handler(request: httpx.Request) -> httpx.Response:
@@ -222,6 +235,9 @@ def test_periodic_task_checks_every_due_provider(client, admin, db_session, monk
 
     # 常驻任务跑在自己的会话里，这里把会话换成用例事务，断言才看得到同一批数据。
     monkeypatch.setattr(models_tasks, "session_scope", lambda: _scope(db_session))
+    # 任务与接口进程共用一把租约，用例里直接放行。
+    monkeypatch.setattr(models_tasks.upstream_loop, "acquire_lease", lambda **_: True)
+    monkeypatch.setattr(models_tasks.upstream_loop, "release_lease", lambda: None)
     result = models_tasks.check_upstream_models()
     assert result["enabled"] is True
     assert result["organizations"] >= 1
@@ -280,6 +296,121 @@ def test_receipt_waits_for_the_first_run_and_records_each_switch(client, admin) 
     ).json()["data"]
     assert len(receipt["history"]) == 2
     assert receipt["reason"] == "换更稳的模型"
+
+
+def test_route_trend_puts_each_version_side_by_side(client, admin, db_session) -> None:
+    """收益趋势：每版只算自己的任务，给首轮耗时、平均耗时与成功率。"""
+    _provider_with_models(client, admin, ["gateway-text-1", "gateway-text-2"])
+    profiles = client.get("/api/v1/model-profiles", headers=admin["headers"]).json()["data"]
+    first, second = profiles[0], profiles[1]
+    project_id = _project(client, admin)
+
+    empty = client.get(
+        "/api/v1/capabilities/text_generation/route-trend", headers=admin["headers"]
+    ).json()["data"]
+    assert empty["available"] is False
+
+    client.post(
+        "/api/v1/capabilities/text_generation/route",
+        headers=admin["headers"],
+        json={"primary_id": first["id"], "fallback": "无", "reason": "第一版"},
+    )
+    _finished_task(
+        db_session,
+        project_id,
+        model=first["model"],
+        status="succeeded",
+        duration_ms=1200,
+        created_at=utcnow(),
+        finished_at=utcnow(),
+    )
+    _finished_task(
+        db_session,
+        project_id,
+        model=first["model"],
+        status="succeeded",
+        duration_ms=800,
+        created_at=utcnow(),
+        finished_at=utcnow(),
+    )
+    client.post(
+        "/api/v1/capabilities/text_generation/route",
+        headers=admin["headers"],
+        json={"primary_id": second["id"], "fallback": "无", "reason": "第二版"},
+    )
+    _finished_task(
+        db_session,
+        project_id,
+        model=second["model"],
+        status="succeeded",
+        duration_ms=400,
+        created_at=utcnow(),
+        finished_at=utcnow(),
+    )
+    _finished_task(
+        db_session,
+        project_id,
+        model=second["model"],
+        status="failed",
+        duration_ms=200,
+        created_at=utcnow(),
+        finished_at=utcnow(),
+    )
+
+    trend = client.get(
+        "/api/v1/capabilities/text_generation/route-trend", headers=admin["headers"]
+    ).json()["data"]
+    assert trend["available"] is True
+    versions = trend["versions"]
+    assert [item["model"] for item in versions] == [first["model"], second["model"]]
+    assert versions[0]["samples"] == 2
+    assert versions[0]["successRate"] == 100
+    assert versions[0]["avgDurationMs"] == 1000
+    assert versions[0]["until"] != "至今"
+    assert versions[1]["samples"] == 2
+    assert versions[1]["succeeded"] == 1
+    assert versions[1]["failed"] == 1
+    assert versions[1]["successRate"] == 50
+    assert versions[1]["firstDurationMs"] == 400
+    assert versions[1]["until"] == "至今"
+    assert trend["trend"] == "整体变快"
+    assert trend["deltaMs"] == -600
+
+
+def test_inprocess_loop_skips_when_another_replica_holds_the_lease(
+    client, admin, db_session, monkeypatch
+) -> None:
+    """租约：别人在跑时本轮直接跳过，不重复拉上游。"""
+    _provider_with_models(client, admin, ["gateway-text-1"])
+    from app.domains.models import upstream_loop
+
+    monkeypatch.setattr(upstream_loop, "SessionFactory", lambda: _SessionAdapter(db_session))
+    monkeypatch.setattr(upstream_loop, "acquire_lease", lambda **_: False)
+
+    skipped = upstream_loop.run_once()
+    assert skipped == {"skipped": "lease"}
+
+    plan = client.get("/api/v1/providers/upstream-plan", headers=admin["headers"]).json()["data"]
+    assert plan["due"] >= 1
+
+
+def test_inprocess_loop_runs_due_checks_with_the_lease(
+    client, admin, db_session, monkeypatch
+) -> None:
+    _provider_with_models(client, admin, ["gateway-text-1"])
+    from app.domains.models import upstream_loop
+
+    monkeypatch.setattr(upstream_loop, "SessionFactory", lambda: _SessionAdapter(db_session))
+    monkeypatch.setattr(upstream_loop, "acquire_lease", lambda **_: True)
+    monkeypatch.setattr(upstream_loop, "release_lease", lambda: None)
+
+    result = upstream_loop.run_once()
+    assert result["organizations"] >= 1
+    assert result["checked"] >= 1
+
+    plan = client.get("/api/v1/providers/upstream-plan", headers=admin["headers"]).json()["data"]
+    row = next(item for item in plan["providers"] if item["provider"].startswith("PRV-"))
+    assert row["due"] is False
 
 
 def test_receipt_compares_the_first_run_against_the_previous_baseline(

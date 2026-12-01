@@ -1529,6 +1529,85 @@ def profile_count_for_provider(db: Session, *, provider_id: UUID) -> int:
     return models_repo.count_profiles_for_provider(db, provider_id=provider_id)
 
 
+def route_switch_trend(
+    db: Session, *, organization_id: UUID, capability_value: str, limit: int = 5
+) -> dict:
+    """按路由版本串起换主模型的收益趋势：每版首轮耗时、平均耗时与成功率。
+
+    回执只看最近一次切换；复盘「这次换模型值不值」需要把历史版本摆在一起，
+    每版区间从它上线那一刻到下一版上线为止，只统计该版模型的终态任务。
+    """
+    spec = capability_spec(capability_value)
+    if spec is None:
+        raise validation_error(f"未知能力族 '{capability_value}'")
+    switches = list(
+        reversed(
+            models_repo.list_route_switches(
+                db, organization_id=organization_id, capability=spec.code, limit=limit
+            )
+        )
+    )
+    if not switches:
+        return {
+            "capability": spec.code,
+            "cap": spec.name,
+            "available": False,
+            "reason": "该能力还没有换主模型的记录",
+            "versions": [],
+        }
+    now = utcnow()
+    versions: list[dict] = []
+    for index, switch in enumerate(switches):
+        end = switches[index + 1].switched_at if index + 1 < len(switches) else now
+        stats = models_repo.task_stats_between(
+            db,
+            organization_id=organization_id,
+            capability=spec.code,
+            model_id=switch.to_model,
+            start=switch.switched_at,
+            end=end,
+        )
+        versions.append(
+            {
+                "version": switch.route_version,
+                "model": switch.to_model,
+                "provider": switch.to_provider,
+                "from": switch.from_model or "—",
+                "switchedAt": _fmt(switch.switched_at),
+                "until": "至今" if index + 1 == len(switches) else _fmt(end),
+                "reason": switch.reason,
+                "samples": stats["total"],
+                "succeeded": stats["succeeded"],
+                "failed": stats["failed"],
+                "successRate": (
+                    round(stats["succeeded"] / stats["total"] * 100, 1) if stats["total"] else 0
+                ),
+                "firstDurationMs": stats["firstDurationMs"],
+                "avgDurationMs": stats["avgDurationMs"],
+            }
+        )
+    comparable = [item for item in versions if item["samples"] and item["avgDurationMs"]]
+    trend = "样本不足"
+    delta_ms = 0
+    if len(comparable) >= 2:
+        latest, previous = comparable[-1], comparable[-2]
+        delta_ms = int(latest["avgDurationMs"]) - int(previous["avgDurationMs"])
+        if delta_ms <= -abs(previous["avgDurationMs"]) * 0.1:
+            trend = "整体变快"
+        elif delta_ms >= abs(previous["avgDurationMs"]) * 0.1:
+            trend = "整体变慢"
+        else:
+            trend = "基本持平"
+    return {
+        "capability": spec.code,
+        "cap": spec.name,
+        "available": True,
+        "trend": trend,
+        "deltaMs": delta_ms,
+        "versions": versions,
+    }
+
+
 def count_providers(db: Session, *, organization_id: UUID) -> int:
     return int(
         db.scalar(

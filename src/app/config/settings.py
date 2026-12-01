@@ -160,6 +160,10 @@ class Settings(BaseSettings):
     model_upstream_check_interval_minutes: int = Field(
         default=360, validation_alias="MODEL_UPSTREAM_CHECK_INTERVAL_MINUTES"
     )
+    # 接口进程内也跑巡检：单机没有 Celery Beat 时同样能常态比对（带 Redis 租约）。
+    model_upstream_inprocess_enabled: bool = Field(
+        default=True, validation_alias="MODEL_UPSTREAM_INPROCESS_ENABLED"
+    )
 
     @field_validator("app_env", mode="before")
     @classmethod

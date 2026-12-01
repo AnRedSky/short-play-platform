@@ -186,6 +186,21 @@ def capability_route_receipt(
     )
 
 
+@router.get("/capabilities/{capability}/route-trend")
+def capability_route_trend(
+    capability: str,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按路由版本串起的收益趋势：每版首轮耗时、平均耗时与成功率。"""
+    organization_id = _organization_id(principal)
+    return envelope(
+        models_service.route_switch_trend(
+            db, organization_id=organization_id, capability_value=capability
+        )
+    )
+
+
 @router.post("/providers/quick-connect", status_code=201)
 def quick_connect_provider(
     payload: QuickConnectRequest,

@@ -363,6 +363,64 @@ def attempt_duration_of(db: Session, task_id: UUID) -> int | None:
     )
 
 
+def task_stats_between(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: str,
+    model_id: str,
+    start,
+    end,
+    limit: int = 200,
+) -> dict:
+    """某个版本模型在 [start, end) 区间的任务统计：总次数、成功与失败、平均耗时。
+
+    版本趋势要看清「这一版到底跑得怎么样」，所以只算该版本模型的终态任务；
+    耗时取每次尝试的毫秒数，失败任务不参与平均耗时。
+    """
+    statement = (
+        select(GenerationTask.status, func.count(GenerationTask.id))
+        .join(Project, Project.id == GenerationTask.project_id)
+        .where(
+            Project.organization_id == organization_id,
+            GenerationTask.capability == capability,
+            GenerationTask.model_code == model_id,
+            GenerationTask.created_at >= start,
+            GenerationTask.created_at < end,
+        )
+        .group_by(GenerationTask.status)
+    )
+    counts = {str(status): int(count) for status, count in db.execute(statement).all()}
+    total = sum(counts.values())
+    succeeded = counts.get("succeeded", 0)
+    failed = counts.get("failed", 0)
+
+    durations_statement = (
+        select(TaskAttempt.duration_ms)
+        .join(GenerationTask, GenerationTask.id == TaskAttempt.task_id)
+        .join(Project, Project.id == GenerationTask.project_id)
+        .where(
+            Project.organization_id == organization_id,
+            GenerationTask.capability == capability,
+            GenerationTask.model_code == model_id,
+            GenerationTask.created_at >= start,
+            GenerationTask.created_at < end,
+            GenerationTask.status == "succeeded",
+            TaskAttempt.duration_ms.is_not(None),
+        )
+        .order_by(GenerationTask.created_at)
+        .limit(limit)
+    )
+    durations = [int(value) for value in db.scalars(durations_statement).all() if value]
+    return {
+        "total": total,
+        "succeeded": succeeded,
+        "failed": failed,
+        "avgDurationMs": int(sum(durations) / len(durations)) if durations else 0,
+        "firstDurationMs": durations[0] if durations else None,
+    }
+
+
 def list_route_switches(
     db: Session, *, organization_id: UUID, capability: str, limit: int = 10
 ) -> list[CapabilityRouteSwitch]:

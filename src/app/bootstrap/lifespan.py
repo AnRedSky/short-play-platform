@@ -11,6 +11,7 @@ from app.config.logging import configure_logging, get_logger
 from app.config.settings import Settings, get_settings
 from app.domains.audit import service as audit_service
 from app.domains.auth import service as auth_service
+from app.domains.models import upstream_loop
 from app.domains.users import repository as users_repo
 from app.infrastructure import redis as redis_infra
 from app.infrastructure.db import SessionFactory
@@ -88,8 +89,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.api_v1_prefix,
     )
     _provision_first_administrator(settings)
+    upstream_task = upstream_loop.start_background_task()
     try:
         yield
     finally:
+        await upstream_loop.stop_background_task(upstream_task)
         redis_infra.close_connection()
         logger.info("api stopped")
