@@ -297,3 +297,28 @@ def count_profiles_for_provider(db: Session, *, provider_id: UUID) -> int:
         )
         or 0
     )
+
+
+def count_profiles_by_provider(db: Session, *, organization_id: UUID) -> dict[UUID, int]:
+    """一家供应商登记了多少模型：列表页一栏直接看，不必逐个点开。"""
+    rows = db.execute(
+        select(ModelProfile.provider_id, func.count(ModelProfile.id))
+        .where(ModelProfile.organization_id == organization_id)
+        .group_by(ModelProfile.provider_id)
+    ).all()
+    return {provider_id: int(count) for provider_id, count in rows}
+
+
+def list_profiles_for_provider(
+    db: Session, *, organization_id: UUID, provider_id: UUID
+) -> list[ModelProfile]:
+    return list(
+        db.scalars(
+            select(ModelProfile)
+            .where(
+                ModelProfile.organization_id == organization_id,
+                ModelProfile.provider_id == provider_id,
+            )
+            .order_by(ModelProfile.created_at)
+        ).all()
+    )

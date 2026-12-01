@@ -49,7 +49,7 @@ from app.domains.models.schemas import (
     ProviderCreate,
 )
 from app.domains.projects.models import Project
-from app.infrastructure.providers.base import Capability, ProviderError
+from app.infrastructure.providers.base import Capability
 from app.infrastructure.providers.frame_sequence import (
     ADAPTER_CODE as ADAPTER_FRAME_SEQUENCE,
 )
@@ -88,7 +88,9 @@ def _capability_names(codes: list[str]) -> list[str]:
     return [capability_label(code) for code in codes]
 
 
-def serialize_provider(provider: ModelProviderConfig) -> dict:
+def serialize_provider(
+    provider: ModelProviderConfig, *, model_count: int | None = None
+) -> dict:
     """Provider row shaped for the model configuration pages.
 
     The plaintext credential never appears here: only ``credential_hint``,
@@ -117,6 +119,7 @@ def serialize_provider(provider: ModelProviderConfig) -> dict:
         "masked": provider.credential_hint or "—",
         "capabilities": " / ".join(names) if names else "—",
         "capabilityCodes": list(provider.capabilities or []),
+        "models": int(model_count or 0),
         "region": provider.region or "—",
         "quota": provider.quota_note or "—",
         "test": test,
@@ -464,9 +467,8 @@ def discover_models(
         adapter=adapter,
         auth_type=auth_type,
     )
-    try:
-        models = _build_adapter(provider).list_models()
-    except ProviderError as error:
+    models, error = _build_adapter(provider).list_models()
+    if error is not None:
         raise AppError(
             f"读取模型清单失败：{error.message}",
             code=ErrorCode.PROVIDER_UNAVAILABLE,
@@ -600,6 +602,207 @@ def quick_connect(
         "routes": [route.capability for route in routes],
         "verified": True,
     }
+
+
+def _require_provider(
+    db: Session, *, organization_id: UUID, provider_code: str
+) -> ModelProviderConfig:
+    provider = models_repo.get_provider_by_code(
+        db, organization_id=organization_id, code=provider_code
+    )
+    if provider is None:
+        raise not_found(f"供应商 {provider_code} 不存在")
+    return provider
+
+
+def preview_provider_models(
+    db: Session, *, organization_id: UUID, provider_code: str
+) -> dict:
+    """拉取上游模型清单并与已登记档案比对，先预览再决定写回哪些。
+
+    对齐成熟网关的「获取模型」：上游有、库内没有的算新增，库内有、上游没有的算
+    已移除，只有在保存时才写库，取消失败都不动已登记的模型。
+    """
+    provider = _require_provider(db, organization_id=organization_id, provider_code=provider_code)
+    upstream = _upstream_models(provider, organization_id=organization_id, db=db)
+    known = [
+        profile.model_id
+        for profile in models_repo.list_profiles_for_provider(
+            db, organization_id=organization_id, provider_id=provider.id
+        )
+    ]
+    known_set = set(known)
+    upstream_set = set(upstream)
+    return {
+        "provider": provider.code,
+        "endpoint": provider.base_url,
+        "upstream": upstream,
+        "known": known,
+        "new": [model for model in upstream if model not in known_set],
+        "missing": [model for model in known if model not in upstream_set],
+    }
+
+
+def _upstream_models(
+    provider: ModelProviderConfig, *, db: Session, organization_id: UUID
+) -> list[str]:
+    if provider.status != PROVIDER_STATUS_ENABLED:
+        raise conflict(
+            f"供应商 {provider.code} 当前状态为「{provider.status}」，请先启用再拉取模型",
+            {"code": "PROVIDER_DISABLED"},
+        )
+    known_caps = _capability_names(list(provider.capabilities or []))
+    models, error = _build_adapter(provider).list_models()
+    if error is not None:
+        provider.verify_status = VERIFY_STATUS_FAILED
+        provider.verify_error = error.message[:300]
+        db.flush()
+        raise AppError(
+            f"读取模型清单失败：{error.message}",
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            status_code=409,
+            details={
+                "provider": provider.code,
+                "organization": str(organization_id),
+                "capabilities": known_caps,
+                "reason": error.code,
+            },
+        ) from None
+    if not models:
+        raise AppError(
+            "上游没有返回可用模型，请确认地址是否指向 OpenAI 兼容的 /v1 根路径",
+            code=ErrorCode.PROVIDER_UNAVAILABLE,
+            status_code=409,
+            details={"provider": provider.code},
+        )
+    return models
+
+
+def sync_provider_models(
+    db: Session,
+    *,
+    organization_id: UUID,
+    actor_user_id: UUID | None,
+    provider_code: str,
+    payload,
+) -> dict:
+    """把选中的上游模型登记成档案，并按需补齐能力路由。"""
+    provider = _require_provider(
+        db, organization_id=organization_id, provider_code=provider_code
+    )
+    wanted: list[str] = []
+    for raw in payload.models:
+        model = str(raw or "").strip()
+        if model and model not in wanted:
+            wanted.append(model)
+    if not wanted:
+        raise validation_error("请至少选择一个要登记的上游模型")
+
+    cap = str(payload.cap or "").strip()
+    spec = capability_spec(cap) if cap else None
+    if cap and spec is None:
+        raise validation_error(f"未知能力族 '{cap}'")
+    if spec is not None and (
+        spec.provider_capability is None or spec.code not in integrated_capabilities()
+    ):
+        raise validation_error(f"能力「{spec.name}」尚未接入，不能接入模型")
+
+    existing = {
+        profile.model_id for profile in models_repo.list_profiles_for_provider(
+            db, organization_id=organization_id, provider_id=provider.id
+        )
+    }
+    created: list[ModelProfile] = []
+    skipped: list[str] = []
+    for model in wanted:
+        if model in existing:
+            skipped.append(model)
+            continue
+        profile = create_profile(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            payload=ModelProfileCreate(
+                provider=provider.code,
+                model=model,
+                cap=spec.name if spec is not None else "文本生成",
+                status="启用",
+                source="自定义接入",
+                note=payload.note or "",
+            ),
+        )
+        created.append(profile)
+        existing.add(model)
+
+    routes: list[str] = []
+    if payload.auto_route:
+        for profile in created:
+            route = models_repo.get_route(
+                db, organization_id=organization_id, capability=profile.capability
+            )
+            if route is not None and route.primary_profile_id is not None:
+                continue
+            update_route(
+                db,
+                organization_id=organization_id,
+                actor_user_id=actor_user_id,
+                capability_value=profile.capability,
+                payload=CapabilityRouteUpdate(
+                    primary_id=profile.code,
+                    fallback="无",
+                    reason=f"获取模型后自动登记（{provider.name}）",
+                ),
+            )
+            routes.append(profile.capability)
+
+    return {
+        "provider": provider.code,
+        "created": [serialize_profile(profile) for profile in created],
+        "skipped": skipped,
+        "routes": routes,
+    }
+
+
+def auto_fill_routes(
+    db: Session, *, organization_id: UUID, actor_user_id: UUID | None
+) -> dict:
+    """为「有可用模型但没配主路由」的能力一次性补齐路由。
+
+    成熟网关把模型与路由分层：登记了模型就该能跑，路由只是覆盖手段。这里把
+    漏配的能力补齐，仍按能力挑第一个已启用且验证通过的模型。
+    """
+    filled: list[dict] = []
+    for spec in CAPABILITY_SPECS:
+        if spec.provider_capability is None or spec.code not in integrated_capabilities():
+            continue
+        route = models_repo.get_route(db, organization_id=organization_id, capability=spec.code)
+        if route is not None and route.primary_profile_id is not None:
+            continue
+        profile = models_repo.first_usable_profile(
+            db, organization_id=organization_id, capabilities=[spec.code]
+        )
+        if profile is None:
+            continue
+        update_route(
+            db,
+            organization_id=organization_id,
+            actor_user_id=actor_user_id,
+            capability_value=spec.code,
+            payload=CapabilityRouteUpdate(
+                primary_id=profile.code,
+                fallback="无",
+                reason="补齐路由：该能力已有可用模型但未指定主模型",
+            ),
+        )
+        filled.append(
+            {
+                "capability": spec.code,
+                "cap": spec.name,
+                "primary": profile.code,
+                "model": profile.model_id,
+            }
+        )
+    return {"filled": filled, "total": len(filled)}
 
 
 def probe_all_providers(db: Session, *, organization_id: UUID) -> dict:

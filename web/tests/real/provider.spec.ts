@@ -18,7 +18,7 @@ test('真实供应商：连通性验证通过，最小任务可派发并拿到�
   const api = new Api(request, await login(request))
 
   const verified = await api.post<{ verify_status?: string; status?: string }>(
-    `/models/providers/${PROVIDER}/test`,
+    `/providers/${PROVIDER}/test`,
     {},
   )
   expect(verified.verify_status ?? verified.status ?? '').toMatch(/verified|已验证/)

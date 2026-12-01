@@ -16,6 +16,7 @@ from app.domains.models.schemas import (
     ModelProfileCreate,
     ModelProfileUpdate,
     ProviderCreate,
+    ProviderModelSync,
     ProviderUpdate,
     QuickConnectRequest,
 )
@@ -50,8 +51,14 @@ def list_providers(
 ) -> dict:
     organization_id = _organization_id(principal)
     providers = models_repo.list_providers(db, organization_id=organization_id)
+    counts = models_repo.count_profiles_by_provider(db, organization_id=organization_id)
     return envelope(
-        [models_service.serialize_provider(provider) for provider in providers],
+        [
+            models_service.serialize_provider(
+                provider, model_count=counts.get(provider.id, 0)
+            )
+            for provider in providers
+        ],
         {"total": len(providers)},
     )
 
@@ -167,6 +174,54 @@ def quick_connect_provider(
         details={
             "endpoint": result["provider"]["endpoint"],
             "models": [item["model"] for item in result["profiles"]],
+            "routes": result["routes"],
+        },
+    )
+    db.commit()
+    return envelope(result)
+
+
+@router.get("/providers/{provider_code}/model-preview")
+def preview_provider_models(
+    provider_code: str,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """获取上游模型并与已登记档案比对：上游新增、已登记、上游已移除三态。"""
+    organization_id = _organization_id(principal)
+    return envelope(
+        models_service.preview_provider_models(
+            db, organization_id=organization_id, provider_code=provider_code
+        )
+    )
+
+
+@router.post("/providers/{provider_code}/sync-models")
+def sync_provider_models(
+    provider_code: str,
+    payload: ProviderModelSync,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """把选中的上游模型登记成档案，已登记的直接跳过，可按需补齐路由。"""
+    organization_id = _organization_id(principal)
+    result = models_service.sync_provider_models(
+        db,
+        organization_id=organization_id,
+        actor_user_id=principal.user.id,
+        provider_code=provider_code,
+        payload=payload,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.provider.models_synced",
+        resource_type="model_provider",
+        resource_id=provider_code,
+        details={
+            "created": [item["model"] for item in result["created"]],
+            "skipped": result["skipped"],
             "routes": result["routes"],
         },
     )
@@ -366,3 +421,25 @@ def update_capability_route(
     )
     db.commit()
     return envelope(row)
+
+
+@router.post("/capabilities/auto-route")
+def auto_fill_capability_routes(
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """给「已有可用模型但未指定主模型」的能力一次性补齐路由。"""
+    organization_id = _organization_id(principal)
+    result = models_service.auto_fill_routes(
+        db, organization_id=organization_id, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        organization_id=organization_id,
+        action="model.route.auto_filled",
+        resource_type="capability_route",
+        details={"filled": [item["capability"] for item in result["filled"]]},
+    )
+    db.commit()
+    return envelope(result)

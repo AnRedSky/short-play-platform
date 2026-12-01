@@ -740,11 +740,13 @@ const providerPanel: SpecRowPanel = {
     { key: 'auth', label: '认证方式' },
     { key: 'masked', label: '凭据掩码' },
     { key: 'capabilities', label: '能力范围' },
+    { key: 'models', label: '已登记模型' },
     { key: 'region', label: '区域' },
     { key: 'quota', label: '额度' },
     { key: 'test', label: '连通性' },
     { key: 'status', label: '状态' },
     { key: 'defaultFor', label: '默认能力' },
+    { key: 'lastError', label: '最近验证失败原因' },
   ],
 }
 
@@ -921,6 +923,70 @@ const PROVIDER_AUTH_TYPES = [
   { value: 'header', label: 'API Key 头' },
   { value: 'none', label: '无需认证' },
 ]
+
+async function syncProviderModels(row: Row, ctx: SpecContext) {
+  try {
+    const [preview, capabilities] = await Promise.all([
+      http.get<Row>(`/providers/${encodeURIComponent(String(row.id))}/model-preview`),
+      http.get<Row[]>('/capabilities'),
+    ])
+    const added = (preview.new as string[] | undefined) ?? []
+    const known = (preview.known as string[] | undefined) ?? []
+    const missing = (preview.missing as string[] | undefined) ?? []
+    if (!added.length) {
+      ctx.ui.toast(`上游没有新模型（已登记 ${known.length} 个），无需保存`)
+      return
+    }
+    const implemented = capabilities.filter((cap) => Boolean(cap.implemented))
+    const options = (implemented.length ? implemented : capabilities).map((cap) => ({
+      value: String(cap.cap),
+      label: String(cap.cap),
+    }))
+    ctx.ui.openDialog({
+      title: `获取模型 · ${row.name}`,
+      subtitle: `上游返回 ${((preview.upstream as string[] | undefined) ?? []).length} 个模型，可新增 ${added.length} 个；已登记 ${known.length} 个不会被重复创建${missing.length ? `，上游已移除 ${missing.join('、')}（不会自动删除）` : ''}。`,
+      wide: true,
+      submitLabel: '保存选中模型',
+      fields: [
+        { key: 'models', label: '要登记的模型', type: 'textarea', required: true, rows: 6, value: added.join('\n'), hint: '每行一个，默认填入上游新增项；删掉的行不会登记。' },
+        { key: 'cap', label: '能力族', type: 'select', value: options[0]?.value ?? '文本生成', options },
+        { key: 'auto_route', label: '未配主路由的能力自动补上', type: 'checkbox', value: true },
+      ],
+      onSubmit: async (values) => {
+        const models = String(values.models ?? '')
+          .split(/[\n,，]/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+        if (!models.length) throw new Error('请至少保留一个模型')
+        const result = await http.post<Row>(`/providers/${encodeURIComponent(String(row.id))}/sync-models`, {
+          models,
+          cap: String(values.cap ?? ''),
+          auto_route: Boolean(values.auto_route),
+        })
+        const created = ((result.created as Row[] | undefined) ?? []).length
+        ctx.ui.toast(`已登记 ${created} 个模型${((result.routes as string[] | undefined) ?? []).length ? '，并补齐能力路由' : ''}`)
+        await ctx.reload()
+      },
+    })
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '无法读取上游模型清单', 'bad')
+  }
+}
+
+async function autoFillRoutes(ctx: SpecContext) {
+  try {
+    const result = await http.post<Row>('/capabilities/auto-route', {})
+    const filled = (result.filled as Row[] | undefined) ?? []
+    if (!filled.length) {
+      ctx.ui.toast('没有需要补齐的能力：要么已配主模型，要么还没有可用模型')
+      return
+    }
+    ctx.ui.toast(`已补齐 ${filled.length} 个能力：${filled.map((item) => String(item.cap)).join('、')}`)
+    await ctx.reload()
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '补齐路由失败', 'bad')
+  }
+}
 
 async function quickConnect(ctx: SpecContext) {
   try {
@@ -1671,12 +1737,12 @@ export const SPECS: Record<string, PageSpec> = {
   '/models/providers': {
     kicker: 'MODELS / PROVIDERS',
     title: '供应商与模型',
-    desc: '供应来源、凭据掩码、额度与连通性；个人自持与企业托管分离记账。',
+    desc: '接入只要连接信息与模型名：先验证连通、再登记模型、最后按需补路由；说明与限额留空即按能力族填默认值。',
     stats: (rows) => [
       { label: '供应商', value: rows.length },
-      { label: '启用', value: rows.filter((row) => row.status === '启用').length },
-      { label: '个人自持', value: rows.filter((row) => row.mode === '个人自持').length },
-      { label: '企业托管', value: rows.filter((row) => row.mode === '企业托管').length },
+      { label: '已验证', value: rows.filter((row) => String(row.test ?? '').startsWith('已验证')).length },
+      { label: '已登记模型', value: rows.reduce((sum, row) => sum + Number(row.models ?? 0), 0) },
+      { label: '待处理', value: rows.filter((row) => row.status === '启用' && !String(row.test ?? '').startsWith('已验证')).length },
     ],
     table: {
       endpoint: '/providers',
@@ -1686,8 +1752,8 @@ export const SPECS: Record<string, PageSpec> = {
         col('name', '供应商'),
         col('mode', '归属'),
         col('kind', '适配器'),
-        col('region', '区域'),
-        col('quota', '额度'),
+        col('endpoint', '端点'),
+        col('models', '模型数'),
         col('test', '连通性'),
         col('status', '状态', { pill: true }),
       ],
@@ -1695,15 +1761,18 @@ export const SPECS: Record<string, PageSpec> = {
     rowPanel: providerPanel,
     rowActions: (row) => [
       { label: '测试', permission: 'models.manage', run: (ctx) => { void testProviderRow(row, ctx) } },
+      { label: '获取模型', permission: 'models.manage', run: (ctx) => { void syncProviderModels(row, ctx) } },
       { label: '改配置', permission: 'models.manage', run: (ctx) => { void openProviderEditor(row, ctx) } },
     ],
     actions: [
       { label: '一键接入', tone: 'primary', permission: 'models.manage', run: (ctx) => { void quickConnect(ctx) } },
+      { label: '补齐路由', permission: 'models.manage', run: (ctx) => { void autoFillRoutes(ctx) } },
       { label: '登记供应商', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
       { label: '新增档案', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
       { label: '全部测试', permission: 'models.manage', run: (ctx) => { void testAllProviders(ctx) } },
     ],
     side: (rows) => [
+      { title: '接入方式', type: 'checklist', items: [{ label: '一键接入：地址 + 密钥 + 模型名', on: true }, { label: '获取模型：先预览再写回', on: true }, { label: '说明与限额选填，缺省自动填', on: true }] },
       { title: '凭据规则', type: 'checklist', items: [{ label: '前端只显示掩码', on: true }, { label: '轮换需审计', on: true }, { label: '个人凭据不跨项目复用', on: true }] },
       {
         title: '测试概况',
@@ -1745,6 +1814,9 @@ export const SPECS: Record<string, PageSpec> = {
     rowPanel: capabilityPanel,
     rowActions: (row) => [
       { label: '调整路由', permission: 'models.manage', run: (ctx) => { void openRouteEditor(row, ctx) } },
+    ],
+    actions: [
+      { label: '补齐路由', permission: 'models.manage', run: (ctx) => { void autoFillRoutes(ctx) } },
     ],
     side: (rows) => [
       {

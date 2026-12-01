@@ -122,3 +122,14 @@ class ModelDiscoverRequest(BaseModel):
     api_key: str = Field(default="", max_length=4096)
     adapter: Literal["openai_compatible", "frame_sequence"] = "openai_compatible"
     auth_type: Literal["bearer", "header", "none"] = "bearer"
+
+
+class ProviderModelSync(BaseModel):
+    """把选中的上游模型写回已登记的供应商：只要模型名列表。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    models: list[str] = Field(min_length=1, max_length=64)
+    cap: str = Field(default="", max_length=40)
+    auto_route: bool = True
+    note: str = Field(default="", max_length=200)

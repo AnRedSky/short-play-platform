@@ -190,19 +190,20 @@ class OpenAICompatibleProvider:
         assert response is not None
         return ProviderHealth(code=self.code, healthy=True, detail="HTTP 200")
 
-    def list_models(self) -> list[str]:
+    def list_models(self) -> tuple[list[str], ProviderError | None]:
         """读取上游模型标识：OpenAI 兼容网关的 ``GET /v1/models`` 口径。
 
-        接入界面用它把可选模型列出来直接勾选，不必手抄模型名。
+        接入界面用它把可选模型列出来直接勾选，不必手抄模型名。失败时把错误
+        一并返回，由调用方决定是提示重试还是标记供应商不可用。
         """
         response, error = self._request("GET", "models")
         if error is not None:
-            raise error
+            return [], error
         assert response is not None
         try:
             payload = response.json()
         except ValueError:
-            return []
+            return [], ProviderError("PROVIDER_BAD_RESPONSE", "上游返回的不是合法 JSON")
         rows = payload.get("data") if isinstance(payload, dict) else None
         models: list[str] = []
         for row in rows or []:
@@ -211,7 +212,7 @@ class OpenAICompatibleProvider:
             model_id = str(row.get("id") or "").strip()
             if model_id and model_id not in models:
                 models.append(model_id)
-        return models
+        return models, None
 
     # ----------------------------------------------------------------- generate
 
