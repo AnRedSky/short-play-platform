@@ -5,7 +5,14 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domains.models.models import CapabilityRoute, ModelProfile, ModelProviderConfig
+from app.domains.generation.models import GenerationTask, TaskAttempt
+from app.domains.models.models import (
+    CapabilityRoute,
+    CapabilityRouteSwitch,
+    ModelProfile,
+    ModelProviderConfig,
+)
+from app.domains.projects.models import Project
 
 
 def list_providers(db: Session, *, organization_id: UUID) -> list[ModelProviderConfig]:
@@ -245,6 +252,129 @@ def list_routes(db: Session, *, organization_id: UUID) -> list[CapabilityRoute]:
             select(CapabilityRoute)
             .where(CapabilityRoute.organization_id == organization_id)
             .order_by(CapabilityRoute.created_at)
+        ).all()
+    )
+
+
+def add_route_switch(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: str,
+    from_profile: ModelProfile | None,
+    to_profile: ModelProfile,
+    reason: str,
+    changed_by: UUID | None,
+    route_version: int,
+    switched_at,
+) -> CapabilityRouteSwitch:
+    """记一条换主模型留痕；切换前后的模型都做快照，档案停用后仍可回溯。"""
+    row = CapabilityRouteSwitch(
+        organization_id=organization_id,
+        capability=capability,
+        from_profile_id=from_profile.id if from_profile is not None else None,
+        to_profile_id=to_profile.id,
+        from_model=from_profile.model_id if from_profile is not None else "",
+        to_model=to_profile.model_id,
+        from_provider=(
+            from_profile.provider.code
+            if from_profile is not None and from_profile.provider is not None
+            else ""
+        ),
+        to_provider=to_profile.provider.code if to_profile.provider is not None else "",
+        reason=reason,
+        changed_by=changed_by,
+        route_version=route_version,
+        switched_at=switched_at,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def latest_route_switch(
+    db: Session, *, organization_id: UUID, capability: str
+) -> CapabilityRouteSwitch | None:
+    return db.scalar(
+        select(CapabilityRouteSwitch)
+        .where(
+            CapabilityRouteSwitch.organization_id == organization_id,
+            CapabilityRouteSwitch.capability == capability,
+        )
+        .order_by(CapabilityRouteSwitch.switched_at.desc())
+        .limit(1)
+    )
+
+
+def first_terminal_task_after(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: str,
+    model_id: str,
+    after,
+    statuses: tuple[str, ...],
+) -> GenerationTask | None:
+    """切换之后第一条跑完的任务：首轮回执看它。"""
+    return db.scalar(
+        select(GenerationTask)
+        .join(Project, Project.id == GenerationTask.project_id)
+        .where(
+            Project.organization_id == organization_id,
+            GenerationTask.capability == capability,
+            GenerationTask.model_code == model_id,
+            GenerationTask.created_at >= after,
+            GenerationTask.status.in_(statuses),
+        )
+        .order_by(GenerationTask.created_at)
+        .limit(1)
+    )
+
+
+def recent_succeeded_tasks_before(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: str,
+    before,
+    limit: int = 5,
+) -> list[GenerationTask]:
+    """切换之前该能力跑成功的样本：作为首轮回执的对照基线。"""
+    return list(
+        db.scalars(
+            select(GenerationTask)
+            .join(Project, Project.id == GenerationTask.project_id)
+            .where(
+                Project.organization_id == organization_id,
+                GenerationTask.capability == capability,
+                GenerationTask.status == "succeeded",
+                GenerationTask.finished_at.is_not(None),
+                GenerationTask.finished_at < before,
+            )
+            .order_by(GenerationTask.finished_at.desc())
+            .limit(limit)
+        ).all()
+    )
+
+
+def attempt_duration_of(db: Session, task_id: UUID) -> int | None:
+    return db.scalar(
+        select(func.max(TaskAttempt.duration_ms)).where(TaskAttempt.task_id == task_id)
+    )
+
+
+def list_route_switches(
+    db: Session, *, organization_id: UUID, capability: str, limit: int = 10
+) -> list[CapabilityRouteSwitch]:
+    return list(
+        db.scalars(
+            select(CapabilityRouteSwitch)
+            .where(
+                CapabilityRouteSwitch.organization_id == organization_id,
+                CapabilityRouteSwitch.capability == capability,
+            )
+            .order_by(CapabilityRouteSwitch.switched_at.desc())
+            .limit(limit)
         ).all()
     )
 

@@ -19,6 +19,7 @@ from app.domains.models.schemas import (
     ProviderModelSync,
     ProviderUpdate,
     QuickConnectRequest,
+    UpstreamCheckRequest,
 )
 from app.public.exceptions import not_found, permission_denied
 from app.public.schemas import envelope
@@ -167,6 +168,24 @@ def profile_route_impact(
     )
 
 
+@router.get("/capabilities/{capability}/route-receipt")
+def capability_route_receipt(
+    capability: str,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """换主模型后的首轮结果回执：切换前后的模型、基线耗时与首轮结果。
+
+    只读接口：回执由任务表与切换留痕实时算出，不额外落表。
+    """
+    organization_id = _organization_id(principal)
+    return envelope(
+        models_service.route_switch_receipt(
+            db, organization_id=organization_id, capability_value=capability
+        )
+    )
+
+
 @router.post("/providers/quick-connect", status_code=201)
 def quick_connect_provider(
     payload: QuickConnectRequest,
@@ -198,14 +217,31 @@ def quick_connect_provider(
     return envelope(result)
 
 
-@router.post("/providers/upstream-check")
-def check_upstream_models(
+@router.get("/providers/upstream-plan")
+def upstream_check_plan(
     principal: Principal = Depends(require_permission(MANAGE)),
     db: Session = Depends(get_db),
 ) -> dict:
-    """批量巡检上游清单：只记录待新增与待移除，不改动已登记档案。"""
+    """常驻巡检节奏：哪些供应商到期、上次与下次检测时间。"""
     organization_id = _organization_id(principal)
-    result = models_service.upstream_check(db, organization_id=organization_id)
+    return envelope(models_service.upstream_check_plan(db, organization_id=organization_id))
+
+
+@router.post("/providers/upstream-check")
+def check_upstream_models(
+    payload: UpstreamCheckRequest | None = None,
+    principal: Principal = Depends(require_permission(MANAGE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """批量巡检上游清单：只记录待新增与待移除，不改动已登记档案。
+
+    ``onlyDue`` 为真时只处理到期供应商，与常驻任务的判断一致。
+    """
+    organization_id = _organization_id(principal)
+    only_due = bool(payload.only_due) if payload is not None else False
+    result = models_service.upstream_check(
+        db, organization_id=organization_id, only_due=only_due
+    )
     audit_service.record(
         db,
         actor_user_id=principal.user.id,

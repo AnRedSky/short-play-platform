@@ -200,3 +200,7 @@ def routable_capabilities(adapter: str) -> frozenset[str]:
 def integrated_capabilities() -> frozenset[str]:
     """Capabilities that at least one real (non-mock) adapter can execute."""
     return frozenset().union(*(routable_capabilities(adapter) for adapter in REAL_ADAPTERS))
+
+
+# 常驻巡检的任务名放常量里：调度表与任务体都引它，避免互相导入。
+UPSTREAM_CHECK_TASK_NAME = "models.upstream.check"

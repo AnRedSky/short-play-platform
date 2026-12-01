@@ -743,6 +743,8 @@ const providerPanel: SpecRowPanel = {
     { key: 'models', label: '已登记模型' },
     { key: 'upstreamHint', label: '上游变更（待新增 / 待移除）' },
     { key: 'upstreamCheckedAt', label: '最近巡检时间' },
+    { key: 'upstreamNextCheckAt', label: '下次巡检时间' },
+    { key: 'upstreamDue', label: '是否到期' },
     { key: 'region', label: '区域' },
     { key: 'quota', label: '额度' },
     { key: 'test', label: '连通性' },
@@ -1033,6 +1035,66 @@ async function checkUpstream(ctx: SpecContext) {
     await ctx.reload()
   } catch (err) {
     ctx.ui.toast((err as Error).message || '巡检上游失败', 'bad')
+  }
+}
+
+async function checkUpstreamDue(ctx: SpecContext) {
+  try {
+    const result = await http.post<Row>('/providers/upstream-check', { only_due: true })
+    const checked = (result.checked as Row[] | undefined) ?? []
+    const failed = (result.failed as Row[] | undefined) ?? []
+    const interval = Number(result.intervalMinutes ?? 0)
+    if (!interval) {
+      ctx.ui.toast('常驻巡检已关闭：请用「巡检上游」手动比对，或配置巡检间隔后重试')
+      return
+    }
+    const parts = [
+      checked.length ? `已巡 ${checked.length} 家到期供应商` : '当前没有到期的供应商',
+      `间隔 ${interval} 分钟`,
+    ]
+    if (failed.length) parts.push(`失败 ${failed.length} 家：${failed.map((item) => String(item.name)).join('、')}`)
+    ctx.ui.toast(parts.join('；'), failed.length ? 'bad' : 'ok')
+    await ctx.reload()
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '巡检到期供应商失败', 'bad')
+  }
+}
+
+async function showRouteReceipt(row: Row, ctx: SpecContext) {
+  try {
+    const capability = String(row.capability ?? row.cap ?? '')
+    const receipt = await http.get<Row>(`/capabilities/${encodeURIComponent(capability)}/route-receipt`)
+    if (!receipt.available) {
+      ctx.ui.toast(String(receipt.reason ?? '该能力还没有换主模型的记录'), 'info')
+      return
+    }
+    const from = receipt.from as Row | undefined
+    const to = receipt.to as Row | undefined
+    const baseline = receipt.baseline as Row | undefined
+    const first = receipt.firstRun as Row | null | undefined
+    const baselineText = Number(baseline?.samples ?? 0)
+      ? `${String(baseline?.samples)} 条成功样本，平均 ${Number(baseline?.avgDurationMs ?? 0)} 毫秒 / ${String(baseline?.avgAttempts ?? 0)} 次尝试`
+      : '切换前没有可比样本'
+    const firstText = first
+      ? `${String(first.status)} · ${Number(first.durationMs ?? 0)} 毫秒 / ${Number(first.attempts ?? 0)} 次尝试${first.errorCode ? ` · ${String(first.errorCode)}` : ''}`
+      : '还没有任务按新主模型跑完'
+    const delta = Number(receipt.deltaMs ?? 0)
+    ctx.ui.openDialog({
+      title: `切换回执 · ${String(receipt.cap ?? capability)}`,
+      subtitle: `${String(receipt.switchedAt ?? '—')} 由 ${String(receipt.switchedBy ?? '—')} 切到 ${String(to?.model ?? '—')}，第 ${Number(receipt.routeVersion ?? 0)} 版路由；${String(receipt.verdict ?? '等待首轮')}${delta ? `（${delta > 0 ? '+' : ''}${delta} 毫秒）` : ''}`,
+      wide: true,
+      submitLabel: '关闭',
+      fields: [
+        { key: 'from', label: '切换前主模型', value: `${String(from?.profile ?? '未配置')} · ${String(from?.model ?? '—')}` },
+        { key: 'to', label: '切换后主模型', value: `${String(to?.profile ?? '—')} · ${String(to?.model ?? '—')}` },
+        { key: 'reason', label: '切换原因', value: String(receipt.reason ?? '—') },
+        { key: 'baseline', label: '切换前基线', value: baselineText },
+        { key: 'first', label: '切换后首轮', value: firstText },
+        { key: 'verdict', label: '结论', value: String(receipt.verdict ?? '—') },
+      ],
+    })
+  } catch (err) {
+    ctx.ui.toast((err as Error).message || '无法读取切换回执', 'bad')
   }
 }
 
@@ -1783,6 +1845,7 @@ export const SPECS: Record<string, PageSpec> = {
     rowPanel: modelProfilePanel,
     rowActions: (row) => [
       { label: '设为主模型', permission: 'models.manage', run: (ctx) => { void promoteProfile(row, ctx) } },
+      { label: '切换回执', permission: 'models.manage', run: (ctx) => { void showRouteReceipt(row, ctx) } },
     ],
     actions: [
       { label: '新增档案', tone: 'primary', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
@@ -1809,6 +1872,7 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '已验证', value: rows.filter((row) => String(row.test ?? '').startsWith('已验证')).length },
       { label: '已登记模型', value: rows.reduce((sum, row) => sum + Number(row.models ?? 0), 0) },
       { label: '上游待处理', value: rows.filter((row) => Number(row.pendingAdd ?? 0) + Number(row.pendingRemove ?? 0) > 0).length },
+      { label: '待巡检', value: rows.filter((row) => Boolean(row.upstreamDue)).length },
     ],
     table: {
       endpoint: '/providers',
@@ -1821,6 +1885,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('endpoint', '端点'),
         col('models', '模型数'),
         col('upstreamHint', '上游变更'),
+        col('upstreamNextCheckAt', '下次巡检'),
         col('test', '连通性'),
         col('status', '状态', { pill: true }),
       ],
@@ -1834,6 +1899,7 @@ export const SPECS: Record<string, PageSpec> = {
     actions: [
       { label: '一键接入', tone: 'primary', permission: 'models.manage', run: (ctx) => { void quickConnect(ctx) } },
       { label: '巡检上游', permission: 'models.manage', run: (ctx) => { void checkUpstream(ctx) } },
+      { label: '巡检到期项', permission: 'models.manage', run: (ctx) => { void checkUpstreamDue(ctx) } },
       { label: '补齐路由', permission: 'models.manage', run: (ctx) => { void autoFillRoutes(ctx) } },
       { label: '登记供应商', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
       { label: '新增档案', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },

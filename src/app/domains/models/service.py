@@ -10,6 +10,7 @@ The service owns three jobs:
 """
 
 import re
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -72,6 +73,8 @@ MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{1,119}$")
 RESERVED_PROVIDER_PREFIXES = ("mock",)
 
 ACTIVE_TASK_STATUSES = ("queued", "running", "retry_wait", "paused", "cancel_requested")
+# 探测失败后的冷却时长：常驻巡检不重复撞同一个坏上游。
+UPSTREAM_FAILURE_COOLDOWN_MINUTES = 30
 
 # 内置适配器的保留编号：只在测试与显式开启的环境参与路由。
 BUILTIN_PROVIDER_CODE = "mock"
@@ -146,6 +149,10 @@ def serialize_provider(
             removed=len([model for model in known if model not in upstream_set]),
             checked=provider.upstream_checked_at is not None,
         ),
+        "upstreamDue": _upstream_due(provider, now=utcnow()),
+        "upstreamNextCheckAt": _fmt(_next_upstream_check(provider)),
+        "upstreamIntervalMinutes": upstream_check_interval_minutes(),
+        "upstreamErrorAt": _fmt(provider.upstream_error_at),
     }
 
 
@@ -161,6 +168,38 @@ def _upstream_hint(*, added: int, removed: int, checked: bool) -> str:
     if removed:
         parts.append(f"-{removed}")
     return " / ".join(parts)
+
+
+def upstream_check_interval_minutes() -> int:
+    """常驻巡检间隔；0 表示关闭常驻、只留手动。"""
+    try:
+        return max(0, int(get_settings().model_upstream_check_interval_minutes))
+    except Exception:  # noqa: BLE001 - 配置异常按默认间隔处理
+        return 360
+
+
+def _next_upstream_check(provider: ModelProviderConfig):
+    interval = upstream_check_interval_minutes()
+    if interval <= 0 or provider.upstream_checked_at is None:
+        return None
+    return provider.upstream_checked_at + timedelta(minutes=interval)
+
+
+def _upstream_due(provider: ModelProviderConfig, *, now: datetime) -> bool:
+    interval = upstream_check_interval_minutes()
+    if interval <= 0:
+        return False
+    # 刚探测失败的供应商先冷却，别让常驻任务每轮都去撞同一个坏上游。
+    if (
+        provider.upstream_error_at is not None
+        and provider.upstream_error_at
+        + timedelta(minutes=min(interval, UPSTREAM_FAILURE_COOLDOWN_MINUTES))
+        > now
+    ):
+        return False
+    if provider.upstream_checked_at is None:
+        return True
+    return provider.upstream_checked_at + timedelta(minutes=interval) <= now
 
 
 def serialize_profile(profile: ModelProfile) -> dict:
@@ -649,6 +688,7 @@ def _remember_upstream(provider: ModelProviderConfig, upstream: list[str]) -> No
     """记住最近一次拉到的上游清单，供应商行据此显示待新增与待移除。"""
     provider.upstream_models = list(upstream)
     provider.upstream_checked_at = utcnow()
+    provider.upstream_error_at = None
 
 
 def preview_provider_models(
@@ -841,14 +881,18 @@ def auto_fill_routes(
     return {"filled": filled, "total": len(filled)}
 
 
-def upstream_check(db: Session, *, organization_id: UUID) -> dict:
+def upstream_check(
+    db: Session, *, organization_id: UUID, only_due: bool = False
+) -> dict:
     """巡检所有启用供应商的上游清单，只记录待新增/待移除，不改动任何档案。
 
     对齐成熟网关的「检测所有上游更新」：一次批量检查，结果挂在供应商行上，
-    真正写回仍要走「获取模型」，避免巡检顺手改了线上配置。
+    真正写回仍要走「获取模型」，避免巡检顺手改了线上配置。``only_due`` 只处理
+    到期（或从未巡检）的供应商，供常驻任务按间隔巡检使用。
     """
     providers = models_repo.list_providers(db, organization_id=organization_id)
     counts = models_repo.models_by_provider(db, organization_id=organization_id)
+    now = utcnow()
     checked: list[dict] = []
     failed: list[dict] = []
     skipped: list[str] = []
@@ -856,9 +900,13 @@ def upstream_check(db: Session, *, organization_id: UUID) -> dict:
         if provider.status != PROVIDER_STATUS_ENABLED:
             skipped.append(provider.code)
             continue
+        if only_due and not _upstream_due(provider, now=now):
+            skipped.append(provider.code)
+            continue
         try:
             upstream = _upstream_models(db=db, provider=provider, organization_id=organization_id)
         except AppError as error:
+            provider.upstream_error_at = now
             failed.append(
                 {
                     "provider": provider.code,
@@ -879,6 +927,7 @@ def upstream_check(db: Session, *, organization_id: UUID) -> dict:
                 "upstream": len(upstream),
                 "pendingAdd": pending_add,
                 "pendingRemove": pending_remove,
+                "due": True,
             }
         )
     db.flush()
@@ -886,7 +935,41 @@ def upstream_check(db: Session, *, organization_id: UUID) -> dict:
         "checked": checked,
         "failed": failed,
         "skipped": skipped,
-        "checkedAt": _fmt(utcnow()),
+        "checkedAt": _fmt(now),
+        "intervalMinutes": upstream_check_interval_minutes(),
+        "onlyDue": only_due,
+    }
+
+
+def upstream_check_plan(db: Session, *, organization_id: UUID) -> dict:
+    """哪些供应商该巡检了：常驻任务与页面共用同一份判断。"""
+    providers = models_repo.list_providers(db, organization_id=organization_id)
+    counts = models_repo.models_by_provider(db, organization_id=organization_id)
+    now = utcnow()
+    interval = upstream_check_interval_minutes()
+    rows: list[dict] = []
+    for provider in providers:
+        known_models = counts.get(provider.id, [])
+        known = set(known_models)
+        upstream = list(provider.upstream_models or [])
+        uploaded = set(upstream)
+        rows.append(
+            {
+                "provider": provider.code,
+                "name": provider.name,
+                "status": provider.status,
+                "due": _upstream_due(provider, now=now),
+                "lastCheckedAt": _fmt(provider.upstream_checked_at),
+                "nextCheckAt": _fmt(_next_upstream_check(provider)),
+                "pendingAdd": len([model for model in upstream if model not in known]),
+                "pendingRemove": len([model for model in known_models if model not in uploaded]),
+            }
+        )
+    return {
+        "intervalMinutes": interval,
+        "autoCheckEnabled": interval > 0,
+        "due": len([row for row in rows if row["due"]]),
+        "providers": rows,
     }
 
 
@@ -1108,6 +1191,11 @@ def update_route(
     route = models_repo.ensure_route(
         db, organization_id=organization_id, capability=spec.code
     )
+    previous = (
+        models_repo.get_profile(db, route.primary_profile_id)
+        if route.primary_profile_id is not None
+        else None
+    )
     route.primary_profile_id = primary.id
     route.backup_profile_id = backup.id if backup is not None else None
     route.fallback_strategy = payload.fallback.strip()
@@ -1116,6 +1204,19 @@ def update_route(
     route.changed_at = utcnow()
     route.version = int(route.version or 0) + 1
     db.flush()
+    # 主模型真的换了才留痕：只改降级策略或备选不算切换。
+    if previous is None or previous.id != primary.id:
+        models_repo.add_route_switch(
+            db,
+            organization_id=organization_id,
+            capability=spec.code,
+            from_profile=previous,
+            to_profile=primary,
+            reason=route.reason,
+            changed_by=actor_user_id,
+            route_version=route.version,
+            switched_at=route.changed_at,
+        )
     return route
 
 
@@ -1437,3 +1538,130 @@ def count_providers(db: Session, *, organization_id: UUID) -> int:
         )
         or 0
     )
+
+
+TERMINAL_RECEIPT_STATUSES = ("succeeded", "failed", "cancelled")
+RECEIPT_BASELINE_SAMPLES = 5
+
+
+def _task_receipt(db: Session, task: GenerationTask) -> dict:
+    return {
+        "taskId": str(task.id),
+        "status": task.status,
+        "attempts": int(task.attempt_count or 0),
+        "durationMs": models_repo.attempt_duration_of(db, task.id),
+        "errorCode": task.error_code or "",
+        "model": task.model_code,
+        "provider": task.provider_code,
+        "at": _fmt(task.finished_at or task.created_at),
+    }
+
+
+def route_switch_receipt(
+    db: Session, *, organization_id: UUID, capability_value: str
+) -> dict:
+    """换主模型之后的首轮结果回执：让影响预览里承诺的收益可验证。
+
+    切换留痕在 ``capability_route_switches``；首轮取切换之后第一条跑完的任务，
+    基线取切换之前该能力最近几条成功任务。回执只读，不改任何配置。
+    """
+    spec = capability_spec(capability_value)
+    if spec is None:
+        raise validation_error(f"未知能力族 '{capability_value}'")
+    switch = models_repo.latest_route_switch(
+        db, organization_id=organization_id, capability=spec.code
+    )
+    if switch is None:
+        return {
+            "capability": spec.code,
+            "cap": spec.name,
+            "available": False,
+            "reason": "该能力还没有换主模型的记录",
+            "pending": False,
+            "history": [],
+        }
+
+    target_model = switch.to_model
+    first = models_repo.first_terminal_task_after(
+        db,
+        organization_id=organization_id,
+        capability=spec.code,
+        model_id=target_model,
+        after=switch.switched_at,
+        statuses=TERMINAL_RECEIPT_STATUSES,
+    )
+    samples = models_repo.recent_succeeded_tasks_before(
+        db,
+        organization_id=organization_id,
+        capability=spec.code,
+        before=switch.switched_at,
+        limit=RECEIPT_BASELINE_SAMPLES,
+    )
+    durations = [
+        value
+        for value in (models_repo.attempt_duration_of(db, task.id) for task in samples)
+        if value is not None
+    ]
+    attempts = [int(task.attempt_count or 0) for task in samples]
+    baseline = {
+        "samples": len(samples),
+        "avgDurationMs": int(sum(durations) / len(durations)) if durations else 0,
+        "avgAttempts": round(sum(attempts) / len(attempts), 2) if attempts else 0,
+    }
+
+    receipt = _task_receipt(db, first) if first is not None else None
+    delta_ms = 0
+    verdict = "等待首轮"
+    if receipt is not None:
+        if receipt["status"] != "succeeded":
+            verdict = "首轮未通过"
+        elif baseline["avgDurationMs"] and receipt["durationMs"] is not None:
+            delta_ms = int(receipt["durationMs"]) - int(baseline["avgDurationMs"])
+            ratio = receipt["durationMs"] / baseline["avgDurationMs"]
+            if ratio <= 0.9:
+                verdict = "快于切换前"
+            elif ratio >= 1.1:
+                verdict = "慢于切换前"
+            else:
+                verdict = "与切换前持平"
+        else:
+            verdict = "首轮通过 · 缺对照样本"
+
+    return {
+        "capability": spec.code,
+        "cap": spec.name,
+        "available": True,
+        "switchedAt": _fmt(switch.switched_at),
+        "switchedBy": (
+            switch.changed_by_user.full_name if switch.changed_by_user is not None else "—"
+        ),
+        "reason": switch.reason,
+        "routeVersion": switch.route_version,
+        "from": {
+            "profile": switch.from_profile.code if switch.from_profile else "",
+            "model": switch.from_model,
+            "provider": switch.from_provider,
+        },
+        "to": {
+            "profile": switch.to_profile.code if switch.to_profile else "",
+            "model": switch.to_model,
+            "provider": switch.to_provider,
+        },
+        "baseline": baseline,
+        "firstRun": receipt,
+        "pending": receipt is None,
+        "verdict": verdict,
+        "deltaMs": delta_ms,
+        "history": [
+            {
+                "at": _fmt(item.switched_at),
+                "from": item.from_model or "—",
+                "to": item.to_model or "—",
+                "reason": item.reason,
+                "version": item.route_version,
+            }
+            for item in models_repo.list_route_switches(
+                db, organization_id=organization_id, capability=spec.code, limit=5
+            )
+        ],
+    }

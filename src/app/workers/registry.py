@@ -5,6 +5,7 @@ here, otherwise ``celery -A app.workers.celery_app worker`` starts without it.
 Adding a domain with tasks means adding one line below.
 """
 
+from app.domains.models import tasks as models_tasks  # noqa: F401
 from app.domains.users import tasks as users_tasks  # noqa: F401
 from app.domains.workflow import tasks as workflow_tasks  # noqa: F401
 from app.workers.tasks import (
@@ -13,6 +14,7 @@ from app.workers.tasks import (
 )
 
 TASK_MODULES = (
+    models_tasks,
     users_tasks,
     workflow_tasks,
     cleanup,

@@ -92,4 +92,47 @@ test('换主模型与上游巡检：影响先预览，行上直接提示待新�
   const capabilities = await api.get<Array<{ code: string; routePrimary: string }>>('/capabilities')
   const text = capabilities.find((item) => item.code === 'text_generation')
   expect(text?.routePrimary ?? '').toContain(ALT_TEXT_MODEL)
+
+  // 切换回执：刚切换、还没有新任务跑完时给「等待首轮」的结论。
+  await altRow.getByRole('button', { name: '切换回执' }).click()
+  const receipt = page.locator('.dialog, [role="dialog"]').first()
+  await expect(receipt).toBeVisible({ timeout: 30_000 })
+  await expect(receipt).toContainText('切换前基线')
+  await expect(receipt).toContainText('切换后首轮')
+  await expect(receipt).toContainText('等待首轮')
+})
+
+test('常驻巡检：到期项按钮按间隔判断，未到期不重复打上游', async ({ page, request }) => {
+  const api = new Api(request, await login(request, ADMIN))
+  const code = `e2e-cron-${Date.now().toString(36)}`
+  await api.post('/providers/quick-connect', {
+    code,
+    name: '界面验收常驻巡检网关',
+    base_url: BASE_URL,
+    api_key: API_KEY,
+    cap: 'image_generation',
+    timeout_seconds: 240,
+    models: [{ model: IMAGE_MODEL, cap: 'image_generation' }],
+  })
+  const plan = await api.get<{ intervalMinutes: number; due: number }>('/providers/upstream-plan')
+  expect(plan.intervalMinutes).toBeGreaterThan(0)
+  expect(plan.due).toBeGreaterThan(0)
+
+  await loginAsAdmin(page)
+  await page.goto('/models/providers')
+  const row = page.locator('tr', { hasText: code })
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('columnheader', { name: '下次巡检' })).toBeVisible()
+
+  await page.getByRole('button', { name: '巡检到期项' }).click()
+  await expect(page.locator('.toast').filter({ hasText: /到期供应商|间隔/ })).toBeVisible({
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(500)
+
+  // 刚巡检过就都不到期：再点一次应说明没有到期项，而不是重复拉上游。
+  await page.getByRole('button', { name: '巡检到期项' }).click()
+  await expect(page.locator('.toast').filter({ hasText: '没有到期' })).toBeVisible({
+    timeout: 30_000,
+  })
 })

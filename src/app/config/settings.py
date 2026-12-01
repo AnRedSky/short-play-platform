@@ -156,6 +156,10 @@ class Settings(BaseSettings):
     )
     # Mock adapters are a CI/demo path only; production never registers them.
     provider_mock_enabled: bool = Field(default=False, validation_alias="PROVIDER_MOCK_ENABLED")
+    # 上游模型清单的常驻巡检间隔（分钟）；0 表示只保留手动巡检。
+    model_upstream_check_interval_minutes: int = Field(
+        default=360, validation_alias="MODEL_UPSTREAM_CHECK_INTERVAL_MINUTES"
+    )
 
     @field_validator("app_env", mode="before")
     @classmethod

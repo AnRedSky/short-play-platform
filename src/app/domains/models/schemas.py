@@ -133,3 +133,11 @@ class ProviderModelSync(BaseModel):
     cap: str = Field(default="", max_length=40)
     auto_route: bool = True
     note: str = Field(default="", max_length=200)
+
+
+class UpstreamCheckRequest(BaseModel):
+    """批量巡检的开关：只处理到期供应商，还是全量比对一次。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    only_due: bool = False

@@ -60,6 +60,10 @@ class ModelProviderConfig(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     upstream_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 最近一次巡检/探测失败的时间：常驻巡检据此冷却，不反复撞坏上游。
+    upstream_error_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     default_for: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     request_timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     extra_config: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -143,3 +147,37 @@ class CapabilityRoute(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     changed_by_user = relationship("User", lazy="joined", foreign_keys=[changed_by])
+
+
+class CapabilityRouteSwitch(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """每次换主模型的留痕：切换前后的模型、原因与时间。
+
+    路由表只留当前状态，历史放在这里，用来给切换后的首轮任务算回执。
+    """
+
+    __tablename__ = "capability_route_switches"
+
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    capability: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    from_profile_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    to_profile_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    from_model: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    to_model: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    from_provider: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    to_provider: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    changed_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    route_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    switched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    changed_by_user = relationship("User", lazy="joined", foreign_keys=[changed_by])
+    from_profile = relationship("ModelProfile", lazy="joined", foreign_keys=[from_profile_id])
+    to_profile = relationship("ModelProfile", lazy="joined", foreign_keys=[to_profile_id])
