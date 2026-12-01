@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.dependencies.db import get_db
@@ -31,16 +31,8 @@ def live_client(engine):
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client, factory
-    # 本文件真实提交，跑完必须擦干净：否则后续用例的 bootstrap 会撞「已有首个用户」。
-    with factory() as session:
-        for statement in (
-            "TRUNCATE TABLE users, organizations, projects, audit_logs CASCADE",
-        ):
-            try:
-                session.execute(text(statement), {"email": RACE_EMAIL})
-                session.commit()
-            except Exception:  # noqa: BLE001 - 清理失败不掩盖用例结论
-                session.rollback()
+    # 不清库：审计台账追加写、组织被触发器护着删不掉（TRUNCATE 会连带撞上约束）。
+    # 本目录共用同一个首个账号，bootstrap 回 409 时直接登录即可。
     app.dependency_overrides.clear()
 
 

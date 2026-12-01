@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.dependencies.db import get_db
@@ -21,7 +21,9 @@ from app.domains.projects.models import Project
 from app.infrastructure.media import MediaBinaries
 from app.main import app
 
-RACE_EMAIL = "race-post@example.com"
+# 本目录的用例都真实提交，且审计台账追加写、组织不可回滚删除，
+# 所以统一共用同一个首个账号：bootstrap 回 409 时直接登录它。
+RACE_EMAIL = "race-admin@example.com"
 RACE_PASSWORD = "CorrectHorseBattery1"
 
 
@@ -39,12 +41,6 @@ def live_client(engine):
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client, factory
-    with factory() as session:
-        try:
-            session.execute(text("TRUNCATE TABLE users, organizations, projects, audit_logs CASCADE"))
-            session.commit()
-        except Exception:  # noqa: BLE001 - 清理失败不掩盖用例结论
-            session.rollback()
     app.dependency_overrides.clear()
 
 
@@ -112,7 +108,9 @@ def _project_in_post(client: TestClient, factory, headers: dict, tmp_path: Path)
             "episode_number": 1,
             "timebase": 25,
             "duration_ms": 12_000,
-            "tracks": [{"kind": "video", "name": "V1", "items": [{"id": "C1", "start": 0, "end": 1200}]}],
+            "tracks": [
+                {"kind": "video", "name": "V1", "items": [{"id": "C1", "start": 0, "end": 1200}]}
+            ],
         },
     ).json()["data"]
     frozen = client.post(f"/api/v1/timelines/{timeline['id']}/freeze", headers=headers)
