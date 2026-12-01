@@ -18,6 +18,12 @@ export const creationApi = {
   /** 审核前的待处理项清单：未绑定人物、空场次、超时长，逐项带定位。 */
   listScriptPendingItems: (versionId: string) =>
     http.get<Row>(`/script-versions/${encodeURIComponent(versionId)}/pending-items`),
+  /** 一版正文的段落序列：工作台读写正文的唯一数据源。 */
+  listScriptBlocks: (versionId: string) =>
+    http.get<Row[]>(`/script-versions/${encodeURIComponent(versionId)}/blocks`),
+  /** 整版保存：一律生成新版本，回执带合并结果与新的段落编号。 */
+  saveScriptBlocks: (versionId: string, payload: Record<string, unknown>) =>
+    http.post<Row>(`/script-versions/${encodeURIComponent(versionId)}/blocks`, payload),
   /** 人物档案挂在项目下：创建后由后端回传档案字段，页面不用自己补。 */
   createCharacter: async (payload: Record<string, unknown>) => {
     const created = await http.post<Row>(
