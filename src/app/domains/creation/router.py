@@ -23,6 +23,8 @@ from app.domains.creation.schemas import (
     CreativePlanSelect,
     EpisodeCreate,
     EpisodeRead,
+    ScriptBlockRead,
+    ScriptBlocksSave,
     ScriptCreate,
     ScriptDialogueCreate,
     ScriptDialogueRead,
@@ -317,6 +319,115 @@ def create_script_version(
     )
     db.commit()
     return envelope(ScriptVersionRead.model_validate(version).model_dump(mode="json"))
+
+
+@router.get("/script-versions/{version_id}/blocks")
+def list_script_blocks(
+    version_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """读一版正文的段落序列：跨设备读写以此为唯一数据源。"""
+    _access(db, principal, creation_service.project_of_script_version(db, version_id))
+    rows = creation_service.list_script_blocks(db, version_id)
+    return envelope(
+        [ScriptBlockRead.model_validate(row).model_dump(mode="json") for row in rows]
+    )
+
+
+@router.post("/script-versions/{version_id}/blocks", status_code=201)
+def save_script_blocks(
+    version_id: UUID,
+    payload: ScriptBlocksSave,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按段保存正文：生成新版本，旧版本保持不可变，已有审核结论的版本拒绝改写。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_script_version(db, version_id),
+        need="creation.write",
+    )
+    version = creation_service.get_script_version_or_404(db, version_id)
+    saved = creation_service.save_script_blocks(
+        db, version=version, blocks=payload.blocks, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="script.blocks_saved",
+        resource_type="script_version",
+        resource_id=str(saved.id),
+        request_id=_request_id(request),
+        details={
+            "source_version": str(version.id),
+            "version_number": saved.version_number,
+            "blocks": len(payload.blocks),
+            "note": payload.note,
+        },
+    )
+    db.commit()
+    db.refresh(saved)
+    rows = creation_service.list_script_blocks(db, saved.id)
+    return envelope(
+        {
+            "version": ScriptVersionRead.model_validate(saved).model_dump(mode="json"),
+            "blocks": [
+                ScriptBlockRead.model_validate(row).model_dump(mode="json") for row in rows
+            ],
+        }
+    )
+
+
+@router.post("/episodes/{episode_id}/script-blocks", status_code=201)
+def save_episode_script_blocks(
+    episode_id: UUID,
+    payload: ScriptBlocksSave,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按集保存正文：一集还没有剧本或版本时自动建起，保存后同样落到新版本。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_episode(db, episode_id),
+        need="creation.write",
+    )
+    episode = creation_service.get_episode_or_404(db, episode_id)
+    script, saved = creation_service.save_episode_blocks(
+        db, episode=episode, blocks=payload.blocks, actor_user_id=principal.user.id
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="script.blocks_saved",
+        resource_type="script_version",
+        resource_id=str(saved.id),
+        request_id=_request_id(request),
+        details={
+            "episode_id": str(episode.id),
+            "script_id": str(script.id),
+            "version_number": saved.version_number,
+            "blocks": len(payload.blocks),
+            "note": payload.note,
+        },
+    )
+    db.commit()
+    db.refresh(saved)
+    rows = creation_service.list_script_blocks(db, saved.id)
+    return envelope(
+        {
+            "episode_id": str(episode.id),
+            "script_id": str(script.id),
+            "version": ScriptVersionRead.model_validate(saved).model_dump(mode="json"),
+            "blocks": [
+                ScriptBlockRead.model_validate(row).model_dump(mode="json") for row in rows
+            ],
+        }
+    )
 
 
 @router.get("/scripts/{script_id}/reviews")

@@ -21,6 +21,8 @@ class ErrorCode(StrEnum):
 
     # script review
     REVIEW_ALREADY_DECIDED = "REVIEW_ALREADY_DECIDED"
+    # 已有评审结论的剧本版本锁定：正文改动须落到新版本，不能就地改写。
+    SCRIPT_VERSION_LOCKED = "SCRIPT_VERSION_LOCKED"
 
     # media / asset pipeline
     ASSET_FILE_MISSING = "ASSET_FILE_MISSING"

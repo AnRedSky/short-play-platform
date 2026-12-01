@@ -17,6 +17,7 @@ from app.domains.creation.models import (
     PropVersion,
     SceneVersion,
     Script,
+    ScriptBlock,
     ScriptDialogue,
     ScriptReview,
     ScriptScene,
@@ -500,4 +501,34 @@ def list_scripts_in_project(db: Session, project_id: UUID) -> list[Script]:
             .where(Episode.project_id == project_id)
             .order_by(Episode.episode_number, Script.created_at)
         ).all()
+    )
+
+
+def list_script_blocks(db: Session, version_id: UUID) -> list[ScriptBlock]:
+    """一版正文的全部段落，按版本内编号升序，页面与导出共用这一顺序。"""
+    return list(
+        db.scalars(
+            select(ScriptBlock)
+            .where(ScriptBlock.script_version_id == version_id)
+            .order_by(ScriptBlock.block_number)
+        ).all()
+    )
+
+
+def latest_script_of_episode(db: Session, episode_id: UUID) -> Script | None:
+    """一集可能有多份剧本（补写、返工），正文保存认最近创建的那一份。"""
+    return db.scalar(
+        select(Script)
+        .where(Script.episode_id == episode_id)
+        .order_by(Script.created_at.desc())
+        .limit(1)
+    )
+
+
+def latest_script_version(db: Session, script_id: UUID) -> ScriptVersion | None:
+    return db.scalar(
+        select(ScriptVersion)
+        .where(ScriptVersion.script_id == script_id)
+        .order_by(ScriptVersion.version_number.desc())
+        .limit(1)
     )

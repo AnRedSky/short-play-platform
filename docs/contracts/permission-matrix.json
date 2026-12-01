@@ -243,6 +243,18 @@
         },
         {
           "domain": "creation",
+          "handler": "save_script_blocks",
+          "method": "POST",
+          "path": "/script-versions/{version_id}/blocks"
+        },
+        {
+          "domain": "creation",
+          "handler": "save_episode_script_blocks",
+          "method": "POST",
+          "path": "/episodes/{episode_id}/script-blocks"
+        },
+        {
+          "domain": "creation",
           "handler": "create_brief",
           "method": "POST",
           "path": "/briefs"
@@ -1186,6 +1198,12 @@
         },
         {
           "domain": "creation",
+          "handler": "list_script_blocks",
+          "method": "GET",
+          "path": "/script-versions/{version_id}/blocks"
+        },
+        {
+          "domain": "creation",
           "handler": "list_script_scenes",
           "method": "GET",
           "path": "/script-versions/{version_id}/scenes"
@@ -1489,6 +1507,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 212,
+  "route_count": 215,
   "unguarded": []
 }

@@ -132,6 +132,41 @@ class ScriptDialogueRead(BaseModel):
     content: str
 
 
+class ScriptBlockInput(BaseModel):
+    """一段正文的入参：类型限定五类，场次只作归属，为空表示尚未归场。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    block_type: Literal["动作", "对白", "旁白", "转场", "说明"] = "动作"
+    speaker: str = Field(default="", max_length=120)
+    content: str = Field(min_length=1, max_length=5000)
+    note: str = Field(default="", max_length=200)
+    scene_id: UUID | None = None
+
+
+class ScriptBlocksSave(BaseModel):
+    """整版保存：段落顺序即提交顺序，保存后生成新版本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    blocks: list[ScriptBlockInput] = Field(min_length=1, max_length=500)
+    note: str = Field(default="", max_length=200)
+
+
+class ScriptBlockRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    script_version_id: UUID
+    script_scene_id: UUID | None
+    block_number: int
+    block_type: str
+    speaker: str
+    content: str
+    note: str
+    revision: int
+
+
 class AssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=5000)

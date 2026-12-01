@@ -20,6 +20,7 @@ from app.domains.creation.models import (
     PropVersion,
     SceneVersion,
     Script,
+    ScriptBlock,
     ScriptDialogue,
     ScriptReview,
     ScriptScene,
@@ -822,6 +823,153 @@ def create_dialogue(
         content=content,
     )
     return creation_repo.add_row(db, dialogue)
+
+
+def list_script_blocks(db: Session, version_id: UUID) -> list[ScriptBlock]:
+    """读一版正文的段落序列，按版本内编号返回，未记录的版本返回空表。"""
+    get_script_version_or_404(db, version_id)
+    return creation_repo.list_script_blocks(db, version_id)
+
+
+def _assert_version_editable(db: Session, version: ScriptVersion) -> None:
+    """已有评审结论的版本不可再改：通过或退回都要留痕，改动须落到新版本。"""
+    review = creation_repo.get_script_review(db, version.id)
+    locked = version.status != "draft" or review is not None
+    if not locked:
+        return
+    decision = review.decision if review is not None else version.status
+    raise AppError(
+        "该剧本版本已有审核结论，正文不可直接改写，请基于当前草案新建版本",
+        code=ErrorCode.SCRIPT_VERSION_LOCKED,
+        status_code=409,
+        details={"script_version_id": str(version.id), "decision": decision},
+    )
+
+
+def _render_blocks_text(blocks: list[ScriptBlock], scenes: dict[UUID, ScriptScene]) -> str:
+    """段落渲染成整篇纯文本：版本行上的正文快照，导出与旧读取方据此仍可取全文。"""
+    lines: list[str] = []
+    current: UUID | None = None
+    for block in blocks:
+        scene = scenes.get(block.script_scene_id) if block.script_scene_id else None
+        if scene is not None and scene.id != current:
+            current = scene.id
+            header = f"第 {scene.scene_number} 场 {scene.location} {scene.time_of_day}".strip()
+            lines.append(header)
+        if block.block_type == "对白":
+            lines.append(f"{block.speaker}：{block.content}" if block.speaker else block.content)
+        elif block.block_type == "旁白":
+            lines.append(f"旁白：{block.content}")
+        elif block.block_type == "转场":
+            lines.append(f"【{block.content}】")
+        else:
+            lines.append(block.content)
+    return "\n".join(lines)
+
+
+def _validate_blocks(blocks: list[Any], scenes: dict[UUID, ScriptScene]) -> None:
+    """段落入参校验：内容不能空，场次必须属于目标版本。"""
+    for index, item in enumerate(blocks, start=1):
+        if not str(item.content or "").strip():
+            raise AppError(
+                "段落内容不能为空",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                details={"block_number": index},
+            )
+        if item.scene_id is not None and item.scene_id not in scenes:
+            raise AppError(
+                "段落归属的场次不属于该剧本版本",
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                details={"block_number": index, "scene_id": str(item.scene_id)},
+            )
+
+
+def _persist_blocks(
+    db: Session,
+    *,
+    version: ScriptVersion,
+    blocks: list[Any],
+    scenes: dict[UUID, ScriptScene],
+) -> None:
+    """把段落写进指定版本：编号从 1 连续重排，同时刷新版本行上的整篇正文快照。"""
+    rows: list[ScriptBlock] = []
+    for index, item in enumerate(blocks, start=1):
+        row = ScriptBlock(
+            script_version_id=version.id,
+            script_scene_id=item.scene_id,
+            block_number=index,
+            block_type=item.block_type,
+            speaker=str(item.speaker or "").strip(),
+            content=str(item.content or "").strip(),
+            note=str(item.note or "").strip(),
+        )
+        db.add(row)
+        rows.append(row)
+    db.flush()
+    version.content = _render_blocks_text(rows, scenes)
+
+
+def save_script_blocks(
+    db: Session,
+    *,
+    version: ScriptVersion,
+    blocks: list[Any],
+    actor_user_id: UUID | None,
+) -> ScriptVersion:
+    """按段保存正文：基于给定版本生成新版本，旧版本保持不可变。
+
+    段落顺序即提交顺序，编号在新版本内从 1 连续重排；场次归属必须属于同一版本，
+    空段落直接拒绝，避免保存出一版「有段落但没内容」的正文。
+    """
+    _assert_version_editable(db, version)
+    scenes = {scene.id: scene for scene in creation_repo.list_script_scenes(db, version.id)}
+    _validate_blocks(blocks, scenes)
+
+    new_version = ScriptVersion(
+        script_id=version.script_id,
+        version_number=next_version_number(
+            db, ScriptVersion, ScriptVersion.script_id, version.script_id
+        ),
+        content="",
+        created_by=actor_user_id,
+    )
+    creation_repo.add_row(db, new_version)
+    _persist_blocks(db, version=new_version, blocks=blocks, scenes=scenes)
+    return new_version
+
+
+def save_episode_blocks(
+    db: Session,
+    *,
+    episode: Episode,
+    blocks: list[Any],
+    actor_user_id: UUID | None,
+) -> tuple[Script, ScriptVersion]:
+    """按集保存：一集尚无剧本或版本时按需建起，再走同一套段落保存规则。
+
+    新建的版本本身就是第一版，段落直接写进它，不先落一版空壳再生成第二版。
+    """
+    script = creation_repo.latest_script_of_episode(db, episode.id)
+    if script is None:
+        script = create_script(
+            db, episode_id=episode.id, title=f"第 {episode.episode_number} 集正文"
+        )
+    version = creation_repo.latest_script_version(db, script.id)
+    if version is not None:
+        saved = save_script_blocks(
+            db, version=version, blocks=blocks, actor_user_id=actor_user_id
+        )
+        return script, saved
+
+    version = create_script_version(
+        db, script_id=script.id, content="", created_by=actor_user_id
+    )
+    scenes = {scene.id: scene for scene in creation_repo.list_script_scenes(db, version.id)}
+    _validate_blocks(blocks, scenes)
+    _persist_blocks(db, version=version, blocks=blocks, scenes=scenes)
+    return script, version
 
 
 def create_production_asset(
