@@ -911,6 +911,87 @@ async function openRouteEditor(row: Row, ctx: SpecContext) {
   }
 }
 
+/** 适配器口径来自后端能力字典：界面只选适配器，能力按适配器全集自动登记。 */
+const PROVIDER_ADAPTERS = [
+  { value: 'openai_compatible', label: 'OpenAI 兼容 · 文本 / 推理 / 图像 / 语音合成' },
+  { value: 'frame_sequence', label: '多帧合成 · 关键帧 + 本机 ffmpeg 出 MP4' },
+]
+const PROVIDER_AUTH_TYPES = [
+  { value: 'bearer', label: 'Bearer Token' },
+  { value: 'header', label: 'API Key 头' },
+  { value: 'none', label: '无需认证' },
+]
+
+function openProviderCreate(ctx: SpecContext) {
+  ctx.ui.openDialog({
+    title: '登记供应商',
+    subtitle: '登记后需先通过连通性验证，才会进入能力路由候选；密钥只提交一次，落库后仅回显掩码。',
+    wide: true,
+    submitLabel: '登记并验证',
+    fields: [
+      { key: 'name', label: '供应商名称', required: true, placeholder: '例如 本地图形网关' },
+      { key: 'adapter', label: '适配器', type: 'select', required: true, value: 'openai_compatible', options: PROVIDER_ADAPTERS },
+      { key: 'base_url', label: '端点地址', required: true, placeholder: '例如 http://127.0.0.1:11435/v1' },
+      { key: 'auth_type', label: '认证方式', type: 'select', required: true, value: 'bearer', options: PROVIDER_AUTH_TYPES },
+      { key: 'api_key', label: 'API Key', placeholder: '仅提交一次，保存后只显示掩码' },
+      { key: 'region', label: '区域', value: '境内' },
+      { key: 'timeout_seconds', label: '超时（秒）', type: 'number', value: 30, hint: '单帧出图较慢时按实际耗时放宽，最大 300。' },
+      { key: 'quota', label: '额度说明', placeholder: '例如 本地算力，按卡时计' },
+    ],
+    onSubmit: async (values) => {
+      const payload = {
+        name: String(values.name ?? '').trim(),
+        adapter: String(values.adapter ?? 'openai_compatible'),
+        base_url: String(values.base_url ?? '').trim(),
+        auth_type: String(values.auth_type ?? 'bearer'),
+        api_key: String(values.api_key ?? ''),
+        region: String(values.region ?? '境内'),
+        timeout_seconds: Number(values.timeout_seconds ?? 30) || 30,
+        quota: String(values.quota ?? ''),
+      }
+      const created = await http.post<Row>('/providers', payload)
+      try {
+        await http.post(`/providers/${encodeURIComponent(String(created.id))}/test`)
+        ctx.ui.toast(`供应商 ${payload.name} 已登记并验证通过，可登记模型档案`)
+      } catch (err) {
+        ctx.ui.toast(`供应商已登记，但连通性验证未通过：${(err as Error).message || '请检查端点与密钥'}`, 'bad')
+      }
+      await ctx.reload()
+    },
+  })
+}
+
+function openProviderEditor(row: Row, ctx: SpecContext) {
+  ctx.ui.openDialog({
+    title: `改配置 · ${row.name}`,
+    subtitle: '端点或密钥变更会把供应商重置为未验证，需重新测试后才会进入能力路由候选。',
+    wide: true,
+    submitLabel: '保存配置',
+    fields: [
+      { key: 'name', label: '供应商名称', required: true, value: String(row.name ?? '') },
+      { key: 'base_url', label: '端点地址', value: String(row.endpoint ?? '') === '—' ? '' : String(row.endpoint ?? '') },
+      { key: 'api_key', label: '轮换密钥', placeholder: '留空表示不改动现有密钥' },
+      { key: 'auth_type', label: '认证方式', type: 'select', value: String(row.auth ?? '').includes('Bearer') ? 'bearer' : undefined, options: PROVIDER_AUTH_TYPES },
+      { key: 'timeout_seconds', label: '超时（秒）', type: 'number', placeholder: '留空表示不改动' },
+      { key: 'quota', label: '额度说明', value: String(row.quota ?? '') },
+      { key: 'status', label: '状态', type: 'select', value: String(row.status ?? '启用'), options: [{ value: '启用', label: '启用' }, { value: '停用', label: '停用' }] },
+    ],
+    onSubmit: async (values) => {
+      const payload: Record<string, unknown> = {}
+      if (String(values.name ?? '').trim()) payload.name = String(values.name).trim()
+      if (String(values.base_url ?? '').trim()) payload.base_url = String(values.base_url).trim()
+      if (String(values.api_key ?? '').trim()) payload.api_key = String(values.api_key).trim()
+      if (values.auth_type) payload.auth_type = String(values.auth_type)
+      if (Number(values.timeout_seconds) > 0) payload.timeout_seconds = Number(values.timeout_seconds)
+      if (values.quota !== undefined) payload.quota = String(values.quota)
+      if (values.status) payload.status = String(values.status)
+      await http.patch(`/providers/${encodeURIComponent(String(row.id))}`, payload)
+      ctx.ui.toast(`供应商 ${row.name} 配置已更新`)
+      await ctx.reload()
+    },
+  })
+}
+
 export const SPECS: Record<string, PageSpec> = {
   /* ---------------- 音频 ---------------- */
   '/audio/dialogue': {
@@ -1566,8 +1647,11 @@ export const SPECS: Record<string, PageSpec> = {
     rowPanel: providerPanel,
     rowActions: (row) => [
       { label: '测试', permission: 'models.manage', run: (ctx) => { void testProviderRow(row, ctx) } },
+      { label: '改配置', permission: 'models.manage', run: (ctx) => { void openProviderEditor(row, ctx) } },
     ],
     actions: [
+      { label: '登记供应商', tone: 'primary', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
+      { label: '新增档案', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
       { label: '全部测试', permission: 'models.manage', run: (ctx) => { void testAllProviders(ctx) } },
     ],
     side: (rows) => [
