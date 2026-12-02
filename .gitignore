@@ -43,6 +43,9 @@ celerybeat-schedule*
 backups/
 docker/certs/
 
+# Local media benchmarks (scripts/bench_transcode.py 的工作目录)
+.bench/
+
 # IDE / OS
 .idea/
 .vscode/
