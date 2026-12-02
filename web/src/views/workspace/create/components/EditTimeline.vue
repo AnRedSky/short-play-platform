@@ -16,7 +16,7 @@
         <em>{{ pps }} px/秒</em>
       </span>
 
-      <button type="button" class="tl-action" @click="emit('demo', '按当前片段渲染')">渲染</button>
+      <button type="button" class="tl-action" :disabled="busy" @click="emit('render')">渲染</button>
     </div>
 
     <div v-show="!collapsed" class="tl-scroll" ref="scrollRef" @click="seekByClick">
@@ -77,12 +77,14 @@ const props = defineProps<{
   timeline?: Row
   selectedId: string
   collapsed: boolean
+  /** 出片进行中置忙，避免同一集重复提交渲染。 */
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'select', id: string): void
   (event: 'toggle'): void
-  (event: 'demo', label: string): void
+  (event: 'render'): void
 }>()
 
 const pps = ref(10)

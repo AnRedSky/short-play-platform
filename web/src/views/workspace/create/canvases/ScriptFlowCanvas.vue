@@ -1058,7 +1058,6 @@ const emit = defineEmits<{
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void
   (event: 'update', payload: { id: string; field: 'desc' | 'line'; value: string }): void
-  (event: 'demo', label: string): void
   (event: 'version-save', payload: { name: string; reason: string }): void
   (event: 'version-restore', id: string): void
   (event: 'final-confirm', payload: { at: string; record: FinalRecord }): void

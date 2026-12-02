@@ -119,7 +119,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (event: 'select', id: string): void
-  (event: 'demo', label: string): void
   (event: 'export'): void
   (event: 'batch-export'): void
 }>()

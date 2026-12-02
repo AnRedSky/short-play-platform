@@ -112,7 +112,6 @@
             @cast="openCast"
             @select-shot="selectShot"
             @update="updateField"
-            @demo="demo"
             @version-save="saveVersion"
             @version-restore="restoreVersion"
             @final-confirm="confirmFinal"
@@ -218,9 +217,11 @@
           :timeline="timeline"
           :selected-id="selectedShotId"
           :collapsed="timelineCollapsed"
+          :busy="exporting"
+          @select="selectShot"
           @select="selectShot"
           @toggle="timelineCollapsed = !timelineCollapsed"
-          @demo="demo"
+          @render="renderTimeline"
         />
       </div>
 
@@ -257,7 +258,6 @@
         @select="selectResource"
         @update:ai="updateAi"
         @update:shot="updateField"
-        @demo="demo"
       />
 
       <div v-if="panelOpen" class="panel-backdrop" @click="panelOpen = false" />
@@ -1558,8 +1558,9 @@ async function save() {
   ui.toast('改动已保存到本地草稿', 'ok')
 }
 
-function demo(label: string) {
-  ui.toast(`${label}：布局预览，尚未接入后端裁决`, 'info')
+/** 时间线渲染：按当前片段直接出片，失败原因原样回显。 */
+function renderTimeline() {
+  void exportEpisode()
 }
 
 /** 单集导出：走真实渲染，成功登记成片记录，失败把后端原因原样摆出来。 */

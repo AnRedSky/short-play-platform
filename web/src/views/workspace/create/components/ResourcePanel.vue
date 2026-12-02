@@ -69,7 +69,14 @@
             <b>{{ row.name }}</b>
             <small>{{ row.cat }} · {{ row.size }} · {{ row.status }}</small>
           </span>
-          <button type="button" class="rp-add" @click="emit('demo', `引用素材 ${row.id}`)">引用</button>
+          <button
+            type="button"
+            class="rp-add"
+            disabled
+            title="素材引用尚未接入：暂不改动镜头素材，需引用时请在上传台账里登记后重新选择"
+          >
+            引用
+          </button>
         </div>
       </template>
 
@@ -174,7 +181,6 @@ const emit = defineEmits<{
   (event: 'select', payload: { kind: 'cast' | 'scene' | 'shot'; id: string }): void
   (event: 'update:ai', payload: Partial<AiParams>): void
   (event: 'update:shot', payload: { id: string; field: 'desc' | 'line' | 'duration'; value: string }): void
-  (event: 'demo', label: string): void
 }>()
 
 const aiDraft = reactive({ maxDuration: props.ai.maxDuration, consistency: props.ai.consistency })
