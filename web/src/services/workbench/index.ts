@@ -174,6 +174,17 @@ export const workbenchApi = {
   pauseTask: (taskId: string) => videoApi.pause(taskId),
   retryTask: (taskId: string) => videoApi.retry(taskId),
   selectCandidate: (shotId: string, taskId: string) => videoApi.selectCandidate(shotId, taskId),
+  /** 小样试跑：先跑少量镜头验证输入与出片质量，再整集提交。 */
+  submitPilot: (
+    projectId: string,
+    episode: number,
+    options: { shotLimit?: number; shotIds?: string[] } = {},
+  ) => videoApi.submitPilot(projectId, episode, options),
+  /** 小样结论：逐镜试跑状态与能否转正式。 */
+  pilotReport: (projectId: string, episode: number) => videoApi.pilotReport(projectId, episode),
+  /** 批次包：按集导出，交给交付方或留档。 */
+  exportBatchPackage: (projectId: string, episode: number, includePilot = false) =>
+    videoApi.batchPackage(projectId, episode, includePilot),
 
   // --- 配音阶段 ---------------------------------------------------------------
   /** 配音阶段一次读完：逐句对白、音色档案、最近合成与字幕校对现状。 */

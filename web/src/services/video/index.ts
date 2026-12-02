@@ -1,4 +1,5 @@
 import { http } from '../../api/client'
+import { apiDownload } from '../../api'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import {
@@ -93,4 +94,29 @@ export const videoApi = {
   /** 选中候选：只有成功且产物已落盘的任务可选，后端会拒绝空头产物。 */
   selectCandidate: (shotId: string, taskId: string) =>
     http.post(`/shots/${shotId}/candidates/${resolveTaskId(taskId)}/select`, {}),
+  /** 小样试跑：少镜、短时长、低分辨率，任务带小样标记与正式任务分开计数。 */
+  submitPilot: (
+    project: string,
+    episode: number,
+    options: { shotLimit?: number; shotIds?: string[] } = {},
+  ) =>
+    http.post<Row>(`/projects/${projectRef(project)}/episodes/${episode}/generation-pilot`, {
+      capability: 'video_generation',
+      prompt: '',
+      parameters: { episode_number: episode },
+      model_code: '',
+      provider_code: '',
+      max_attempts: 3,
+      shot_limit: options.shotLimit ?? 3,
+      shot_ids: options.shotIds ?? null,
+    }),
+  /** 小样结论：逐镜最新试跑状态与能否转正式。 */
+  pilotReport: (project: string, episode: number) =>
+    http.get<Row>(`/projects/${projectRef(project)}/episodes/${episode}/generation-pilot`),
+  /** 批次包导出：清单、逐镜表与说明三件打成 zip。 */
+  batchPackage: (project: string, episode: number, includePilot = false) =>
+    apiDownload(
+      `/projects/${projectRef(project)}/episodes/${episode}/generation-batch/package`
+        + `?format=zip&include_pilot=${includePilot ? 'true' : 'false'}`,
+    ),
 }

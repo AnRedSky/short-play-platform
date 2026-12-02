@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Header, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
@@ -11,10 +11,12 @@ from app.domains.audit import service as audit_service
 from app.domains.creation import service as creation_service
 from app.domains.generation import batch as generation_batch
 from app.domains.generation import gate as generation_gate
+from app.domains.generation import pilot as generation_pilot
 from app.domains.generation import service as generation_service
 from app.domains.generation.models import GenerationTask
 from app.domains.generation.schemas import (
     GenerationBatchCreate,
+    GenerationPilotCreate,
     GenerationTaskCreate,
     GenerationTaskDetailRead,
     GenerationTaskRead,
@@ -374,6 +376,115 @@ def submit_episode_generation_batch(
     )
     db.commit()
     return envelope(result)
+
+
+@router.post(
+    "/projects/{project_id}/episodes/{episode_number}/generation-pilot", status_code=201
+)
+def submit_episode_pilot(
+    project_id: UUID,
+    episode_number: int,
+    payload: GenerationPilotCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """小样试跑：只挑少量镜头、按小样档封顶，产出任务带标记与正式任务分开。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="creation.write",
+    )
+    capability = generation_service.resolve_capability(payload.capability)
+    result = generation_pilot.submit_pilot(
+        db,
+        project=project,
+        episode_number=episode_number,
+        capability=capability,
+        prompt_template=payload.prompt,
+        parameters=payload.parameters,
+        provider_code=payload.provider_code,
+        model_code=payload.model_code,
+        max_attempts=payload.max_attempts,
+        shot_limit=payload.shot_limit,
+        shot_ids=payload.shot_ids,
+        requested_by=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="generation.pilot_submitted",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=_request_id(request),
+        details={
+            "episode_number": episode_number,
+            "selected": result["pilot"]["selected"],
+            "created": result["created"],
+            "failed": result["failed"],
+            "shot_ids": [item["shot_id"] for item in result["items"]],
+        },
+    )
+    db.commit()
+    return envelope(result)
+
+
+@router.get("/projects/{project_id}/episodes/{episode_number}/generation-pilot")
+def read_episode_pilot(
+    project_id: UUID,
+    episode_number: int,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """小样试跑结论：逐镜最新状态、失败原因与能否转正式。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    return envelope(
+        generation_pilot.pilot_report(db, project=project, episode_number=episode_number)
+    )
+
+
+@router.get("/projects/{project_id}/episodes/{episode_number}/generation-batch/package")
+def export_episode_batch_package(
+    project_id: UUID,
+    episode_number: int,
+    fmt: str = Query("json", alias="format", pattern="^(json|zip)$"),
+    include_pilot: bool = False,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """批次包：返回清单结构，或按集打成 zip（清单、逐镜表、说明三件）。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    package = generation_pilot.batch_package(
+        db,
+        project=project,
+        episode_number=episode_number,
+        include_pilot=include_pilot,
+    )
+    if fmt == "zip":
+        return Response(
+            content=generation_pilot.package_zip(package),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="episode-{episode_number}-batch-package.zip"'
+                )
+            },
+        )
+    return envelope(package)
 
 
 @router.get("/projects/{project_id}/episodes/{episode_number}/video-stage")

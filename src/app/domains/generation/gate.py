@@ -120,10 +120,12 @@ def _conflict_check(db: Session, shot_id: UUID | None) -> dict:
     active = generation_repo.active_task_for_shot(db, shot_id, ACTIVE_TASK_STATUSES)
     if active is None:
         return _check("NO_CONFLICT", True, "")
+    # 试跑在途时明确说清是试跑：同一镜不能同时跑两条，但用户要知道拦他的是小样任务。
+    kind = "，小样试跑任务" if generation_repo.is_pilot(active) else ""
     return _check(
         "NO_CONFLICT",
         False,
-        f"该镜已有在途任务（{active.status}），等它结束或先取消再提交",
+        f"该镜已有在途任务（{active.status}{kind}），等它结束或先取消再提交",
         detail=str(active.id),
     )
 

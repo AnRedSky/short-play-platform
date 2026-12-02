@@ -36,6 +36,7 @@ uploads/
 media/
 logs/
 *.log
+*.err
 *.pid
 celerybeat-schedule*
 

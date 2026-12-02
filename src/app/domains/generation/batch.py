@@ -74,9 +74,12 @@ def submit_episode_batch(
         raise validation_error("本集没有可提交的镜头")
 
     # 在途任务先占额度：一集里已排队的镜不该被再来一批重复塞进队列。
+    # 小样试跑不算在职：它只是同一镜的短样片，跑完仍要正式出一版，挡在这里会让整集提交不动。
     inflight = 0
     for shot in shots:
-        active = generation_repo.active_task_for_shot(db, shot.id, ACTIVE_TASK_STATUSES)
+        active = generation_repo.active_task_for_shot(
+            db, shot.id, ACTIVE_TASK_STATUSES, include_pilot=False
+        )
         if active is not None:
             inflight += 1
     remaining = max(0, limit - inflight)
@@ -84,7 +87,7 @@ def submit_episode_batch(
     items: list[dict] = []
     created = existing = retried = failed = skipped = 0
     for shot in shots:
-        latest = generation_repo.latest_task_for_shot(db, shot.id)
+        latest = generation_repo.latest_task_for_shot(db, shot.id, include_pilot=False)
         base = {
             "shot_id": str(shot.id),
             "shot_number": shot.shot_number,

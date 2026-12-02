@@ -423,6 +423,12 @@
         },
         {
           "domain": "generation",
+          "handler": "submit_episode_pilot",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/{episode_number}/generation-pilot"
+        },
+        {
+          "domain": "generation",
           "handler": "cancel_generation_task",
           "method": "POST",
           "path": "/generation/tasks/{task_id}/cancel"
@@ -1558,6 +1564,18 @@
         },
         {
           "domain": "generation",
+          "handler": "read_episode_pilot",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes/{episode_number}/generation-pilot"
+        },
+        {
+          "domain": "generation",
+          "handler": "export_episode_batch_package",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes/{episode_number}/generation-batch/package"
+        },
+        {
+          "domain": "generation",
           "handler": "read_video_stage",
           "method": "GET",
           "path": "/projects/{project_id}/episodes/{episode_number}/video-stage"
@@ -1801,6 +1819,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 264,
+  "route_count": 267,
   "unguarded": []
 }

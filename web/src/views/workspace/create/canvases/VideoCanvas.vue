@@ -13,10 +13,37 @@
           type="button"
           class="task-action"
           :disabled="busy"
+          @click="emit('pilot')"
+        >试跑小样</button>
+        <button
+          v-if="step === 'queue'"
+          type="button"
+          class="task-action"
+          :disabled="busy"
+          @click="emit('exportPackage')"
+        >导出批次包</button>
+        <button
+          v-if="step === 'queue'"
+          type="button"
+          class="task-action"
+          :disabled="busy"
           @click="emit('batch')"
         >一键提交本集</button>
       </div>
     </header>
+
+    <!-- 小样试跑结论：跑过几镜、成没成、能不能转正式 -->
+    <div v-if="step === 'queue'" class="pilot-panel" :class="`tone-${pilotView.tone}`">
+      <div class="pilot-head">
+        <b>{{ pilotView.text }}</b>
+        <small v-if="pilotView.totals">{{ pilotView.totals }}</small>
+      </div>
+      <div v-for="row in pilotView.rows" :key="row.shot" class="pilot-row">
+        <span class="pilot-shot">{{ row.shot }}</span>
+        <span class="pilot-state" :class="`tone-${row.tone}`">{{ row.status }}</span>
+        <span class="pilot-msg">{{ row.text }}</span>
+      </div>
+    </div>
 
     <!-- 批量提交结论：逐镜给结果，失败项可单独重提 -->
     <div v-if="step === 'queue' && batchView" class="batch-panel">
@@ -172,6 +199,7 @@
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { batchFailureHint, toBatchView } from '../../../../composables/videoBatch'
+import { toPilotView } from '../../../../composables/videoPilot'
 import { statusTone } from '../helpers'
 import { canPause, canPickCandidate, canRetry, latestTaskText } from '../domain/video-actions'
 
@@ -184,6 +212,8 @@ const props = defineProps<{
   stage?: Row
   /** 最近一次按集批量提交的结论；没有提交过时为空。 */
   batch?: Row | null
+  /** 小样试跑结论：逐镜状态与能否转正式。 */
+  pilot?: Row | null
   /** 有动作在途时禁用重复点击。 */
   busy?: boolean
 }>()
@@ -195,10 +225,13 @@ const emit = defineEmits<{
   (event: 'pick', shotId: string, taskId: string): void
   (event: 'batch'): void
   (event: 'batchRetry', shotId: string): void
+  (event: 'pilot'): void
+  (event: 'exportPackage'): void
 }>()
 
 const batchView = computed(() => toBatchView(props.batch))
 const batchHint = computed(() => batchFailureHint(batchView.value))
+const pilotView = computed(() => toPilotView(props.pilot))
 
 /** 聚合回执里的逐镜行；没有回执时退回按镜头清单展示。 */
 const stageShots = computed<Row[]>(() => ((props.stage?.shots ?? []) as Row[]).slice(0, 6))
@@ -296,6 +329,21 @@ function focusTask(task: Row) {
 .batch-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ds-text-secondary); }
 .batch-shot { flex: none; font-family: var(--mono); color: var(--ds-text-muted); }
 .batch-msg { flex: 1; color: var(--ds-danger); overflow-wrap: anywhere; }
+/* 小样试跑：左侧一道色条区分结论（可转正式、还在跑、有失败、没跑过） */
+.pilot-panel { display: grid; gap: 6px; padding: 10px 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-left: 3px solid var(--ds-border-strong); border-radius: var(--radius-m); }
+.pilot-panel.tone-ok { border-left-color: var(--ds-success); }
+.pilot-panel.tone-warn { border-left-color: var(--ds-warning); }
+.pilot-panel.tone-bad { border-left-color: var(--ds-danger); }
+.pilot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
+.pilot-head b { font-weight: 620; color: var(--ds-text-primary); }
+.pilot-head small { flex: none; font-size: 10.5px; color: var(--ds-text-disabled); }
+.pilot-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ds-text-secondary); }
+.pilot-shot { flex: none; font-family: var(--mono); color: var(--ds-text-muted); }
+.pilot-state { flex: none; }
+.pilot-state.tone-ok { color: var(--ds-success); }
+.pilot-state.tone-warn { color: var(--ds-warning); }
+.pilot-state.tone-bad { color: var(--ds-danger); }
+.pilot-msg { flex: 1; overflow-wrap: anywhere; }
 
 @media (max-width: 1000px) {
   .video-body { grid-template-columns: minmax(0, 1fr); }

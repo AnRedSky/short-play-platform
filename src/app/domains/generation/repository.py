@@ -283,29 +283,62 @@ def has_non_terminal_tasks(db: Session, project_id: UUID) -> bool:
     )
 
 
+def is_pilot(task: GenerationTask) -> bool:
+    """任务是不是小样试跑：标记落在请求体顶层，回看任务即可区分试跑与正式。"""
+    return bool((task.request_payload or {}).get("pilot"))
+
+
+def _not_pilot():
+    """排除小样试跑的过滤条件。
+
+    JSONB 取不存在的键得到 NULL，直接与字符串比较既不真也不假，
+    会把全部正式任务一并滤掉，所以先用 coalesce 落到 false。
+    """
+    return func.coalesce(GenerationTask.request_payload["pilot"].astext, "false") != "true"
+
+
 def active_task_for_shot(
-    db: Session, shot_id: UUID, statuses: tuple[str, ...]
+    db: Session, shot_id: UUID, statuses: tuple[str, ...], *, include_pilot: bool = True
 ) -> GenerationTask | None:
-    """某镜的在途任务：同镜冲突门禁据此拦住重复提交。"""
-    return db.scalars(
-        select(GenerationTask)
-        .where(
-            GenerationTask.request_payload["shot_id"].astext == str(shot_id),
-            GenerationTask.status.in_(statuses),
-        )
-        .order_by(GenerationTask.created_at.desc())
-        .limit(1)
-    ).first()
+    """某镜的在途任务：同镜冲突门禁据此拦住重复提交。
+
+    批量提交时排除小样试跑：试跑只占一小段实验窗口，不该把整集的正式提交
+    挡在门外；门禁本身保留试跑判定，避免同一镜两条生成同时烧钱。
+    """
+    query = select(GenerationTask).where(
+        GenerationTask.request_payload["shot_id"].astext == str(shot_id),
+        GenerationTask.status.in_(statuses),
+    )
+    if not include_pilot:
+        query = query.where(_not_pilot())
+    return db.scalars(query.order_by(GenerationTask.created_at.desc()).limit(1)).first()
 
 
-def latest_task_for_shot(db: Session, shot_id: UUID) -> GenerationTask | None:
+def latest_task_for_shot(
+    db: Session, shot_id: UUID, *, include_pilot: bool = True
+) -> GenerationTask | None:
     """某镜最近一次任务：聚合读取据此给出该镜最新状态与失败原因。"""
-    return db.scalars(
-        select(GenerationTask)
-        .where(GenerationTask.request_payload["shot_id"].astext == str(shot_id))
-        .order_by(GenerationTask.created_at.desc())
-        .limit(1)
-    ).first()
+    query = select(GenerationTask).where(
+        GenerationTask.request_payload["shot_id"].astext == str(shot_id)
+    )
+    if not include_pilot:
+        query = query.where(_not_pilot())
+    return db.scalars(query.order_by(GenerationTask.created_at.desc()).limit(1)).first()
+
+
+def list_pilot_tasks(db: Session, *, project_id: UUID, episode_number: int) -> list[GenerationTask]:
+    """某集的小样试跑任务：按提交先后排，报告与批次包都从这里取。"""
+    return list(
+        db.scalars(
+            select(GenerationTask)
+            .where(
+                GenerationTask.project_id == project_id,
+                GenerationTask.request_payload["pilot"].astext == "true",
+                GenerationTask.request_payload["pilot_episode"].astext == str(episode_number),
+            )
+            .order_by(GenerationTask.created_at.asc())
+        )
+    )
 
 
 def count_tasks_for_shot(db: Session, shot_id: UUID) -> int:

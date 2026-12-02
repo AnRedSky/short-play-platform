@@ -36,6 +36,22 @@ class GenerationBatchCreate(BaseModel):
     retry_failed: bool = False
 
 
+class GenerationPilotCreate(BaseModel):
+    """小样试跑：只挑少量镜头，时长与分辨率按小样档封顶。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    capability: str = Field(default="video_generation", min_length=3, max_length=40)
+    prompt: str = Field(default="", max_length=8000)
+    parameters: dict = Field(default_factory=dict)
+    model_code: str = Field(default="", max_length=80)
+    provider_code: str = Field(default="", max_length=60)
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    # 不给镜头即取本集前几镜；给了就只试跑这几镜，且不得超过上限。
+    shot_limit: int = Field(default=3, ge=1, le=10)
+    shot_ids: list[UUID] | None = None
+
+
 class TaskAttemptRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

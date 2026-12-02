@@ -154,6 +154,7 @@
             :step="step"
             :stage="videoStage ?? undefined"
             :batch="videoBatch"
+            :pilot="videoPilot"
             :busy="videoBusy"
             @select="selectShot"
             @submit="submitShotVideo"
@@ -162,6 +163,8 @@
             @pick="pickVideoCandidate"
             @batch="submitEpisodeVideo"
             @batch-retry="retryBatchShot"
+            @pilot="submitVideoPilot"
+            @export-package="exportVideoPackage"
           />
           <VoiceCanvas
             v-else-if="stage === 'voice'"
@@ -404,6 +407,7 @@ import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
 import { shotPrompt } from './domain/video-actions'
+import { pilotLimitsText } from '../../../composables/videoPilot'
 import {
   failureLines,
   latestOutput,
@@ -678,6 +682,8 @@ const exportNotice = ref('')
 const videoStage = ref<Row | null>(null)
 /** 最近一次按集批量提交的结论：逐镜结果与失败清单。 */
 const videoBatch = ref<Row | null>(null)
+/** 小样试跑结论：逐镜状态与能否转正式。 */
+const videoPilot = ref<Row | null>(null)
 const videoBusy = ref(false)
 /** 配音阶段聚合回执：逐句对白、配音档案、最近合成与字幕校对现状。 */
 const voiceStage = ref<Row | null>(null)
@@ -1747,6 +1753,19 @@ async function loadVideoStage() {
     videoStage.value = null
     ui.toast(describeWorkbenchError(error).message, 'bad')
   }
+  await loadVideoPilot()
+}
+
+/** 小样结论与阶段回执同时取：试跑完就能立刻看到逐镜结果，不用等下一次提交。 */
+async function loadVideoPilot() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) return
+  try {
+    videoPilot.value = await workbenchApi.pilotReport(projectId, ep.value)
+  } catch {
+    // 试跑报告只是阶段内的辅助信息，取不到不挡视频阶段的主流程。
+    videoPilot.value = null
+  }
 }
 
 /** 视频阶段的四个真实动作共用一条执行通道：置忙、报错、成功即回读。 */
@@ -1825,6 +1844,42 @@ function retryBatchShot(shotId: string) {
       retryFailed: true,
     })
   }, '已单独重提该镜，其余镜头不受影响')
+}
+
+/** 小样试跑：只跑前几镜、按小样档封顶，跑完再决定整集提交。 */
+function submitVideoPilot() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('未加载项目，无法试跑', 'bad')
+    return
+  }
+  runVideoAction(async () => {
+    const result = await workbenchApi.submitPilot(projectId, ep.value)
+    const limits = pilotLimitsText(result)
+    videoPilot.value = await workbenchApi.pilotReport(projectId, ep.value)
+    ui.toast(`已提交小样试跑${limits ? `（${limits}）` : ''}`, 'ok')
+  }, '小样已提交，逐镜结果见上方试跑清单')
+}
+
+/** 导出批次包：清单、逐镜表与说明三件打包，下载后即可交付或留档。 */
+async function exportVideoPackage() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('未加载项目，无法导出批次包', 'bad')
+    return
+  }
+  try {
+    const blob = await workbenchApi.exportBatchPackage(projectId, ep.value)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `第${ep.value}集批次包.zip`
+    link.click()
+    URL.revokeObjectURL(url)
+    ui.toast('批次包已导出', 'ok')
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  }
 }
 
 /** 试收听音句是否已入台账：没有产物时按钮禁用，提示由判定模块给出。 */
@@ -2146,6 +2201,7 @@ watch(ep, () => {
   selectFirstShot()
   // 换集后上一批的逐镜结论不再适用，先清掉再取新集。
   videoBatch.value = null
+  videoPilot.value = null
   void pullEpisodeScript(ep.value)
   void loadVideoStage()
   void loadVoiceStage()
