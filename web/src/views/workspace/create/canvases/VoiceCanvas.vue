@@ -80,7 +80,34 @@
     <!-- 配乐与字幕 -->
     <div v-else class="mix-board">
       <section class="mix-col">
-        <h3 class="board-title">配乐与音效 <small>{{ audio.length }} 条</small></h3>
+        <h3 class="board-title">
+          配乐与音效 <small>{{ audio.length }} 条</small>
+          <span class="board-actions">
+            <button
+              type="button"
+              class="voice-btn"
+              :disabled="busy"
+              @click="emit('generate', '配乐', genPrompt.trim())"
+            >
+              生成配乐
+            </button>
+            <button
+              type="button"
+              class="voice-btn"
+              :disabled="busy"
+              @click="emit('generate', '音效', genPrompt.trim())"
+            >
+              生成音效
+            </button>
+          </span>
+        </h3>
+        <input
+          v-model="genPrompt"
+          class="mix-input"
+          maxlength="200"
+          placeholder="描述这一段配乐或音效的用途与氛围，例如「雨夜邮局，弦乐铺底」"
+        />
+        <p class="mix-line">{{ audioLimitsLine() }}</p>
         <article v-for="row in audio" :key="row.id" class="mix-row">
           <header><b>{{ row.name }}</b><span class="tag">{{ row.type }}</span></header>
           <p class="mix-line">来源：{{ row.source }}</p>
@@ -175,8 +202,9 @@
 
 <script setup lang="ts">
 /** 配音与音效画布：对白试听与重配、音色档案、配乐与字幕校对三个步骤。 */
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import type { Row } from '../../../../services/types.ts'
+import { audioLimitsLine } from '../../../../composables/audioGeneration'
 import { statusTone } from '../helpers'
 import {
   auditionHint,
@@ -206,7 +234,11 @@ const emit = defineEmits<{
   (event: 'snapshot', trackId: string): void
   (event: 'diff', trackId: string): void
   (event: 'regenerate', trackId: string): void
+  (event: 'generate', kind: '配乐' | '音效', prompt: string): void
 }>()
+
+/** 配乐与音效的生成描述：由用户写，空描述不下发（后端也会按校验拒绝）。 */
+const genPrompt = ref('')
 
 const title = computed(() => ({
   dialogue: '配音与音效 · 对白配音',
@@ -307,6 +339,9 @@ function draftOf(line: Row) {
 .mix-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }
 .board-title small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.board-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.mix-input { width: 100%; padding: 5px 8px; font-size: 11.5px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.mix-input:focus { outline: none; border-color: var(--ds-interactive); }
 .mix-row { display: grid; gap: 4px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .mix-row header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mix-row header b { font-size: 12px; color: var(--ds-text-primary); }

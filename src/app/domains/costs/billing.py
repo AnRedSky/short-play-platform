@@ -39,6 +39,8 @@ UNIT_ALIASES: dict[str, str] = {
     "thousand_chars": "千字符",
     "track": "首",
     "song": "首",
+    "item": "条",
+    "items": "条",
 }
 
 UNIT_TEXT: dict[str, str] = {
@@ -49,6 +51,7 @@ UNIT_TEXT: dict[str, str] = {
     "分钟": "分钟",
     "首": "首",
     "次": "次",
+    "条": "条",
 }
 
 

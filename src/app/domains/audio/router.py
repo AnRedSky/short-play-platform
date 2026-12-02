@@ -16,6 +16,7 @@ from app.domains.audio.schemas import (
     AudioAssetCreate,
     AudioAssetUpdate,
     AudioFileAttach,
+    AudioGenerationCreate,
     LipSyncConclusion,
     LipSyncSubmit,
     SubtitleLineUpdate,
@@ -194,6 +195,52 @@ def list_audio_assets(
     return envelope(
         [audio_service.serialize_audio_asset(row) for row in rows], pagination.meta(total)
     )
+
+
+@router.post("/projects/{project_id}/audio-generations", status_code=201)
+def submit_audio_generation(
+    project_id: UUID,
+    payload: AudioGenerationCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """提交配乐或音效生成：按类别校验参数，未集成能力在提交阶段即拒绝。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=WRITE,
+    )
+    result = audio_service.submit_audio_generation(
+        db,
+        project=project,
+        kind=payload.kind,
+        prompt=payload.prompt,
+        parameters=payload.parameters,
+        provider_code=payload.provider_code,
+        model_code=payload.model_code,
+        max_attempts=payload.max_attempts,
+        requested_by=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="audio.generation.submitted",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=request.headers.get("x-request-id"),
+        details={
+            "kind": payload.kind,
+            "capability": result["capability"],
+            "duration_seconds": result["duration_seconds"],
+            "task_id": result["task"]["id"],
+            "created": result["created"],
+        },
+    )
+    db.commit()
+    return envelope(result)
 
 
 @router.post("/audio-assets", status_code=201)

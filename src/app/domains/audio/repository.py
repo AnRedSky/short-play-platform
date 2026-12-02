@@ -213,11 +213,15 @@ def get_media_asset(db: Session, code: str):
 
 
 def get_audio_by_media(db: Session, media_asset_id: UUID) -> AudioAsset | None:
-    """按素材反查音频台账条目：时间线片段写素材编号时也能取到台账事实。"""
+    """按素材反查音频台账条目：时间线片段写素材编号时也能取到台账事实。
+
+    同一素材可能有多条台账（上传自动建账一条、人工按同一文件补登一条），一律取最新。
+    创建时间在同一事务里可能完全相同，所以再用编号倒序兜住并列，避免取哪条看运气。
+    """
     return db.scalar(
         select(AudioAsset)
         .where(AudioAsset.media_asset_id == media_asset_id)
-        .order_by(AudioAsset.created_at.desc())
+        .order_by(AudioAsset.created_at.desc(), AudioAsset.code.desc())
     )
 
 

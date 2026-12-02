@@ -263,7 +263,8 @@ def test_item_can_reference_the_media_asset_code(client, admin, db_session) -> N
     )
 
     report = _report(client, admin, timeline)
-    assert report["tracks"][0]["available"] is True
+    track = report["tracks"][0]
+    assert track["available"] is True, track["items"][0]["reason"]
     assert report["tracks"][0]["items"][0]["code"] == row["code"]
 
 

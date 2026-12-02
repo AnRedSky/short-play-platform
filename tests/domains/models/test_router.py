@@ -168,10 +168,12 @@ def test_connectivity_probe_sets_verified_and_route_becomes_available(client, ad
     assert rows["文本生成"]["routePrimary"] == "MP-01 · gateway-text-1"
     assert rows["文本生成"]["routeMode"] == "单模型"
     assert rows["文本生成"]["implemented"] is True
-    # 视频生成已由「多帧合成」适配器补齐；音乐、数字人等仍没有真实适配器。
+    # 视频由「多帧合成」、配乐与音效由「音频生成网关」补齐；识别与数字人仍无真实适配器。
     assert rows["视频生成"]["implemented"] is True
-    assert rows["音乐生成"]["implemented"] is False
+    assert rows["音乐生成"]["implemented"] is True
+    assert rows["音效生成"]["implemented"] is True
     assert rows["语音识别"]["implemented"] is False
+    assert rows["数字人"]["implemented"] is False
 
 
 def test_model_profile_requires_a_verified_provider(client, admin) -> None:

@@ -12,6 +12,9 @@ class Capability(StrEnum):
     TTS = "tts"
     ASR = "asr"
     MUSIC_GENERATION = "music_generation"
+    # 音效与音乐分开：输入同为文本，但时长量级、循环语义与计费单位都不同，
+    # 合成一条里会让「配乐按首、音效按条」的账单口径无法自洽。
+    SOUND_EFFECT = "sound_effect"
     # 口型同步是独立能力：输入是「视频 + 音频」，不能并入视频生成计费与路由。
     LIP_SYNC = "lip_sync"
 

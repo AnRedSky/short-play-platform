@@ -87,6 +87,27 @@ export const audioApi = {
     })
     return task
   },
+  /** 配乐与音效生成：两类能力各自路由，参数按类别收口，生成后写入音频台账。 */
+  generate: (
+    project: string,
+    payload: {
+      kind: '配乐' | '音效'
+      prompt: string
+      durationSeconds?: number
+      options?: Record<string, unknown>
+    },
+  ) => {
+    const parameters: Record<string, unknown> = { ...(payload.options ?? {}) }
+    if (payload.durationSeconds) parameters.duration_seconds = payload.durationSeconds
+    return http.post<Row>(`/projects/${projectRef(project)}/audio-generations`, {
+      kind: payload.kind,
+      prompt: payload.prompt,
+      parameters,
+      model_code: '',
+      provider_code: '',
+      max_attempts: 3,
+    })
+  },
   /** 字幕轨明细：字条、出处与过期判定由后端算，页面不再自己比版本。 */
   subtitleTrack: (trackId: string) => http.get<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}`),
   updateSubtitleLine: (

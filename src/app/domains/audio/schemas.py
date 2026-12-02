@@ -26,6 +26,20 @@ class VoiceProfileUpdate(BaseModel):
     status: Literal["启用", "停用"] | None = None
 
 
+class AudioGenerationCreate(BaseModel):
+    """配乐与音效生成：两类分开提交，参数按类别各自收口。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["配乐", "音效"] = "配乐"
+    prompt: str = Field(min_length=1, max_length=800)
+    # 配乐默认 30 秒、上限 180；音效默认 5 秒、上限 30，具体边界在业务层判。
+    parameters: dict = Field(default_factory=dict)
+    provider_code: str = Field(default="", max_length=60)
+    model_code: str = Field(default="", max_length=80)
+    max_attempts: int = Field(default=3, ge=1, le=10)
+
+
 class AudioAssetCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

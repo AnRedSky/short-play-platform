@@ -571,13 +571,19 @@ def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset 
     row = AudioAsset(
         project_id=project.id,
         code=audio_repo.next_audio_code(db),
-        kind="对白" if capability == "tts" else "配乐",
+        # 三类合成落三类条目：对白配音、配乐、音效各自进台账，混音与授权校验才能分轨取源。
+        kind={"tts": "对白", "music_generation": "配乐", "sound_effect": "音效"}.get(
+            capability, "配乐"
+        ),
         name=f"{project.title}·合成音频",
         source="平台合成",
         rights_note="平台内部合成，不涉及第三方授权",
         status="已通过",
         storage_key=asset.storage_key,
-        duration_ms=int(asset.duration_ms or 0),
+        # 时长优先取素材探测结果；探测不到（占位产物或供应商只回秒数）时用任务输出兜底，
+        # 否则台账时长记 0，时间线取源算不出终点，混音阶段会被判「时长未知」挡下。
+        duration_ms=int(asset.duration_ms or 0)
+        or int(output.get("duration_seconds") or 0) * 1000,
         sample_rate=int((asset.metadata_json or {}).get("sample_rate") or 0),
         origin="合成",
         media_asset_id=asset.id,
@@ -598,6 +604,139 @@ def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset 
                 # 剧本还没对白时字幕无从生成，不因联动失败回滚已成功的音频回写。
                 pass
     return row
+
+
+# --- 配乐与音效生成（S7·AUD-16）---------------------------------------------
+#
+# 两类能力同一条提交路径，但口径分开：
+# * 能力不同：music_generation 与 sound_effect 各有自己的适配器声明与路由，
+#   未集成时提交阶段就拒绝，不落到「调了才知道」；
+# * 时长不同：配乐是整段铺底（默认三十秒，上限三分钟），音效是短促拟音
+#   （默认五秒，上限三十秒），共用一个上限会让音效一次按分钟级计费；
+# * 参数不同：纯音乐与风格只对配乐有意义，循环与类别只对音效有意义，
+#   交叉传入按校验错误拒绝，而不是悄悄忽略。
+#
+# 生成成功后由任务回写进音频台账（配乐一条「配乐」、音效一条「音效」），
+# 授权口径为「平台内部合成」，与人工上传条目分开，混音取源仍按轨类型取。
+
+AUDIO_GENERATION_KINDS: dict[str, dict] = {
+    "配乐": {
+        "capability": "music_generation",
+        "default_seconds": 30,
+        "max_seconds": 180,
+        "allowed": ("genre", "mood", "instrumental", "reference_storage_key"),
+        "unit": "首",
+    },
+    "音效": {
+        "capability": "sound_effect",
+        "default_seconds": 5,
+        "max_seconds": 30,
+        "allowed": ("category", "loop"),
+        "unit": "条",
+    },
+}
+
+
+def _kind_rule(kind: str) -> dict:
+    rule = AUDIO_GENERATION_KINDS.get(kind)
+    if rule is None:
+        raise ValidationError(
+            f"音频生成只支持 {'、'.join(AUDIO_GENERATION_KINDS)} 两类",
+            details={"kind": kind},
+        )
+    return rule
+
+
+def submit_audio_generation(
+    db: Session,
+    *,
+    project: Project,
+    kind: str,
+    prompt: str,
+    parameters: dict,
+    provider_code: str,
+    model_code: str,
+    max_attempts: int,
+    requested_by: UUID | None,
+) -> dict:
+    """提交一条配乐或音效生成：先按类别校验参数，再交给统一任务入口路由。"""
+    import hashlib
+    import json
+
+    from app.domains.generation import service as generation_service
+
+    rule = _kind_rule(kind)
+    text = (prompt or "").strip()
+    if not text:
+        raise ValidationError(
+            f"{kind}生成需要描述这一段的用途或氛围", details={"kind": kind}
+        )
+    if len(text) > 800:
+        raise ValidationError("描述过长，请压到 800 字以内", details={"length": len(text)})
+
+    payload = dict(parameters or {})
+    unknown = sorted(
+        key for key in payload if key not in rule["allowed"] and key != "duration_seconds"
+    )
+    if unknown:
+        raise ValidationError(
+            f"{kind}不接受的参数：{'、'.join(unknown)}",
+            details={"kind": kind, "unknown": unknown, "allowed": list(rule["allowed"])},
+        )
+    raw_seconds = payload.get("duration_seconds")
+    try:
+        seconds = int(raw_seconds) if raw_seconds not in (None, "") else rule["default_seconds"]
+    except (TypeError, ValueError):
+        raise ValidationError(
+            "时长必须是整数秒", details={"duration_seconds": raw_seconds}
+        ) from None
+    if seconds < 1 or seconds > rule["max_seconds"]:
+        raise ValidationError(
+            f"{kind}时长需在 1 到 {rule['max_seconds']} 秒之间",
+            details={"duration_seconds": seconds, "max_seconds": rule["max_seconds"]},
+        )
+
+    merged = {key: value for key, value in payload.items() if value not in (None, "")}
+    merged["duration_seconds"] = seconds
+    capability = generation_service.resolve_capability(rule["capability"])
+    # 幂等键按「类别 + 描述 + 参数」取摘要：同一段描述重复点击沿用原任务，
+    # 改一个字就是另一条需求，不该被旧键命中。
+    digest = hashlib.sha256(
+        json.dumps(
+            {"kind": kind, "prompt": text, "parameters": merged},
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()[:20]
+    task, created = generation_service.create_task(
+        db,
+        project_id=project.id,
+        capability=capability,
+        prompt=text,
+        parameters=merged,
+        model_code=model_code,
+        provider_code=provider_code,
+        idempotency_key=f"audio:{rule['capability']}:{digest}",
+        requested_by=requested_by,
+        max_attempts=max_attempts,
+    )
+    return {
+        "kind": kind,
+        "capability": rule["capability"],
+        "unit": rule["unit"],
+        "created": created,
+        "duration_seconds": seconds,
+        "task": generation_service.serialize_task(task),
+        "summary": (
+            f"已提交{kind}生成：{seconds} 秒，按{rule['unit']}计量"
+            if created
+            else f"同样的{kind}需求已在队列里，沿用原任务"
+        ),
+        "hint": (
+            "生成完成后自动写入音频台账；配乐记「配乐」、音效记「音效」，"
+            "授权口径为平台内部合成"
+        ),
+    }
 
 
 def sync_subtitle_draft(

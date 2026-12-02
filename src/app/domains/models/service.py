@@ -51,6 +51,8 @@ from app.domains.models.schemas import (
     ProviderCreate,
 )
 from app.domains.projects.models import Project
+from app.infrastructure.providers.audio_gateway import ADAPTER_CODE as ADAPTER_AUDIO_GATEWAY
+from app.infrastructure.providers.audio_gateway import AudioGatewayProvider
 from app.infrastructure.providers.base import Capability
 from app.infrastructure.providers.frame_sequence import (
     ADAPTER_CODE as ADAPTER_FRAME_SEQUENCE,
@@ -270,7 +272,8 @@ def validate_provider_endpoint(base_url: str, *, adapter: str) -> str:
 
 
 def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
-    if provider.adapter not in {"openai_compatible", ADAPTER_FRAME_SEQUENCE}:
+    runtime_adapters = {"openai_compatible", ADAPTER_FRAME_SEQUENCE, ADAPTER_AUDIO_GATEWAY}
+    if provider.adapter not in runtime_adapters:
         raise validation_error(f"适配器 '{provider.adapter}' 没有可用的运行时实现")
     try:
         api_key = decrypt_secret(provider.credential_ciphertext or "")
@@ -297,6 +300,9 @@ def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
     # 多帧合成适配器：视频能力由「关键帧 + 本机 ffmpeg」实现，其余协议保持一致。
     if provider.adapter == ADAPTER_FRAME_SEQUENCE:
         return FrameSequenceProvider(config)
+    # 音频网关：配乐与音效走 /audio/generations，其余能力仍按兼容协议回落到父类。
+    if provider.adapter == ADAPTER_AUDIO_GATEWAY:
+        return AudioGatewayProvider(config)
     return OpenAICompatibleProvider(config)
 
 

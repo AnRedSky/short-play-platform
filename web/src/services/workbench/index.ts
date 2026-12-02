@@ -185,6 +185,16 @@ export const workbenchApi = {
   /** 批次包：按集导出，交给交付方或留档。 */
   exportBatchPackage: (projectId: string, episode: number, includePilot = false) =>
     videoApi.batchPackage(projectId, episode, includePilot),
+  /** 配乐与音效生成：两类能力分开提交，生成后自动进音频台账。 */
+  generateAudio: (
+    projectId: string,
+    payload: {
+      kind: '配乐' | '音效'
+      prompt: string
+      durationSeconds?: number
+      options?: Record<string, unknown>
+    },
+  ) => audioApi.generate(projectId, payload),
 
   // --- 配音阶段 ---------------------------------------------------------------
   /** 配音阶段一次读完：逐句对白、音色档案、最近合成与字幕校对现状。 */

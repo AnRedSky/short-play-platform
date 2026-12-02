@@ -1081,6 +1081,12 @@
         },
         {
           "domain": "audio",
+          "handler": "submit_audio_generation",
+          "method": "POST",
+          "path": "/projects/{project_id}/audio-generations"
+        },
+        {
+          "domain": "audio",
           "handler": "create_audio_asset",
           "method": "POST",
           "path": "/audio-assets"
@@ -1819,6 +1825,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 267,
+  "route_count": 268,
   "unguarded": []
 }

@@ -182,6 +182,7 @@
             @snapshot="snapshotSubtitle"
             @diff="loadSubtitleDiff"
             @regenerate="regenerateSubtitle"
+            @generate="generateAudio"
           />
           <CutCanvas
             v-else-if="stage === 'cut'"
@@ -1944,6 +1945,23 @@ function resynthDialogue(row: Row) {
         episode: ep.value,
       }),
     '已提交配音任务，合成完成即可试听',
+  )
+}
+
+/** 配乐与音效生成：描述必填，两类能力各自路由，完成后自动进音频台账。 */
+function generateAudio(kind: '配乐' | '音效', prompt: string) {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('未解析到项目，无法提交生成', 'bad')
+    return
+  }
+  if (!prompt.trim()) {
+    ui.toast(`先写下这一段${kind}的用途或氛围`, 'bad')
+    return
+  }
+  runVoiceAction(
+    () => workbenchApi.generateAudio(projectId, { kind, prompt: prompt.trim() }),
+    `已提交${kind}生成，完成后自动写入音频台账`,
   )
 }
 

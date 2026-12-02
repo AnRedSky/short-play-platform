@@ -15,8 +15,19 @@ SUPPORTED = frozenset(
         Capability.IMAGE_GENERATION,
         Capability.VIDEO_GENERATION,
         Capability.TTS,
+        Capability.MUSIC_GENERATION,
+        Capability.SOUND_EFFECT,
     }
 )
+
+
+def _unit_of(capability: Capability) -> str:
+    """内置适配器也按能力字典的单位上报：配乐按首、音效按条，账单才不用猜口径。"""
+    if capability is Capability.MUSIC_GENERATION:
+        return "track"
+    if capability is Capability.SOUND_EFFECT:
+        return "item"
+    return "call"
 
 
 class MockProvider:
@@ -58,7 +69,7 @@ class MockProvider:
         return GenerationResult(
             status="succeeded",
             output=self._build_output(request, digest),
-            usage={"unit": "call", "quantity": 1, "source": "mock"},
+            usage={"unit": _unit_of(request.capability), "quantity": 1, "source": "mock"},
             provider_task_id=f"mock-{digest[:16]}",
         )
 

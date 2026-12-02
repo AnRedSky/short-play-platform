@@ -261,7 +261,7 @@ def _record_success(
 
 
 
-_AUDIO_CAPABILITIES = {"tts", "music_generation"}
+_AUDIO_CAPABILITIES = {"tts", "music_generation", "sound_effect"}
 
 
 def _writeback_audio_asset(db: Session, task: GenerationTask, output: dict) -> None:

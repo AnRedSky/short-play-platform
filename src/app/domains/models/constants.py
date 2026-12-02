@@ -96,7 +96,14 @@ CAPABILITY_SPECS: tuple[CapabilitySpec, ...] = (
         "首",
         Capability.MUSIC_GENERATION,
     ),
-    CapabilitySpec("sound_effect", "音效生成", "环境声、拟音、动效声", "文本 → 音频", "条", None),
+    CapabilitySpec(
+        "sound_effect",
+        "音效生成",
+        "环境声、拟音、动效声",
+        "文本 → 音频",
+        "条",
+        Capability.SOUND_EFFECT,
+    ),
     CapabilitySpec(
         "lip_sync", "口型同步", "对白与口型对齐", "视频 + 音频 → 视频", "秒", Capability.LIP_SYNC
     ),
@@ -127,12 +134,13 @@ CAPABILITY_LABELS: dict[str, str] = {spec.code: spec.name for spec in CAPABILITY
 PROVIDER_KINDS: dict[str, str] = {
     "openai_compatible": "OpenAI 兼容",
     "frame_sequence": "多帧合成",
+    "audio_gateway": "音频生成网关",
     "mock": "内置 Mock",
 }
 BUILTIN_PROVIDER_KINDS = frozenset({"mock"})
 # Adapters that can really execute a request; mock adapters never make a
 # capability routable in production.
-REAL_ADAPTERS: tuple[str, ...] = ("openai_compatible", "frame_sequence")
+REAL_ADAPTERS: tuple[str, ...] = ("openai_compatible", "frame_sequence", "audio_gateway")
 
 # Capabilities each adapter can really execute. Anything absent is reported as
 # "not integrated" instead of being silently routed to a placeholder.
@@ -141,7 +149,18 @@ ADAPTER_CAPABILITIES: dict[str, frozenset[str]] = {
         {"text_generation", "reasoning", "image_generation", "image_edit", "tts"}
     ),
     "frame_sequence": frozenset({"video_generation", "image_generation"}),
-    "mock": frozenset({"text_generation", "image_generation", "video_generation", "tts"}),
+    # 音频网关只接「配乐」与「音效」两类：对白配音走语音合成，不在这里混流。
+    "audio_gateway": frozenset({"music_generation", "sound_effect"}),
+    "mock": frozenset(
+        {
+            "text_generation",
+            "image_generation",
+            "video_generation",
+            "tts",
+            "music_generation",
+            "sound_effect",
+        }
+    ),
 }
 
 PROVIDER_STATUS_ENABLED = "启用"
