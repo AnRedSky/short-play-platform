@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { ApiError, apiRequest, configureApiTokenProvider, configureApiTokenRefresher } from '../../src/api'
 import { isAuthFailure, useSessionStore } from '../../src/stores/session'
 
@@ -17,6 +18,16 @@ import { isAuthFailure, useSessionStore } from '../../src/stores/session'
 const DATA_TABLE = readFileSync(resolve(__dirname, '../../src/components/ui/DataTable.vue'), 'utf8')
 const ROUTER = readFileSync(resolve(__dirname, '../../src/router/index.ts'), 'utf8')
 const LAYOUT = readFileSync(resolve(__dirname, '../../src/layouts/AppLayout.vue'), 'utf8')
+const VIEWS = resolve(__dirname, '../../src/views/')
+
+/** 递归列出页面目录下的单文件组件。 */
+function walk(directory: string): string[] {
+  return readdirSync(directory).flatMap((name) => {
+    const target = join(directory, name)
+    if (statSync(target).isDirectory()) return walk(target)
+    return target.endsWith('.vue') ? [target] : []
+  })
+}
 
 function memoryStorage(): Storage {
   const values = new Map<string, string>()
@@ -170,5 +181,42 @@ describe('表格失败态', () => {
     expect(DATA_TABLE).toContain('数据没有读取成功')
     expect(DATA_TABLE).toContain("@click=\"$emit('retry')\"")
     expect(DATA_TABLE).toContain("(event: 'retry'): void")
+  })
+})
+
+describe('全站列表都接上了失败态', () => {
+  /** 逐页扫一遍：只要用了表格，就必须给出失败态与重新读取，且绑定到页面上真实存在的状态与函数。 */
+  const viewFiles = walk(VIEWS).filter((file) => /<DataTable\b/.test(readFileSync(file, 'utf8')))
+
+  it('用到表格的页面都能被扫到', () => {
+    expect(viewFiles.length).toBeGreaterThanOrEqual(11)
+  })
+
+  it.each(viewFiles.map((file) => [file.replace(VIEWS, ''), file]))('%s 的表格带失败态与重新读取', (_label, file) => {
+    const source = readFileSync(file as string, 'utf8')
+    const tables = source.match(/<DataTable\b[\s\S]*?>/g) ?? []
+    expect(tables.length).toBeGreaterThan(0)
+    tables.forEach((tag) => {
+      expect(tag).toContain(':error=')
+      expect(tag).toContain('@retry=')
+    })
+  })
+
+  it.each(viewFiles.map((file) => [file.replace(VIEWS, ''), file]))('%s 的失败态绑定到已声明的状态', (_label, file) => {
+    const source = readFileSync(file as string, 'utf8')
+    const names = [...source.matchAll(/:error="(\w+)"/g)].map((match) => match[1])
+    expect(names.length).toBeGreaterThan(0)
+    names.forEach((name) => {
+      expect(source).toMatch(new RegExp(`const ${name} = ref\\(`))
+    })
+  })
+
+  it.each(viewFiles.map((file) => [file.replace(VIEWS, ''), file]))('%s 的重新读取指向页面上真实存在的函数', (_label, file) => {
+    const source = readFileSync(file as string, 'utf8')
+    const names = [...source.matchAll(/@retry="(\w+)"/g)].map((match) => match[1])
+    expect(names.length).toBeGreaterThan(0)
+    names.forEach((name) => {
+      expect(source).toMatch(new RegExp(`(async )?function ${name}\\(|const ${name} = `))
+    })
   })
 })

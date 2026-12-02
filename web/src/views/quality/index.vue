@@ -63,7 +63,10 @@
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); align-items: start">
       <div class="card">
         <div class="card-head"><h3 class="card-title">报告</h3><span class="card-sub">点击行查看报告详情与问题项</span></div>
-        <DataTable :columns="columns" :rows="visible" row-key="id" clickable @row-click="open" />
+        <DataTable :columns="columns" :rows="visible" row-key="id" clickable @row-click="open"
+            :error="loadError"
+            @retry="load"
+          />
       </div>
 
       <aside class="spec-side">
@@ -225,6 +228,7 @@ import {
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useUiStore } from '../../stores/ui'
+import { describeError } from '../../api/errors'
 import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
@@ -239,6 +243,8 @@ const projectStore = useProjectStore()
 const ui = useUiStore()
 
 const reports = ref<Row[]>([])
+/** 报告列表读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 const series = ref<Row | null>(null)
 const allIssues = ref<Row[]>([])
 const levelRows = ref<Row[]>([])
@@ -331,19 +337,25 @@ function issueRiskLabel(issue: Row): string {
 }
 
 async function load() {
-  const [reportRows, issueRows, levelList, ruleList] = await Promise.all([
-    qualityApi.reports(),
-    qualityApi.issues(),
-    qualityApi.levels(),
-    qualityApi.rules(),
-    loadSeries(),
-  ])
-  reports.value = reportRows.rows
-  allIssues.value = issueRows.rows
-  levelRows.value = levelList.rows
-  rules.value = ruleList.rows
-  if (!reports.value.some((row) => String(row.id) === selectedId.value)) {
-    selectedId.value = String(reports.value[0]?.id ?? '')
+  loadError.value = ''
+  try {
+    const [reportRows, issueRows, levelList, ruleList] = await Promise.all([
+      qualityApi.reports(),
+      qualityApi.issues(),
+      qualityApi.levels(),
+      qualityApi.rules(),
+      loadSeries(),
+    ])
+    reports.value = reportRows.rows
+    allIssues.value = issueRows.rows
+    levelRows.value = levelList.rows
+    rules.value = ruleList.rows
+    if (!reports.value.some((row) => String(row.id) === selectedId.value)) {
+      selectedId.value = String(reports.value[0]?.id ?? '')
+    }
+  } catch (cause) {
+    // 读取失败要说出来：留空会被读成「这段时间没有质检报告」。
+    loadError.value = describeError(cause)
   }
 }
 

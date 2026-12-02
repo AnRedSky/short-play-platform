@@ -17,7 +17,10 @@
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); margin-top: 18px">
       <div class="card">
         <div class="card-head"><h3 class="card-title">项目产能</h3><span class="card-sub">按项目聚合 · 含成本</span></div>
-        <DataTable :columns="projectColumns" :rows="byProject" row-key="project" wide />
+        <DataTable :columns="projectColumns" :rows="byProject" row-key="project" wide
+            :error="loadError"
+            @retry="load"
+          />
       </div>
       <aside class="spec-side">
         <div class="card">
@@ -44,7 +47,10 @@
         <span class="card-sub">{{ statementText }}</span>
         <button class="btn" v-if="session.can('cost.read')" @click="exportStatement">导出账单</button>
       </div>
-      <DataTable :columns="statementColumns" :rows="statementRows" row-key="capability" wide />
+      <DataTable :columns="statementColumns" :rows="statementRows" row-key="capability" wide
+            :error="statementError"
+            @retry="loadStatement"
+          />
       <p v-if="statementHints.length" class="muted" style="margin-top: 8px">
         {{ statementHints.join('；') }}
       </p>
@@ -54,6 +60,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { describeError } from '../../api/errors'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '../../services/analytics'
 import { costsApi } from '../../services/costs'
@@ -76,6 +83,9 @@ const ui = useUiStore()
 
 const scope = computed(() => (String(route.path).endsWith('/me') ? 'me' : 'enterprise'))
 const payload = ref<Row>({})
+/** 产能与账单两张表各记各的失败：一个接口断了不该让另一张表也显示成没有数据。 */
+const loadError = ref('')
+const statementError = ref('')
 
 const kpis = computed<Record<string, string>>(() => {
   const raw = payload.value.kpis || {}
@@ -119,10 +129,13 @@ const statementColumns: Column[] = [
 
 async function loadStatement() {
   if (!session.can('cost.read')) return
+  statementError.value = ''
   try {
     statement.value = await costsApi.statement()
-  } catch {
+  } catch (cause) {
+    // 此前失败会静默清空账单，界面看起来像「这个月没有花费」。
     statement.value = {}
+    statementError.value = describeError(cause)
   }
 }
 
@@ -147,7 +160,12 @@ function go(target: 'enterprise' | 'me') {
 }
 
 async function load() {
-  payload.value = await analyticsApi.get(scope.value)
+  loadError.value = ''
+  try {
+    payload.value = await analyticsApi.get(scope.value)
+  } catch (cause) {
+    loadError.value = describeError(cause)
+  }
   await loadStatement()
 }
 

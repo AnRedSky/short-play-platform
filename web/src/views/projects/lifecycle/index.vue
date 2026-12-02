@@ -29,7 +29,15 @@
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr)">
       <div class="card">
         <div class="card-head"><h3 class="card-title">状态定义（15）</h3><span class="card-sub">状态是唯一事实，文案不参与判定</span></div>
-        <DataTable :columns="columns" :rows="states" row-key="name" clickable @row-click="pick">
+        <DataTable
+        :columns="columns"
+        :rows="states"
+        row-key="name"
+        clickable
+        :error="loadError"
+        @retry="load"
+        @row-click="pick"
+      >
           <template #actions="{ row }">
             <span v-if="row.name === current?.status" class="pill accent">当前</span>
             <button v-else class="link-btn" @click="preview(row)">查看出口</button>
@@ -44,7 +52,10 @@
             <div v-for="action in actionsOf(selectedState?.name || current?.status)" :key="action.key" class="ck">
               <i class="on">→</i><span>{{ action.label }} → {{ action.next === '__prev__' ? `恢复至「${resumeTarget}」` : action.next }}<em class="muted"> · {{ permissionLabel(action.permission) }}</em></span>
             </div>
-            <EmptyState v-if="!actionsOf(selectedState?.name || current?.status).length" :title="terminalState ? '终态不可恢复' : '该状态无人工出口'" :desc="terminalState ? '归档与终止没有反向动作，也不允许被其他动作拉回流程。' : '该状态由系统自动迁移，页面不提供推进动作。'" compact />
+            <EmptyState v-if="!actionsOf(selectedState?.name || current?.status).length" :title="terminalState ? '终态不可恢复' : '该状态无人工出口'" :desc="terminalState ? '归档与终止没有反向动作，也不允许被其他动作拉回流程。' : '该状态由系统自动迁移，页面不提供推进动作。'" compact
+            :error="loadError"
+            @retry="load"
+          />
           </div>
         </div>
         <div class="card">
@@ -61,6 +72,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { describeError } from '../../../api/errors'
 import { projectApi } from '../../../services/projects'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
@@ -76,6 +88,8 @@ import DataTable, { type Column } from '../../../components/ui/DataTable.vue'
 
 const projectStore = useProjectStore()
 const ui = useUiStore()
+/** 概览与工作流读取失败的说明：空白阶段表与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 const states = ref<Row[]>([])
 const pipeline = ref<Row[]>([])
 const stages = ref<StageRow[]>([])
@@ -124,11 +138,20 @@ const { run } = useGateActionRunner({
 })
 
 async function load() {
+  loadError.value = ''
   // 概览与工作流各取一次：前者给指标与进度，后者给阶段链、状态定义与可执行动作。
-  const [summary, workflow] = await Promise.all([
-    projectApi.summary(projectStore.currentId),
-    projectApi.workflow(projectStore.currentId),
-  ])
+  let summary: Row
+  let workflow: Row
+  try {
+    ;[summary, workflow] = await Promise.all([
+      projectApi.summary(projectStore.currentId),
+      projectApi.workflow(projectStore.currentId),
+    ])
+  } catch (cause) {
+    // 读取失败要说出来：空阶段链会被读成「这个项目还没有进入任何阶段」。
+    loadError.value = describeError(cause)
+    return
+  }
   kpis.value = (summary.kpis ?? []) as { label: string; value: string }[]
   progress.value = (summary.progress ?? { done: 0, total: 0, percent: 0 }) as {
     done: number

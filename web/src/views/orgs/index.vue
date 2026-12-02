@@ -34,7 +34,10 @@
 
         <div class="card">
           <div class="card-head"><h3 class="card-title">企业级规则</h3><span class="card-sub">越线需管理员审批并留审计</span></div>
-          <DataTable :columns="[{ key: 'name', label: '规则' }, { key: 'value', label: '取值' }, { key: 'note', label: '说明' }]" :rows="enterprise.policies || []" row-key="name" wide />
+          <DataTable :columns="[{ key: 'name', label: '规则' }, { key: 'value', label: '取值' }, { key: 'note', label: '说明' }]" :rows="enterprise.policies || []" row-key="name" wide
+            :error="loadError"
+            @retry="load"
+          />
         </div>
       </div>
 
@@ -61,6 +64,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { describeError } from '../../api/errors'
 import { orgApi } from '../../services/orgs'
 import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
@@ -69,11 +73,18 @@ import DataTable from '../../components/ui/DataTable.vue'
 import StatusPill from '../../components/ui/StatusPill.vue'
 
 const enterprise = ref<Row>({})
+/** 组织策略读取失败的说明：空白策略与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 
 const usedRatio = computed(() => Math.min(100, Math.round((Number(enterprise.value.used || 0) / Math.max(1, Number(enterprise.value.budget || 1))) * 100)))
 
 async function load() {
-  enterprise.value = await orgApi.enterprise()
+  loadError.value = ''
+  try {
+    enterprise.value = await orgApi.enterprise()
+  } catch (cause) {
+    loadError.value = describeError(cause)
+  }
 }
 
 onMounted(load)

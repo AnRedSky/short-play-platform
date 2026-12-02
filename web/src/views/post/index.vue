@@ -42,7 +42,10 @@
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr)">
       <div class="card">
         <div class="card-head"><h3 class="card-title">分集时间线</h3></div>
-        <DataTable :columns="columns" :rows="timelines" row-key="id" clickable @row-click="open" />
+        <DataTable :columns="columns" :rows="timelines" row-key="id" clickable @row-click="open"
+            :error="loadError"
+            @retry="load"
+          />
       </div>
       <aside class="spec-side">
         <div class="card">
@@ -108,6 +111,7 @@ import { postApi } from '../../services/post'
 import { projectApi } from '../../services/projects'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { timelineQcBlockReason } from '../../composables/postGate'
+import { describeError } from '../../api/errors'
 import { variantsSummary } from '../../composables/outputVariants'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
@@ -121,6 +125,8 @@ import AppDrawer from '../../components/ui/AppDrawer.vue'
 const session = useSessionStore()
 const projectStore = useProjectStore()
 const ui = useUiStore()
+/** 时间线读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 const route = useRoute()
 
 const timelines = ref<Row[]>([])
@@ -167,14 +173,20 @@ function routeEpisode() {
 }
 
 async function load() {
-  const [timelineRows, trackRows, episodeRows] = await Promise.all([
-    postApi.timelines(projectStore.currentId),
-    postApi.tracks(),
-    postApi.episodes(projectStore.currentId),
-  ])
-  timelines.value = timelineRows.rows
-  tracks.value = trackRows.rows
-  episodes.value = episodeRows.rows
+  loadError.value = ''
+  try {
+    const [timelineRows, trackRows, episodeRows] = await Promise.all([
+      postApi.timelines(projectStore.currentId),
+      postApi.tracks(),
+      postApi.episodes(projectStore.currentId),
+    ])
+    timelines.value = timelineRows.rows
+    tracks.value = trackRows.rows
+    episodes.value = episodeRows.rows
+  } catch (cause) {
+    loadError.value = describeError(cause)
+    return
+  }
   const wanted = routeEpisode()
   const target = timelines.value.find((row) => Number(row.ep) === wanted) ?? timelines.value[0] ?? null
   timeline.value = target

@@ -31,6 +31,8 @@
             ]"
             :rows="queues"
             row-key="name"
+            :error="loadError"
+            @retry="load"
           />
         </div>
         <div class="card">
@@ -46,6 +48,8 @@
             ]"
             :rows="providers"
             row-key="name"
+            :error="loadError"
+            @retry="load"
           />
         </div>
       </div>
@@ -74,6 +78,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { describeError } from '../../api/errors'
 import { opsApi } from '../../services/ops'
 import { usePermission } from '../../composables/usePermission'
 import type { Row } from '../../services/types.ts'
@@ -84,6 +89,8 @@ import StatusPill from '../../components/ui/StatusPill.vue'
 
 const { can } = usePermission()
 const payload = ref<Row>({})
+/** 运维总览读取失败的说明：空白队列与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 
 const queues = computed<Row[]>(() => payload.value.queues || [])
 const services = computed<Row[]>(() => payload.value.services || [])
@@ -92,7 +99,12 @@ const storage = computed<Record<string, string>>(() => payload.value.storage || 
 const incidents = computed<Row[]>(() => payload.value.incidents || [])
 
 async function load() {
-  payload.value = await opsApi.overview()
+  loadError.value = ''
+  try {
+    payload.value = await opsApi.overview()
+  } catch (cause) {
+    loadError.value = describeError(cause)
+  }
 }
 
 onMounted(load)

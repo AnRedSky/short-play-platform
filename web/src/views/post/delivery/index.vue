@@ -36,6 +36,8 @@
             :columns="checkColumns"
             :rows="checklist"
             row-key="item"
+            :error="loadError"
+            @retry="load"
           />
         </div>
 
@@ -71,6 +73,8 @@
             row-key="id"
             clickable
             @row-click="open"
+            :error="loadError"
+            @retry="load"
           />
         </div>
       </div>
@@ -168,6 +172,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { describeError } from '../../../api/errors'
 import { postApi } from '../../../services/post'
 import { useRoutePanel } from '../../../composables/useRoutePanel'
 import { consistencyBlockReason, deliveryBlockReason } from '../../../composables/postGate'
@@ -187,6 +192,8 @@ const projectStore = useProjectStore()
 const ui = useUiStore()
 
 const deliveries = ref<Row[]>([])
+/** 交付包与清单读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 const checklist = ref<Row[]>([])
 const consistency = ref<Row[]>([])
 const auditRows = ref<Row[]>([])
@@ -217,16 +224,22 @@ const checklistReady = computed(() => checklist.value.every((item) => item.statu
 const consistencyReason = computed(() => consistencyBlockReason(consistency.value))
 
 async function load() {
-  const [deliveryRows, checkRows, consistencyRows, traceRows] = await Promise.all([
-    postApi.deliveries(projectStore.currentId),
-    postApi.deliveryChecklist(projectStore.currentId),
-    postApi.deliveryConsistency(projectStore.currentId),
-    postApi.deliveryTrace(projectStore.currentId),
-  ])
-  deliveries.value = deliveryRows.rows
-  checklist.value = checkRows.rows
-  consistency.value = consistencyRows.rows
-  trace.value = traceRows.rows
+  loadError.value = ''
+  try {
+    const [deliveryRows, checkRows, consistencyRows, traceRows] = await Promise.all([
+      postApi.deliveries(projectStore.currentId),
+      postApi.deliveryChecklist(projectStore.currentId),
+      postApi.deliveryConsistency(projectStore.currentId),
+      postApi.deliveryTrace(projectStore.currentId),
+    ])
+    deliveries.value = deliveryRows.rows
+    checklist.value = checkRows.rows
+    consistency.value = consistencyRows.rows
+    trace.value = traceRows.rows
+  } catch (cause) {
+    // 读取失败要说出来：空清单会被读成「这个项目没有任何交付物」。
+    loadError.value = describeError(cause)
+  }
 }
 
 /** 按已冻结的包回放追溯链：看的是这一包当时冻结的那一版，而不是当前最新成片。 */

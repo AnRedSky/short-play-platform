@@ -15,7 +15,16 @@
     ]" />
 
     <div style="margin-top: 18px">
-      <DataTable :columns="columns" :rows="episodes" row-key="id" wide clickable @row-click="open">
+      <DataTable
+        :columns="columns"
+        :rows="episodes"
+        row-key="id"
+        wide
+        clickable
+        :error="loadError"
+        @retry="load"
+        @row-click="open"
+      >
         <template #actions="{ row }">
             <button class="link-btn" @click="render(row)" v-if="session.can('post.write')">渲染成片</button>
           <button class="link-btn" @click="makeCovers(row)" v-if="session.can('post.write')">生成封面</button>
@@ -116,6 +125,8 @@ const ui = useUiStore()
 const router = useRouter()
 
 const episodes = ref<Row[]>([])
+/** 分集清单读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 const timelines = ref<Row[]>([])
 const covers = ref<Row[]>([])
 const panel = useRoutePanel('post-episode')
@@ -133,12 +144,19 @@ const columns: Column[] = [
 ]
 
 async function load() {
-  const [episodeRows, timelineRows] = await Promise.all([
-    postApi.episodes(projectId.value),
-    postApi.timelines(projectId.value),
-  ])
-  episodes.value = episodeRows.rows.map((row, index) => ({ ...row, no: row.no ?? index + 1 }))
-  timelines.value = timelineRows.rows
+  loadError.value = ''
+  try {
+    const [episodeRows, timelineRows] = await Promise.all([
+      postApi.episodes(projectId.value),
+      postApi.timelines(projectId.value),
+    ])
+    episodes.value = episodeRows.rows.map((row, index) => ({ ...row, no: row.no ?? index + 1 }))
+    timelines.value = timelineRows.rows
+  } catch (cause) {
+    // 读取失败要说出来：空分集表会被读成「这个项目还没有建集」。
+    loadError.value = describeError(cause)
+    return
+  }
   await loadCovers()
 }
 

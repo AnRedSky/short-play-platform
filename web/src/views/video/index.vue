@@ -39,7 +39,16 @@
           <p class="card-sub">详情走 L1；重试先做 L2 影响确认，取消为 L3；提交前校验契约、预算与重复任务。</p>
         </div>
       </div>
-      <DataTable :columns="tableColumns" :rows="tasks" row-key="id" wide clickable @row-click="open">
+      <DataTable
+        :columns="tableColumns"
+        :rows="tasks"
+        row-key="id"
+        wide
+        clickable
+        :error="loadError"
+        @retry="load"
+        @row-click="open"
+      >
         <template #actions="{ row }">
           <button class="link-btn" @click="retry(row)">重试</button>
           <button class="link-btn danger" @click="cancel(row)">取消</button>
@@ -87,6 +96,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { describeError } from '../../api/errors'
 import { directorApi } from '../../services/director'
 import { videoApi } from '../../services/video'
 import { useRoutePanel } from '../../composables/useRoutePanel'
@@ -109,6 +119,8 @@ const projectStore = useProjectStore()
 const ui = useUiStore()
 
 const tasks = ref<Row[]>([])
+/** 任务队列读取失败的说明：空队列与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 const panel = useRoutePanel('video-task')
 const attempts = ref<Row[]>([])
 const activeTask = computed(() => {
@@ -150,8 +162,14 @@ function count(status: string) {
 }
 
 async function load() {
-  const result = await videoApi.tasks(projectStore.currentId)
-  tasks.value = result.rows
+  loadError.value = ''
+  try {
+    const result = await videoApi.tasks(projectStore.currentId)
+    tasks.value = result.rows
+  } catch (cause) {
+    // 读取失败要说出来：空队列会被读成「当前没有待执行的生成任务」。
+    loadError.value = describeError(cause)
+  }
 }
 
 function open(task: Row) {

@@ -10,7 +10,7 @@
       <div style="display: grid; gap: 14px">
         <div class="card">
           <div class="card-head"><h3 class="card-title">平台参数</h3><span class="card-sub">{{ config.platformConfig?.length ?? 0 }} 项 · 需 platform.config 权限</span></div>
-          <DataTable :columns="[{ key: 'key', label: '参数' }, { key: 'value', label: '取值' }, { key: 'note', label: '说明' }]" :rows="config.platformConfig || []" row-key="key" />
+          <DataTable :columns="[{ key: 'key', label: '参数' }, { key: 'value', label: '取值' }, { key: 'note', label: '说明' }]" :rows="config.platformConfig || []" row-key="key" :error="loadError" @retry="load" />
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">模型适配器</h3></div>
@@ -25,12 +25,14 @@
             ]"
             :rows="config.adapters || []"
             row-key="name"
+            :error="loadError"
+            @retry="load"
             wide
           />
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">数据保留</h3></div>
-          <DataTable :columns="[{ key: 'object', label: '对象' }, { key: 'period', label: '保留期' }, { key: 'action', label: '到期动作' }, { key: 'note', label: '说明' }]" :rows="config.retention || []" row-key="object" />
+          <DataTable :columns="[{ key: 'object', label: '对象' }, { key: 'period', label: '保留期' }, { key: 'action', label: '到期动作' }, { key: 'note', label: '说明' }]" :rows="config.retention || []" row-key="object" :error="loadError" @retry="load" />
         </div>
       </div>
 
@@ -60,6 +62,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { describeError } from '../../../api/errors'
 import { opsApi } from '../../../services/ops'
 import type { Row } from '../../../services/types.ts'
 import { useSessionStore } from '../../../stores/session'
@@ -70,11 +73,19 @@ import StatusPill from '../../../components/ui/StatusPill.vue'
 
 const session = useSessionStore()
 const config = ref<Row>({})
+/** 配置读取失败的说明：空白配置与读取失败在界面上必须能分辨。 */
+const loadError = ref('')
 
 const storage = computed<Record<string, string>>(() => config.value.storage || {})
 
 async function load() {
-  config.value = await opsApi.config()
+  loadError.value = ''
+  try {
+    config.value = await opsApi.config()
+  } catch (cause) {
+    loadError.value = describeError(cause)
+    return
+  }
   if (!session.can('platform.config')) {
     config.value.platformConfig = []
   }

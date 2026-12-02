@@ -45,6 +45,8 @@
           wide
           :empty-title="spec.emptyTitle || '暂无数据'"
           :empty-hint="spec.emptyHint || '调整筛选条件或先创建一条记录。'"
+          :error="error"
+          @retry="reload"
           @row-click="openRow"
         >
           <template v-if="spec.rowActions || rowPanel || audioTable" #actions="{ row }">
@@ -53,7 +55,7 @@
               v-if="audioTable && row.recordId"
               :asset-id="String(row.recordId)"
               :name="String(row.name ?? '')"
-            />
+          />
             <button v-for="action in visibleRowActions(row)" :key="action.label" class="link-btn" :class="{ danger: action.danger }" @click="run(action)">
               {{ action.label }}
             </button>
