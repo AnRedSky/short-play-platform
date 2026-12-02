@@ -54,6 +54,8 @@
           <div><dt>时长</dt><dd>{{ output?.duration || timeline?.duration || `${totalSeconds} 秒` }}</dd></div>
           <div><dt>字幕</dt><dd>{{ subtitle?.version || '未挂载' }}</dd></div>
           <div><dt>成片记录</dt><dd>{{ output?.id || '尚未生成' }}</dd></div>
+          <div><dt>来源</dt><dd>{{ outputSourceLabel(output) }}</dd></div>
+          <div><dt>独立质检</dt><dd>{{ qcLabel }}</dd></div>
         </dl>
         <p v-if="output" class="export-note">
           最近一次成片：{{ output.at || '时间未记录' }} · 状态 {{ output.status || '—' }}
@@ -67,6 +69,10 @@
           <button type="button" class="ghost-btn" :disabled="exporting" @click="emit('batch-export')">
             批量导出待出集（{{ exportCount }} 集）
           </button>
+          <button type="button" class="ghost-btn" :disabled="exporting" @click="pickManual">
+            上传人工成片
+          </button>
+          <input ref="manualInput" type="file" accept="video/*" class="manual-input" @change="onManualPicked" />
         </footer>
       </article>
 
@@ -94,9 +100,10 @@
 
 <script setup lang="ts">
 /** 预览与导出画布：整集预览、导出队列、校验清单三个步骤。 */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
+import { manualQcPassed, manualQcText, outputSourceLabel } from '../domain/delivery-export'
 
 const props = defineProps<{
   step: string
@@ -121,10 +128,27 @@ const emit = defineEmits<{
   (event: 'select', id: string): void
   (event: 'export'): void
   (event: 'batch-export'): void
+  (event: 'upload-manual', file: File): void
 }>()
+
+const manualInput = ref<HTMLInputElement | null>(null)
+/** 人工成片入口：选完文件立即交回页面，校验与提示统一由页面按后端回执给出。 */
+function pickManual() {
+  manualInput.value?.click()
+}
+
+function onManualPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) emit('upload-manual', file)
+}
 
 const totalSeconds = computed(() => props.clips.at(-1)?.end ?? 0)
 const selected = computed(() => props.shots.find((shot) => String(shot.id) === props.selectedId))
+/** 人工上传的成片必须单独质检通过，系统渲染的走整剧质检，不在这一项重复判定。 */
+const qcLabel = computed(() => manualQcText(props.output))
+const qcPassed = computed(() => manualQcPassed(props.output))
 
 const title = computed(() => ({
   preview: '预览与导出 · 整集预览',
@@ -147,6 +171,12 @@ const checks = computed(() => [
   { label: '时间线重建', ok: !Number(props.timeline?.stale), value: props.timeline?.stale ? `${props.timeline.stale} 处待补` : '已对齐' },
   { label: '质检结论', ok: Boolean(props.deliveryReady), value: props.quality || '未检测' },
   { label: '成片记录', ok: Boolean(props.output), value: props.output?.id ? String(props.output.id) : '尚未导出' },
+  { label: '成片来源', ok: Boolean(props.output), value: outputSourceLabel(props.output) },
+  {
+    label: '人工成片独立质检',
+    ok: qcPassed.value,
+    value: qcLabel.value,
+  },
   { label: '导出队列', ok: props.exportCount === 0, value: props.exportCount ? `${props.exportCount} 集待导出` : '无待导出' },
 ])
 </script>
@@ -207,6 +237,7 @@ const checks = computed(() => [
 .export-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-muted); }
 .export-alert { margin: 0; padding: 8px 10px; font-size: 11.5px; line-height: 1.6; color: var(--ds-warn); background: var(--ds-surface-2); border: 1px solid var(--ds-warn); border-radius: var(--radius-s); }
 .deliver-btn:disabled, .ghost-btn:disabled { cursor: not-allowed; opacity: 0.55; }
+.manual-input { display: none; }
 .mono { font-family: var(--mono); }
 
 @media (max-width: 1000px) {

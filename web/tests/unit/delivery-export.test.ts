@@ -3,7 +3,11 @@ import {
   episodeOutputs,
   failureLines,
   latestOutput,
+  manualQcPassed,
+  manualQcText,
+  manualUploadText,
   outputDigest,
+  outputSourceLabel,
   readBatchReport,
   renderSuccessText,
 } from '../../src/views/workspace/create/domain/delivery-export'
@@ -41,6 +45,39 @@ describe('成片记录读取', () => {
   it('单集成功提示带集号、时长与记录编号', () => {
     expect(renderSuccessText(rows[1], 1)).toBe('第 1 集成片已生成，时长 10 秒，记录 EO-SP-1-E01')
     expect(renderSuccessText(undefined, 4)).toBe('第 4 集成片已生成')
+  })
+})
+
+describe('人工成片来源与独立质检', () => {
+  const manualPending = { id: 'EO-SP-1-E01', no: 1, source: '人工上传', source_text: '人工上传', qc_result: '待检' }
+  const manualPassed = { ...manualPending, qc_result: '通过' }
+  const rendered = { id: 'EO-SP-1-E02', no: 2, source: '系统渲染', source_text: '系统渲染', qc_result: '待检' }
+
+  it('来源按后端标记展示，缺失时说明未记录', () => {
+    expect(outputSourceLabel(manualPending)).toBe('人工上传')
+    expect(outputSourceLabel(rendered)).toBe('系统渲染')
+    expect(outputSourceLabel({ id: 'EO-X', no: 3 })).toBe('未记录')
+    expect(outputSourceLabel(undefined)).toBe('未记录')
+  })
+
+  it('人工成片未质检不放行，系统渲染不重复判定', () => {
+    expect(manualQcPassed(manualPending)).toBe(false)
+    expect(manualQcPassed(manualPassed)).toBe(true)
+    expect(manualQcPassed(rendered)).toBe(true)
+    expect(manualQcPassed(undefined)).toBe(false)
+  })
+
+  it('质检结论文案区分尚无成片、无需单检、待检与通过', () => {
+    expect(manualQcText(undefined)).toBe('尚无成片')
+    expect(manualQcText(rendered)).toBe('系统渲染无需单集质检')
+    expect(manualQcText(manualPending)).toBe('待检')
+    expect(manualQcText(manualPassed)).toBe('通过')
+  })
+
+  it('上传成功提示带来源与下一步质检要求', () => {
+    expect(manualUploadText(manualPending, 1)).toBe(
+      '第 1 集人工成片已登记（来源：人工上传），需单集独立质检通过后才可参与交付。',
+    )
   })
 })
 

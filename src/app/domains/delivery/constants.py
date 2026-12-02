@@ -11,6 +11,18 @@ TIMELINE_LABELS = {
 }
 
 OUTPUT_STATUS = "已输出"
+
+# 成片来源：系统渲染与人工上传在交付口径上不同，后者必须单独质检。
+SOURCE_RENDERED = "系统渲染"
+SOURCE_MANUAL = "人工上传"
+SOURCE_LABELS = {SOURCE_RENDERED: "系统渲染", SOURCE_MANUAL: "人工上传"}
+
+# 人工成片质检结论：待检即不可参与交付，只有通过才放行。
+QC_PENDING = "待检"
+QC_PASSED = "通过"
+QC_FAILED = "不通过"
+MANUAL_QC_PASSED_RESULTS = frozenset({QC_PASSED})
+
 FINAL_APPROVED = "approved"
 FINAL_REJECTED = "rejected"
 FINAL_LABELS = {FINAL_APPROVED: "通过", FINAL_REJECTED: "退回"}

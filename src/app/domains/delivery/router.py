@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.domains.delivery.schemas import (
     EpisodeOutputBatchCreate,
     EpisodeOutputCreate,
     FinalReviewRequest,
+    ManualQualityRequest,
     RenderRequest,
     TimelineCreate,
 )
@@ -211,6 +212,57 @@ def create_output(
             db, output, quality_result=report.result if report is not None else None
         )
     )
+
+
+@router.post("/projects/{project_id}/episodes/{episode_number}/outputs/manual", status_code=201)
+def upload_manual_output(
+    project_id: UUID,
+    episode_number: int,
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+    note: str | None = Form(default=None),
+    principal: Principal = Depends(require_permission("post.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """人工上传成片：来源标记为人工上传，必须独立质检通过才可参与交付。"""
+    project = _project(db, principal, project_id, need="post.write", for_update=True)
+    output = delivery_service.create_manual_output(
+        db,
+        project=project,
+        episode_number=episode_number,
+        filename=file.filename or "manual-output.mp4",
+        data=file.file.read(),
+        mime_type=file.content_type or "video/mp4",
+        title=title or "",
+        note=note or "",
+        actor_user_id=principal.user.id,
+    )
+    db.commit()
+    db.refresh(output)
+    return envelope(delivery_service.serialize_output(db, output))
+
+
+@router.post("/episode-outputs/{output_id}/quality", status_code=201)
+def run_manual_output_quality(
+    output_id: UUID,
+    payload: ManualQualityRequest,
+    principal: Principal = Depends(require_permission("quality.operate")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """人工成片独立质检：结论直接绑到这条成片上，未通过则交付被拦。"""
+    output = delivery_service.require_output(db, output_id)
+    _project(db, principal, output.project_id, need="quality.operate", for_update=True)
+    output = delivery_service.run_manual_output_quality(
+        db,
+        output=output,
+        checks=list(payload.checks),
+        note=payload.note,
+        permissions=principal.permissions,
+        actor_user_id=principal.user.id,
+    )
+    db.commit()
+    db.refresh(output)
+    return envelope(delivery_service.serialize_output(db, output))
 
 
 @router.post("/projects/{project_id}/episodes/{episode_number}/render", status_code=201)

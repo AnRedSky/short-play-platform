@@ -57,6 +57,23 @@ export const postApi = {
   /** 成片记录：按集号升序、同集新在前，页面据此判断某集是否已有真实成片。 */
   outputs: (project: string, limit = 60) =>
     http.list<Row>(`/projects/${projectRef(project)}/episode-outputs`, { page_size: limit }),
+  /** 人工成片上传：外部剪辑成品登记为成片，来源标记为人工上传。 */
+  uploadManualOutput: (project: string, no: string, file: File, note = '') => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('title', file.name)
+    form.append('note', note)
+    return http.postForm<Row>(`/projects/${projectRef(project)}/episodes/${no}/outputs/manual`, form)
+  },
+  /** 人工成片独立质检：未通过的成片参与交付会被后端拦下。 */
+  runManualOutputQuality: (outputId: string, status: 'PASS' | 'FAIL' = 'PASS') =>
+    http.post<Row>(`/episode-outputs/${encodeURIComponent(outputId)}/quality`, {
+      checks: [
+        { rule_code: 'Q-E01', status },
+        { rule_code: 'Q-E03', status },
+      ],
+      note: '人工成片独立质检',
+    }),
   /** 批量输出：一次提交多集，由后端按集配对时间线与成片素材并逐集回执。 */
   outputEpisodes: (project: string, episodes: string[], note = '') =>
     http.post<Row>(`/projects/${projectRef(project)}/episodes/outputs/batch`, {

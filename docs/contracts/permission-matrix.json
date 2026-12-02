@@ -960,6 +960,12 @@
         },
         {
           "domain": "delivery",
+          "handler": "upload_manual_output",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/{episode_number}/outputs/manual"
+        },
+        {
+          "domain": "delivery",
           "handler": "render_episode_output",
           "method": "POST",
           "path": "/projects/{project_id}/episodes/{episode_number}/render"
@@ -1462,6 +1468,12 @@
     {
       "actions": [
         {
+          "domain": "delivery",
+          "handler": "run_manual_output_quality",
+          "method": "POST",
+          "path": "/episode-outputs/{output_id}/quality"
+        },
+        {
           "domain": "quality",
           "handler": "run_quality",
           "method": "POST",
@@ -1591,6 +1603,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 229,
+  "route_count": 231,
   "unguarded": []
 }

@@ -198,4 +198,10 @@ export const workbenchApi = {
   ) => postApi.renderEpisode(projectId, episode, payload),
   batchOutput: (projectId: string, episodes: string[], note = '') =>
     postApi.outputEpisodes(projectId, episodes, note),
+  /** 人工成片：外部剪辑成品走上传登记，来源标记为人工上传，需单独质检。 */
+  uploadManualOutput: (projectId: string, episode: string, file: File, note = '') =>
+    postApi.uploadManualOutput(projectId, episode, file, note),
+  /** 人工成片独立质检：结论直接绑到该条成片，未通过不参与交付。 */
+  runManualOutputQuality: (outputId: string, status: 'PASS' | 'FAIL' = 'PASS') =>
+    postApi.runManualOutputQuality(outputId, status),
 }

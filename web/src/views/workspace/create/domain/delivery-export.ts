@@ -88,3 +88,28 @@ export function readBatchReport(report: Row | undefined): {
 export function failureLines(failures: BatchFailure[]): string[] {
   return failures.map((item) => `第 ${item.episode} 集：${item.reason}`)
 }
+
+/** 成片来源：后端按「系统渲染」与「人工上传」两档标记，缺失时说明未记录。 */
+export function outputSourceLabel(row?: Row): string {
+  return text(row?.source_text ?? row?.source) || '未记录'
+}
+
+/** 人工成片是否已通过单集独立质检；系统渲染的成片走整剧质检，不在这一项判定。 */
+export function manualQcPassed(row?: Row): boolean {
+  if (!row) return false
+  if (outputSourceLabel(row) !== '人工上传') return true
+  return text(row.qc_result) === '通过'
+}
+
+/** 独立质检结论的中文口径：没有成片、无需单检、待检、通过与不通过。 */
+export function manualQcText(row?: Row): string {
+  if (!row) return '尚无成片'
+  if (outputSourceLabel(row) !== '人工上传') return '系统渲染无需单集质检'
+  return text(row.qc_result) || '待检'
+}
+
+/** 人工成片登记成功后的提示：把来源与下一步质检要求一次说清。 */
+export function manualUploadText(row: Row | undefined, episode: number): string {
+  const source = outputSourceLabel(row)
+  return `第 ${episode} 集人工成片已登记（来源：${source}），需单集独立质检通过后才可参与交付。`
+}

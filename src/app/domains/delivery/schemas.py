@@ -61,6 +61,15 @@ class EpisodeOutputBatchCreate(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class ManualQualityRequest(BaseModel):
+    """人工成片独立质检：检查项与说明，结论由后端按检查项汇总。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    checks: list[dict] = Field(min_length=1, max_length=60)
+    note: str = Field(default="", max_length=2000)
+
+
 class FinalReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

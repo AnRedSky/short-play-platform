@@ -15,6 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.domains.delivery.constants import SOURCE_RENDERED
 from app.infrastructure.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -79,6 +80,14 @@ class EpisodeOutput(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     checksum: Mapped[str] = mapped_column(String(64), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 来源与独立质检：人工上传的成片必须单独质检通过才可参与交付。
+    source: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=SOURCE_RENDERED, server_default=SOURCE_RENDERED
+    )
+    qc_result: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    quality_report_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("quality_reports.id", ondelete="SET NULL"), nullable=True
+    )
     created_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

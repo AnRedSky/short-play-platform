@@ -24,9 +24,15 @@ from app.domains.delivery.constants import (
     FINAL_APPROVED,
     FINAL_LABELS,
     FINAL_REJECTED,
+    MANUAL_QC_PASSED_RESULTS,
     OUTPUT_STATUS,
     PACKAGE_FROZEN,
     POST_STATUSES,
+    QC_FAILED,
+    QC_PASSED,
+    QC_PENDING,
+    SOURCE_LABELS,
+    SOURCE_MANUAL,
     TIMELINE_DRAFT,
     TIMELINE_FROZEN,
     TIMELINE_LABELS,
@@ -718,6 +724,10 @@ def serialize_output(
         "timeline": timeline.code if timeline is not None else "",
         "timelineChecksum": timeline.checksum if timeline is not None else "",
         "qc": quality_result or "待检",
+        "source": output.source,
+        "source_text": SOURCE_LABELS.get(output.source, output.source),
+        "qc_result": output.qc_result or QC_PENDING,
+        "quality_report": str(output.quality_report_id) if output.quality_report_id else "",
         "status": output.status,
         "checksum": output.checksum,
         "size_bytes": output.size_bytes,
@@ -808,6 +818,131 @@ def create_output(
         },
     )
     return output
+
+
+def create_manual_output(
+    db: Session,
+    *,
+    project: Any,
+    episode_number: int,
+    filename: str,
+    data: bytes,
+    mime_type: str,
+    title: str,
+    note: str,
+    actor_user_id: UUID,
+) -> EpisodeOutput:
+    """人工上传成片：必须挂在已冻结的时间线上，并打上「人工上传」来源标记。"""
+    _ensure_post_state(project)
+    timeline = delivery_repo.latest_frozen_timeline(db, project.id, episode_number)
+    if timeline is None:
+        raise AppError(
+            "该集还没有冻结的时间线，人工成片无法对应到交付口径",
+            code=ErrorCode.TIMELINE_NOT_FROZEN,
+            status_code=409,
+            details={"episode": episode_number},
+        )
+    if delivery_repo.find_output(db, project.id, episode_number, timeline.id) is not None:
+        raise AppError(
+            "该集已为这条冻结时间线生成过成片，如需替换请先出新版本",
+            code=ErrorCode.OUTPUT_ALREADY_EXISTS,
+            status_code=409,
+            details={"episode": episode_number, "timeline": timeline.code},
+        )
+    asset = assets_service.create_from_upload(
+        db,
+        project_id=project.id,
+        filename=filename,
+        data=data,
+        mime_type=mime_type,
+        title=title or f"第 {episode_number} 集人工成片",
+        created_by=actor_user_id,
+        episode_number=episode_number,
+    )
+    if asset.kind != "video":
+        raise validation_error("人工成片必须是视频文件")
+    output = EpisodeOutput(
+        project_id=project.id,
+        episode_number=episode_number,
+        timeline_version_id=timeline.id,
+        asset_id=asset.id,
+        status=OUTPUT_STATUS,
+        checksum=asset.checksum,
+        size_bytes=asset.size_bytes,
+        note=note or "人工上传成片，需独立质检通过后参与交付",
+        source=SOURCE_MANUAL,
+        qc_result=QC_PENDING,
+        created_by=actor_user_id,
+    )
+    db.add(output)
+    db.flush()
+    assets_service.add_reference(
+        db,
+        asset=asset,
+        ref_type="episode_output",
+        ref_id=output.id,
+        note=f"E{episode_number:02d} 人工成片",
+    )
+    project.done_episodes = len(
+        {row.episode_number for row in delivery_repo.list_outputs(db, project.id)}
+    )
+    db.flush()
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action="post.episode.manual_output",
+        resource_type="episode_output",
+        resource_id=str(output.id),
+        details={
+            "episode": episode_number,
+            "timeline": timeline.code,
+            "asset": str(asset.id),
+            "source": SOURCE_MANUAL,
+        },
+    )
+    return output
+
+
+def run_manual_output_quality(
+    db: Session,
+    *,
+    output: EpisodeOutput,
+    checks: list[dict],
+    note: str,
+    permissions: frozenset[str],
+    actor_user_id: UUID,
+) -> EpisodeOutput:
+    """人工成片的独立质检：结论绑到这条成片上，未通过不得参与交付。"""
+    from app.domains.quality import service as quality_service
+
+    if output.source != SOURCE_MANUAL:
+        raise validation_error("只有人工上传的成片需要独立质检，系统渲染走整剧质检")
+    timeline = output.timeline
+    report = quality_service.run_quality(
+        db,
+        project=output.project,
+        level="单集级",
+        version=timeline.code if timeline is not None else "",
+        object_label=f"第 {output.episode_number} 集人工成片",
+        checks=checks,
+        note=note or "人工成片独立质检",
+        permissions=permissions,
+        actor_user_id=actor_user_id,
+    )
+    output.quality_report_id = report.id
+    output.qc_result = QC_PASSED if report.result == "PASS" else QC_FAILED
+    db.flush()
+    return output
+
+
+def manual_output_blockers(outputs: dict[int, EpisodeOutput]) -> list[int]:
+    """人工成片未通过独立质检的集号：交付前必须为空。"""
+    return [
+        number
+        for number, output in sorted(outputs.items())
+        if output.source == SOURCE_MANUAL
+        and (output.qc_result or "") not in MANUAL_QC_PASSED_RESULTS
+    ]
 
 
 def _auto_output_asset(db: Session, project_id: UUID, episode_number: int) -> Any:
@@ -1261,6 +1396,7 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
     review_ok = review is not None and review.decision == FINAL_APPROVED
     review_current = review_matches_outputs(review, latest_outputs)
     completed = normalize_status(project.status) == "已完成"
+    manual_blocked = manual_output_blockers(latest_outputs)
 
     return [
         {
@@ -1298,6 +1434,15 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
             "item": "校验和留存",
             "required": True,
             "status": "已就绪" if checksums and not missing else "待补齐",
+        },
+        {
+            "item": "人工成片独立质检",
+            "required": True,
+            "status": (
+                "已就绪"
+                if not manual_blocked
+                else "待质检：" + "、".join(f"第 {number} 集" for number in manual_blocked)
+            ),
         },
         {
             "item": "字幕与音轨合成",
@@ -1367,6 +1512,10 @@ def _write_delivery_archive(
                     },
                     "output_id": str(output.id),
                     "asset_id": str(asset.id),
+                    # 来源随包留存：接收方与审计都能看出这一集是系统渲染还是人工上传。
+                    "source": output.source,
+                    "source_text": SOURCE_LABELS.get(output.source, output.source),
+                    "quality": output.qc_result or QC_PENDING,
                 }
             )
         manifest = {
@@ -1421,6 +1570,14 @@ def create_delivery(
         )
 
     checklist = delivery_checklist(db, project)
+    manual_blocked = manual_output_blockers(latest)
+    if manual_blocked:
+        raise AppError(
+            "人工上传的成片尚未通过独立质检，不能参与交付",
+            code=ErrorCode.DELIVERY_CHECKLIST_INCOMPLETE,
+            status_code=409,
+            details={"episodes": manual_blocked},
+        )
     missing = [row for row in checklist if row["required"] and row["status"] != "已就绪"]
     if missing:
         raise AppError(

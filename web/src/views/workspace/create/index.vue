@@ -203,6 +203,7 @@
             @select="selectShot"
             @export="exportEpisode"
             @batch-export="exportPendingEpisodes"
+            @upload-manual="uploadManualOutput"
           />
         </div>
 
@@ -383,6 +384,7 @@ import { shotPrompt } from './domain/video-actions'
 import {
   failureLines,
   latestOutput,
+  manualUploadText,
   readBatchReport,
   renderSuccessText,
 } from './domain/delivery-export'
@@ -1617,6 +1619,37 @@ async function exportPendingEpisodes() {
     const lines = failureLines(result.failures)
     exportNotice.value = lines.length ? `${result.summary}；${lines.join('；')}` : result.summary
     ui.toast(exportNotice.value, result.failures.length ? 'bad' : 'ok')
+    await loadOutputs(projectId)
+  } catch (error) {
+    exportNotice.value = describeWorkbenchError(error).message
+    ui.toast(exportNotice.value, 'bad')
+  } finally {
+    exporting.value = false
+  }
+}
+
+/**
+ * 人工成片上传：外部剪辑成品登记为成片，来源标记为人工上传。
+ * 上传成功后立即刷新成片台账，页面据此提示还需完成单集独立质检。
+ */
+async function uploadManualOutput(file: File) {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('尚未选中项目，无法上传人工成片', 'bad')
+    return
+  }
+  if (exporting.value) return
+  exporting.value = true
+  exportNotice.value = ''
+  try {
+    const row = await workbenchApi.uploadManualOutput(
+      projectId,
+      String(ep.value),
+      file,
+      '工作台人工上传成片',
+    )
+    exportNotice.value = manualUploadText(row, ep.value)
+    ui.toast(exportNotice.value, 'ok')
     await loadOutputs(projectId)
   } catch (error) {
     exportNotice.value = describeWorkbenchError(error).message
