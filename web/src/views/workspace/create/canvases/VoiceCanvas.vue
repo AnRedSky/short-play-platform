@@ -99,6 +99,36 @@
           <small v-if="subtitleTrack">{{ subtitleTrack.version }} · {{ subtitleTrack.line_count }} 句</small>
         </h3>
         <p class="mix-line">{{ subtitleNotice(subtitleTrack) }}</p>
+        <div v-if="subtitleTrack?.stale" class="diff-bar">
+          <button type="button" class="voice-btn" :disabled="busy" @click="emit('diff', subtitleTrack.track_id)">
+            查看与台词的差异
+          </button>
+          <button
+            type="button"
+            class="voice-btn is-primary"
+            :disabled="busy"
+            @click="emit('regenerate', subtitleTrack.track_id)"
+          >
+            一键重生成
+          </button>
+        </div>
+        <article v-if="diff" class="line-row is-diff">
+          <header>
+            <b>差异</b>
+            <span class="mix-line">{{ diffSummaryText(diff) }}</span>
+          </header>
+          <ul class="diff-list">
+            <li
+              v-for="item in (diff.items ?? []) as Row[]"
+              :key="`${item.kind}-${item.block_number}-${item.line_number}`"
+              :class="`is-${diffTone(item.kind)}`"
+            >
+              <span class="tag">{{ item.kind }}</span>
+              <span class="mix-line">{{ item.speaker || '旁白' }}</span>
+              <span class="diff-text">{{ item.old_text || '—' }} → {{ item.new_text || '—' }}</span>
+            </li>
+          </ul>
+        </article>
         <article
           v-for="line in subtitleTrack?.lines ?? []"
           :key="line.line_number"
@@ -153,6 +183,8 @@ import {
   canAudition,
   canResynthesize,
   canSaveLine,
+  diffSummaryText,
+  diffTone,
   subtitleNotice,
   synthStatusText,
 } from '../domain/voice-actions'
@@ -164,6 +196,7 @@ const props = defineProps<{
   subtitles: Row[]
   step: string
   stage?: Row
+  diff?: Row | null
   busy?: boolean
 }>()
 const emit = defineEmits<{
@@ -171,6 +204,8 @@ const emit = defineEmits<{
   (event: 'resynth', row: Row): void
   (event: 'save-line', payload: { line: Row; draft: Row }): void
   (event: 'snapshot', trackId: string): void
+  (event: 'diff', trackId: string): void
+  (event: 'regenerate', trackId: string): void
 }>()
 
 const title = computed(() => ({
@@ -283,6 +318,15 @@ function draftOf(line: Row) {
 .line-input { width: 100%; padding: 6px 8px; font: inherit; font-size: 12px; line-height: 1.6; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); resize: vertical; }
 .line-time { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--ds-text-disabled); }
 .board-foot { display: flex; justify-content: flex-end; }
+.diff-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.voice-btn.is-primary { color: var(--ds-interactive); border-color: var(--ds-interactive); }
+.line-row.is-diff { border-color: var(--ds-warn); }
+.diff-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; }
+.diff-list li { display: flex; align-items: baseline; gap: 6px; padding: 4px 6px; background: var(--ds-surface-2); border-left: 2px solid var(--ds-border); border-radius: var(--radius-s); }
+.diff-list li.is-added { border-left-color: var(--ds-ok); }
+.diff-list li.is-removed { border-left-color: var(--ds-danger); }
+.diff-list li.is-changed { border-left-color: var(--ds-warn); }
+.diff-text { font-size: 11px; line-height: 1.5; color: var(--ds-text-secondary); overflow-wrap: anywhere; }
 .empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }
 
 @media (max-width: 1000px) {

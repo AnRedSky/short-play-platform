@@ -105,6 +105,12 @@ export const audioApi = {
   },
   snapshotSubtitle: (trackId: string) =>
     http.post<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}/versions`, {}),
+  /** 字幕与台词逐句差异：新增、删除、改写与一致由后端按台词序列对齐后给出。 */
+  subtitleDiff: (trackId: string) =>
+    http.get<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}/diff`),
+  /** 一键重生成：按当前台词新建一版字幕，旧版保留，已有时间轴按出处继承。 */
+  regenerateSubtitle: (trackId: string) =>
+    http.post<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}/regenerate`, {}),
 }
 
 /** 试听取链：由后端签发限时地址，播放器不再携带登录态。 */

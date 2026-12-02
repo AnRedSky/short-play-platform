@@ -342,6 +342,46 @@ def update_subtitle_line(
     return envelope(audio_service.subtitle_track_detail(db, row))
 
 
+@router.get("/subtitle-tracks/{track_id}/diff")
+def subtitle_track_diff(
+    track_id: UUID,
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """字幕与台词的逐句差异：新增、删除、改写与一致都点名到出处段落。"""
+    row = _track_or_404(db, principal, track_id)
+    return envelope(audio_service.subtitle_diff(db, row))
+
+
+@router.post("/subtitle-tracks/{track_id}/regenerate", status_code=201)
+def regenerate_subtitle_track(
+    track_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """一键重生成：按当前台词新建一版，旧版原样保留，已有时间轴按出处继承。"""
+    row = _track_or_404(db, principal, track_id)
+    fresh, inherited = audio_service.regenerate_subtitle_track(db, row)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="subtitle_track.regenerated",
+        resource_type="subtitle_track",
+        resource_id=str(fresh.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"from": row.version, "to": fresh.version, "inherited": inherited},
+    )
+    db.commit()
+    db.refresh(fresh)
+    return envelope(
+        {
+            "track": audio_service.subtitle_track_detail(db, fresh),
+            "inherited": inherited,
+        }
+    )
+
+
 @router.post("/subtitle-tracks/{track_id}/versions", status_code=201)
 def snapshot_subtitle_track(
     track_id: UUID,

@@ -1051,6 +1051,12 @@
         },
         {
           "domain": "audio",
+          "handler": "regenerate_subtitle_track",
+          "method": "POST",
+          "path": "/subtitle-tracks/{track_id}/regenerate"
+        },
+        {
+          "domain": "audio",
           "handler": "snapshot_subtitle_track",
           "method": "POST",
           "path": "/subtitle-tracks/{track_id}/versions"
@@ -1231,6 +1237,12 @@
           "handler": "get_subtitle_track",
           "method": "GET",
           "path": "/subtitle-tracks/{track_id}"
+        },
+        {
+          "domain": "audio",
+          "handler": "subtitle_track_diff",
+          "method": "GET",
+          "path": "/subtitle-tracks/{track_id}/diff"
         },
         {
           "domain": "audio",
@@ -1651,6 +1663,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 239,
+  "route_count": 241,
   "unguarded": []
 }

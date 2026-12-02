@@ -179,6 +179,10 @@ export const workbenchApi = {
     payload: { text?: string; startMs?: number; endMs?: number },
   ) => audioApi.updateSubtitleLine(trackId, lineNumber, payload),
   snapshotSubtitle: (trackId: string) => audioApi.snapshotSubtitle(trackId),
+  /** 字幕与台词差异：逐句给出新增、删除、改写与一致。 */
+  subtitleDiff: (trackId: string) => audioApi.subtitleDiff(trackId),
+  /** 一键重生成：按当前台词新建一版，旧版保留。 */
+  regenerateSubtitle: (trackId: string) => audioApi.regenerateSubtitle(trackId),
 
   // --- 剪辑阶段 ---------------------------------------------------------------
   /** 剪辑阶段一次读完：时间线、片段、音频取源与字幕现状。 */

@@ -160,6 +160,7 @@
             v-else-if="stage === 'voice'"
             :step="step"
             :stage="voiceStage ?? undefined"
+            :diff="subtitleDiff"
             :busy="voiceBusy"
             :dialogues="epDialogues"
             :profiles="voiceProfiles"
@@ -169,6 +170,8 @@
             @resynth="resynthDialogue"
             @save-line="saveSubtitleLine"
             @snapshot="snapshotSubtitle"
+            @diff="loadSubtitleDiff"
+            @regenerate="regenerateSubtitle"
           />
           <CutCanvas
             v-else-if="stage === 'cut'"
@@ -653,6 +656,8 @@ const videoStage = ref<Row | null>(null)
 const videoBusy = ref(false)
 /** 配音阶段聚合回执：逐句对白、配音档案、最近合成与字幕校对现状。 */
 const voiceStage = ref<Row | null>(null)
+/** 字幕与台词的逐句差异：只在用户主动比对时取，切集或切阶段即清空。 */
+const subtitleDiff = ref<Row | null>(null)
 const voiceBusy = ref(false)
 /** 剪辑阶段聚合回执：时间线、片段、音频取源与字幕现状。 */
 const cutStage = ref<Row | null>(null)
@@ -1731,6 +1736,7 @@ function pickVideoCandidate(shotId: string, taskId: string) {
 async function loadVoiceStage() {
   const projectId = String(project.value?.id ?? '')
   if (!projectId || stage.value !== 'voice') return
+  subtitleDiff.value = null
   try {
     voiceStage.value = await workbenchApi.voiceStage(projectId, ep.value)
   } catch (error) {
@@ -1813,6 +1819,24 @@ function saveSubtitleLine(payload: { line: Row; draft: Row }) {
 /** 字幕定稿：逐句改完另存新版本，旧版与其字条原样保留。 */
 function snapshotSubtitle(trackId: string) {
   runVoiceAction(() => workbenchApi.snapshotSubtitle(trackId), '已另存新版本，旧版本原样保留')
+}
+
+/** 字幕与台词差异：逐句列出新增、删除与改写，供校对前先看清改了什么。 */
+async function loadSubtitleDiff(trackId: string) {
+  try {
+    subtitleDiff.value = await workbenchApi.subtitleDiff(trackId)
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  }
+}
+
+/** 一键重生成：按当前台词新建一版字幕，旧版保留，时间轴按出处继承。 */
+function regenerateSubtitle(trackId: string) {
+  subtitleDiff.value = null
+  runVoiceAction(
+    () => workbenchApi.regenerateSubtitle(trackId),
+    '已按当前台词重生成新版本，旧版本原样保留',
+  )
 }
 
 /** 剪辑阶段聚合读取：进入本阶段才取，避免每阶段都拉时间线与音频判定。 */

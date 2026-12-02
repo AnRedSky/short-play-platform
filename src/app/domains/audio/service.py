@@ -1,5 +1,6 @@
 """音频域业务规则：授权到期阻断、编号生成与回执序列化。"""
 
+import difflib
 import re
 from datetime import date
 from uuid import UUID
@@ -430,6 +431,118 @@ def snapshot_subtitle_version(db: Session, track: SubtitleTrack) -> SubtitleTrac
         ],
     )
     return copy
+
+
+def subtitle_diff(db: Session, track: SubtitleTrack) -> dict:
+    """字幕与台词的逐句差异：按顺序对齐台词序列，分清新增、删除、改写与一致。
+
+    台词段落一经改写，段落号会整体重排，按段落号逐条比对会把「删一句、加一句」误报成两条
+    改写。这里按台词原文做保序对齐：先认原文完全相同的句子，再在剩余区间按位置配对成改写，
+    多出来的旧句算删除、多出来的新句算新增。
+    """
+    detail = subtitle_track_detail(db, track)
+    episode = _episode_of_track(db, track)
+    latest = _latest_script_version_of_episode(db, episode)
+    if latest is None:
+        raise ValidationError(
+            "本集还没有剧本版本，字幕没有可比对的台词", code="SUBTITLE_SOURCE_REQUIRED"
+        )
+    blocks = [
+        block
+        for block in creation_repo.list_script_blocks(db, latest.id)
+        if block.block_type == SUBTITLE_SOURCE_BLOCK_TYPE and block.content.strip()
+    ]
+    old_rows = [
+        line
+        for line in detail["lines"]
+        if line["source_script_version_id"] == str(track.source_script_version_id)
+    ]
+    old_texts = [str(row["source_text"] or "").strip() for row in old_rows]
+    new_texts = [block.content.strip() for block in blocks]
+    items: list[dict] = []
+    counts = {"新增": 0, "删除": 0, "改写": 0, "一致": 0}
+
+    def push(kind: str, old: dict | None, block, new_text: str) -> None:
+        counts[kind] += 1
+        items.append(
+            {
+                "block_number": (
+                    block.block_number
+                    if block is not None
+                    else old.get("source_block_number", 0)
+                ),
+                "speaker": (block.speaker if block is not None else "") or old.get("speaker", ""),
+                "kind": kind,
+                "old_text": str((old or {}).get("source_text") or ""),
+                "new_text": new_text,
+                "edited_text": str((old or {}).get("text") or ""),
+                "line_number": (old or {}).get("line_number"),
+                "start_ms": (old or {}).get("start_ms"),
+                "end_ms": (old or {}).get("end_ms"),
+            }
+        )
+
+    matcher = difflib.SequenceMatcher(a=old_texts, b=new_texts, autojunk=False)
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag == "equal":
+            for offset in range(old_end - old_start):
+                block = blocks[new_start + offset]
+                push("一致", old_rows[old_start + offset], block, block.content.strip())
+            continue
+        if tag in ("replace", "delete"):
+            old_count = old_end - old_start
+            new_count = new_end - new_start
+            paired = min(old_count, new_count)
+            for offset in range(paired):
+                block = blocks[new_start + offset]
+                push("改写", old_rows[old_start + offset], block, block.content.strip())
+            for offset in range(paired, old_count):
+                push("删除", old_rows[old_start + offset], None, "")
+            for offset in range(paired, new_count):
+                block = blocks[new_start + offset]
+                push("新增", None, block, block.content.strip())
+            continue
+        for offset in range(new_end - new_start):
+            block = blocks[new_start + offset]
+            push("新增", None, block, block.content.strip())
+
+    return {
+        "track": detail["track"],
+        "stale": detail["stale"],
+        "stale_reason": detail["stale_reason"],
+        "latest_script_version_number": detail["latest_script_version_number"],
+        "summary": counts,
+        "changed": counts["新增"] + counts["删除"] + counts["改写"],
+        "items": items,
+    }
+
+
+def regenerate_subtitle_track(db: Session, track: SubtitleTrack) -> tuple[SubtitleTrack, int]:
+    """按当前台词重生成一版字幕：新轨新建，旧轨原样保留，已有时间轴按出处段落继承。"""
+    detail = subtitle_track_detail(db, track)
+    if not detail["stale"]:
+        raise ValidationError(
+            "字幕已对应当前台词版本，无需重新生成", code="SUBTITLE_SOURCE_FRESH"
+        )
+    episode = _episode_of_track(db, track)
+    if episode is None:
+        raise not_found("Episode not found")
+    old_lines = audio_repo.list_subtitle_lines(db, track.id)
+    ranges = {
+        line.source_block_number: (line.start_ms, line.end_ms)
+        for line in old_lines
+        if line.end_ms > line.start_ms
+    }
+    fresh = generate_subtitle_track(db, episode_id=episode.id)
+    inherited = 0
+    for line in audio_repo.list_subtitle_lines(db, fresh.id):
+        span = ranges.get(line.source_block_number)
+        if span is None:
+            continue
+        line.start_ms, line.end_ms = span
+        inherited += 1
+    fresh.timeline_note = f"由 {track.version} 重生成 · 继承 {inherited} 句时间轴"
+    return fresh, inherited
 
 
 def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset | None:

@@ -57,9 +57,29 @@ export function synthStatusText(row: Row): string {
 export function subtitleNotice(subtitle: Row | null | undefined): string {
   if (!subtitle) return '本集还没有字幕版本，可先按台词生成一版'
   if (subtitle.stale === true) {
-    return String(subtitle.staleReason || '台词已更新，当前字幕需要重新生成')
+    const reason = subtitle.stale_reason ?? subtitle.staleReason
+    return String(reason || '台词已更新，当前字幕需要重新生成')
   }
-  return `字幕 ${subtitle.version ?? ''} 与台词同版（第 ${subtitle.sourceVersion ?? '?'} 版）`
+  const source = subtitle.source_script_version_number ?? subtitle.sourceVersion
+  return `字幕 ${subtitle.version ?? ''} 与台词同版（第 ${source ?? '?'} 版）`
+}
+
+/** 差异清单的一句话结论：先给结论，再给四类计数。 */
+export function diffSummaryText(diff: Row | null | undefined): string {
+  if (!diff) return '尚未比对'
+  const summary = (diff.summary ?? {}) as Row
+  const changed = Number(diff.changed ?? 0)
+  if (!changed) return '与当前台词逐句一致，无需重新生成'
+  return `新增 ${Number(summary['新增'] ?? 0)} 句 · 删除 ${Number(summary['删除'] ?? 0)} 句 · 改写 ${Number(summary['改写'] ?? 0)} 句`
+}
+
+/** 差异项的展示语气：新增走成功色，删除走危险色，改写走提醒色，一致不强调。 */
+export function diffTone(kind: unknown): string {
+  const value = String(kind ?? '')
+  if (value === '新增') return 'added'
+  if (value === '删除') return 'removed'
+  if (value === '改写') return 'changed'
+  return 'same'
 }
 
 /** 逐句校对的可保存条件：文本非空、时间轴不倒挂，且确实改过。 */

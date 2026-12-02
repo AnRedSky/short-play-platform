@@ -6,6 +6,8 @@ import {
   canAudition,
   canResynthesize,
   canSaveLine,
+  diffSummaryText,
+  diffTone,
   subtitleNotice,
   synthStatusText,
 } from '../../src/views/workspace/create/domain/voice-actions'
@@ -64,12 +66,50 @@ describe('字幕校对提示与保存条件', () => {
     expect(subtitleNotice({ version: 'v2', stale: false, sourceVersion: 3 })).toContain('第 3 版')
   })
 
+  it('过期原因与同版版本号按后端下发的字段读', () => {
+    expect(
+      subtitleNotice({ version: 'v1', stale: true, stale_reason: '台词已更新到第 2 版' }),
+    ).toBe('台词已更新到第 2 版')
+    expect(
+      subtitleNotice({ version: 'v2', stale: false, source_script_version_number: 3 }),
+    ).toContain('第 3 版')
+  })
+
   it('改字或改时间才可保存，空文本与倒挂时间一律拦下', () => {
     const line = { text: '这封信不是我写的。', startMs: 0, endMs: 0 }
     expect(canSaveLine(line, { text: '这封信不是我写的。', startMs: 0, endMs: 0 })).toBe(false)
     expect(canSaveLine(line, { text: '这封信不是我写的！', startMs: 0, endMs: 0 })).toBe(true)
     expect(canSaveLine(line, { text: '   ', startMs: 0, endMs: 0 })).toBe(false)
     expect(canSaveLine(line, { text: '同一句', startMs: 5000, endMs: 1000 })).toBe(false)
+  })
+})
+
+describe('字幕与台词差异', () => {
+  it('先给结论再给四类计数', () => {
+    expect(diffSummaryText(null)).toBe('尚未比对')
+    expect(diffSummaryText({ changed: 0, summary: {} })).toContain('逐句一致')
+    expect(
+      diffSummaryText({ changed: 3, summary: { 新增: 1, 删除: 1, 改写: 1, 一致: 0 } }),
+    ).toBe('新增 1 句 · 删除 1 句 · 改写 1 句')
+  })
+
+  it('差异类型对应到四种展示语气', () => {
+    expect(diffTone('新增')).toBe('added')
+    expect(diffTone('删除')).toBe('removed')
+    expect(diffTone('改写')).toBe('changed')
+    expect(diffTone('一致')).toBe('same')
+    expect(diffTone(undefined)).toBe('same')
+  })
+
+  it('差异与重生成同样只走适配层', async () => {
+    vi.spyOn(audioApi, 'subtitleDiff').mockResolvedValue({ items: [] } as never)
+    vi.spyOn(audioApi, 'regenerateSubtitle').mockResolvedValue({ track: {} } as never)
+
+    await workbenchApi.subtitleDiff('track-1')
+    await workbenchApi.regenerateSubtitle('track-1')
+
+    expect(audioApi.subtitleDiff).toHaveBeenCalledWith('track-1')
+    expect(audioApi.regenerateSubtitle).toHaveBeenCalledWith('track-1')
   })
 })
 
