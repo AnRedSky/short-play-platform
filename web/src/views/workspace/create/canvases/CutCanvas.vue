@@ -16,7 +16,7 @@
       <div><em>轨道</em>{{ timeline?.tracks ?? '—' }}</div>
       <div><em>片段</em>{{ clips.length }}</div>
       <div><em>时基</em>{{ timebaseLabel }}</div>
-      <div><em>待重建</em>{{ timeline?.stale ?? 0 }}</div>
+      <div><em>待重建</em>{{ dirtyCount(timeline) }}</div>
     </div>
 
     <!-- 片段顺序 -->
@@ -50,10 +50,12 @@
         <span class="mono">{{ track.count }}</span>
         <span class="pill" :class="statusTone(track.status)">{{ track.status }}</span>
       </article>
-      <p class="track-note">时间线按视频、对白、音乐、字幕四条轨道对齐；对白与音乐时长按占整集比例估算，真实起止点来自剪辑数据。</p>
+      <p class="track-note">{{ mixSummary(stage?.audio as Row) }}。判定与出片混音同源：缺源或授权无效的片段会在这里被点名。</p>
+      <p v-if="blockers.length" class="track-note warn">冻结前需处理：{{ freezeHint(timeline, blockers) }}</p>
       <div class="track-actions">
-        <button type="button" class="cut-action primary" @click="emit('demo', '重建时间线')">重建时间线</button>
-        <button type="button" class="cut-action" @click="emit('demo', '对齐混音')">对齐混音</button>
+        <button type="button" class="cut-action primary" :disabled="!canRebuild(timeline) || busy" @click="emit('rebuild')">重建时间线</button>
+        <button type="button" class="cut-action" :disabled="busy" @click="emit('mix')">对齐混音</button>
+        <button type="button" class="cut-action" :disabled="!canFreeze(timeline, blockers) || busy" :title="freezeHint(timeline, blockers)" @click="emit('freeze')">冻结时间线</button>
       </div>
     </div>
 
@@ -103,8 +105,8 @@
           <li :class="subtitle ? 'is-ok' : 'is-warn'">字幕版本：{{ subtitle?.version || '缺失' }}</li>
         </ul>
         <div class="track-actions">
-          <button type="button" class="cut-action primary" @click="emit('demo', '导出剪辑版')">导出剪辑版</button>
-          <button type="button" class="cut-action" @click="emit('demo', '重建时间线')">重建时间线</button>
+          <button type="button" class="cut-action primary" :disabled="!canFreeze(timeline, blockers) || busy" :title="freezeHint(timeline, blockers)" @click="emit('freeze')">冻结时间线</button>
+          <button type="button" class="cut-action" :disabled="!canRebuild(timeline) || busy" @click="emit('rebuild')">重建时间线</button>
         </div>
       </article>
     </div>
@@ -116,6 +118,14 @@
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
+import {
+  canFreeze,
+  canRebuild,
+  dirtyCount,
+  freezeHint,
+  mixSummary,
+  trackRows as buildTrackRows,
+} from '../domain/cut-actions'
 
 const props = defineProps<{
   timeline?: Row
@@ -128,19 +138,24 @@ const props = defineProps<{
   dialogueCount: number
   audioCount: number
   subtitleCount: number
+  stage?: Row
+  busy?: boolean
 }>()
-const emit = defineEmits<{ (event: 'demo', label: string): void }>()
+const emit = defineEmits<{
+  (event: 'rebuild'): void
+  (event: 'freeze'): void
+  (event: 'mix'): void
+}>()
+
+const blockers = computed<Row[]>(() => ((props.stage?.blockers ?? []) as Row[]))
 
 const qcLabel = computed(() => props.quality || '未检测')
 const totalSeconds = computed(() => props.clips.at(-1)?.end ?? 0)
 const timebaseLabel = computed(() => String(props.timeline?.timebase ?? '—').replace(/\s*时[码基]$/, ''))
 
-const trackRows = computed(() => [
-  { key: 'video', label: '视频轨', source: '分镜片段', count: props.clips.length, status: props.timeline?.status ?? '—' },
-  { key: 'dialogue', label: '对白轨', source: '配音对白', count: props.dialogueCount, status: props.dialogueCount ? '已对齐' : '待补' },
-  { key: 'music', label: '音乐轨', source: '配乐与音效', count: props.audioCount, status: props.audioCount ? '已对齐' : '待补' },
-  { key: 'subtitle', label: '字幕轨', source: '字幕版本', count: props.subtitleCount, status: props.subtitle ? '已对齐' : '待补' },
-])
+const trackRows = computed<Row[]>(() =>
+  buildTrackRows(props.stage?.audio as Row | undefined, props.timeline?.status ?? '—', props.clips.length),
+)
 
 const title = computed(() => ({
   clips: '剪辑与合成 · 片段顺序',
@@ -185,10 +200,12 @@ const stageHint = computed(() => ({
 .track-row { color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .track-name { color: var(--ds-text-primary); }
 .track-src { color: var(--ds-text-muted); }
+.track-note.warn { color: var(--ds-warning-text, var(--ds-text-secondary)); }
 .track-note { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-disabled); }
 .track-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .cut-action { padding: 6px 10px; font-size: 12px; cursor: pointer; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.cut-action:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.cut-action:hover:not(:disabled) { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.cut-action:disabled { cursor: not-allowed; opacity: 0.45; }
 .cut-action.primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; font-weight: 600; }
 .cut-action.primary:hover { background: var(--ds-interactive-hover); }
 .qc-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }

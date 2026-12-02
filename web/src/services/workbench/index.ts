@@ -167,6 +167,16 @@ export const workbenchApi = {
   ) => audioApi.updateSubtitleLine(trackId, lineNumber, payload),
   snapshotSubtitle: (trackId: string) => audioApi.snapshotSubtitle(trackId),
 
+  // --- 剪辑阶段 ---------------------------------------------------------------
+  /** 剪辑阶段一次读完：时间线、片段、音频取源与字幕现状。 */
+  cutStage: (projectId: string, episode: number) => postApi.cutStage(projectId, episode),
+  /** 重建时间线索引：片段数、失效片段与校验和由后端按轨道内容重算。 */
+  rebuildTimeline: (timelineRef: string, projectId: string) =>
+    postApi.rebuildTimeline(timelineRef, projectId),
+  freezeTimeline: (timelineRef: string) => postApi.freezeTimeline(timelineRef),
+  /** 音频取源：只在重建或对齐混音后按当前轨道重取，判定与出片一致。 */
+  timelineAudio: (timelineRef: string) => postApi.timelineAudio(timelineRef),
+
   // --- 出片 -------------------------------------------------------------------
   renderEpisode: (
     projectId: string,

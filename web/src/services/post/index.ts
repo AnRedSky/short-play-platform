@@ -64,6 +64,11 @@ export const postApi = {
       note,
     }),
   rebuildTimeline: (version: string, project: string) => http.post(`/timelines/${encodeURIComponent(version)}/rebuild`, { project }),
+  /** 剪辑阶段聚合：时间线、片段、音频取源与字幕现状一次取回。 */
+  cutStage: (project: string, episode: number) =>
+    http.get<Row>(`/projects/${projectRef(project)}/episodes/${episode}/cut-stage`),
+  /** 时间线音频取源报告：逐轨可用性与缺源原因，与出片混音共用同一套判定。 */
+  timelineAudio: (ref: string) => http.get<Row>(`/timelines/${encodeURIComponent(ref)}/audio-tracks`),
   /** 质检执行统一走质检域，避免同一能力出现两份请求口径。 */
   runQuality: (payload: Record<string, unknown>) => qualityApi.run(payload),
   /** 终审记录按项目归属，避免跨项目读到别人的审核。 */

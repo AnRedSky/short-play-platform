@@ -178,7 +178,11 @@
             :dialogue-count="epDialogues.length"
             :audio-count="epAudio.length"
             :subtitle-count="epSubtitles.length"
-            @demo="demo"
+            :stage="cutStage ?? undefined"
+            :busy="cutBusy"
+            @rebuild="rebuildTimeline"
+            @freeze="freezeTimeline"
+            @mix="alignMix"
           />
           <DeliveryCanvas
             v-else
@@ -643,6 +647,9 @@ const videoBusy = ref(false)
 /** 配音阶段聚合回执：逐句对白、配音档案、最近合成与字幕校对现状。 */
 const voiceStage = ref<Row | null>(null)
 const voiceBusy = ref(false)
+/** 剪辑阶段聚合回执：时间线、片段、音频取源与字幕现状。 */
+const cutStage = ref<Row | null>(null)
+const cutBusy = ref(false)
 /** 试听当前播放的音频对象，切句或离开页面时统一释放。 */
 let auditionAudio: HTMLAudioElement | null = null
 
@@ -1491,7 +1498,7 @@ async function refreshWorkflow() {
   workflow.value = snapshot.workflow
   allOutputs.value = snapshot.outputs
   if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
-  await Promise.all([loadVideoStage(), loadVoiceStage()])
+  await Promise.all([loadVideoStage(), loadVoiceStage(), loadCutStage()])
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -1767,6 +1774,82 @@ function snapshotSubtitle(trackId: string) {
   runVoiceAction(() => workbenchApi.snapshotSubtitle(trackId), '已另存新版本，旧版本原样保留')
 }
 
+/** 剪辑阶段聚合读取：进入本阶段才取，避免每阶段都拉时间线与音频判定。 */
+async function loadCutStage() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId || stage.value !== 'cut') return
+  try {
+    cutStage.value = await workbenchApi.cutStage(projectId, ep.value)
+  } catch (error) {
+    cutStage.value = null
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  }
+}
+
+/** 剪辑阶段动作共用一条执行通道：置忙、报错、成功即回读聚合与汇总。 */
+async function runCutAction(run: () => Promise<unknown>, okText: string) {
+  if (cutBusy.value) return
+  cutBusy.value = true
+  try {
+    await run()
+    ui.toast(okText, 'ok')
+    await Promise.all([loadCutStage(), refreshWorkflow()])
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  } finally {
+    cutBusy.value = false
+  }
+}
+
+/** 时间线编号：业务编号与内部标识后端都认，优先用业务编号便于排障。 */
+function timelineRef(): string {
+  return String(cutStage.value?.timeline?.version ?? timeline.value?.version ?? '')
+}
+
+function rebuildTimeline() {
+  const ref = timelineRef()
+  const projectId = String(project.value?.id ?? '')
+  if (!ref || !projectId) {
+    ui.toast('本集还没有时间线，先按镜头铺一版', 'bad')
+    return
+  }
+  runCutAction(
+    () => workbenchApi.rebuildTimeline(ref, projectId),
+    '已按当前轨道重算片段、失效片段与校验和',
+  )
+}
+
+function freezeTimeline() {
+  const ref = timelineRef()
+  if (!ref) {
+    ui.toast('本集还没有时间线，先按镜头铺一版', 'bad')
+    return
+  }
+  runCutAction(() => workbenchApi.freezeTimeline(ref), '时间线已冻结，出片只认这一版')
+}
+
+/** 对齐混音：按当前轨道重取音频取源，缺源与授权无效在这里点名。 */
+async function alignMix() {
+  const ref = timelineRef()
+  if (!ref) {
+    ui.toast('本集还没有时间线，先按镜头铺一版', 'bad')
+    return
+  }
+  if (cutBusy.value) return
+  cutBusy.value = true
+  try {
+    const report = await workbenchApi.timelineAudio(ref)
+    const summary = (report.summary ?? {}) as Row
+    const text = `音频轨 ${summary.tracks ?? 0} 条，可用 ${summary.availableTracks ?? 0} 条；缺源或授权无效 ${summary.blocked ?? 0} 个`
+    ui.toast(text, Number(summary.blocked ?? 0) ? 'bad' : 'ok')
+    await loadCutStage()
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  } finally {
+    cutBusy.value = false
+  }
+}
+
 /** 成片记录单独取，项目摘要不背输出台账，避免每次刷新都拉大包。 */
 async function loadOutputs(projectId: string) {  if (!projectId) return
   try {
@@ -1887,6 +1970,7 @@ watch(
     stage.value = next
     if (next === 'video') void loadVideoStage()
     if (next === 'voice') void loadVoiceStage()
+    if (next === 'cut') void loadCutStage()
     step.value = lastSteps.value[next] ?? stageOf(next).steps[0].key
   },
 )
@@ -1902,6 +1986,7 @@ watch(ep, () => {
   void pullEpisodeScript(ep.value)
   void loadVideoStage()
   void loadVoiceStage()
+  void loadCutStage()
   void router.replace({ query: { ...route.query, ep: String(ep.value) } })
 })
 
