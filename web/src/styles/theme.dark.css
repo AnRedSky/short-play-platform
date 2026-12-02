@@ -566,6 +566,21 @@ body {
   outline-offset: 2px;
 }
 
+/* ---------- 尊重「减少动态效果」 ----------
+ * 全站只有五个组件自己写了这项适配，其余页面靠这一条兜底：
+ * 逐个组件补容易漏，漏掉的那一页在系统开了「减少动态效果」时仍会到抖动/长过渡。
+ * 只压缩时长与迭代次数，不改动效本身，关掉偏好即恢复原样。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ---------- 结构基线里的浅色残留回收（布局沿用 theme-light，颜色一律回收） ---------- */
 .status-cell.primary {
   background: linear-gradient(135deg, #1b1409, var(--ds-surface-1));

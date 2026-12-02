@@ -30,6 +30,9 @@
 .mode-chip.mock { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
 
 .row-click { cursor: pointer; }
+/* 可点整行要能用键盘到达：焦点环画在行内，避免被表格滚动容器裁掉。 */
+.row-click:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: -2px; }
+.row-click:focus-visible > td { background: var(--ds-surface-2); }
 .mono-cell { font-family: var(--mono); font-size: 10px; color: var(--muted); }
 .nowrap-cell { white-space: nowrap; }
 .table td .link-btn { border: 0; background: transparent; color: var(--accent-ink); font-size: 11px; cursor: pointer; padding: 0 6px 0 0; }

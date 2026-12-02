@@ -17,7 +17,14 @@
           </td>
         </tr>
         <template v-else>
-          <tr v-for="(row, index) in rows" :key="rowKey ? String(row[rowKey]) : index" :class="{ 'row-click': clickable }" @click="clickable && $emit('row-click', row)">
+          <tr
+            v-for="(row, index) in rows"
+            :key="rowKey ? String(row[rowKey]) : index"
+            :class="{ 'row-click': clickable }"
+            :tabindex="clickable ? 0 : undefined"
+            @click="clickable && $emit('row-click', row)"
+            @keydown="onRowKeydown($event, row)"
+          >
             <td v-for="col in columns" :key="col.key" :class="{ 'mono-cell': col.mono, 'nowrap-cell': col.nowrap }">
               <StatusPill v-if="col.pill" :status="value(row, col)" />
               <span v-else>{{ value(row, col) }}</span>
@@ -65,7 +72,19 @@ const props = withDefaults(defineProps<{
 })
 void props
 
-defineEmits<{ (event: 'row-click', row: Row): void }>()
+const emit = defineEmits<{ (event: 'row-click', row: Row): void }>()
+
+/**
+ * 整行可点时，键盘要能激活它。
+ * 回车与空格在这里显式判定，而不是挂在按键修饰符上：修饰符只认它自己编译出的
+ * 键码组合，实际键盘上回车会先被浏览器当成「激活焦点元素」处理，行收不到回调。
+ */
+function onRowKeydown(event: KeyboardEvent, row: Row) {
+  if (!props.clickable) return
+  if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return
+  event.preventDefault()
+  emit('row-click', row)
+}
 
 function value(row: Row, col: Column): string | number {
   if (col.format) return col.format(row)
