@@ -1138,6 +1138,12 @@
         },
         {
           "domain": "assets",
+          "handler": "read_asset_baseline",
+          "method": "GET",
+          "path": "/projects/{project_id}/asset-baseline"
+        },
+        {
+          "domain": "assets",
           "handler": "read_storage_usage",
           "method": "GET",
           "path": "/projects/{project_id}/storage-usage"
@@ -1585,6 +1591,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 228,
+  "route_count": 229,
   "unguarded": []
 }

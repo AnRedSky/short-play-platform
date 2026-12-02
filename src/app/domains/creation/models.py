@@ -267,6 +267,8 @@ class Storyboard(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     locked_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # 固化时点上的资产基线：指纹＋缺失摘要，交付与返工时据此核对资产口径。
+    asset_baseline: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
 
 class StoryboardUnfreezeRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):

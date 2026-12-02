@@ -1130,6 +1130,7 @@ def freeze_storyboard(
             "id": str(storyboard.id),
             "status": "已固化",
             "locked_at": storyboard.locked_at.isoformat() if storyboard.locked_at else None,
+            "asset_baseline": dict(storyboard.asset_baseline or {}),
         }
     )
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.config.settings import get_settings
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
-from app.domains.assets import lifecycle, upload_policy
+from app.domains.assets import baseline, lifecycle, upload_policy
 from app.domains.assets import service as assets_service
 from app.domains.assets.schemas import (
     AssetDetailRead,
@@ -105,6 +105,17 @@ def read_upload_policy(
 ) -> dict:
     """上传白名单与体积上限：前端提交前用同一份口径做校验与提示。"""
     return envelope(upload_policy.policy_payload())
+
+
+@router.get("/projects/{project_id}/asset-baseline")
+def read_asset_baseline(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """资产就绪聚合：四类资产的锁定状态、缺失清单与基线指纹，供分镜阶段引用。"""
+    _project(db, principal, project_id)
+    return envelope(baseline.build(db, project_id))
 
 
 @router.get("/projects/{project_id}/storage-usage")

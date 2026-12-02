@@ -412,7 +412,28 @@ def freeze_storyboard(
     storyboard.locked_at = datetime.now(UTC)
     storyboard.locked_by = actor_user_id
     storyboard.status = "approved"
+    storyboard.asset_baseline = _asset_baseline_snapshot(db, storyboard)
     return storyboard
+
+
+def _asset_baseline_snapshot(db: Session, storyboard: Storyboard) -> dict:
+    """固化时把当时的资产基线存下来：指纹 + 缺失摘要，不阻断固化。
+
+    关键资产未锁定时固化仍然放行（缺角色也可能先排镜头），但基线必须留痕，
+    交付阶段才能说明「这一版计划当时依据的是哪一份资产口径」。
+    """
+    from app.domains.assets import baseline as asset_baseline
+
+    project_id = project_of_episode(db, storyboard.episode_id)
+    report = asset_baseline.build(db, project_id)
+    missing = [f"{item['kind_text']}「{item['name']}」" for item in report["missing"]]
+    return {
+        "fingerprint": report["fingerprint"],
+        "ready": report["ready"],
+        "missing_count": len(missing),
+        "missing": missing[:20],
+        "at": datetime.now(UTC).isoformat(),
+    }
 
 
 def backfill_shot_contracts(
@@ -626,6 +647,7 @@ def serialize_storyboard_plan(
         "status": "已固化" if locked else STORYBOARD_STATUS_LABELS.get(
             storyboard.status, storyboard.status
         ),
+        "asset_baseline": dict(storyboard.asset_baseline or {}),
     }
 
 
