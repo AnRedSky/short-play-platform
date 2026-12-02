@@ -99,6 +99,22 @@ class AssetReference(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class AssetFavorite(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """个人收藏：只是「我常用」的标记，不改变素材归属，也不参与项目统计。"""
+
+    __tablename__ = "asset_favorites"
+    __table_args__ = (
+        UniqueConstraint("user_id", "asset_id", name="uq_asset_favorites_user_asset"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    asset_id: Mapped[UUID] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+
 class ExportJob(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "export_jobs"
     project_id: Mapped[UUID] = mapped_column(

@@ -2,7 +2,7 @@ import { http } from '../../api/client'
 import { FALLBACK_POLICY, uploadBlockReason, type UploadPolicy } from '../../composables/uploadGuard'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
-import { toAssetReferenceRow, toAssetRow, toKindLabels } from './contract'
+import { toAssetReferenceRow, toAssetRow, toCrossAssetRow, toKindLabels } from './contract'
 
 /** 素材分类字典一年内不会变，取一次缓存；失败时退回内置标签，不阻断列表。 */
 let kindLabelsCache: Promise<Record<string, string>> | null = null
@@ -40,6 +40,47 @@ export const assetApi = {
     const rows = Array.isArray(data) ? data : data.items ?? []
     return rows.map(toAssetReferenceRow)
   },
+  /**
+   * 跨项目检索：只在本人可见项目内查，按标题或编号匹配，可只看收藏。
+   * 结果带归属项目与复用次数，页面据此判断能不能直接复用。
+   */
+  search: async (
+    params: { q?: string; kind?: string; favorites?: boolean; projectId?: string; pageSize?: number } = {},
+  ) => {
+    const query: Record<string, string | number | boolean> = { page_size: params.pageSize ?? 50 }
+    if (params.q) query.q = params.q
+    if (params.kind) query.kind = params.kind
+    if (params.favorites) query.favorites = true
+    if (params.projectId) query.project_id = params.projectId
+    const data = await http.get<Row>('/assets/search', query)
+    if (!kindLabelsCache) {
+      kindLabelsCache = assetApi
+        .catalog()
+        .then((catalog) => toKindLabels(catalog))
+        .catch(() => toKindLabels(null))
+    }
+    const labels = await kindLabelsCache
+    const items = Array.isArray(data?.items) ? (data.items as Row[]) : []
+    return {
+      rows: items.map((row) => toCrossAssetRow(row, labels)),
+      total: Number(data?.total ?? items.length),
+      scopeProjectCount: Number(data?.scope_project_count ?? 0),
+      favoritesOnly: Boolean(data?.favorites_only),
+    }
+  },
+  /** 收藏是个人的常用标记：只影响本人检索，不改素材归属。 */
+  setFavorite: (id: string, favorited: boolean) =>
+    favorited
+      ? http.post<Row>(`/assets/${encodeURIComponent(id)}/favorite`, {})
+      : http.del<Row>(`/assets/${encodeURIComponent(id)}/favorite`),
+  /** 复用的本项目清单：只列引用，不含复制出来的副本。 */
+  reuseList: (project: string) => http.get<Row>(`/projects/${projectRef(project)}/asset-reuse`),
+  /** 建立复用：只提交源素材标识，后端只加引用、不复制文件。 */
+  reuse: (project: string, assetId: string, note = '') =>
+    http.post<Row>(`/projects/${projectRef(project)}/asset-reuse`, { asset_id: assetId, note }),
+  /** 解除复用：只删引用，源素材文件与版本原样保留。 */
+  unreuse: (project: string, referenceId: string) =>
+    http.del<Row>(`/projects/${projectRef(project)}/asset-reuse/${encodeURIComponent(referenceId)}`),
   /**
    * 素材入库走三段式直传：签发会话 → 上传字节 → 完成登记。
    * 会话带单次上限与过期时间，完成登记后由后端探测尺寸与时长并写校验和，

@@ -110,6 +110,8 @@ class ErrorCode(StrEnum):
     ASSET_QC_NOT_PASSED = "ASSET_QC_NOT_PASSED"
     ASSET_AUTH_NOT_CLEARED = "ASSET_AUTH_NOT_CLEARED"
     ASSET_ALREADY_FORMAL = "ASSET_ALREADY_FORMAL"
+    # 复用的源素材本就属于目标项目：此时应直接使用，不应再建引用。
+    ASSET_REUSE_SELF = "ASSET_REUSE_SELF"
 
     # organization governance
     DEPARTMENT_CYCLE = "DEPARTMENT_CYCLE"

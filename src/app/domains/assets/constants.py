@@ -73,6 +73,8 @@ AUTHORIZATION_STATUS_LABELS = (
 REF_TYPE_LABELS = {
     "episode_output": "单集输出",
     "export_job": "导出任务",
+    # 跨项目复用：这条素材被另一个项目引用，文件仍只有一份。
+    "project_reuse": "跨项目复用",
 }
 
 EXPORT_STATUS_LABELS = {

@@ -2,10 +2,11 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.domains.assets.models import (
+    AssetFavorite,
     AssetQualityCheck,
     AssetReference,
     AssetUploadSession,
@@ -211,4 +212,105 @@ def get_upload_session(db: Session, upload_id: UUID) -> AssetUploadSession | Non
 def find_upload_by_token_hash(db: Session, token_hash: str) -> AssetUploadSession | None:
     return db.scalar(
         select(AssetUploadSession).where(AssetUploadSession.token_hash == token_hash)
+    )
+
+
+def search_assets(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    query: str = "",
+    kind: str | None = None,
+    user_id: UUID | None = None,
+    favorites_only: bool = False,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[MediaAsset], int]:
+    """跨项目检索：可见范围由调用方给定，编号与标题都参与匹配。"""
+    conditions = [MediaAsset.project_id.in_(project_ids)]
+    if query:
+        pattern = f"%{query}%"
+        conditions.append(
+            or_(MediaAsset.title.ilike(pattern), MediaAsset.code.ilike(pattern))
+        )
+    if kind:
+        conditions.append(MediaAsset.kind == kind)
+    if favorites_only and user_id is not None:
+        conditions.append(
+            select(AssetFavorite.id)
+            .where(
+                AssetFavorite.asset_id == MediaAsset.id,
+                AssetFavorite.user_id == user_id,
+            )
+            .exists()
+        )
+    total = int(db.scalar(select(func.count(MediaAsset.id)).where(*conditions)) or 0)
+    rows = list(
+        db.scalars(
+            select(MediaAsset)
+            .where(*conditions)
+            .order_by(MediaAsset.updated_at.desc(), MediaAsset.code.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+    )
+    return rows, total
+
+
+def favorite_asset_ids(
+    db: Session, *, user_id: UUID, asset_ids: list[UUID]
+) -> set[UUID]:
+    if not asset_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(AssetFavorite.asset_id).where(
+                AssetFavorite.user_id == user_id,
+                AssetFavorite.asset_id.in_(asset_ids),
+            )
+        ).all()
+    )
+
+
+def get_favorite(db: Session, *, user_id: UUID, asset_id: UUID) -> AssetFavorite | None:
+    return db.scalar(
+        select(AssetFavorite).where(
+            AssetFavorite.user_id == user_id, AssetFavorite.asset_id == asset_id
+        )
+    )
+
+
+def add_favorite_row(db: Session, *, user_id: UUID, asset_id: UUID) -> AssetFavorite:
+    favorite = AssetFavorite(user_id=user_id, asset_id=asset_id)
+    db.add(favorite)
+    db.flush()
+    return favorite
+
+
+def delete_favorite(db: Session, favorite: AssetFavorite) -> None:
+    db.delete(favorite)
+    db.flush()
+
+
+def list_references_of_type(
+    db: Session, *, ref_type: str, ref_id: UUID
+) -> list[AssetReference]:
+    """按被引用对象反查：目标项目据此列出「本项目复用了哪些素材」。"""
+    return list(
+        db.scalars(
+            select(AssetReference)
+            .where(AssetReference.ref_type == ref_type, AssetReference.ref_id == ref_id)
+            .order_by(AssetReference.created_at)
+        ).all()
+    )
+
+
+def count_references_of_type(db: Session, *, asset_id: UUID, ref_type: str) -> int:
+    return int(
+        db.scalar(
+            select(func.count(AssetReference.id)).where(
+                AssetReference.asset_id == asset_id, AssetReference.ref_type == ref_type
+            )
+        )
+        or 0
     )

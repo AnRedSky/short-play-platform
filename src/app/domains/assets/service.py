@@ -290,6 +290,13 @@ def _describe_reference(db: Session, reference: AssetReference) -> tuple[str, st
             return label, f"导出任务 {reference.ref_id.hex[:8]}（已缺失）", False
         status = EXPORT_STATUS_LABELS.get(job.status, job.status)
         return label, f"导出任务 · {status}", True
+    if reference.ref_type == "project_reuse":
+        from app.domains.projects.models import Project
+
+        project = db.get(Project, reference.ref_id)
+        if project is None:
+            return label, f"项目 {reference.ref_id.hex[:8]}（已缺失）", False
+        return label, f"被项目「{project.title}」复用", True
     return label, str(reference.ref_id), True
 
 

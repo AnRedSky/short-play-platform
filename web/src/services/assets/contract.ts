@@ -98,6 +98,7 @@ export function toAssetRow(raw: Row, kindLabels: Record<string, string> = KIND_C
 const REF_TYPE_TEXT: Record<string, string> = {
   episode_output: '单集输出',
   export_job: '导出任务',
+  project_reuse: '跨项目复用',
 }
 
 export function toAssetReferenceRow(raw: Row): Row {
@@ -113,6 +114,26 @@ export function toAssetReferenceRow(raw: Row): Row {
     detail: String(raw.note ?? '') || refId,
     status: String(raw.reference_status ?? '') || '已引用',
     refId,
+  }
+}
+
+/**
+ * 跨项目检索结果：在素材行之上补归属项目、收藏与复用次数，
+ * 页面不必再按项目逐次回表拼出处。
+ */
+export function toCrossAssetRow(
+  raw: Row,
+  kindLabels: Record<string, string> = KIND_CATEGORY,
+): Row {
+  const base = toAssetRow(raw, kindLabels)
+  const owner = (raw.owner_project ?? {}) as Row
+  return {
+    ...base,
+    projectId: String(owner.id ?? raw.project_id ?? ''),
+    ownerCode: String(owner.code ?? ''),
+    ownerName: String(owner.name ?? '') || '未归属项目',
+    favorited: Boolean(raw.favorited),
+    reuseCount: Number(raw.reuse_count ?? 0),
   }
 }
 

@@ -167,6 +167,15 @@ class AssetReferenceCreate(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class AssetReuseCreate(BaseModel):
+    """跨项目复用：只给源素材标识，文件不复制。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: UUID
+    note: str = Field(default="", max_length=2000)
+
+
 class ExportRequest(BaseModel):
     asset_ids: list[UUID]
     width: int = Field(default=1080, ge=64, le=4096)

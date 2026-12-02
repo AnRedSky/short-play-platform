@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.config.settings import get_settings
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
-from app.domains.assets import baseline, lifecycle, upload_policy
+from app.domains.assets import baseline, cross_project, lifecycle, upload_policy
 from app.domains.assets import service as assets_service
 from app.domains.assets.schemas import (
     AssetDetailRead,
@@ -18,6 +18,7 @@ from app.domains.assets.schemas import (
     AssetQCRequest,
     AssetReferenceCreate,
     AssetReferenceRead,
+    AssetReuseCreate,
     AssetVersionRead,
     AuthorizationUpdate,
     DirectUploadComplete,
@@ -108,6 +109,61 @@ def read_upload_policy(
 ) -> dict:
     """上传白名单与体积上限：前端提交前用同一份口径做校验与提示。"""
     return envelope(upload_policy.policy_payload())
+
+
+@router.get("/assets/search")
+def search_assets(
+    q: str = Query(default=""),
+    kind: str | None = Query(default=None),
+    project_id: UUID | None = Query(default=None),
+    favorites: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """跨项目检索：只在本人可见项目内查，编号与标题都可匹配，可按收藏过滤。"""
+    return envelope(
+        cross_project.search(
+            db,
+            principal=principal,
+            query=q,
+            kind=kind,
+            project_id=project_id,
+            favorites_only=favorites,
+            page=page,
+            page_size=page_size,
+        )
+    )
+
+
+@router.post("/assets/{asset_id}/favorite", status_code=201)
+def favorite_asset(
+    asset_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """收藏是个人的常用标记：只记「我」，不改素材归属与项目统计。"""
+    asset = assets_service.get_asset_or_404(db, asset_id)
+    result = cross_project.set_favorite(
+        db, principal=principal, asset=asset, favorited=True
+    )
+    db.commit()
+    return envelope(result)
+
+
+@router.delete("/assets/{asset_id}/favorite")
+def unfavorite_asset(
+    asset_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    asset = assets_service.get_asset_or_404(db, asset_id)
+    result = cross_project.set_favorite(
+        db, principal=principal, asset=asset, favorited=False
+    )
+    db.commit()
+    return envelope(result)
 
 
 @router.get("/projects/{project_id}/asset-baseline")
@@ -458,6 +514,56 @@ def delete_asset_reference(
     assets_service.remove_reference(db, asset=asset, reference=reference)
     db.commit()
     return envelope({"asset_id": str(asset.id), "reference_count": asset.reference_count})
+
+
+@router.get("/projects/{project_id}/asset-reuse")
+def list_project_asset_reuse(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """本项目复用来的素材：引用只指向源素材，文件与质检结论都留在源项目。"""
+    _project(db, principal, project_id)
+    return envelope(cross_project.list_reuse(db, project_id=project_id))
+
+
+@router.post("/projects/{project_id}/asset-reuse", status_code=201)
+def add_project_asset_reuse(
+    project_id: UUID,
+    payload: AssetReuseCreate,
+    principal: Principal = Depends(require_permission("asset.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """建立跨项目复用：只加一条引用关系，不复制文件、不新建素材行。"""
+    _project(db, principal, project_id, need="asset.manage")
+    asset = assets_service.get_asset_or_404(db, payload.asset_id)
+    reference, created = cross_project.add_reuse(
+        db,
+        principal=principal,
+        project_id=project_id,
+        asset=asset,
+        note=payload.note,
+    )
+    db.commit()
+    data = cross_project.reuse_payload(db, asset, reference)
+    data["created"] = created
+    return envelope(data)
+
+
+@router.delete("/projects/{project_id}/asset-reuse/{reference_id}")
+def delete_project_asset_reuse(
+    project_id: UUID,
+    reference_id: UUID,
+    principal: Principal = Depends(require_permission("asset.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """解除复用：只删引用，源素材文件与版本原样保留。"""
+    _project(db, principal, project_id, need="asset.manage")
+    result = cross_project.remove_reuse(
+        db, project_id=project_id, reference_id=reference_id
+    )
+    db.commit()
+    return envelope(result)
 
 
 @router.post("/projects/{project_id}/exports", status_code=201)

@@ -36,6 +36,85 @@
       <span class="filter-count">{{ visible.length }} / {{ assets.length }} 个资产</span>
     </div>
 
+    <div class="card" style="margin: 0 0 14px">
+      <div class="card-head">
+        <h3 class="card-title">跨项目素材</h3>
+        <span class="pill">{{ crossRows.length }} 条</span>
+      </div>
+      <p class="card-sub">在本人可见的全部项目内检索；收藏是个人常用标记，复用只建引用、不复制文件。</p>
+      <div class="toolbar act-bar">
+        <input
+          v-model="crossQuery"
+          class="search"
+          placeholder="搜索标题或编号，回车检索"
+          @keydown.enter="loadCross"
+        />
+        <select v-model="crossKind" class="filter" @change="loadCross">
+          <option value="">种类 · 全部</option>
+          <option value="image">图片资产</option>
+          <option value="video">成片与交付资产</option>
+          <option value="audio">音频资产</option>
+          <option value="subtitle">字幕资产</option>
+          <option value="document">文档资产</option>
+        </select>
+        <label class="tag" style="display: inline-flex; align-items: center; gap: 6px">
+          <input v-model="crossFavorites" type="checkbox" @change="loadCross" /> 只看收藏
+        </label>
+        <button class="btn" @click="loadCross">检索</button>
+        <span class="filter-count">{{ crossSummary }}</span>
+      </div>
+      <p v-if="crossLoading" class="muted">正在检索可见项目内的素材…</p>
+      <div class="grid asset-grid">
+        <div v-for="row in crossRows" :key="String(row.id)" class="card asset-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">{{ row.name }}</h3>
+              <p class="card-sub">{{ row.ownerName }} · {{ row.code }} · {{ row.cat }}</p>
+            </div>
+            <button
+              class="btn"
+              :aria-label="row.favorited ? `取消收藏 ${row.name}` : `收藏 ${row.name}`"
+              @click="toggleFavorite(row)"
+            >
+              {{ row.favorited ? '★ 已收藏' : '☆ 收藏' }}
+            </button>
+          </div>
+          <p class="card-sub">被复用 {{ row.reuseCount }} 次 · {{ row.size }}</p>
+          <button
+            v-if="session.can('asset.manage')"
+            class="btn primary"
+            :disabled="reuseAction(row, projectStore.currentId).disabled"
+            :title="reuseAction(row, projectStore.currentId).hint"
+            @click="reuseAsset(row)"
+          >
+            {{ reuseAction(row, projectStore.currentId).label }}
+          </button>
+        </div>
+      </div>
+      <EmptyState
+        v-if="!crossLoading && !crossRows.length"
+        title="没有匹配的跨项目素材"
+        desc="换关键词或取消收藏筛选；也可以先在源项目上传素材。"
+        icon="▦"
+        compact
+      />
+    </div>
+
+    <div v-if="reuseRows.length" class="card" style="margin: 0 0 14px">
+      <div class="card-head">
+        <h3 class="card-title">本项目复用清单</h3>
+        <span class="pill">{{ reuseRows.length }} 条</span>
+      </div>
+      <p class="card-sub">这些素材来自其他项目：文件与质检仍在源项目，解除复用只删引用。</p>
+      <div v-for="row in reuseRows" :key="String(row.referenceId)" class="list-row">
+        <span class="k">{{ row.name }}<span class="muted"> · {{ row.ownerName }}</span></span>
+        <span class="v">
+          <button class="btn" @click="removeReuse(row)">解除复用</button>
+        </span>
+        <p v-if="row.note" class="muted" style="grid-column: 1 / -1">{{ row.note }}</p>
+      </div>
+    </div>
+
     <div class="grid asset-grid">
       <div
         v-for="asset in visible"
@@ -130,6 +209,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { assetApi } from '../../services/assets'
+import { crossScopeSummary, reuseAction, toReuseRows } from '../../composables/assetSearch'
 import { assetRightsBlockReason } from '../../composables/assetGate'
 import { policyHint } from '../../composables/uploadGuard'
 import { useRoutePanel } from '../../composables/useRoutePanel'
@@ -152,6 +232,14 @@ const ui = useUiStore()
 const assets = ref<Row[]>([])
 const references = ref<Row[]>([])
 const refsLoading = ref(false)
+// 跨项目检索：结果来自可见项目合集，收藏只是个人标记，复用只建引用。
+const crossQuery = ref('')
+const crossKind = ref('')
+const crossFavorites = ref(false)
+const crossRows = ref<Row[]>([])
+const crossSummary = ref('')
+const crossLoading = ref(false)
+const reuseRows = ref<Row[]>([])
 const panel = useRoutePanel('asset')
 const { search, filters: query, visible } = useTableQuery(assets, {
   search: (row) => `${row.name}${row.code}${row.id}${row.type}${epText(row.ep)}`,
@@ -213,7 +301,66 @@ async function loadRefs(id: string) {
 async function load() {
   const assetRows = await assetApi.list(projectStore.currentId)
   assets.value = assetRows.rows
-  await loadRefs(panel.activeId.value)
+  await Promise.all([loadRefs(panel.activeId.value), loadReuse()])
+}
+
+/** 跨项目检索只读可见范围：失败时清空结果，不保留上一次的旧列表。 */
+async function loadCross() {
+  crossLoading.value = true
+  try {
+    const result = await assetApi.search({
+      q: crossQuery.value.trim(),
+      kind: crossKind.value || undefined,
+      favorites: crossFavorites.value,
+    })
+    crossRows.value = result.rows
+    crossSummary.value = crossScopeSummary(result)
+  } catch {
+    crossRows.value = []
+    crossSummary.value = '跨项目检索失败，请稍后重试'
+  } finally {
+    crossLoading.value = false
+  }
+}
+
+async function loadReuse() {
+  try {
+    reuseRows.value = toReuseRows(await assetApi.reuseList(projectStore.currentId))
+  } catch {
+    reuseRows.value = []
+  }
+}
+
+async function toggleFavorite(row: Row) {
+  const next = !row.favorited
+  try {
+    await assetApi.setFavorite(String(row.id ?? ''), next)
+    row.favorited = next
+    ui.toast(next ? '已加入收藏' : '已取消收藏')
+  } catch {
+    ui.toast('收藏失败，请确认素材仍在可见范围内', 'bad')
+  }
+}
+
+async function reuseAsset(row: Row) {
+  if (reuseAction(row, projectStore.currentId).disabled) return
+  try {
+    await assetApi.reuse(projectStore.currentId, String(row.id ?? ''))
+    ui.toast('已复用为引用，未复制文件')
+    await Promise.all([loadCross(), loadReuse()])
+  } catch {
+    ui.toast('复用失败，请确认素材仍在可见范围内', 'bad')
+  }
+}
+
+async function removeReuse(row: Row) {
+  try {
+    await assetApi.unreuse(projectStore.currentId, String(row.referenceId ?? ''))
+    ui.toast('已解除复用引用，源素材未受影响')
+    await loadReuse()
+  } catch {
+    ui.toast('解除复用失败', 'bad')
+  }
 }
 
 function open(row: Row) {
@@ -264,8 +411,12 @@ watch(() => panel.activeId.value, (id) => {
 /** 真实模式下素材库按项目查询，切换项目必须重新拉取。 */
 watch(() => projectStore.currentId, () => {
   void load()
+  void loadCross()
 })
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadCross()
+})
 </script>
 
 <style scoped>

@@ -57,6 +57,18 @@
           "handler": "delete_asset_reference",
           "method": "DELETE",
           "path": "/assets/{asset_id}/references/{reference_id}"
+        },
+        {
+          "domain": "assets",
+          "handler": "add_project_asset_reuse",
+          "method": "POST",
+          "path": "/projects/{project_id}/asset-reuse"
+        },
+        {
+          "domain": "assets",
+          "handler": "delete_project_asset_reuse",
+          "method": "DELETE",
+          "path": "/projects/{project_id}/asset-reuse/{reference_id}"
         }
       ],
       "code": "asset.manage",
@@ -1192,6 +1204,24 @@
         },
         {
           "domain": "assets",
+          "handler": "search_assets",
+          "method": "GET",
+          "path": "/assets/search"
+        },
+        {
+          "domain": "assets",
+          "handler": "favorite_asset",
+          "method": "POST",
+          "path": "/assets/{asset_id}/favorite"
+        },
+        {
+          "domain": "assets",
+          "handler": "unfavorite_asset",
+          "method": "DELETE",
+          "path": "/assets/{asset_id}/favorite"
+        },
+        {
+          "domain": "assets",
           "handler": "read_asset_baseline",
           "method": "GET",
           "path": "/projects/{project_id}/asset-baseline"
@@ -1225,6 +1255,12 @@
           "handler": "list_asset_references",
           "method": "GET",
           "path": "/assets/{asset_id}/references"
+        },
+        {
+          "domain": "assets",
+          "handler": "list_project_asset_reuse",
+          "method": "GET",
+          "path": "/projects/{project_id}/asset-reuse"
         },
         {
           "domain": "audio",
@@ -1711,6 +1747,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 249,
+  "route_count": 255,
   "unguarded": []
 }
