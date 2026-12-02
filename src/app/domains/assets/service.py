@@ -85,6 +85,16 @@ def get_versions(db: Session, asset_id: UUID) -> list[AssetVersion]:
     return assets_repo.list_versions(db, asset_id)
 
 
+def _probe_media(kind: str, path) -> dict:
+    """探测媒体元数据：音频探不出来不拦上传，时长与采样率可后补。"""
+    try:
+        return media_service.probe(path)
+    except Exception:  # noqa: BLE001 - 探测失败只降级为无元数据
+        if kind == "audio":
+            return {}
+        raise
+
+
 def create_from_upload(
     db: Session,
     *,
@@ -115,7 +125,7 @@ def create_from_upload(
     metadata: dict = {}
     width = height = duration_ms = None
     if kind in PROBED_KINDS:
-        metadata = media_service.probe(stored)
+        metadata = _probe_media(kind, stored)
         width, height = metadata.get("width"), metadata.get("height")
         duration_ms = metadata.get("duration_ms")
 
@@ -532,7 +542,7 @@ def complete_direct_upload(
     metadata: dict = {}
     width = height = duration_ms = None
     if kind in PROBED_KINDS:
-        metadata = media_service.probe(path)
+        metadata = _probe_media(kind, path)
         width, height = metadata.get("width"), metadata.get("height")
         duration_ms = metadata.get("duration_ms")
     asset = assets_repo.create_asset_row(

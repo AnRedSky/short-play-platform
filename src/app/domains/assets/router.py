@@ -26,6 +26,7 @@ from app.domains.assets.schemas import (
     ExportJobRead,
     ExportRequest,
 )
+from app.domains.audio import ledger_sync as audio_ledger
 from app.domains.audit import service as audit_service
 from app.domains.projects import service as projects_service
 from app.infrastructure import storage
@@ -72,6 +73,8 @@ def upload_asset(
         created_by=principal.user.id,
         episode_number=episode_number,
     )
+    # 音频素材登记即建台账条目，两处指向同一文件。
+    audio_ledger.ensure_entry(db, asset, created_by=principal.user.id)
     db.commit()
     return envelope(assets_service.serialize_asset(db, asset))
 
@@ -321,6 +324,7 @@ def complete_asset_upload(
         title=payload.title,
         actor_user_id=principal.user.id,
     )
+    audio_ledger.ensure_entry(db, asset, created_by=principal.user.id)
     db.commit()
     return envelope(assets_service.serialize_asset(db, asset))
 
@@ -368,6 +372,8 @@ def update_asset_authorization(
         actor_user_id=principal.user.id,
         expires_at=payload.expires_at,
     )
+    # 授权变化同步到音频台账，避免台账显示还能用、素材侧已受限。
+    audio_ledger.pull_from_media(db, asset)
     db.commit()
     return envelope(assets_service.serialize_asset(db, asset))
 

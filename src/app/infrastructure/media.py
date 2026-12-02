@@ -77,6 +77,9 @@ def probe(path: Path) -> dict:
     if video is not None:
         result["width"] = int(video.get("width") or 0)
         result["height"] = int(video.get("height") or 0)
+    if audio is not None:
+        result["sample_rate"] = int(audio.get("sample_rate") or 0)
+        result["channels"] = int(audio.get("channels") or 0)
     return result
 
 

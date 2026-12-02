@@ -10,7 +10,8 @@ MIME_KIND_MAP = (
 )
 
 DEFAULT_MIME_TYPE = "application/octet-stream"
-PROBED_KINDS = ("image", "video")
+# 音频也要探一次：时长与采样率是台账与混音要用的硬事实。
+PROBED_KINDS = ("image", "video", "audio")
 
 ASSET_REGISTERED = "registered"
 ASSET_QC_PASSED = "qc_passed"

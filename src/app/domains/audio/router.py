@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
+from app.domains.audio import ledger_sync
 from app.domains.audio import repository as audio_repo
 from app.domains.audio import service as audio_service
 from app.domains.audio import sources as audio_sources
@@ -234,6 +235,8 @@ def update_audio_asset(
     row = audio_service.update_audio_asset(
         db, row=row, payload=payload.model_dump(exclude_none=True)
     )
+    # 台账补齐的授权信息回写素材，两侧口径保持一致。
+    ledger_sync.push_to_media(db, row)
     audit_service.record(
         db,
         actor_user_id=principal.user.id,
