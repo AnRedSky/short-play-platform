@@ -318,8 +318,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
-import { projectApi } from '../../../services/projects'
-import { creationApi } from '../../../services/creation'
+import { describeWorkbenchError, workbenchApi } from '../../../services/workbench'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
 import EmptyState from '../../../components/ui/EmptyState.vue'
@@ -372,7 +371,6 @@ import {
   readBatchReport,
   renderSuccessText,
 } from './domain/delivery-export'
-import { postApi, exportFailureReason } from '../../../services/post'
 import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
@@ -727,9 +725,9 @@ function persistWorkspace() {
 
 /** 剧本正文双写：本地工作区照旧即时落盘，同时把这一集整篇推到云端。 */
 const episodeDeps = {
-  readEpisodeScript: (episodeId: string) => creationApi.readEpisodeScript(episodeId),
+  readEpisodeScript: (episodeId: string) => workbenchApi.readEpisodeScript(episodeId),
   saveEpisodeScript: (episodeId: string, payload: Record<string, unknown>) =>
-    creationApi.saveEpisodeScript(episodeId, payload),
+    workbenchApi.saveEpisodeScript(episodeId, payload),
 }
 /** 云端回填期间不再反向推送，避免刚读回来就被当成用户改动写一遍。 */
 let hydratingScript = false
@@ -913,20 +911,20 @@ async function submitEntry(payload: EntrySubmitPayload) {
       }
       content.value = current
       persistWorkspace()
-      await creationApi.createBrief({
+      await workbenchApi.createBrief({
         ...briefBase,
         note: payload.proposal.premise,
         mode: payload.proposal.source,
         status: '已确认',
       })
-      await creationApi.generateCreativePlans({ project: projectId, idea: payload.proposal.premise, count: 3 })
+      await workbenchApi.generateCreativePlans({ project: projectId, idea: payload.proposal.premise, count: 3 })
       await refreshWorkflow()
       ui.toast('三套故事方向已生成，请比较卖点与风险后选定一套', 'ok')
       return
     }
 
     if (payload.action === 'select-direction') {
-      if (payload.planId) await creationApi.selectCreativePlan(payload.planId, projectId)
+      if (payload.planId) await workbenchApi.selectCreativePlan(payload.planId, projectId)
       await refreshWorkflow()
       ui.toast('故事方向已选定，下一步生成故事方案', 'ok')
       return
@@ -934,7 +932,7 @@ async function submitEntry(payload: EntrySubmitPayload) {
 
     if (payload.action === 'apply-idea') {
       if (!payload.proposal || !payload.storyPlan) return
-      if (payload.planId) await creationApi.selectCreativePlan(payload.planId, projectId)
+      if (payload.planId) await workbenchApi.selectCreativePlan(payload.planId, projectId)
       current.idea = {
         ...(current.idea ?? {}),
         premise: payload.proposal.premise,
@@ -990,14 +988,14 @@ async function submitEntry(payload: EntrySubmitPayload) {
     content.value = current
     persistWorkspace()
 
-    await creationApi.createBrief({
+    await workbenchApi.createBrief({
       ...briefBase,
       note: `${analysis.summary} ${analysis.excerpt}`,
       mode: payload.choice === 'script' ? '导入剧本' : '导入故事',
       status: '已导入',
     })
     if (analysis.target === 'script' && analysis.drafts.length) {
-      await creationApi.createBlankScript({
+      await workbenchApi.createBlankScript({
         project: projectId,
         note: `${payload.fileName || '粘贴内容'} · 系统识别 ${analysis.stats.episodes} 集 ${analysis.stats.scenes} 场 ${analysis.stats.lines} 条对白`,
         source: {
@@ -1105,7 +1103,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   if (payload.scope === 'idea' && payload.values.premise) {
     saving.value = true
     try {
-      await creationApi.createBrief({
+      await workbenchApi.createBrief({
         project: projectId,
         note: payload.values.premise,
         mode: payload.source === 'ai' ? '智能构思' : '自由描述',
@@ -1119,7 +1117,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
         language: String(project.value?.language ?? ''),
       })
       if (payload.source === 'ai') {
-        await creationApi.generateCreativePlans({ project: projectId, idea: payload.values.premise, count: 3 })
+        await workbenchApi.generateCreativePlans({ project: projectId, idea: payload.values.premise, count: 3 })
       }
       await refreshWorkflow()
       ui.toast(payload.source === 'ai' ? '已生成创作简报与三套方向，请在创作首页手动选定一套' : '创作简报已写入项目', 'ok')
@@ -1311,7 +1309,7 @@ function openCastCreate() {
       { key: 'goal', label: '人物目标', type: 'textarea', rows: 2, placeholder: '这一季最想得到什么。' },
     ],
     onSubmit: async (values) => {
-      await creationApi.createCharacter({
+      await workbenchApi.createCharacter({
         project: projectId,
         name: String(values.name ?? '').trim(),
         role: String(values.role ?? '').trim() || '配角',
@@ -1341,7 +1339,7 @@ async function deleteCast(id: string) {
   )
   if (!confirmed) return
   try {
-    await creationApi.deleteCharacter(id)
+    await workbenchApi.deleteCharacter(id)
     const next = { ...content.value }
     delete next[`cast.${id}`]
     content.value = next
@@ -1378,7 +1376,7 @@ async function runReview(payload?: ReviewPayload) {
   const note = payload?.note || `全剧审核门禁通过：${gate.checks.map((check) => `${check.label}（${check.note}）`).join('；')}`
   saving.value = true
   try {
-    await creationApi.reviewScript(String(script.value.id), { result, note })
+    await workbenchApi.reviewScript(String(script.value.id), { result, note })
     if (payload) await appendReviewRound(payload)
     await refreshWorkflow()
     ui.toast(result === '退回' ? `已退回返工：${note}` : `${scope === '全剧' ? '全剧' : `第 ${reviewEp} 集`}审核已通过，正式版本已锁定`, result === '退回' ? 'info' : 'ok')
@@ -1470,8 +1468,10 @@ async function refreshWorkflow() {
   if (!projectId) return
   const keepEp = ep.value
   const keepShot = selectedShotId.value
-  workflow.value = await projectApi.summary(projectId)
-  await loadOutputs(projectId)
+  const snapshot = await workbenchApi.load(projectId)
+  workflow.value = snapshot.workflow
+  allOutputs.value = snapshot.outputs
+  if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -1549,14 +1549,14 @@ async function exportEpisode() {
   exportNotice.value = ''
   try {
     const recordId = String(timeline.value?.record_id ?? '')
-    const row = await postApi.renderEpisode(projectId, String(ep.value), {
+    const row = await workbenchApi.renderEpisode(projectId, String(ep.value), {
       timelineId: recordId || undefined,
     })
     exportNotice.value = renderSuccessText(row, ep.value)
     ui.toast(exportNotice.value, 'ok')
     await loadOutputs(projectId)
   } catch (error) {
-    exportNotice.value = exportFailureReason(error)
+    exportNotice.value = describeWorkbenchError(error).message
     ui.toast(exportNotice.value, 'bad')
   } finally {
     exporting.value = false
@@ -1584,14 +1584,14 @@ async function exportPendingEpisodes() {
   exporting.value = true
   exportNotice.value = ''
   try {
-    const report = await postApi.outputEpisodes(projectId, targets.map(String), '工作台批量导出')
+    const report = await workbenchApi.batchOutput(projectId, targets.map(String), '工作台批量导出')
     const result = readBatchReport(report)
     const lines = failureLines(result.failures)
     exportNotice.value = lines.length ? `${result.summary}；${lines.join('；')}` : result.summary
     ui.toast(exportNotice.value, result.failures.length ? 'bad' : 'ok')
     await loadOutputs(projectId)
   } catch (error) {
-    exportNotice.value = exportFailureReason(error)
+    exportNotice.value = describeWorkbenchError(error).message
     ui.toast(exportNotice.value, 'bad')
   } finally {
     exporting.value = false
@@ -1602,8 +1602,7 @@ async function exportPendingEpisodes() {
 async function loadOutputs(projectId: string) {
   if (!projectId) return
   try {
-    const page = await postApi.outputs(projectId)
-    allOutputs.value = page.rows
+    allOutputs.value = await workbenchApi.outputs(projectId)
   } catch {
     allOutputs.value = []
   }
@@ -1676,9 +1675,11 @@ async function load(id: string) {
   loading.value = true
   error.value = ''
   try {
-    // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走项目汇总接口。
-    workflow.value = await projectApi.summary(id)
-    await loadOutputs(id)
+    // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走适配层的聚合读取。
+    const snapshot = await workbenchApi.load(id)
+    workflow.value = snapshot.workflow
+    allOutputs.value = snapshot.outputs
+    if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
     const saved = loadWorkspace(id)
     entry.value = normalizeEntryKey(saved?.entry)
     entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)
