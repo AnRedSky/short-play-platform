@@ -88,6 +88,23 @@ def _scoped_query(organization_id: UUID, *, user_id: UUID | None, manage: bool):
     return query, count_query
 
 
+# 画像可检索字段：题材、受众、风格三项已拆成独立列，筛选直接落到列上。
+PROFILE_FILTER_COLUMNS = {
+    "genre": Project.genre,
+    "audience": Project.audience,
+    "style": Project.style,
+}
+
+
+def _apply_profile_filters(query, filters: dict[str, list[str]]):
+    for key, values in (filters or {}).items():
+        column = PROFILE_FILTER_COLUMNS.get(key)
+        if column is None or not values:
+            continue
+        query = query.where(column.in_(values))
+    return query
+
+
 def list_projects(
     db: Session,
     organization_id: UUID,
@@ -95,8 +112,11 @@ def list_projects(
     user_id: UUID | None,
     manage: bool,
     pagination: PaginationParams,
+    filters: dict[str, list[str]] | None = None,
 ) -> tuple[list[Project], int]:
     query, count_query = _scoped_query(organization_id, user_id=user_id, manage=manage)
+    query = _apply_profile_filters(query, filters)
+    count_query = _apply_profile_filters(count_query, filters)
     rows = db.scalars(
         query.order_by(Project.created_at.desc())
         .offset(pagination.offset)
@@ -104,6 +124,23 @@ def list_projects(
     ).all()
     total = int(db.scalar(count_query) or 0)
     return list(rows), total
+
+
+def profile_counts(
+    db: Session,
+    organization_id: UUID,
+    *,
+    user_id: UUID | None,
+    manage: bool,
+    column,
+) -> list[tuple[str | None, int]]:
+    """画像分布：按一列归并项目数，空值单列一类，页面据此解释「未标注」。"""
+    query, _ = _scoped_query(organization_id, user_id=user_id, manage=manage)
+    grouped = query.with_only_columns(
+        column.label("value"), func.count(Project.id).label("projects")
+    ).group_by(column)
+    rows = db.execute(grouped).all()
+    return [(row[0], int(row[1] or 0)) for row in rows]
 
 
 def count_projects(

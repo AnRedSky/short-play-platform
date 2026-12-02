@@ -28,6 +28,9 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 @router.get("")
 def list_projects(
     pagination: PaginationParams = Depends(get_pagination),
+    genre: str | None = None,
+    audience: str | None = None,
+    style: str | None = None,
     principal: Principal = Depends(require_permission("project.read")),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -37,10 +40,30 @@ def list_projects(
         user_id=principal.user.id,
         permissions=principal.permissions,
         pagination=pagination,
+        filters=projects_service.parse_profile_filters(genre, audience, style),
     )
     return envelope(
         [projects_service.serialize_project(project) for project in rows],
         pagination.meta(total),
+    )
+
+
+@router.get("/profile-stats")
+def project_profile_stats(
+    dimension: str | None = None,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """画像分布：题材、受众、风格、时长的项目数分布，与列表筛选同一可见范围。"""
+    dimensions = [item.strip() for item in str(dimension or "").split(",") if item.strip()]
+    return envelope(
+        projects_service.profile_stats(
+            db,
+            organization_id=principal.organization_id,
+            user_id=principal.user.id,
+            permissions=principal.permissions,
+            dimensions=dimensions or None,
+        )
     )
 
 

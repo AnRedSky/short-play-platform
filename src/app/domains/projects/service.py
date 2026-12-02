@@ -201,11 +201,84 @@ def list_projects(
     user_id: UUID,
     permissions: frozenset[str],
     pagination: PaginationParams,
+    filters: dict[str, list[str]] | None = None,
 ) -> tuple[list[Project], int]:
     manage = "project.manage" in permissions
     return projects_repo.list_projects(
-        db, organization_id, user_id=user_id, manage=manage, pagination=pagination
+        db,
+        organization_id,
+        user_id=user_id,
+        manage=manage,
+        pagination=pagination,
+        filters=filters,
     )
+
+
+PROFILE_DIMENSIONS: tuple[tuple[str, str], ...] = (
+    ("genre", "题材"),
+    ("audience", "受众"),
+    ("style", "风格"),
+    ("duration", "时长"),
+)
+PROFILE_DIMENSION_LABELS: dict[str, str] = dict(PROFILE_DIMENSIONS)
+UNLABELED_PROFILE = "未标注"
+
+
+def parse_profile_filters(
+    genre: str | None = None,
+    audience: str | None = None,
+    style: str | None = None,
+) -> dict[str, list[str]]:
+    """查询串按逗号分隔多值，空值不参与筛选，避免空筛选把列表清空。"""
+    filters: dict[str, list[str]] = {}
+    for key, raw in (("genre", genre), ("audience", audience), ("style", style)):
+        values = [item.strip() for item in str(raw or "").split(",") if item.strip()]
+        if values:
+            filters[key] = values
+    return filters
+
+
+def profile_stats(
+    db: Session,
+    *,
+    organization_id: UUID,
+    user_id: UUID,
+    permissions: frozenset[str],
+    dimensions: list[str] | None = None,
+) -> dict[str, Any]:
+    """画像分布统计：一次把四个维度算完，统计口径与列表筛选共用同一个可见范围。"""
+    manage = "project.manage" in permissions
+    selected = [
+        (key, PROFILE_DIMENSION_LABELS[key])
+        for key in (dimensions or [key for key, _ in PROFILE_DIMENSIONS])
+        if key in PROFILE_DIMENSION_LABELS
+    ]
+    payload: list[dict[str, Any]] = []
+    for key, label in selected:
+        column = projects_repo.PROFILE_FILTER_COLUMNS.get(key)
+        if column is None:
+            # 时长不是独立列，按项目时长文本归并，口径与页面一致。
+            column = Project.duration
+        counts = projects_repo.profile_counts(
+            db, organization_id, user_id=user_id, manage=manage, column=column
+        )
+        items = [
+            {
+                "value": str(value or UNLABELED_PROFILE),
+                "projects": projects,
+            }
+            for value, projects in counts
+        ]
+        items.sort(key=lambda item: (-item["projects"], item["value"]))
+        payload.append(
+            {
+                "key": key,
+                "label": label,
+                "total": sum(item["projects"] for item in items),
+                "items": items,
+            }
+        )
+    return {"dimensions": payload}
 
 
 def list_members(db: Session, project_id: UUID) -> list[ProjectMember]:

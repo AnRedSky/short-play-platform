@@ -31,6 +31,13 @@ export const projectApi = {
   },
   summary: async (id: string) =>
     toProjectSummary(await http.get<Record<string, unknown>>(`/projects/${projectRef(id)}/summary`)),
+  /** 画像分布：题材、受众、风格、时长的项目数分布，与列表筛选同一可见范围。 */
+  profileStats: async (dimension?: string) => {
+    const data = await http.get<{ dimensions?: Row[] }>('/projects/profile-stats', {
+      dimension,
+    })
+    return (data?.dimensions ?? []) as Row[]
+  },
   workflow: (id: string) => http.get<Row>(`/projects/${projectRef(id)}/workflow`),
   transition: async (id: string, action: string, reason?: string, expectedState?: string) => {
     const body: Record<string, unknown> = { action }
