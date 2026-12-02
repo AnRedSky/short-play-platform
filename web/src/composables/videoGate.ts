@@ -29,6 +29,14 @@ export function budgetText(project?: Row): string {
   return `¥${actual.toLocaleString('zh-CN')} / ¥${total.toLocaleString('zh-CN')}`
 }
 
+/** 进行中的任务状态：与后端任务字典同口径，用于判断是否需要盯表。 */
+export const ACTIVE_TASK_STATUSES = ['待执行', '排队中', '执行中']
+
+/** 队列里只要还有一个进行中的任务，页面就该自己刷新，而不是让用户手动点。 */
+export function hasPendingTasks(tasks: Row[]): boolean {
+  return tasks.some((task) => ACTIVE_TASK_STATUSES.includes(String(task.status ?? '')))
+}
+
 /** 同一镜头同一类型只允许一个进行中任务，避免重复提交造成双计费。 */
 export function findActiveTask(tasks: Row[], ep: unknown, shot: unknown, kind = '视频生成'): Row | null {
   return tasks.find((task) => (

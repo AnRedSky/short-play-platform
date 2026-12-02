@@ -38,6 +38,9 @@
           <h3 class="card-title">任务明细</h3>
           <p class="card-sub">详情走 L1；重试先做 L2 影响确认，取消为 L3；提交前校验契约、预算与重复任务。</p>
         </div>
+        <span v-if="autoRunning" class="auto-refresh" role="status">
+          队列里还有进行中的任务，本页每 {{ autoIntervalSeconds }} 秒自动更新
+        </span>
       </div>
       <DataTable
         :columns="tableColumns"
@@ -100,7 +103,8 @@ import { describeError } from '../../api/errors'
 import { directorApi } from '../../services/director'
 import { videoApi } from '../../services/video'
 import { useRoutePanel } from '../../composables/useRoutePanel'
-import { budgetText as formatBudget, budgetUsedUp, cancelBlockReason, findActiveTask, retryBlockReason } from '../../composables/videoGate'
+import { budgetText as formatBudget, budgetUsedUp, cancelBlockReason, findActiveTask, hasPendingTasks, retryBlockReason } from '../../composables/videoGate'
+import { useAutoRefresh } from '../../composables/useAutoRefresh'
 import { findShotContractIssues, formatShotContractIssue } from '../../composables/breakdownGate'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
@@ -147,6 +151,19 @@ const budgetPercent = computed(() => {
   const total = Number(project?.budget ?? 0)
   if (!total) return '—'
   return `${Math.round((Number(project?.actual ?? 0) / total) * 100)}%`
+})
+
+/**
+ * 队列里还有待执行、排队中或执行中的任务时本页每十五秒自动更新；
+ * 空闲时保留每分钟一次的兜底，任务在别处发起也能自己出现在本页。
+ */
+const {
+  fast: autoRunning,
+  intervalSeconds: autoIntervalSeconds,
+} = useAutoRefresh(load, {
+  shouldRun: () => hasPendingTasks(tasks.value),
+  intervalMs: 15000,
+  idleIntervalMs: 60000,
 })
 
 const columns = computed(() => [

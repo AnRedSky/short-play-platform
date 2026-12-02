@@ -105,6 +105,9 @@
             <h3 class="card-title">运行中的任务</h3>
             <button class="btn ghost" @click="go('tasks/list')">任务台</button>
           </div>
+          <p v-if="autoRunning" class="auto-refresh" role="status">
+            有任务在跑，本卡片每 {{ autoIntervalSeconds }} 秒自动更新
+          </p>
           <EmptyState v-if="!taskGroups.length" title="暂无运行任务" desc="从创意或视频页发起生成任务后，这里会跟踪执行状态。" compact />
           <div v-for="group in taskGroups" :key="group.key" class="list-row">
             <span class="k">{{ group.kind }} · {{ group.project }}</span>
@@ -176,6 +179,7 @@ import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useInboxStore } from '../../stores/inbox'
 import { describeError } from '../../api/errors'
+import { useAutoRefresh } from '../../composables/useAutoRefresh'
 import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
@@ -251,6 +255,19 @@ const taskGroups = computed(() => {
   return [...groups.values()]
 })
 const totalCost = computed(() => projects.value.reduce((sum, row) => sum + Number(row.actual || 0), 0))
+
+/**
+ * 有任务在跑时首页每十五秒自动更新：生成任务动辄几分钟，不刷新会一直停在旧计数上。
+ * 空闲时每分钟兜底一次，别的页面发起的任务也能在这里出现。
+ */
+const {
+  fast: autoRunning,
+  intervalSeconds: autoIntervalSeconds,
+} = useAutoRefresh(load, {
+  shouldRun: () => runningTasks.value > 0,
+  intervalMs: 15000,
+  idleIntervalMs: 60000,
+})
 const statuses = computed(() => [...new Set(projects.value.map((row) => String(row.status)))].filter(Boolean))
 const depts = computed(() => [...new Set(projects.value.map((row) => String(row.dept)))].filter(Boolean))
 const genres = computed(() => profileOptions(projects.value, 'genre'))

@@ -134,3 +134,28 @@
 @media (max-width: 1180px) {
   .spec-grid { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* 自动更新提示：让用户知道表格会自己变，而不是以为页面卡住了。
+   小圆点用动效表示「还在跑」，全局的减少动态效果兜底会把它压掉。 */
+.auto-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ds-text-muted);
+}
+
+.auto-refresh::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ds-interactive);
+  animation: auto-refresh-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes auto-refresh-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
