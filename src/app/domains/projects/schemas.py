@@ -95,6 +95,9 @@ class ProjectRead(BaseModel):
     estimated: float
     status: str
     phase: str
+    stage: str
+    stageKey: str
+    stageIndex: int
     done: int
     delivered: int
     quality: str

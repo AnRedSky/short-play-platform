@@ -19,9 +19,14 @@ from app.domains.projects.service import serialize_project
 from app.domains.projects.state_machine import (
     GATE_ACTIONS,
     PROJECT_STATUSES,
+    STAGE_KEYS,
+    STAGE_NAMES,
     STATUS_PHASE,
     allowed_actions,
     normalize_status,
+    stage_index_of,
+    stage_key_of,
+    stage_name_of,
 )
 from app.domains.quality.models import QualityIssue, QualityReport
 
@@ -78,23 +83,11 @@ STAGE_PIPELINE: tuple[dict[str, str], ...] = (
     },
 )
 
-# 状态到阶段的映射与服务端状态机同源：中间态一律落到最近的阶段。
-PHASE_TO_STAGE: dict[str, str] = {
-    "草稿": "script",
-    "创意策划中": "script",
-    "剧本创作中": "script",
-    "待剧本审核": "script",
-    "生产准备中": "plan",
-    "生产中": "video",
-    "后期制作中": "post",
-    "质量检测中": "qc",
-    "待最终审核": "delivery",
-    "已完成": "delivery",
-    "已交付": "delivery",
-    "已归档": "delivery",
-    "已暂停": "video",
-    "异常中": "video",
-}
+# 状态到阶段的映射与服务端状态机同源：此处只保留本地别名，来源在 state_machine。
+PHASE_TO_STAGE: dict[str, str] = {status: stage_key_of(status) for status in PROJECT_STATUSES}
+
+if tuple(stage["key"] for stage in STAGE_PIPELINE) != STAGE_KEYS:  # pragma: no cover
+    raise RuntimeError("阶段链与状态机的七段口径不一致，请先统一 STAGE_PIPELINE")
 
 BLOCKING_STATUSES = frozenset({"已暂停", "异常中", "已终止"})
 
@@ -108,12 +101,12 @@ def _count(db: Session, model: Any, project_id: UUID, *conditions: Any) -> int:
     return int(db.scalar(query) or 0)
 
 
-def stage_chain(status: str) -> list[dict[str, str]]:
-    current_key = PHASE_TO_STAGE.get(status, "script")
-    keys = [stage["key"] for stage in STAGE_PIPELINE]
-    current_index = keys.index(current_key) if current_key in keys else 0
+def stage_chain(status: str) -> list[dict[str, Any]]:
+    """七段阶段链：顺序取服务端唯一口径，逐段给出已完成／当前／待开始。"""
+    current_key = stage_key_of(status)
+    current_index = STAGE_KEYS.index(current_key)
     blocked = status in BLOCKING_STATUSES
-    chain: list[dict[str, str]] = []
+    chain: list[dict[str, Any]] = []
     for index, stage in enumerate(STAGE_PIPELINE):
         if index < current_index:
             state = "done"
@@ -121,8 +114,25 @@ def stage_chain(status: str) -> list[dict[str, str]]:
             state = "blocked" if blocked else "now"
         else:
             state = "todo"
-        chain.append({**stage, "state": state})
+        chain.append(
+            {
+                **stage,
+                "index": index,
+                "state": state,
+                "current": index == current_index,
+            }
+        )
     return chain
+
+
+def stage_view(status: str) -> dict[str, Any]:
+    """阶段条数据：链、当前段键与名、段序号，前端直接渲染即可。"""
+    key = stage_key_of(status)
+    return {
+        "stages": stage_chain(status),
+        "current": {"key": key, "name": STAGE_NAMES[key], "index": stage_index_of(status)},
+        "total": len(STAGE_KEYS),
+    }
 
 
 def _counts(db: Session, project: Project) -> dict[str, int]:
@@ -223,7 +233,7 @@ def _recent_deliveries(db: Session, project: Project, limit: int = 3) -> list[di
     ]
 
 
-def _status_catalog() -> list[dict[str, str]]:
+def _status_catalog() -> list[dict[str, Any]]:
     """十五个状态的定义表：含义、进入条件与出口动作，全部由状态机推导。"""
     incoming: dict[str, list[str]] = {}
     for actions in GATE_ACTIONS.values():
@@ -231,15 +241,19 @@ def _status_catalog() -> list[dict[str, str]]:
             if action.next == "__prev__":
                 continue
             incoming.setdefault(action.next, []).append(action.label)
-    catalog: list[dict[str, str]] = []
+    catalog: list[dict[str, Any]] = []
     for status in PROJECT_STATUSES:
         actions = GATE_ACTIONS.get(status, ())
         catalog.append(
             {
                 "name": status,
                 "mean": STATUS_PHASE.get(status, status),
+                "stage": stage_name_of(status),
                 "enter": "、".join(incoming.get(status, [])) or "人工创建或系统推导",
                 "end": "、".join(action.label for action in actions) or "终态，不可回退",
+                # 出口动作随状态下发：页面据此判断「这一步能不能推」，不再本地留一份状态机。
+                "next": [action.as_dict() for action in actions],
+                "actionCount": len(actions),
             }
         )
     return catalog
@@ -434,12 +448,14 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
     counts = _counts(db, project)
     progress = _progress(project, counts)
     episodes = _episode_rows(db, project)
+    view = stage_view(status)
     return {
         "project": serialize_project(project),
         "phase": STATUS_PHASE.get(status, status),
+        "stage": view["current"],
         "counts": counts,
         "progress": progress,
-        "stages": stage_chain(status),
+        "stages": view["stages"],
         "kpis": _kpis(project, counts, progress),
         "characters": _characters(db, project),
         "creativePlans": _creative_plans(db, project),
@@ -464,11 +480,13 @@ def build_workflow(
     status = normalize_status(project.status)
     counts = _counts(db, project)
     progress = _progress(project, counts)
+    view = stage_view(status)
     return {
         "project": serialize_project(project),
         "status": status,
         "phase": STATUS_PHASE.get(status, status),
-        "stages": stage_chain(status),
+        "stage": view["current"],
+        "stages": view["stages"],
         "states": _status_catalog(),
         "allowed_actions": allowed_actions(status, permissions),
         "progress": progress,

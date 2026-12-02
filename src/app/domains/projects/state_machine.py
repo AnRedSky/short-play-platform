@@ -37,23 +37,56 @@ LEGACY_STATUS_MAP: dict[str, str] = {
 }
 
 TERMINAL_STATUSES: frozenset[str] = frozenset({"已归档", "已终止"})
-STATUS_PHASE: dict[str, str] = {
-    "草稿": "创意策划",
-    "创意策划中": "创意策划",
-    "剧本创作中": "剧本创作",
-    "待剧本审核": "剧本审核",
-    "生产准备中": "生产准备",
-    "生产中": "视频生产",
-    "后期制作中": "后期制作",
-    "质量检测中": "质量检测",
-    "待最终审核": "最终审核",
-    "已完成": "已交付",
-    "已交付": "已交付",
-    "已归档": "已归档",
-    "已暂停": "已暂停",
-    "异常中": "异常",
-    "已终止": "已终止",
+
+# 项目阶段链七段（方案 3.3 归一）：阶段键、阶段名与顺序在服务端唯一维护，
+# 前端阶段条按服务端下发的顺序原样渲染，不再各自排一遍。
+PROJECT_STAGES: tuple[tuple[str, str], ...] = (
+    ("script", "剧本创作"),
+    ("plan", "导演规划"),
+    ("video", "视频生产"),
+    ("audio", "音频字幕"),
+    ("post", "后期合成"),
+    ("qc", "质量检测"),
+    ("delivery", "终审交付"),
+)
+STAGE_KEYS: tuple[str, ...] = tuple(key for key, _ in PROJECT_STAGES)
+STAGE_NAMES: dict[str, str] = dict(PROJECT_STAGES)
+
+# 十五个状态落到七段中的哪一段：中间态一律归到它所处的那一段。
+STATUS_STAGE_KEY: dict[str, str] = {
+    "草稿": "script",
+    "创意策划中": "script",
+    "剧本创作中": "script",
+    "待剧本审核": "script",
+    "生产准备中": "plan",
+    "生产中": "video",
+    "后期制作中": "post",
+    "质量检测中": "qc",
+    "待最终审核": "delivery",
+    "已完成": "delivery",
+    "已交付": "delivery",
+    "已归档": "delivery",
+    "已暂停": "video",
+    "异常中": "video",
+    "已终止": "script",
 }
+
+STATUS_PHASE: dict[str, str] = {
+    status: STAGE_NAMES[key] for status, key in STATUS_STAGE_KEY.items()
+}
+
+
+def stage_key_of(status: str) -> str:
+    """状态所属阶段键：未知状态按第一段处理，避免阶段条整体错位。"""
+    return STATUS_STAGE_KEY.get(status, STAGE_KEYS[0])
+
+
+def stage_name_of(status: str) -> str:
+    return STAGE_NAMES[stage_key_of(status)]
+
+
+def stage_index_of(status: str) -> int:
+    return STAGE_KEYS.index(stage_key_of(status))
 IMMUTABLE_ACTIONS: frozenset[str] = frozenset({"terminate", "deliver", "archive"})
 REASON_REQUIRED_ACTIONS: frozenset[str] = frozenset(
     {"terminate", "rejectScript", "pause", "failQc", "finalReject"}

@@ -1,6 +1,11 @@
 <template>
   <div class="create-page">
-    <StageTabs :items="navItems" :active="stage" @select="switchStage" />
+    <StageTabs
+      :items="navItems"
+      :active="stage"
+      :current-project-stage="String(projectStore.current?.stageKey ?? '')"
+      @select="switchStage"
+    />
 
     <div
       class="create-body"

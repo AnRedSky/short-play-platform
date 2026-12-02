@@ -32,7 +32,10 @@ def test_project_dto_exposes_business_id_and_brief_fields(client, admin):
     assert project["budget"] == 18000
     assert project["owner"] == "Admin"
     assert project["ownerId"]
-    assert project["phase"] == "创意策划"
+    assert project["phase"] == "剧本创作"
+    assert project["stage"] == "剧本创作"
+    assert project["stageKey"] == "script"
+    assert project["stageIndex"] == 0
     assert project["budgetState"] == "正常"
     assert len(project["created"]) == 10
     assert len(project["updated"]) == 16

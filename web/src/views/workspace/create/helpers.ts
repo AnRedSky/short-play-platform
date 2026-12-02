@@ -17,6 +17,8 @@ export interface StageDef {
   label: string
   summary: string
   icon: StageIcon
+  /** 对应项目阶段链的段键：素材设定与分镜设计同属导演规划，导出覆盖质检与终审交付。 */
+  projectStages: string[]
   steps: StageStep[]
 }
 
@@ -25,6 +27,7 @@ export const stages: StageDef[] = [
     key: 'script',
     label: '剧本创作',
     summary: '六区主线：从入口到定稿',
+    projectStages: ['script'],
     icon: 'script',
     steps: [
       { key: 'task', label: '创作首页', hint: '总览、待办与下一步' },
@@ -45,6 +48,7 @@ export const stages: StageDef[] = [
     key: 'assets',
     label: '素材设定',
     summary: '角色、场景与参考',
+    projectStages: ['plan'],
     icon: 'cast',
     steps: [
       { key: 'cast', label: '角色档案', hint: '外观、服装与一致性' },
@@ -56,6 +60,7 @@ export const stages: StageDef[] = [
     key: 'storyboard',
     label: '分镜设计',
     summary: '景别、机位与运镜',
+    projectStages: ['plan'],
     icon: 'storyboard',
     steps: [
       { key: 'shots', label: '镜头清单', hint: '按场次排布全部镜头' },
@@ -67,6 +72,7 @@ export const stages: StageDef[] = [
     key: 'video',
     label: '视频生成',
     summary: '任务、候选与重试',
+    projectStages: ['video'],
     icon: 'video',
     steps: [
       { key: 'queue', label: '任务队列', hint: '按状态查看生成进度' },
@@ -78,6 +84,7 @@ export const stages: StageDef[] = [
     key: 'voice',
     label: '配音与音效',
     summary: '对白、音色与混音',
+    projectStages: ['audio'],
     icon: 'voice',
     steps: [
       { key: 'dialogue', label: '对白配音', hint: '文本、情绪与音频' },
@@ -89,6 +96,7 @@ export const stages: StageDef[] = [
     key: 'cut',
     label: '剪辑与合成',
     summary: '片段、轨道与质检',
+    projectStages: ['post'],
     icon: 'cut',
     steps: [
       { key: 'clips', label: '片段顺序', hint: '按镜头顺序铺排' },
@@ -101,6 +109,7 @@ export const stages: StageDef[] = [
     key: 'delivery',
     label: '预览与导出',
     summary: '整集预览与交付',
+    projectStages: ['qc', 'delivery'],
     icon: 'download',
     steps: [
       { key: 'preview', label: '整集预览', hint: '九比十六连续播放' },

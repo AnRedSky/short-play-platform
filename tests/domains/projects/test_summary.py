@@ -115,7 +115,17 @@ def test_workflow_returns_stage_chain_and_allowed_actions(client, admin):
     data = response.json()["data"]
 
     assert data["project"]["status"] == "草稿"
-    assert data["phase"] == "创意策划"
+    assert data["phase"] == "剧本创作"
+    assert data["stage"] == {"key": "script", "name": "剧本创作", "index": 0}
+    assert [stage["key"] for stage in data["stages"]] == [
+        "script",
+        "plan",
+        "video",
+        "audio",
+        "post",
+        "qc",
+        "delivery",
+    ]
     assert data["stages"][0]["state"] == "now"
     keys = [action["key"] for action in data["allowed_actions"]]
     # 负责人可执行治理动作，但制作类动作不由项目状态机暴露

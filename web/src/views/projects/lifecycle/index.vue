@@ -58,7 +58,6 @@ import { computed, onMounted, ref } from 'vue'
 import { projectApi } from '../../../services/projects'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
-import { GATE_ACTIONS } from '../../../domain/workflow'
 import type { GateAction, StageRow } from '../../../services/types'
 import { actionImpact, isDangerAction as isDanger, permissionLabel, useGateActionRunner } from '../../../composables/useGateActionRunner'
 import type { Row } from '../../../services/types'
@@ -91,7 +90,9 @@ const columns: Column[] = [
 ]
 
 function actionsOf(name?: string) {
-  return name ? GATE_ACTIONS[name] ?? [] : []
+  // 出口动作由后端状态下发（动作键、文案、权限与目标态），页面不再本地留一份状态机。
+  const row = states.value.find((item) => String(item.name) === String(name ?? ''))
+  return (row?.next ?? []) as GateAction[]
 }
 
 function pick(row: Row) {

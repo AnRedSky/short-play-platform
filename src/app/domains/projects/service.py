@@ -19,6 +19,9 @@ from app.domains.projects.state_machine import (
     find_action,
     normalize_status,
     resolve_target,
+    stage_index_of,
+    stage_key_of,
+    stage_name_of,
 )
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, conflict, not_found, permission_denied
@@ -60,6 +63,9 @@ def serialize_project(project: Project) -> dict[str, Any]:
         estimated=float(project.estimated or 0),
         status=status,
         phase=STATUS_PHASE.get(status, status),
+        stage=stage_name_of(status),
+        stageKey=stage_key_of(status),
+        stageIndex=stage_index_of(status),
         done=int(project.done_episodes or 0),
         delivered=int(project.delivered_episodes or 0),
         quality=project.quality or "",
