@@ -242,7 +242,6 @@
           :collapsed="timelineCollapsed"
           :busy="exporting"
           @select="selectShot"
-          @select="selectShot"
           @toggle="timelineCollapsed = !timelineCollapsed"
           @render="renderTimeline"
         />

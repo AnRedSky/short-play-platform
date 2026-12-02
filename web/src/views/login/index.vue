@@ -13,7 +13,7 @@
           <input
             v-model.trim="email"
             class="input"
-            type="email"
+            type="text"
             autocomplete="username"
             placeholder="admin@example.com"
             :disabled="session.loading"
@@ -40,7 +40,7 @@
         </button>
       </form>
 
-      <p class="login-hint">账号由管理员在「组织与权限」中创建；口令错误会在此处提示，不会跳回空白页。</p>
+      <p class="login-hint">账号可用邮箱或工号，由管理员在「组织与权限」中创建；口令错误会在此处提示，不会跳回空白页。</p>
     </section>
   </div>
 </template>
