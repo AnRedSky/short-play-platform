@@ -593,6 +593,7 @@ def read_finecut(timeline: TimelineVersion) -> dict:
         }
         for plan in normalized["items"]
     ]
+    sync = finecut.sync_card(timeline.finecut_sync, total_ms=totals["durationMs"])
     return {
         "timeline": timeline.code,
         "status": TIMELINE_LABELS.get(timeline.status, timeline.status),
@@ -601,7 +602,8 @@ def read_finecut(timeline: TimelineVersion) -> dict:
         "totals": totals,
         "digest": finecut.digest(totals, normalized["items"]),
         "summary": finecut.summary(totals),
-        "hints": finecut.hints(totals),
+        "sync": sync,
+        "hints": finecut.hints(totals, sync),
         "rules": {
             "speeds": {"min": finecut.SPEED_MIN, "max": finecut.SPEED_MAX, "step": 0.05},
             "transitions": [
@@ -657,6 +659,8 @@ def save_finecut(
         raise validation_error(error.message, error.details) from None
 
     plans = normalized["items"]
+    # 先按重排前的视频轨建好旧→新时间点映射：视频轨一旦写回，旧起点就取不到了。
+    segments = finecut.build_time_map(video_items, plans)
     tracks: list = []
     for track in timeline.tracks or []:
         if not isinstance(track, dict) or str(track.get("kind") or "") != "video":
@@ -668,7 +672,11 @@ def save_finecut(
         # 非对象条目理论上不存在；万一有也原样附在末尾，保存时不能悄悄丢数据。
         rebuilt += [item for item in source_items if not isinstance(item, dict)]
         tracks.append({**track, "items": rebuilt})
+    # 视频轨重排后音频与字幕必须一起走，否则成片就是「人在动、声音落后半拍」。
+    tracks, sync_stats = finecut.remap_tracks(tracks, segments, normalized["totals"]["durationMs"])
     timeline.tracks = tracks
+    timeline.duration_ms = normalized["totals"]["durationMs"]
+    timeline.finecut_sync = sync_stats
     # 片段起止与编辑参数都进了轨道内容，校验和必须跟着重算，冻结时才不会判成被篡改。
     timeline.checksum = _timeline_checksum(timeline)
     db.flush()
@@ -683,6 +691,9 @@ def save_finecut(
             "changed": normalized["totals"]["changed"],
             "duration_ms": normalized["totals"]["durationMs"],
             "digest": finecut.digest(normalized["totals"], plans),
+            "audio_moved": sync_stats["audioMoved"],
+            "subtitle_moved": sync_stats["subtitleMoved"],
+            "trimmed": sync_stats["trimmed"],
         },
     )
     return read_finecut(timeline)

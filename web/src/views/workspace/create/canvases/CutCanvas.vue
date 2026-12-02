@@ -125,8 +125,12 @@
               <span class="fc-dur">{{ (effectiveMs(item.sourceDurationMs, item.speed) / 1000).toFixed(1) }} 秒</span>
             </li>
           </ol>
+          <div class="finecut-sync" :class="`is-${finecutSync.tone}`">
+            <b>{{ finecutSync.label }}</b>
+            <span v-if="finecutSync.note">{{ finecutSync.note }}</span>
+          </div>
           <p class="finecut-hint">
-            变速与转场会改动成片节奏；音频轨与字幕轨仍按原时间轴，保存后请核对音画对齐。
+            变速与转场会改动成片节奏；保存时音频轨与字幕轨会按新时间轴一并重排。
             <template v-if="finecut && finecut.editable === false">
               当前版本已冻结，改精剪需先出新版本。
             </template>
@@ -239,6 +243,9 @@ import {
   effectiveMs,
   finecutSummary,
   itemFromCard,
+  syncFromCard,
+  syncLabel,
+  syncTone,
   toSavePayload,
 } from '../../../../composables/finecut'
 import {
@@ -280,6 +287,10 @@ const FINECUT_SPEED_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 2]
 /** 页面草稿：从后端精剪卡还原，本地改动只在点保存时提交。 */
 const finecutDraft = ref<FinecutItemDraft[]>([])
 const finecutEditable = computed(() => props.finecut?.editable !== false)
+const finecutSync = computed(() => {
+  const sync = syncFromCard(props.finecut as { sync?: unknown } | undefined)
+  return { ...sync, tone: syncTone(sync), label: syncLabel(sync) }
+})
 
 watch(
   () => props.finecut,
@@ -388,6 +399,13 @@ const stageHint = computed(() => ({
 .fc-color { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fc-dur { margin-left: auto; font-family: var(--mono); color: var(--ds-text-disabled); }
 .finecut-hint { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-disabled); }
+.finecut-sync { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 6px 8px; font-size: 11.5px; border: 1px solid var(--ds-border); border-radius: var(--radius-s); color: var(--ds-text-muted); }
+.finecut-sync b { font-weight: 600; color: var(--ds-text-secondary); }
+.finecut-sync.is-ok { border-color: var(--ds-interactive-line); }
+.finecut-sync.is-ok b { color: var(--ds-interactive); }
+.finecut-sync.is-warn { border-color: var(--ds-warn); }
+.finecut-sync.is-warn b { color: var(--ds-warn); }
+.finecut-sync span { color: var(--ds-text-disabled); }
 
 @media (max-width: 900px) {
   .qc-board, .output-board { grid-template-columns: minmax(0, 1fr); }

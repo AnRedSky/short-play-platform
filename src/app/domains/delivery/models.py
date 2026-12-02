@@ -47,6 +47,8 @@ class TimelineVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # 建版时的上游指纹（该集剧本版本与分镜契约）：上游一变，草稿就不再可信。
     source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     source_digest: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # 最近一次精剪的音频与字幕对齐口径：条数、位移条数与被截断条数，供卡片回显。
+    finecut_sync: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[UUID | None] = mapped_column(

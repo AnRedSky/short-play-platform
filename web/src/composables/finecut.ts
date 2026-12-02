@@ -165,3 +165,58 @@ export function colorLabel(color: FinecutColorDraft): string {
   )
   return parts.length ? parts.join('、') : '未调色'
 }
+
+/** 精剪对齐口径：保存时音频轨与字幕轨是否跟着新时间轴走了、有没有条目被片尾截断。 */
+export interface FinecutSync {
+  aligned: boolean
+  audio: { clips: number; moved: number }
+  subtitle: { clips: number; moved: number }
+  trimmed: number
+  totalMs: number
+  note: string
+}
+
+/** 后端回执的原始形状：字段可能缺失，统一在这里收口成上面那份口径。 */
+interface RawSync {
+  aligned?: unknown
+  audio?: { clips?: unknown; moved?: unknown } | null
+  subtitle?: { clips?: unknown; moved?: unknown } | null
+  trimmed?: unknown
+  totalMs?: unknown
+  note?: unknown
+}
+
+function countOf(value: unknown): number {
+  const parsed = Number(value ?? 0)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+export function syncFromCard(card: { sync?: unknown } | undefined): FinecutSync {
+  const sync = (card?.sync ?? {}) as RawSync
+  return {
+    aligned: Boolean(sync.aligned),
+    audio: { clips: countOf(sync.audio?.clips), moved: countOf(sync.audio?.moved) },
+    subtitle: {
+      clips: countOf(sync.subtitle?.clips),
+      moved: countOf(sync.subtitle?.moved),
+    },
+    trimmed: countOf(sync.trimmed),
+    totalMs: countOf(sync.totalMs),
+    note: String(sync.note ?? ''),
+  }
+}
+
+export function syncTone(sync: FinecutSync): 'ok' | 'warn' | 'muted' {
+  if (!sync.aligned) return 'muted'
+  return sync.trimmed > 0 ? 'warn' : 'ok'
+}
+
+export function syncLabel(sync: FinecutSync): string {
+  if (!sync.aligned) return '尚未对齐（保存精剪后自动对齐）'
+  const parts = [
+    `音频 ${sync.audio.clips} 条（位移 ${sync.audio.moved} 条）`,
+    `字幕 ${sync.subtitle.clips} 条（位移 ${sync.subtitle.moved} 条）`,
+  ]
+  if (sync.trimmed > 0) parts.push(`${sync.trimmed} 条越过片尾已截断`)
+  return `已按新时间轴对齐：${parts.join('，')}`
+}

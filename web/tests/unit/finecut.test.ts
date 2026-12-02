@@ -9,6 +9,9 @@ import {
   finecutTotals,
   itemFromCard,
   speedLabel,
+  syncFromCard,
+  syncLabel,
+  syncTone,
   toSavePayload,
   transitionLabel,
 } from '../../src/composables/finecut'
@@ -98,5 +101,33 @@ describe('精剪口径', () => {
       '亮度+10、对比度-5',
     )
     expect(colorLabel(emptyColor())).toBe('未调色')
+  })
+
+  it('音画对齐回执说清对齐条数与截断条数', () => {
+    const pending = syncFromCard({})
+    expect(pending.aligned).toBe(false)
+    expect(syncTone(pending)).toBe('muted')
+    expect(syncLabel(pending)).toContain('保存精剪后自动对齐')
+
+    const aligned = syncFromCard({
+      sync: {
+        aligned: true,
+        audio: { clips: 3, moved: 2 },
+        subtitle: { clips: 5, moved: 4 },
+        trimmed: 0,
+        totalMs: 2100,
+        note: '对白只平移不变速',
+      },
+    })
+    expect(aligned.audio).toEqual({ clips: 3, moved: 2 })
+    expect(syncTone(aligned)).toBe('ok')
+    expect(syncLabel(aligned)).toContain('音频 3 条（位移 2 条）')
+    expect(syncLabel(aligned)).not.toContain('截断')
+
+    const trimmed = syncFromCard({
+      sync: { aligned: true, audio: { clips: 1, moved: 1 }, subtitle: { clips: 1, moved: 1 }, trimmed: 2 },
+    })
+    expect(syncTone(trimmed)).toBe('warn')
+    expect(syncLabel(trimmed)).toContain('2 条越过片尾已截断')
   })
 })
