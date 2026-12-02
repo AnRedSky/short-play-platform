@@ -40,6 +40,30 @@
         </div>
 
         <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">追溯索引</h3>
+            <div class="head-inline">
+              <span class="card-sub">{{ traceSummaryText(trace) }}</span>
+            </div>
+          </div>
+          <p v-if="!trace.length" class="checklist-note">还没有成片，出片后这里会逐集列出成片追溯到剧本、计划、时间线与报告的完整链。</p>
+          <div v-for="row in trace" :key="`trace-${row.episode}`" class="trace-row">
+            <details>
+              <summary>
+                <b>{{ traceHeadline(row) }}</b>
+                <span v-if="row.archived" class="trace-tag">{{ row.archived.file }} · {{ row.archived.source }}</span>
+              </summary>
+              <ul class="trace-steps">
+                <li v-for="step in row.steps" :key="`${row.episode}-${step.step}`" :class="{ broken: !step.ok, drifted: step.drifted }">
+                  <i>{{ step.ok ? '✓' : '✕' }}</i>
+                  <span>{{ traceStepText(step) }}</span>
+                </li>
+              </ul>
+            </details>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-head"><h3 class="card-title">交付记录</h3></div>
           <DataTable
             :columns="deliveryColumns"
@@ -112,6 +136,30 @@
           <dt>冻结</dt><dd>{{ activeDelivery.frozen ? '已冻结，不可覆盖' : '未冻结' }}</dd>
         </dl>
         <div class="notice info">交付包生成后冻结，历史版本保留；重新交付会创建新版本号，不覆盖当前包。</div>
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">包内追溯链</h3>
+            <div class="head-inline">
+              <button class="link-btn" @click="loadPackageTrace(activeDelivery.id)">按包展开</button>
+            </div>
+          </div>
+          <p v-if="!packageTrace.length" class="checklist-note">点「按包展开」可按冻结清单回放这一包的追溯链，包内每集都能展开到剧本与报告。</p>
+          <p v-else class="checklist-note">{{ traceSummaryText(packageTrace) }}</p>
+          <div v-for="row in packageTrace" :key="`pkg-trace-${row.episode}`" class="trace-row">
+            <details>
+              <summary>
+                <b>{{ traceHeadline(row) }}</b>
+                <span v-if="row.archived" class="trace-tag">{{ row.archived.file }} · {{ row.archived.source }}</span>
+              </summary>
+              <ul class="trace-steps">
+                <li v-for="step in row.steps" :key="`pkg-${row.episode}-${step.step}`" :class="{ broken: !step.ok, drifted: step.drifted }">
+                  <i>{{ step.ok ? '✓' : '✕' }}</i>
+                  <span>{{ traceStepText(step) }}</span>
+                </li>
+              </ul>
+            </details>
+          </div>
+        </div>
       </div>
       <p v-else class="muted">记录不存在：链接中的交付包可能已删除。</p>
     </AppDrawer>
@@ -123,6 +171,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { postApi } from '../../../services/post'
 import { useRoutePanel } from '../../../composables/useRoutePanel'
 import { consistencyBlockReason, deliveryBlockReason } from '../../../composables/postGate'
+import { traceHeadline, traceStepText, traceSummaryText } from '../../../composables/deliveryTrace'
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
@@ -141,6 +190,8 @@ const deliveries = ref<Row[]>([])
 const checklist = ref<Row[]>([])
 const consistency = ref<Row[]>([])
 const auditRows = ref<Row[]>([])
+const trace = ref<Row[]>([])
+const packageTrace = ref<Row[]>([])
 const showAllChecklist = ref(false)
 const panel = useRoutePanel('post-delivery')
 const activeDelivery = computed(() => deliveries.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
@@ -166,17 +217,27 @@ const checklistReady = computed(() => checklist.value.every((item) => item.statu
 const consistencyReason = computed(() => consistencyBlockReason(consistency.value))
 
 async function load() {
-  const [deliveryRows, checkRows, consistencyRows] = await Promise.all([
+  const [deliveryRows, checkRows, consistencyRows, traceRows] = await Promise.all([
     postApi.deliveries(projectStore.currentId),
     postApi.deliveryChecklist(projectStore.currentId),
     postApi.deliveryConsistency(projectStore.currentId),
+    postApi.deliveryTrace(projectStore.currentId),
   ])
   deliveries.value = deliveryRows.rows
   checklist.value = checkRows.rows
   consistency.value = consistencyRows.rows
+  trace.value = traceRows.rows
+}
+
+/** 按已冻结的包回放追溯链：看的是这一包当时冻结的那一版，而不是当前最新成片。 */
+async function loadPackageTrace(deliveryId: string) {
+  const rows = await postApi.packageTrace(String(deliveryId))
+  packageTrace.value = rows.rows
+  if (!rows.rows.length) ui.toast('这个交付包内没有成片，追溯链为空', 'bad')
 }
 
 function open(row: Row) {
+  packageTrace.value = []
   panel.open(String(row.id ?? ''))
 }
 
@@ -266,5 +327,54 @@ onMounted(load)
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.trace-row {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.trace-row summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.trace-tag {
+  color: var(--muted);
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+}
+
+.trace-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0 0 0 4px;
+  display: grid;
+  gap: 6px;
+}
+
+.trace-steps li {
+  display: flex;
+  gap: 6px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.trace-steps li i {
+  font-style: normal;
+  color: var(--ok, #3aa675);
+}
+
+.trace-steps li.broken i {
+  color: var(--bad, #d9534f);
+}
+
+.trace-steps li.drifted span {
+  color: var(--warn, #d59b32);
 }
 </style>

@@ -455,6 +455,18 @@
         },
         {
           "domain": "delivery",
+          "handler": "project_delivery_trace",
+          "method": "GET",
+          "path": "/projects/{project_id}/delivery-trace"
+        },
+        {
+          "domain": "delivery",
+          "handler": "read_delivery_trace",
+          "method": "GET",
+          "path": "/deliveries/{ref}/trace"
+        },
+        {
+          "domain": "delivery",
           "handler": "run_consistency_audit",
           "method": "POST",
           "path": "/consistency-audits"
@@ -1633,6 +1645,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 236,
+  "route_count": 238,
   "unguarded": []
 }

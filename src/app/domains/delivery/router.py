@@ -12,6 +12,7 @@ from app.domains.assets import service as assets_service
 from app.domains.delivery import consistency as consistency_service
 from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery import service as delivery_service
+from app.domains.delivery import traceability as traceability_service
 from app.domains.delivery.constants import TRACK_KINDS
 from app.domains.delivery.schemas import (
     DeliveryCreate,
@@ -501,6 +502,31 @@ def download_delivery(
         media_type="application/zip",
         filename=f"{package.code}.zip",
     )
+
+
+@router.get("/projects/{project_id}/delivery-trace")
+def project_delivery_trace(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("delivery.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """追溯索引：逐集给出成片→时间线→计划版本→剧本版本→质检报告→终审的完整链。"""
+    project = _project(db, principal, project_id, need="delivery.read")
+    report = traceability_service.project_trace(db, project)
+    return envelope(report["episodes"], report["summary"])
+
+
+@router.get("/deliveries/{ref}/trace")
+def read_delivery_trace(
+    ref: str,
+    principal: Principal = Depends(require_permission("delivery.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按已冻结的交付包回放追溯链：包内每集都能展开，成片已查不到时直接点名。"""
+    package = _package_by_ref(db, ref)
+    _project(db, principal, package.project_id, need="delivery.read")
+    report = traceability_service.package_trace(db, package)
+    return envelope(report["episodes"], report["summary"])
 
 
 @router.post("/consistency-audits")

@@ -1616,6 +1616,7 @@ def _write_delivery_archive(
     package_code: str,
     outputs: dict[int, EpisodeOutput],
     generated_at: str,
+    trace: list[dict] | None = None,
 ) -> tuple[bytes, dict, int]:
     items: list[dict] = []
     buffer = io.BytesIO()
@@ -1675,6 +1676,8 @@ def _write_delivery_archive(
             },
             "generated_at": generated_at,
             "items": items,
+            # 追溯索引随包冻结：每集成片回到剧本、计划、时间线与报告，接收方可逐集展开。
+            "trace": trace or [],
         }
         manifest_info = zipfile.ZipInfo("manifest.json", date_time=(1980, 1, 1, 0, 0, 0))
         manifest_info.compress_type = zipfile.ZIP_DEFLATED
@@ -1753,11 +1756,15 @@ def create_delivery(
     outputs = latest
     package_code = f"DP-{project.code}-01"
     generated_at = utcnow()
+    from app.domains.delivery import traceability as traceability_service
+
+    trace = traceability_service.index_for_manifest(db, project, outputs)
     archive_bytes, manifest, file_count = _write_delivery_archive(
         project=project,
         package_code=package_code,
         outputs=outputs,
         generated_at=generated_at.isoformat(),
+        trace=trace,
     )
     package_checksum = storage.checksum_of(archive_bytes)
     storage_key = f"deliveries/{project.id}/{package_code}.zip"

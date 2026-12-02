@@ -108,6 +108,12 @@ export const postApi = {
       `/consistency-audits/export?project=${encodeURIComponent(projectRef(project))}`,
       { signal },
     ),
+  /** 追溯索引：逐集成片回到剧本、计划、时间线与报告，链上断开与漂移都直接点名。 */
+  deliveryTrace: (project: string) =>
+    http.list<Row>(`/projects/${projectRef(project)}/delivery-trace`),
+  /** 按已冻结的交付包回放追溯链：包内每集都能展开，成片查不到时点名断点。 */
+  packageTrace: (deliveryId: string) =>
+    http.list<Row>(`/deliveries/${encodeURIComponent(deliveryId)}/trace`),
   createDelivery: (payload: Row) =>
     http.post<Row>(`/projects/${projectRef(String(payload.project ?? ''))}/deliveries`, toDeliveryBody(payload)),
 }
