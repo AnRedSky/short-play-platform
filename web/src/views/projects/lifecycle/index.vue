@@ -18,6 +18,12 @@
       </div>
       <StageRail :stages="stages" />
       <p class="card-sub" style="margin-top: 8px">成片进度 {{ progress.done }} / {{ progress.total }} 集（{{ progress.percent }}%）；最近输出 {{ recentOutputs.length }} 条。</p>
+      <p v-if="current?.terminal" class="notice warn" style="margin-top: 8px">
+        项目已处于「{{ current?.status }}」，终态不可恢复：不再提供任何推进或恢复动作，需要继续只能新立项。
+      </p>
+      <p v-else-if="suspended" class="notice" style="margin-top: 8px">
+        当前为「{{ current?.status }}」，仅保留恢复动作；恢复后回到「{{ resumeTarget }}」。
+      </p>
     </div>
 
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr)">
@@ -36,9 +42,9 @@
           <div class="card-head"><h3 class="card-title">{{ selectedState?.name || current?.status }} · 出口</h3></div>
           <div class="checklist">
             <div v-for="action in actionsOf(selectedState?.name || current?.status)" :key="action.key" class="ck">
-              <i class="on">→</i><span>{{ action.label }} → {{ action.next === '__prev__' ? '暂停前状态' : action.next }}<em class="muted"> · {{ permissionLabel(action.permission) }}</em></span>
+              <i class="on">→</i><span>{{ action.label }} → {{ action.next === '__prev__' ? `恢复至「${resumeTarget}」` : action.next }}<em class="muted"> · {{ permissionLabel(action.permission) }}</em></span>
             </div>
-            <EmptyState v-if="!actionsOf(selectedState?.name || current?.status).length" title="该状态无人工出口" desc="终态不可回退，或由系统自动迁移。" compact />
+            <EmptyState v-if="!actionsOf(selectedState?.name || current?.status).length" :title="terminalState ? '终态不可恢复' : '该状态无人工出口'" :desc="terminalState ? '归档与终止没有反向动作，也不允许被其他动作拉回流程。' : '该状态由系统自动迁移，页面不提供推进动作。'" compact />
           </div>
         </div>
         <div class="card">
@@ -81,6 +87,13 @@ const progress = ref({ done: 0, total: 0, percent: 0 })
 const recentOutputs = ref<Row[]>([])
 
 const current = computed(() => projectStore.current)
+// 暂停与异常只保留恢复动作；终态一律没有出口，页面口径与后端状态机一致。
+const suspended = computed(() => ['已暂停', '异常中'].includes(String(current.value?.status ?? '')))
+const resumeTarget = computed(() => String(current.value?.resumeTarget || '暂停前状态'))
+const terminalState = computed(() => {
+  const name = String(selectedState.value?.name || current.value?.status || '')
+  return ['已归档', '已终止'].includes(name)
+})
 
 const columns: Column[] = [
   { key: 'name', label: '状态' },

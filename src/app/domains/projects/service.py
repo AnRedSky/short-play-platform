@@ -15,10 +15,13 @@ from app.domains.projects.models import Project, ProjectMember, ProjectTransitio
 from app.domains.projects.schemas import ProjectRead
 from app.domains.projects.state_machine import (
     STATUS_PHASE,
+    SUSPENDED_STATUSES,
     allowed_actions,
     find_action,
+    is_terminal,
     normalize_status,
     resolve_target,
+    resume_target,
     stage_index_of,
     stage_key_of,
     stage_name_of,
@@ -76,6 +79,9 @@ def serialize_project(project: Project) -> dict[str, Any]:
         updated=project.updated_at.strftime("%Y-%m-%d %H:%M"),
         scriptVersion=project.script_version or "",
         timelineVersion=project.timeline_version or "",
+        previousStatus=normalize_status(project.previous_status or ""),
+        resumeTarget=resume_target(project.previous_status),
+        terminal=is_terminal(status),
     ).model_dump(mode="json")
 
 
@@ -314,6 +320,15 @@ def transition_project(
     the review record, the status update and the audit entry atomically.
     """
     current = normalize_status(project.status)
+    # 终态不可恢复：归档与终止没有任何动作，这里单独给专用错误码，
+    # 不把「已归档不能再动」混成普通的越序/非法动作。
+    if is_terminal(current):
+        raise AppError(
+            f"项目已处于「{current}」，终态不可恢复",
+            code=ErrorCode.PROJECT_TERMINAL,
+            status_code=409,
+            details={"status": current, "action": action},
+        )
     target_action = find_action(current, action)
     if target_action is None:
         raise AppError(
@@ -353,7 +368,9 @@ def transition_project(
 
     target_status = resolve_target(current, target_action, project.previous_status)
     project.status = target_status
-    project.previous_status = current if target_status == "已暂停" else None
+    # 暂停与异常都是临时挂起：记下当前状态，恢复时才能回到挂起前那一格；
+    # 其他动作落地后前态失效，清空以免下一次恢复读到过期值。
+    project.previous_status = current if target_status in SUSPENDED_STATUSES else None
     db.flush()
     db.refresh(project)
 
@@ -408,3 +425,76 @@ def replay_transition(
     db: Session, *, project_id: UUID, idempotency_key: str
 ) -> ProjectTransition | None:
     return projects_repo.find_transition(db, project_id, idempotency_key)
+
+
+def mark_abnormal(
+    db: Session,
+    project: Project,
+    *,
+    reason: str,
+    permissions: frozenset[str],
+    actor_user_id: UUID,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """系统侧把进行中的项目标为异常：先记前态，恢复时才能回到异常前那一格。
+
+    该入口不对外暴露推进动作，只给巡检、后台任务这类系统调用方使用；
+    已处于暂停或异常的重复标记按状态冲突拒绝，终态一律拒绝。
+    """
+    current = normalize_status(project.status)
+    if is_terminal(current):
+        raise AppError(
+            f"项目已处于「{current}」，终态不可恢复",
+            code=ErrorCode.PROJECT_TERMINAL,
+            status_code=409,
+            details={"status": current},
+        )
+    if current in SUSPENDED_STATUSES:
+        raise AppError(
+            f"项目已处于「{current}」，无需重复标记异常",
+            code=ErrorCode.STATE_CONFLICT,
+            status_code=409,
+            details={"status": current},
+        )
+    reason_text = (reason or "").strip()
+    if not reason_text:
+        raise AppError(
+            "标记异常必须填写原因",
+            code=ErrorCode.REASON_REQUIRED,
+            status_code=422,
+            details={"action": "markAbnormal"},
+        )
+    project.previous_status = current
+    project.status = "异常中"
+    db.add(
+        ProjectTransition(
+            project_id=project.id,
+            actor_user_id=actor_user_id,
+            action="markAbnormal",
+            from_status=current,
+            to_status="异常中",
+            reason=reason_text,
+            result_payload={"resumeTarget": resume_target(current)},
+        )
+    )
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action="project.abnormal.marked",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=request_id,
+        details={
+            "from": current,
+            "to": "异常中",
+            "reason": reason_text,
+            "resume_target": resume_target(current),
+        },
+    )
+    db.flush()
+    db.refresh(project)
+    return {
+        "project": serialize_project(project),
+        "allowed_actions": allowed_actions("异常中", permissions),
+        "message": f"{current} → 异常中（恢复后回到 {resume_target(current)}）",
+    }

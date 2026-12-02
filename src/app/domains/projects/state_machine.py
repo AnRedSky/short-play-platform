@@ -172,6 +172,18 @@ GATE_ACTIONS: dict[str, tuple[GateAction, ...]] = {
 
 # The status a paused project resumes into when it has no recorded previous state.
 DEFAULT_RESUME_STATUS = "生产中"
+# 暂停与异常都只是临时挂起：两者都要记住「回到哪」，恢复时落回挂起前状态。
+SUSPENDED_STATUSES: frozenset[str] = frozenset({"已暂停", "异常中"})
+
+
+def is_terminal(status: str) -> bool:
+    return normalize_status(status) in TERMINAL_STATUSES
+
+
+def resume_target(previous_status: str | None) -> str:
+    """恢复目标：记了前态就回到前态，只有前态缺失时才用兜底状态。"""
+    previous = normalize_status(previous_status or "")
+    return previous if previous in PROJECT_STATUSES else DEFAULT_RESUME_STATUS
 
 
 def normalize_status(status: str) -> str:
@@ -185,11 +197,12 @@ def find_action(status: str, action: str) -> GateAction | None:
     return None
 
 
-def resolve_target(status: str, action: GateAction, previous_status: str | None) -> str:
+def resolve_target(
+    status: str, action: GateAction, previous_status: str | None
+) -> str:
     if action.next != "__prev__":
         return action.next
-    previous = normalize_status(previous_status or "")
-    return previous if previous in PROJECT_STATUSES else DEFAULT_RESUME_STATUS
+    return resume_target(previous_status)
 
 
 def allowed_actions(status: str, permissions: frozenset[str] | set[str]) -> list[dict]:

@@ -92,6 +92,10 @@ export function toProjectRow(dto: ProjectDto): Row {
     budgetState: dto.budgetState ?? '',
     created: dto.created ?? '',
     updated: dto.updated ?? '',
+    // 暂停与异常要能说清恢复会回到哪；终态不可恢复由后端判定，页面只照读。
+    previousStatus: dto.previousStatus ?? '',
+    resumeTarget: dto.resumeTarget ?? '',
+    terminal: dto.terminal === true,
   }
 }
 

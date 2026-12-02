@@ -186,4 +186,25 @@ describe('project contract mapping', () => {
     expect(summary.deliveries[0]).toMatchObject({ id: 'BP-26031-B1', missing: ['E02'] })
     expect(summary.deliveries[1]).toMatchObject({ id: 'DP-26031-01', version: 'V1' })
   })
+
+  it('暂停与终态字段按后端原值投影，缺省时不误标终态', () => {
+    const paused = toProjectRow({
+      id: 'SP-26031',
+      name: '雾城来信',
+      status: '已暂停',
+      previousStatus: '后期制作中',
+      resumeTarget: '后期制作中',
+    })
+    expect(paused.previousStatus).toBe('后期制作中')
+    expect(paused.resumeTarget).toBe('后期制作中')
+    expect(paused.terminal).toBe(false)
+
+    const archived = toProjectRow({ id: 'SP-26031', name: '雾城来信', status: '已归档', terminal: true })
+    expect(archived.terminal).toBe(true)
+
+    const legacy = toProjectRow({ id: 'SP-26032', name: '旧项目', status: '生产中' })
+    expect(legacy.previousStatus).toBe('')
+    expect(legacy.resumeTarget).toBe('')
+    expect(legacy.terminal).toBe(false)
+  })
 })

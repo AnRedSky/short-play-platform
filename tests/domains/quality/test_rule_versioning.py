@@ -112,7 +112,9 @@ def test_report_keeps_the_rule_snapshot_it_was_generated_with(client, admin, db_
     adjust = _patch(client, admin, "Q-E01", {"params": {"跳接容忍帧数": 2}})
     assert adjust.status_code == 200, adjust.text
 
-    reread = client.get(f"/api/v1/quality-reports?project={project['code']}", headers=admin["headers"])
+    reread = client.get(
+        f"/api/v1/quality-reports?project={project['code']}", headers=admin["headers"]
+    )
     stored = next(row for row in reread.json()["data"] if row["id"] == report["id"])
     assert {row["code"]: row["version"] for row in stored["rules"]} == frozen
     assert stored["rulesetVersion"] == report["rulesetVersion"]

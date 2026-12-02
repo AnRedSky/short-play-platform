@@ -110,6 +110,10 @@ class ProjectRead(BaseModel):
     updated: str
     scriptVersion: str
     timelineVersion: str
+    # 暂停与异常态要能说清「恢复会回到哪」：前态缺失时恢复目标是兜底值。
+    previousStatus: str = ""
+    resumeTarget: str = ""
+    terminal: bool = False
 
 
 class TransitionRequest(BaseModel):
