@@ -2,12 +2,23 @@
   <section class="page">
     <PageHeader :kicker="spec.kicker" :title="title" :desc="spec.desc">
       <HeadActions>
-        <button v-for="action in visibleActions" :key="action.label" class="btn" :class="{ primary: action.tone === 'primary', danger: action.danger }" :disabled="Boolean(busy)" @click="run(action)">
+        <button
+          v-for="action in actions"
+          :key="action.label"
+          class="btn"
+          :class="{ primary: action.tone === 'primary', danger: action.danger }"
+          :disabled="Boolean(busy) || actionDenied(action)"
+          :title="actionDenied(action) ? permissionHint(action.permission) : undefined"
+          @click="run(action)"
+        >
           {{ busy === action.label ? '处理中…' : action.label }}
         </button>
         <button class="btn" @click="reload">刷新</button>
       </HeadActions>
     </PageHeader>
+
+    <!-- 无权限不是「按钮消失」：留下的按钮灰着，并且就在下面说清缺什么、谁能给、去哪儿给。 -->
+    <p v-if="deniedHint" class="perm-note" role="note">{{ deniedHint }}</p>
 
     <div v-if="groupInfo && groupInfo.group.tabs.length > 1" class="tabs">
       <RouterLink
@@ -56,7 +67,15 @@
               :asset-id="String(row.recordId)"
               :name="String(row.name ?? '')"
           />
-            <button v-for="action in visibleRowActions(row)" :key="action.label" class="link-btn" :class="{ danger: action.danger }" :disabled="Boolean(busy)" @click="run(action)">
+            <button
+              v-for="action in rowActions(row)"
+              :key="action.label"
+              class="link-btn"
+              :class="{ danger: action.danger }"
+              :disabled="Boolean(busy) || actionDenied(action)"
+              :title="actionDenied(action) ? permissionHint(action.permission) : undefined"
+              @click="run(action)"
+            >
               {{ busy === action.label ? '处理中…' : action.label }}
             </button>
           </template>
@@ -126,6 +145,7 @@ import { useRoutePanel } from '../composables/useRoutePanel'
 import { useActionGuard } from '../composables/useActionGuard'
 import { SPECS, type PageAction } from './specs'
 import { describeError } from '../api/errors'
+import { permissionHint } from '../config/permissions'
 
 /** 音频资产表带混音说明列：只有这张表给试听入口，其他规格页不受影响。 */
 const audioTable = computed(() => spec.value.table.columns.some((column) => column.key === 'mix'))
@@ -163,8 +183,13 @@ function openRow(row: Row) {
   spec.value.rowClick?.(row, ctx)
 }
 
-function visibleRowActions(row: Row) {
-  return (spec.value.rowActions?.(row) ?? []).filter((action) => !action.permission || session.can(action.permission))
+/** 行内动作保留全部：无权限的不隐藏，改成禁用并说明缺哪个权限、谁能给。 */
+function rowActions(row: Row) {
+  return spec.value.rowActions?.(row) ?? []
+}
+
+function actionDenied(action: PageAction) {
+  return Boolean(action.permission) && !session.can(action.permission)
 }
 
 function displayField(row: Row, key: string) {
@@ -186,7 +211,17 @@ const ctx = {
   },
 }
 
-const visibleActions = computed(() => (spec.value.actions ?? []).filter((action) => session.can(action.permission)))
+/** 头部动作也全部保留：缺权限的禁用并写明缺什么、找谁要。 */
+const actions = computed(() => spec.value.actions ?? [])
+/** 本页缺的权限，汇总成一句话放在动作行下面，避免每个按钮各说一遍。 */
+const deniedHint = computed(() => {
+  const missing = new Set<string>()
+  for (const action of actions.value) {
+    if (!action.permission || session.can(action.permission)) continue
+    for (const code of Array.isArray(action.permission) ? action.permission : [action.permission]) missing.add(code)
+  }
+  return missing.size ? permissionHint([...missing]) : ''
+})
 const stats = computed(() => spec.value.stats?.(rows.value, ctx) ?? [])
 const panels = computed(() => spec.value.side?.(rows.value, ctx) ?? [])
 

@@ -159,3 +159,15 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
+
+/* 缺权限说明：说清缺哪个权限、谁能给、去哪儿给；比让人对着灰按钮猜要强。 */
+.perm-note {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--ds-border-strong);
+  border-radius: 0 var(--radius-s, 6px) var(--radius-s, 6px) 0;
+  background: var(--ds-surface-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ds-text-secondary);
+}

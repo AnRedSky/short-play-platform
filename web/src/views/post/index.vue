@@ -3,8 +3,8 @@
     <PageHeader kicker="POST / TIMELINE" title="时间线与剪辑" desc="时间线是分集成片的唯一合成口径：轨道、片段与时基必须可复现。">
       <HeadActions>
         <button class="btn" @click="$router.push('/post/episodes')">分集成片</button>
-        <button class="btn" v-if="session.can('post.write')" @click="createTimeline()">新建时间线</button>
-        <button class="btn primary" v-if="session.can('post.write')" :disabled="Boolean(actionBusy)" @click="submitQc()">提交质量检测</button>
+        <button class="btn" :disabled="!session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')" @click="createTimeline()">新建时间线</button>
+        <button class="btn primary" :disabled="Boolean(actionBusy) || !session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')" @click="submitQc()">提交质量检测</button>
       </HeadActions>
     </PageHeader>
 
@@ -114,6 +114,7 @@ import { projectApi } from '../../services/projects'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useActionGuard } from '../../composables/useActionGuard'
 import { timelineQcBlockReason } from '../../composables/postGate'
+import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import { variantsSummary } from '../../composables/outputVariants'
 import { useSessionStore } from '../../stores/session'

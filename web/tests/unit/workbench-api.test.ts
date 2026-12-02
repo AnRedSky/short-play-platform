@@ -81,7 +81,8 @@ describe('工作台重试', () => {
 
   it('重试次数用尽后仍抛出最后一次失败', async () => {
     const run = vi.fn().mockRejectedValue(apiError(500, 'STATE_CONFLICT', 'still down'))
-    await expect(runWithRetry(run, { retries: 2, delayMs: 0 })).rejects.toThrow('still down')
+    // 英文原因不再原样透到界面：统一换成中文兜底，重试与否不影响这条口径。
+    await expect(runWithRetry(run, { retries: 2, delayMs: 0 })).rejects.toThrow('服务暂时不可用（状态码 500）')
     expect(run).toHaveBeenCalledTimes(3)
   })
 })

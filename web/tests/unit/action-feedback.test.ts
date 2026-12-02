@@ -95,7 +95,7 @@ describe('页面提交反馈的一致性', () => {
 
   it('规格页的头部与行内动作在飞时禁用并显示处理中', () => {
     const text = source('src/views/SpecPage.vue')
-    expect(text).toContain(':disabled="Boolean(busy)"')
+    expect(text).toContain('Boolean(busy) || actionDenied(action)')
     expect(text).toContain("busy === action.label ? '处理中…' : action.label")
   })
 

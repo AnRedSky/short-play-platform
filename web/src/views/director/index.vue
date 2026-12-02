@@ -4,7 +4,7 @@
       <HeadActions>
         <button class="btn" @click="$router.push('/director/plan')">镜头计划</button>
         <button class="btn" @click="$router.push('/video/production')">视频生产队列</button>
-        <button class="btn primary" v-if="session.can('production.write')" :disabled="Boolean(actionBusy)" @click="batchSubmit">批量提交生成</button>
+        <button class="btn primary" :disabled="Boolean(actionBusy) || !session.can('production.write')" :title="session.can('production.write') ? undefined : permissionHint('production.write')" @click="batchSubmit">批量提交生成</button>
       </HeadActions>
     </PageHeader>
 
@@ -63,7 +63,7 @@
     >
       <div v-if="activeShot" style="display: grid; gap: 12px">
         <div class="act-bar">
-          <button class="btn primary" v-if="session.can('production.write')" :disabled="Boolean(actionBusy)" @click="submitOne(activeShot)">提交生成</button>
+          <button class="btn primary" :disabled="Boolean(actionBusy) || !session.can('production.write')" :title="session.can('production.write') ? undefined : permissionHint('production.write')" @click="submitOne(activeShot)">提交生成</button>
           <button class="btn" @click="loadCandidates(activeShot)">候选产物{{ candidates.length ? `（${candidates.length}）` : '' }}</button>
           <button class="btn" @click="copyId(activeShot)">复制镜头 ID</button>
         </div>
@@ -113,6 +113,7 @@ import { directorApi } from '../../services/director'
 import { useTableQuery } from '../../composables/useTableQuery'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useActionGuard } from '../../composables/useActionGuard'
+import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import { findShotContractIssues, formatShotContractIssue } from '../../composables/breakdownGate'
 import { useSessionStore } from '../../stores/session'

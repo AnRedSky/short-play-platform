@@ -5,7 +5,7 @@
         <button class="btn" @click="$router.push('/post/review')">最终审核</button>
         <button class="btn" @click="audit">一致性巡检</button>
         <button class="btn" :disabled="!auditRows.length" @click="exportAudit">导出差异清单</button>
-        <button class="btn danger" v-if="session.can('delivery.execute') && projectStore.current?.status === '已完成'" @click="deliver">生成并交付</button>
+        <button class="btn danger" v-if="projectStore.current?.status === '已完成'" :disabled="!session.can('delivery.execute')" :title="session.can('delivery.execute') ? undefined : permissionHint('delivery.execute')" @click="deliver">生成并交付</button>
       </HeadActions>
     </PageHeader>
 
@@ -128,7 +128,7 @@
     >
       <div v-if="activeDelivery" style="display: grid; gap: 12px">
         <div class="act-bar">
-          <button class="btn primary" v-if="session.can('delivery.read')" @click="download(activeDelivery)">下载交付包</button>
+          <button class="btn primary" :disabled="!session.can('delivery.read')" :title="session.can('delivery.read') ? undefined : permissionHint('delivery.read')" @click="download(activeDelivery)">下载交付包</button>
         </div>
         <dl class="kv-lite">
           <dt>交付包</dt><dd>{{ activeDelivery.id }}</dd>
@@ -176,6 +176,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { permissionHint } from '../../../config/permissions'
 import { describeError } from '../../../api/errors'
 import { postApi } from '../../../services/post'
 import { useRoutePanel } from '../../../composables/useRoutePanel'

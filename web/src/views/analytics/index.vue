@@ -45,7 +45,7 @@
       <div class="card-head">
         <h3 class="card-title">账单口径</h3>
         <span class="card-sub">{{ statementText }}</span>
-        <button class="btn" v-if="session.can('cost.read')" @click="exportStatement">导出账单</button>
+        <button class="btn" :disabled="!session.can('cost.read')" :title="session.can('cost.read') ? undefined : permissionHint('cost.read')" @click="exportStatement">导出账单</button>
       </div>
       <DataTable :columns="statementColumns" :rows="statementRows" row-key="capability" wide
             :error="statementError"
@@ -60,6 +60,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '../../services/analytics'

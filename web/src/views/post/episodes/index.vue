@@ -3,9 +3,12 @@
     <PageHeader kicker="POST / EPISODES" title="分集成片" desc="每集成片独立质检与输出；分集状态汇总为整剧交付条件。">
       <HeadActions>
         <button class="btn" @click="$router.push('/post/timeline')">时间线</button>
-        <button class="btn primary" v-if="session.can('post.write')" @click="outputAll">批量输出</button>
+        <button class="btn primary" :disabled="!session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')" @click="outputAll">批量输出</button>
       </HeadActions>
     </PageHeader>
+
+    <!-- 缺权限时按钮留着但灰着，这里说明缺什么、谁能给、去哪儿给。 -->
+    <p v-if="deniedHint" class="perm-note" role="note">{{ deniedHint }}</p>
 
     <StatCards :items="[
       { label: '分集数', value: episodes.length },
@@ -28,8 +31,8 @@
         @row-click="open"
       >
         <template #actions="{ row }">
-            <button class="link-btn" @click="render(row)" v-if="session.can('post.write')">渲染成片</button>
-          <button class="link-btn" @click="makeCovers(row)" v-if="session.can('post.write')">生成封面</button>
+            <button class="link-btn" @click="render(row)" :disabled="!session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')">渲染成片</button>
+          <button class="link-btn" @click="makeCovers(row)" :disabled="!session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')">生成封面</button>
           <button class="link-btn" @click="output(row)">输出</button>
           <button class="link-btn" @click="qc(row)">质检</button>
           <button class="link-btn" @click="openTimeline(row)">时间线</button>
@@ -111,6 +114,7 @@ import {
   groupCoverRows,
   missingCoverText,
 } from '../../../composables/coverAssets'
+import { permissionHint } from '../../../config/permissions'
 import { describeError } from '../../../api/errors'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
@@ -121,6 +125,8 @@ import DataTable, { type Column } from '../../../components/ui/DataTable.vue'
 import AppDrawer from '../../../components/ui/AppDrawer.vue'
 
 const session = useSessionStore()
+/** 本页写操作归后期权限：缺了就说清缺哪一个。 */
+const deniedHint = computed(() => (session.can('post.write') ? '' : permissionHint('post.write')))
 const projectStore = useProjectStore()
 const { projectId } = useProjectScope(load)
 const ui = useUiStore()

@@ -3,7 +3,7 @@
     <PageHeader kicker="ASSETS / LIBRARY" title="素材库" desc="图片、视频、音频与其他素材统一在这里管理：每条素材都带版本、校验和与授权标记，可按分类、质检与放行筛选。">
       <HeadActions>
         <button class="btn" @click="load">刷新</button>
-        <button class="btn primary" v-if="session.can('asset.manage')" @click="upload">登记资产</button>
+        <button class="btn primary" :disabled="!session.can('asset.manage')" :title="session.can('asset.manage') ? undefined : permissionHint('asset.manage')" @click="upload">登记资产</button>
       </HeadActions>
     </PageHeader>
 
@@ -81,10 +81,9 @@
           </div>
           <p class="card-sub">被复用 {{ row.reuseCount }} 次 · {{ row.size }}</p>
           <button
-            v-if="session.can('asset.manage')"
             class="btn primary"
-            :disabled="reuseAction(row, projectStore.currentId).disabled"
-            :title="reuseAction(row, projectStore.currentId).hint"
+            :disabled="!session.can('asset.manage') || reuseAction(row, projectStore.currentId).disabled"
+            :title="session.can('asset.manage') ? reuseAction(row, projectStore.currentId).hint : permissionHint('asset.manage')"
             @click="reuseAsset(row)"
           >
             {{ reuseAction(row, projectStore.currentId).label }}
@@ -220,6 +219,7 @@ import { assetApi } from '../../services/assets'
 import { crossScopeSummary, reuseAction, toReuseRows } from '../../composables/assetSearch'
 import { assetRightsBlockReason } from '../../composables/assetGate'
 import { policyHint } from '../../composables/uploadGuard'
+import { permissionHint } from '../../config/permissions'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useTableQuery } from '../../composables/useTableQuery'
 import { useSessionStore } from '../../stores/session'

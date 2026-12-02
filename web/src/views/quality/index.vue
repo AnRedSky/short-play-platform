@@ -3,9 +3,12 @@
     <PageHeader kicker="QUALITY / REPORTS" title="质量报告" desc="质检是独立检测能力，不由生成模型自评；阻断项未清零不得进入终审。">
       <HeadActions>
         <button class="btn" @click="$router.push('/quality/rework')">返工台账</button>
-        <button class="btn primary" v-if="session.can('quality.operate')" @click="runCheck">执行质检</button>
+        <button class="btn primary" :disabled="!session.can('quality.operate')" :title="session.can('quality.operate') ? undefined : permissionHint('quality.operate')" @click="runCheck">执行质检</button>
       </HeadActions>
     </PageHeader>
+
+    <!-- 缺权限时按钮留着但灰着，这里说明缺什么、谁能给、去哪儿给。 -->
+    <p v-if="deniedHint" class="perm-note" role="note">{{ deniedHint }}</p>
 
     <StatCards :items="[
       { label: '报告', value: reports.length },
@@ -105,7 +108,7 @@
             </p>
             <span style="grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 6px">
               <button class="btn small" @click="openRuleVersions(rule)">版本历史</button>
-              <button v-if="session.can('quality.operate')" class="btn small" @click="openRuleEditor(rule)">调整规则</button>
+              <button class="btn small" :disabled="!session.can('quality.operate')" :title="session.can('quality.operate') ? undefined : permissionHint('quality.operate')" @click="openRuleEditor(rule)">调整规则</button>
             </span>
           </div>
           <EmptyState v-if="!rules.length" title="规则库为空" desc="质检规则由平台内置目录初始化，可按层级调整。" compact />
@@ -230,6 +233,7 @@ import {
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useUiStore } from '../../stores/ui'
+import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
@@ -241,6 +245,8 @@ import StatusPill from '../../components/ui/StatusPill.vue'
 import AppDrawer from '../../components/ui/AppDrawer.vue'
 
 const session = useSessionStore()
+/** 本页操作都归质检权限：缺了就把话说在前面，而不是让人逐个悬停去猜。 */
+const deniedHint = computed(() => (session.can('quality.operate') ? '' : permissionHint('quality.operate')))
 const projectStore = useProjectStore()
 const ui = useUiStore()
 

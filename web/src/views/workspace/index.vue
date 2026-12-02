@@ -9,7 +9,7 @@
           待办与通知
           <span v-if="inbox.unread" class="count-badge">{{ inbox.unread }}</span>
         </button>
-        <button v-if="session.can('project.create')" class="btn primary" @click="createOpen = true">新建项目</button>
+        <button class="btn primary" :disabled="!session.can('project.create')" :title="session.can('project.create') ? undefined : permissionHint('project.create')" @click="createOpen = true">新建项目</button>
       </HeadActions>
     </PageHeader>
 
@@ -180,6 +180,7 @@ import { coverageText, profileOptions, profileSummaryText } from '../../composab
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useInboxStore } from '../../stores/inbox'
+import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import { useAutoRefresh } from '../../composables/useAutoRefresh'
 import type { Row } from '../../services/types.ts'

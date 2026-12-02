@@ -4,7 +4,7 @@
       <HeadActions>
         <button class="btn" @click="$router.push('/tasks/list')">全部任务</button>
         <button class="btn" @click="advance">推进队列</button>
-        <button class="btn primary" v-if="session.can('production.write')" @click="createTask">新建生成任务</button>
+        <button class="btn primary" :disabled="!session.can('production.write')" :title="session.can('production.write') ? undefined : permissionHint('production.write')" @click="createTask">新建生成任务</button>
       </HeadActions>
     </PageHeader>
 
@@ -104,6 +104,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import { directorApi } from '../../services/director'
 import { videoApi } from '../../services/video'

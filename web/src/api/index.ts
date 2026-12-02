@@ -9,9 +9,22 @@ import { resolveProjectPath } from '../services/projects/registry'
  */
 function fallbackMessage(status: number): string {
   if (status === 0) return '无法连接服务：请确认后端已启动，或网络是否中断'
+  if (status === 401) return '登录状态已失效，请重新登录'
+  if (status === 403) return '当前账号没有这一步的权限，请联系管理员在「组织与成员 · 角色与权限」授予'
   if (status >= 500) return `服务暂时不可用（状态码 ${status}），请稍后重新连接`
   if (status === 404) return '要读取的内容不存在（状态码 404），可能已被删除'
   return `请求未被执行（状态码 ${status}）`
+}
+
+/** 后端少数接口回的是英文原因（如未登录时的 Authentication required）：界面只说中文。 */
+function hasChinese(text: string): boolean {
+  return /[\u4e00-\u9fa5]/.test(text)
+}
+
+/** 有中文原因就用后端的原话；英文或空原因一律换成中文兜底，避免中英混排。 */
+function resolveMessage(status: number, message?: string): string {
+  if (message && hasChinese(message)) return message
+  return fallbackMessage(status)
 }
 
 export class ApiError extends Error {
@@ -21,7 +34,7 @@ export class ApiError extends Error {
   readonly requestId?: string
 
   constructor(status: number, body?: ApiErrorBody) {
-    super(body?.error?.message ?? fallbackMessage(status))
+    super(resolveMessage(status, body?.error?.message))
     this.name = 'ApiError'
     this.status = status
     this.code = body?.error?.code

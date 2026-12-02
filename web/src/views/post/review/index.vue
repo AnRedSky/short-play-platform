@@ -3,8 +3,8 @@
     <PageHeader kicker="POST / FINAL REVIEW" title="最终成片审核" desc="节点 B：终审结论直接决定交付；通过后状态进入「已完成」，退回则回到后期返工。">
       <HeadActions>
         <button class="btn" @click="$router.push('/quality/reports')">质量报告</button>
-        <button class="btn primary" v-if="session.can('final.review') && projectStore.current?.status === '待最终审核'" @click="openReview('通过')">终审通过</button>
-        <button class="btn danger" v-if="session.can('final.review') && projectStore.current?.status === '待最终审核'" @click="openReview('退回')">退回返工</button>
+        <button class="btn primary" v-if="projectStore.current?.status === '待最终审核'" :disabled="!session.can('final.review')" :title="session.can('final.review') ? undefined : permissionHint('final.review')" @click="openReview('通过')">终审通过</button>
+        <button class="btn danger" v-if="projectStore.current?.status === '待最终审核'" :disabled="!session.can('final.review')" :title="session.can('final.review') ? undefined : permissionHint('final.review')" @click="openReview('退回')">退回返工</button>
       </HeadActions>
     </PageHeader>
 
@@ -78,6 +78,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { postApi } from '../../../services/post'
 import { reviewChecklistReady as checklistIsReady, reviewBlockReason, reviewQualityReady } from '../../../composables/postGate'
+import { permissionHint } from '../../../config/permissions'
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'

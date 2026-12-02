@@ -41,6 +41,8 @@
         <span v-if="inbox.unread" class="dot-badge">{{ inbox.unread }}</span>
       </button>
 
+      <span v-if="readOnly" class="read-only-pill" :title="READ_ONLY_HINT">只读身份</span>
+
       <span class="tb-account" :title="`${session.name} · ${session.roleName}`">{{ session.shortName }}</span>
       <button type="button" class="btn tb-signout" @click="signOut">退出</button>
     </div>
@@ -56,6 +58,7 @@ import { useInboxStore } from '../stores/inbox'
 import { useProjectStore } from '../stores/project'
 import { useSessionStore } from '../stores/session'
 import { useUiStore } from '../stores/ui'
+import { isReadOnlyPermissions } from '../config/permissions'
 import { activeNavKey, navLabel } from './navigation'
 
 defineProps<{ compact: boolean }>()
@@ -86,6 +89,10 @@ const pageTitle = computed(
 const groupLabel = computed(() => navLabel(activeNavKey(route.path)))
 
 const modeTitle = '真实后端数据'
+
+/** 只读身份：一个写入类权限都没有。说清楚比让人到处点灰按钮强。 */
+const READ_ONLY_HINT = '当前角色没有任何写入权限：可以查看与导出，改动类按钮会保持可见但不可点；需要写入请联系管理员在「组织与成员 · 角色与权限」里授予'
+const readOnly = computed(() => session.ready && isReadOnlyPermissions(session.permissions))
 
 function selectProject(event: Event) {
   project.select((event.target as HTMLSelectElement).value)
@@ -257,6 +264,20 @@ async function signOut() {
   text-overflow: ellipsis;
   font-size: 12.5px;
   color: var(--ds-text-secondary);
+}
+
+/* 只读身份要看得见但不能抢眼：一小枚描边标签，指针悬停给出完整说明。 */
+.read-only-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--radius-s, 6px);
+  color: var(--ds-text-secondary);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .tb-signout {
