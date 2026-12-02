@@ -831,6 +831,7 @@
         @confirm-plan="emit('episode-confirm')"
         @enter-script="emit('select', 'script')"
       />
+      <EpisodeChainBoard :states="states" :ep="ep" @episode="emit('episode', $event)" />
     </div>
 
     <!-- 08 分集剧本 -->
@@ -977,6 +978,7 @@ import ScriptCanvas from './ScriptCanvas.vue'
 import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
 import EpisodePlanBoard from '../components/EpisodePlanBoard.vue'
+import EpisodeChainBoard from '../components/EpisodeChainBoard.vue'
 import ReviewBoard from '../components/ReviewBoard.vue'
 import FinalBoard from '../components/FinalBoard.vue'
 import ContinuityBoard from '../components/ContinuityBoard.vue'
