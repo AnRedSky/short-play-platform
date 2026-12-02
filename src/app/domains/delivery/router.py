@@ -2,13 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.assets import service as assets_service
+from app.domains.delivery import consistency as consistency_service
 from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery import service as delivery_service
 from app.domains.delivery.constants import TRACK_KINDS
@@ -26,6 +27,7 @@ from app.domains.projects import service as projects_service
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, not_found
 from app.public.schemas import envelope
+from app.utils.datetime import utcnow
 
 router = APIRouter(tags=["post-production"])
 
@@ -498,4 +500,57 @@ def download_delivery(
         path=path,
         media_type="application/zip",
         filename=f"{package.code}.zip",
+    )
+
+
+@router.post("/consistency-audits")
+def run_consistency_audit(
+    project: str | None = None,
+    notify: bool = False,
+    principal: Principal = Depends(require_permission("delivery.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """跨对象一致性巡检：可整组织跑，也可带 project 只核对一个项目。
+
+    有阻断项时可按 notify 给项目负责人发通知；同一项目同一轮只发一条。
+    """
+    project_id = _project_filter(db, principal, project)
+    if project_id is None:
+        rows = projects_repo.list_by_ids(db, _accessible_project_ids(db, principal))
+    else:
+        rows = [_project(db, principal, project_id, need="delivery.read")]
+    report = consistency_service.audit(db, rows)
+    sent = (
+        consistency_service.notify_findings(
+            db, report=report, actor_user_id=principal.user.id
+        )
+        if notify
+        else 0
+    )
+    if sent:
+        db.commit()
+    return envelope(
+        report["items"],
+        {**report["summary"], "notified": sent},
+    )
+
+
+@router.get("/consistency-audits/export")
+def export_consistency_audit(
+    project: str | None = None,
+    principal: Principal = Depends(require_permission("delivery.read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """差异清单导出：列固定为项目、集号、检查项、等级与说明，便于表格复核。"""
+    project_id = _project_filter(db, principal, project)
+    if project_id is None:
+        rows = projects_repo.list_by_ids(db, _accessible_project_ids(db, principal))
+    else:
+        rows = [_project(db, principal, project_id, need="delivery.read")]
+    report = consistency_service.audit(db, rows)
+    stamp = utcnow().strftime("%Y%m%d%H%M")
+    return Response(
+        content=consistency_service.to_csv(report),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="consistency-audit-{stamp}.csv"'},
     )

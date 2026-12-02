@@ -452,6 +452,18 @@
           "handler": "download_delivery",
           "method": "GET",
           "path": "/deliveries/{ref}/download"
+        },
+        {
+          "domain": "delivery",
+          "handler": "run_consistency_audit",
+          "method": "POST",
+          "path": "/consistency-audits"
+        },
+        {
+          "domain": "delivery",
+          "handler": "export_consistency_audit",
+          "method": "GET",
+          "path": "/consistency-audits/export"
         }
       ],
       "code": "delivery.read",
@@ -1609,6 +1621,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 232,
+  "route_count": 234,
   "unguarded": []
 }

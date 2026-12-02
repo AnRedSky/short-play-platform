@@ -99,6 +99,15 @@ export const postApi = {
   /** 交付前一致性：逐集返回成片、时间线与终审快照的差异，交付前必须先清零。 */
   deliveryConsistency: (project: string) =>
     http.list<Row>(`/projects/${projectRef(project)}/delivery-consistency`),
+  /** 跨对象一致性巡检：按项目跑一轮，返回差异清单与汇总。 */
+  runConsistencyAudit: (project: string) =>
+    http.post<Row[]>(`/consistency-audits?project=${encodeURIComponent(projectRef(project))}`, {}),
+  /** 差异清单导出：表格文件，走受保护下载，不解析为正文。 */
+  exportConsistencyAudit: (project: string, signal?: AbortSignal) =>
+    apiDownload(
+      `/consistency-audits/export?project=${encodeURIComponent(projectRef(project))}`,
+      { signal },
+    ),
   createDelivery: (payload: Row) =>
     http.post<Row>(`/projects/${projectRef(String(payload.project ?? ''))}/deliveries`, toDeliveryBody(payload)),
 }

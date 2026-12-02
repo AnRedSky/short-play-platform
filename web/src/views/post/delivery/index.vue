@@ -3,6 +3,8 @@
     <PageHeader kicker="POST / DELIVERY" title="交付包" desc="交付执行：清单齐备、终审通过、校验和留存后冻结版本；交付后不可回退。">
       <HeadActions>
         <button class="btn" @click="$router.push('/post/review')">最终审核</button>
+        <button class="btn" @click="audit">一致性巡检</button>
+        <button class="btn" :disabled="!auditRows.length" @click="exportAudit">导出差异清单</button>
         <button class="btn danger" v-if="session.can('delivery.execute') && projectStore.current?.status === '已完成'" @click="deliver">生成并交付</button>
       </HeadActions>
     </PageHeader>
@@ -50,6 +52,15 @@
       </div>
 
       <aside class="spec-side">
+        <div v-if="auditRows.length" class="card">
+          <div class="card-head"><h3 class="card-title">巡检差异</h3></div>
+          <ul class="checklist">
+            <li v-for="row in auditRows" :key="`${row.code}-${row.episode}`">
+              <b>{{ row.episode ? `第 ${row.episode} 集` : '整项目' }}</b>
+              <span>{{ row.level }} · {{ row.text }}</span>
+            </li>
+          </ul>
+        </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">交付前置</h3></div>
           <div class="checklist">
@@ -129,6 +140,7 @@ const ui = useUiStore()
 const deliveries = ref<Row[]>([])
 const checklist = ref<Row[]>([])
 const consistency = ref<Row[]>([])
+const auditRows = ref<Row[]>([])
 const showAllChecklist = ref(false)
 const panel = useRoutePanel('post-delivery')
 const activeDelivery = computed(() => deliveries.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
@@ -166,6 +178,37 @@ async function load() {
 
 function open(row: Row) {
   panel.open(String(row.id ?? ''))
+}
+
+/** 跨对象一致性巡检：按项目跑一轮，差异条数直接进提示，明细列在侧栏。 */
+async function audit() {
+  const projectRef = projectStore.currentId
+  if (!projectRef) {
+    ui.toast('尚未选中项目，无法巡检', 'bad')
+    return
+  }
+  const rows = await postApi.runConsistencyAudit(projectRef)
+  auditRows.value = rows
+  ui.toast(
+    rows.length ? `巡检发现 ${rows.length} 处差异，按明细处理后重新巡检` : '巡检通过，未发现不一致',
+    rows.length ? 'bad' : 'ok',
+  )
+}
+
+/** 差异清单导出：文件名带项目编号，避免多次巡检互相覆盖。 */
+async function exportAudit() {
+  const projectRef = projectStore.currentId
+  if (!projectRef) return
+  const blob = await postApi.exportConsistencyAudit(projectRef)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `一致性差异清单-${projectStore.current?.id ?? '项目'}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  ui.toast('差异清单已开始下载')
 }
 
 async function deliver() {

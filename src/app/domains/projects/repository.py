@@ -126,6 +126,13 @@ def list_accessible_project_ids(
     return list(db.scalars(query).all())
 
 
+def list_by_ids(db: Session, project_ids: list[UUID]) -> list[Project]:
+    """按标识批量取项目：跨项目巡检一次读齐，避免逐项目回表。"""
+    if not project_ids:
+        return []
+    return list(db.scalars(select(Project).where(Project.id.in_(project_ids))).all())
+
+
 def list_members(db: Session, project_id: UUID) -> list[ProjectMember]:
     return list(
         db.scalars(
