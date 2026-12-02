@@ -1,9 +1,10 @@
 """音色档案、音频资产与字幕轨：音频制作的授权与版本事实来源。"""
 
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import Date, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -12,6 +13,7 @@ VOICE_STATUSES = ("启用", "停用")
 AUDIO_ASSET_KINDS = ("对白", "配乐", "音效", "底噪")
 AUDIO_ASSET_STATUSES = ("待审核", "已通过", "已停用")
 SUBTITLE_STATUSES = ("待校对", "处理中", "已通过", "需重做")
+LIP_SYNC_STATUSES = ("待校验", "校验中", "通过", "未通过")
 
 
 class VoiceProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -128,3 +130,44 @@ class SubtitleLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     source_block_number: Mapped[int] = mapped_column(Integer, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class LipSyncCheck(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """口型校验单：按集提交、按次留档，未通过的结论阻断该集成片。
+
+    口型同步是独立能力（视频加音频到视频），不并入视频生成：校验单只记录
+    「拿哪一版字幕提交、结论是什么、失败在哪些镜头、结论由谁给出」，不做假执行。
+    """
+
+    __tablename__ = "lip_sync_checks"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "episode_number",
+            "submission_no",
+            name="uq_lip_sync_checks_submission",
+        ),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    episode_number: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    submission_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    subtitle_track_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("subtitle_tracks.id", ondelete="SET NULL"), nullable=True
+    )
+    subtitle_version: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="待校验", index=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 结论：最大偏移毫秒、失败镜头清单与结论说明，全部按回执原样记录。
+    offset_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_shots: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    conclusion_source: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    submitted_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    concluded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

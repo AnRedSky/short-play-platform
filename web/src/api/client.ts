@@ -34,6 +34,14 @@ export const http = {
       page_size: Number(meta.page_size ?? envelope.data?.length ?? 0),
     }
   },
+  /** 需要读后端附加结论（如最近一次校验单、阻断原因）时用，保留整段附加信息。 */
+  async withMeta<T, M = Record<string, unknown>>(
+    path: string,
+    params?: Record<string, unknown>,
+  ): Promise<{ data: T; meta: M }> {
+    const envelope = await apiRequest<ApiEnvelope<T>>(`${path}${query(params)}`)
+    return { data: envelope.data, meta: (envelope.meta ?? {}) as M }
+  },
   async post<T>(path: string, body: unknown = {}, headers?: Record<string, string>): Promise<T> {
     const envelope = await apiRequest<ApiEnvelope<T>>(path, {
       method: 'POST',

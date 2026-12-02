@@ -111,6 +111,35 @@ export const audioApi = {
   /** 一键重生成：按当前台词新建一版字幕，旧版保留，已有时间轴按出处继承。 */
   regenerateSubtitle: (trackId: string) =>
     http.post<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}/regenerate`, {}),
+  /** 按集口型校验单：提交号倒序，最近一条即当前结论，未通过会带出阻断原因。 */
+  lipSyncChecks: async (project: string, episode: number) => {
+    const result = await http.withMeta<
+      Row[],
+      { latest?: Row | null; blocking?: string; total?: number }
+    >(`/projects/${projectRef(project)}/episodes/${episode}/lip-sync-checks`)
+    return {
+      rows: result.data ?? [],
+      latest: result.meta.latest ?? null,
+      blocking: String(result.meta.blocking ?? ''),
+    }
+  },
+  /** 提交口型校验：字幕版本由后端锁定，缺失或过期会被拒。 */
+  submitLipSync: (project: string, episode: number, note = '') =>
+    http.post<Row>(`/projects/${projectRef(project)}/episodes/${episode}/lip-sync-checks`, {
+      note,
+    }),
+  /** 登记结论：未通过必须点名失败镜头，否则无法定位要重做的镜头。 */
+  concludeLipSync: (
+    checkId: string,
+    payload: { passed: boolean; offsetMs?: number; failedShots?: string[]; detail?: string },
+  ) =>
+    http.post<Row>(`/lip-sync-checks/${encodeURIComponent(checkId)}/conclusion`, {
+      passed: payload.passed,
+      offset_ms: payload.offsetMs ?? 0,
+      failed_shots: payload.failedShots ?? [],
+      detail: payload.detail ?? '',
+      source: '人工回执',
+    }),
 }
 
 /** 试听取链：由后端签发限时地址，播放器不再携带登录态。 */

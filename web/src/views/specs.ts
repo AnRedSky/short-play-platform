@@ -35,6 +35,8 @@ import {
   expiringSoon,
   extractVoiceProfileId,
   lipSyncBlockReason,
+  lipSyncCheckSummary,
+  lipSyncConclusionText,
   voiceBlockReason,
 } from '../composables/audioGate'
 import type { Row } from '../services/types.ts'
@@ -664,34 +666,33 @@ function openAssetRenewal(row: Row, ctx: SpecContext) {
   })
 }
 
+/** 接口报错统一转成可读文案：后端已给中文提示时直接展示。 */
+function apiMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message
+  return '口型校验提交失败，请稍后重试'
+}
+
 async function submitLipSync(ep: unknown, ctx: SpecContext) {
   const project = ctx.project.currentId
   const subtitles = await audioRows('/subtitles', project, 40)
-  const tasks = await projectTasks(project, 100)
-  const blocked = lipSyncBlockReason(subtitles, tasks, ep, ctx.project.current)
+  const checks = await audioApi.lipSyncChecks(project, Number(ep))
+  const blocked = lipSyncBlockReason(subtitles, checks.rows, ep, ctx.project.current)
   if (blocked) {
     ctx.ui.toast(blocked, 'bad')
     return
   }
+  const conclusion = lipSyncConclusionText(checks.rows)
   const yes = await ctx.ui.confirm(
     '提交口型校验',
-    `将为第 ${ep} 集提交口型校验，预估 60 秒；当前预算占用 ${budgetText(ctx.project.current)}。校验失败会阻断该镜头交付。`,
+    `将为第 ${ep} 集提交口型校验，字幕版本由后端锁定；当前结论：${conclusion}。校验未通过的结论会阻断该集成片。`,
   )
   if (!yes) return
-  await videoApi.createTask({
-    project,
-    ep,
-    kind: '口型校验',
-    stage: '音频生产',
-    input: `第 ${ep} 集字幕与口型`,
-    output: '口型校验报告',
-    status: '排队中',
-    priority: '中',
-    attempt: 1,
-    maxAttempts: 3,
-    est: 60,
-  })
-  ctx.ui.toast(`第 ${ep} 集口型校验任务已提交`)
+  try {
+    const created = await audioApi.submitLipSync(project, Number(ep), '')
+    ctx.ui.toast(`第 ${ep} 集口型校验已提交（${String(created.code ?? '')}）`)
+  } catch (error) {
+    ctx.ui.toast(apiMessage(error), 'bad')
+  }
   await ctx.reload()
 }
 
@@ -699,32 +700,73 @@ async function openLipSyncPicker(ctx: SpecContext) {
   const project = ctx.project.currentId
   const subtitles = await audioRows('/subtitles', project, 80)
   const episodes = [...new Set(subtitles.filter((row) => Number(row.ep) > 0).map((row) => Number(row.ep)))].sort((a, b) => a - b)
+  if (!episodes.length) {
+    ctx.ui.toast('当前项目还没有字幕版本，先完成一集字幕再提交口型校验', 'bad')
+    return
+  }
   ctx.ui.openDialog({
     title: '提交口型校验',
-    subtitle: '按集提交；字幕缺失、需重做或同集已有进行中任务时会被阻断。',
+    subtitle: '按集提交；字幕缺失、需重做或同集已有进行中的校验单时会被阻断。',
     fields: [
       { key: 'ep', label: '集数', type: 'select', options: episodes.map((ep) => ({ value: String(ep), label: `第 ${ep} 集` })) },
+      { key: 'note', label: '补充说明', type: 'textarea', value: '', rows: 2, hint: '可留空；仅记录在本次校验单上。' },
     ],
     submitLabel: '提交校验',
     onSubmit: async (values) => {
       const subtitlesNow = await audioRows('/subtitles', project, 40)
-      const tasksNow = await projectTasks(project, 100)
-      const blocked = lipSyncBlockReason(subtitlesNow, tasksNow, values.ep, ctx.project.current)
+      const checks = await audioApi.lipSyncChecks(project, Number(values.ep))
+      const blocked = lipSyncBlockReason(subtitlesNow, checks.rows, values.ep, ctx.project.current)
       if (blocked) throw new Error(blocked)
-      await videoApi.createTask({
-        project,
-        ep: values.ep,
-        kind: '口型校验',
-        stage: '音频生产',
-        input: `第 ${values.ep} 集字幕与口型`,
-        output: '口型校验报告',
-        status: '排队中',
-        priority: '中',
-        attempt: 1,
-        maxAttempts: 3,
-        est: 60,
+      const created = await audioApi.submitLipSync(project, Number(values.ep), String(values.note ?? ''))
+      ctx.ui.toast(`第 ${values.ep} 集口型校验已提交（${String(created.code ?? '')}）`)
+      await ctx.reload()
+    },
+  })
+}
+
+/** 登记回执结论：只对进行中的校验单下结论，未通过必须点名失败镜头。 */
+async function openLipSyncConclusion(ep: unknown, ctx: SpecContext) {
+  const project = ctx.project.currentId
+  const checks = await audioApi.lipSyncChecks(project, Number(ep))
+  const { active, latest } = lipSyncCheckSummary(checks.rows)
+  if (!active) {
+    const tail = latest ? `最近一次为 ${String(latest.code ?? '')}（${String(latest.status ?? '')}）` : '本集尚无校验单'
+    ctx.ui.toast(`第 ${ep} 集没有进行中的口型校验，不能登记结论；${tail}`, 'bad')
+    return
+  }
+  ctx.ui.openDialog({
+    title: `登记口型校验结论 · ${String(active.code ?? '')}`,
+    subtitle: `第 ${ep} 集，字幕版本 ${String(active.subtitle_version ?? '—')}；未通过必须点名失败镜头，该集随后会被阻断出片。`,
+    fields: [
+      {
+        key: 'passed',
+        label: '结论',
+        type: 'select',
+        value: '通过',
+        options: [
+          { value: '通过', label: '通过' },
+          { value: '未通过', label: '未通过' },
+        ],
+      },
+      { key: 'offsetMs', label: '最大偏移（毫秒）', type: 'number', value: 0 },
+      { key: 'failedShots', label: '失败镜头', type: 'text', value: '', hint: '未通过时必填，多个镜头用顿号分隔，如 E01-S03、E01-S07。' },
+      { key: 'detail', label: '结论说明', type: 'textarea', value: '', rows: 2 },
+    ],
+    submitLabel: '登记结论',
+    onSubmit: async (values) => {
+      const failedShots = String(values.failedShots ?? '')
+        .split(/[、,，\s]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+      const passed = String(values.passed) === '通过'
+      if (!passed && !failedShots.length) throw new Error('未通过的结论必须点名失败镜头')
+      const updated = await audioApi.concludeLipSync(String(active.id), {
+        passed,
+        offsetMs: Number(values.offsetMs ?? 0),
+        failedShots,
+        detail: String(values.detail ?? ''),
       })
-      ctx.ui.toast(`第 ${values.ep} 集口型校验任务已提交`)
+      ctx.ui.toast(`第 ${ep} 集口型校验结论已登记为「${String(updated.status ?? '')}」`)
       await ctx.reload()
     },
   })
@@ -1541,13 +1583,13 @@ export const SPECS: Record<string, PageSpec> = {
   '/audio/subtitle': {
     kicker: 'AUDIO / SUBTITLE',
     title: '字幕与口型',
-    desc: '字幕时基、错字校对、样式与口型对齐校验；详情走 L1，口型校验走 L2；字幕缺失或需重做时阻断提交。',
+    desc: '字幕时基、错字校对、样式与口型对齐校验；详情走 L1，口型校验走 L2；字幕缺失、需重做或同集已有进行中的校验单时阻断提交，结论未通过会阻断该集成片。',
     scoped: true,
     stats: (rows) => [
       { label: '字幕版本', value: rows.length },
       { label: '已通过', value: countOf(rows, 'status', '已通过') },
       { label: '待校对', value: countOf(rows, 'status', '处理中') },
-      { label: '需重做', value: countOf(rows, 'status', '需重做') },
+      { label: '口型未通过', value: rows.filter((row) => row.lipSyncBlocked === true).length },
     ],
     table: {
       endpoint: '/subtitles',
@@ -1560,11 +1602,12 @@ export const SPECS: Record<string, PageSpec> = {
         col('asr', '校对'),
         col('style', '样式'),
         col('status', '状态', { pill: true }),
+        col('lipSyncStatus', '口型', { pill: true }),
       ],
     },
     rowPanel: {
       title: '字幕版本详情',
-      hint: '口型校验按集提交；字幕需重做、缺失或同集已有进行中任务时会被阻断。',
+      hint: '口型校验按集提交；字幕需重做、缺失或同集已有进行中的校验单时会被阻断。',
       fields: [
         { key: 'id', label: '记录 ID' },
         { key: 'ep', label: '集号' },
@@ -1574,10 +1617,15 @@ export const SPECS: Record<string, PageSpec> = {
         { key: 'asr', label: '校对结果' },
         { key: 'style', label: '样式规范' },
         { key: 'status', label: '状态' },
+        { key: 'lipSyncCode', label: '口型校验单' },
+        { key: 'lipSyncStatus', label: '口型结论' },
+        { key: 'lipSyncOffset', label: '最大偏移（毫秒）' },
+        { key: 'lipSyncShots', label: '失败镜头' },
       ],
     },
     rowActions: (row) => [
       { label: '口型校验', permission: 'production.write', run: (ctx) => { void submitLipSync(row.ep, ctx) } },
+      { label: '登记口型结论', permission: 'production.write', run: (ctx) => { void openLipSyncConclusion(row.ep, ctx) } },
     ],
     side: (rows, ctx) => [
       {
@@ -1587,6 +1635,10 @@ export const SPECS: Record<string, PageSpec> = {
           { label: '预算占用', value: budgetText(ctx.project.current) },
           { label: '已通过字幕', value: `${rows.filter((row) => String(row.status) === '已通过').length} 集` },
           { label: '需重做', value: `${rows.filter((row) => String(row.status) === '需重做').length} 集` },
+          {
+            label: '口型未通过',
+            value: `${rows.filter((row) => row.lipSyncBlocked === true).length} 集`,
+          },
           { label: '时基', value: '整数毫秒，无累计漂移' },
         ],
       },

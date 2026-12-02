@@ -1057,6 +1057,18 @@
         },
         {
           "domain": "audio",
+          "handler": "submit_lip_sync_check",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/{episode_number}/lip-sync-checks"
+        },
+        {
+          "domain": "audio",
+          "handler": "conclude_lip_sync_check",
+          "method": "POST",
+          "path": "/lip-sync-checks/{check_id}/conclusion"
+        },
+        {
+          "domain": "audio",
           "handler": "snapshot_subtitle_track",
           "method": "POST",
           "path": "/subtitle-tracks/{track_id}/versions"
@@ -1243,6 +1255,12 @@
           "handler": "subtitle_track_diff",
           "method": "GET",
           "path": "/subtitle-tracks/{track_id}/diff"
+        },
+        {
+          "domain": "audio",
+          "handler": "list_lip_sync_checks",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes/{episode_number}/lip-sync-checks"
         },
         {
           "domain": "audio",
@@ -1663,6 +1681,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 241,
+  "route_count": 244,
   "unguarded": []
 }

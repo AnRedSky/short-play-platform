@@ -72,6 +72,8 @@ import {
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
+import { audioApi } from '../../../services/audio'
+import { lipSyncOutputBlockReason } from '../../../composables/audioGate'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
 import PageHeader from '../../../components/ui/PageHeader.vue'
@@ -119,10 +121,28 @@ function timelineFor(row: Row) {
   return findEpisodeTimeline(row, timelines.value)
 }
 
+/** 口型闸门：该集最新一次结论为未通过时，出片与渲染都先在页面这一层拦下。 */
+async function lipSyncBlockedText(row: Row): Promise<string> {
+  const episode = Number(row.no ?? 0)
+  if (!episode) return ''
+  try {
+    const checks = await audioApi.lipSyncChecks(projectId.value, episode)
+    return lipSyncOutputBlockReason(checks.rows)
+  } catch {
+    // 取不到校验单时不替后端做决定：真有问题由输出接口返回明确原因。
+    return ''
+  }
+}
+
 async function output(row: Row) {
   const blocked = episodeOutputBlockReason(row, timelineFor(row), projectStore.current)
   if (blocked) {
     ui.toast(blocked, 'bad')
+    return
+  }
+  const lipSync = await lipSyncBlockedText(row)
+  if (lipSync) {
+    ui.toast(lipSync, 'bad')
     return
   }
   const timeline = timelineFor(row)
@@ -206,6 +226,11 @@ async function render(row: Row) {
   }
   if (String(timeline.status ?? '') !== '已冻结') {
     ui.toast(`第 ${row.no} 集时间线尚未冻结，先冻结后再渲染`, 'bad')
+    return
+  }
+  const lipSync = await lipSyncBlockedText(row)
+  if (lipSync) {
+    ui.toast(lipSync, 'bad')
     return
   }
   const yes = await ui.confirm(

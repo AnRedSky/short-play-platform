@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.assets import repository as assets_repo
 from app.domains.assets import service as assets_service
+from app.domains.audio import lip_sync as lip_sync_service
 from app.domains.audio import repository as audio_repo
 from app.domains.audio import sources as audio_sources
 from app.domains.audit import service as audit_service
@@ -746,6 +747,9 @@ def create_output(
     actor_user_id: UUID,
 ) -> EpisodeOutput:
     _ensure_post_state(project)
+    lip_sync_service.assert_output_allowed(
+        db, project_id=project.id, episode_number=episode_number
+    )
     if timeline.project_id != project.id or timeline.episode_number != episode_number:
         raise validation_error("该时间线不属于这一集")
     if timeline.status != TIMELINE_FROZEN:
@@ -834,6 +838,9 @@ def create_manual_output(
 ) -> EpisodeOutput:
     """人工上传成片：必须挂在已冻结的时间线上，并打上「人工上传」来源标记。"""
     _ensure_post_state(project)
+    lip_sync_service.assert_output_allowed(
+        db, project_id=project.id, episode_number=episode_number
+    )
     timeline = delivery_repo.latest_frozen_timeline(db, project.id, episode_number)
     if timeline is None:
         raise AppError(
@@ -1071,6 +1078,9 @@ def render_episode_output(
     时长偏差与视频流，才允许登记成品。
     """
     _ensure_post_state(project)
+    lip_sync_service.assert_output_allowed(
+        db, project_id=project.id, episode_number=episode_number
+    )
     if timeline.project_id != project.id or timeline.episode_number != episode_number:
         raise validation_error("该时间线不属于这一集")
     if timeline.status != TIMELINE_FROZEN:

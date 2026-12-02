@@ -183,6 +183,17 @@ export const workbenchApi = {
   subtitleDiff: (trackId: string) => audioApi.subtitleDiff(trackId),
   /** 一键重生成：按当前台词新建一版，旧版保留。 */
   regenerateSubtitle: (trackId: string) => audioApi.regenerateSubtitle(trackId),
+  /** 按集口型校验单：最近一条即当前结论，未通过带阻断原因。 */
+  lipSyncChecks: (projectId: string, episode: number) =>
+    audioApi.lipSyncChecks(projectId, episode),
+  /** 提交口型校验：字幕版本由后端锁定。 */
+  submitLipSync: (projectId: string, episode: number, note = '') =>
+    audioApi.submitLipSync(projectId, episode, note),
+  /** 登记口型校验结论。 */
+  concludeLipSync: (
+    checkId: string,
+    payload: { passed: boolean; offsetMs?: number; failedShots?: string[]; detail?: string },
+  ) => audioApi.concludeLipSync(checkId, payload),
 
   // --- 剪辑阶段 ---------------------------------------------------------------
   /** 剪辑阶段一次读完：时间线、片段、音频取源与字幕现状。 */

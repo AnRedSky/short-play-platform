@@ -103,9 +103,57 @@ export function dialogueBatchBlockReason(
   return null
 }
 
+const LIP_SYNC_ACTIVE = ['待校验', '校验中']
+const LIP_SYNC_FAILED = '未通过'
+
+export interface LipSyncSummary {
+  latest: Row | null
+  active: Row | null
+  failed: Row | null
+}
+
+/** 口型校验单按提交号倒序取最近一条；进行中与未通过分别暴露，供提交与出片各用一处。 */
+export function lipSyncCheckSummary(checks: Row[]): LipSyncSummary {
+  const sorted = [...checks].sort(
+    (a, b) => Number(b.submission_no ?? b.submissionNo ?? 0) - Number(a.submission_no ?? a.submissionNo ?? 0),
+  )
+  const latest = sorted[0] ?? null
+  const active = sorted.find((row) => LIP_SYNC_ACTIVE.includes(String(row.status ?? ''))) ?? null
+  const failed = latest && String(latest.status ?? '') === LIP_SYNC_FAILED ? latest : null
+  return { latest, active, failed }
+}
+
+function lipSyncShots(row: Row): string {
+  const shots = (row.failed_shots ?? row.failedShots ?? []) as unknown
+  return Array.isArray(shots) ? shots.map((item) => String(item)).join('、') : ''
+}
+
+/** 结论展示：编号、状态、偏移与失败镜头一句说清，未提交时明确说「尚无校验单」。 */
+export function lipSyncConclusionText(checks: Row[]): string {
+  const { latest } = lipSyncCheckSummary(checks)
+  if (!latest) return '本集尚无口型校验单'
+  const code = String(latest.code ?? latest.id ?? '')
+  const status = String(latest.status ?? '')
+  const offset = Number(latest.offset_ms ?? latest.offsetMs ?? 0)
+  const shots = lipSyncShots(latest)
+  const tail = shots ? `，失败镜头：${shots}` : ''
+  return `${code} · ${status}（最大偏移 ${offset} 毫秒${tail}）`
+}
+
+/** 成片闸门：只有最新一次结论为未通过才阻断，未提交或进行中都不拦。 */
+export function lipSyncOutputBlockReason(checks: Row[]): string {
+  const { failed } = lipSyncCheckSummary(checks)
+  if (!failed) return ''
+  const ep = String(failed.episode_number ?? failed.ep ?? '')
+  const offset = Number(failed.offset_ms ?? failed.offsetMs ?? 0)
+  const shots = lipSyncShots(failed) || '未点名镜头'
+  const episode = ep ? `第 ${ep} 集` : '本集'
+  return `${episode}口型校验未通过（最大偏移 ${offset} 毫秒，失败镜头：${shots}），需重做后再输出成片`
+}
+
 export function lipSyncBlockReason(
   subtitles: Row[],
-  tasks: Row[],
+  checks: Row[],
   ep: unknown,
   project: Row | undefined,
 ): string | null {
@@ -114,12 +162,11 @@ export function lipSyncBlockReason(
   if (rows.some((row) => ['需重做', '待处理', '待校对', '待'].includes(String(row.status ?? '')))) {
     return `第 ${ep} 集字幕未通过校对（${rows.map((row) => row.status).join(' / ')}），不能提交口型校验`
   }
-  const active = tasks.find((task) => (
-    String(task.kind ?? '') === '口型校验'
-    && Number(task.ep) === Number(ep)
-    && ['待执行', '排队中', '执行中'].includes(String(task.status ?? ''))
-  ))
-  if (active) return `第 ${ep} 集已有进行中的口型校验任务 ${active.id}，不能重复提交`
+  const { active } = lipSyncCheckSummary(checks)
+  if (active) {
+    const code = String(active.code ?? active.id ?? '')
+    return `第 ${ep} 集已有进行中的口型校验 ${code}（${active.status}），不能重复提交`
+  }
   if (Number(project?.budget ?? 0) > 0 && Number(project?.actual ?? 0) >= Number(project?.budget ?? 0)) {
     return '预算已用 100%，不能提交口型校验'
   }

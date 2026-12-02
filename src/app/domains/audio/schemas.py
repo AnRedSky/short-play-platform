@@ -73,3 +73,23 @@ class SubtitleLineUpdate(BaseModel):
     text: str | None = Field(default=None, max_length=500)
     start_ms: int | None = Field(default=None, ge=0)
     end_ms: int | None = Field(default=None, ge=0)
+
+
+class LipSyncSubmit(BaseModel):
+    """按集提交口型校验：字幕版本由服务端锁定，提交人只填补充说明。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(default="", max_length=2000)
+
+
+class LipSyncConclusion(BaseModel):
+    """登记口型校验结论：未通过必须点名失败镜头，否则无从定位要重做的镜头。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    passed: bool
+    offset_ms: int = Field(default=0, ge=0)
+    failed_shots: list[str] = Field(default_factory=list, max_length=200)
+    detail: str = Field(default="", max_length=2000)
+    source: Literal["人工回执", "外部回执"] = "人工回执"

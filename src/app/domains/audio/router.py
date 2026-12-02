@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
-from app.domains.audio import ledger_sync
+from app.domains.audio import ledger_sync, lip_sync
 from app.domains.audio import repository as audio_repo
 from app.domains.audio import service as audio_service
 from app.domains.audio import sources as audio_sources
@@ -16,6 +16,8 @@ from app.domains.audio.schemas import (
     AudioAssetCreate,
     AudioAssetUpdate,
     AudioFileAttach,
+    LipSyncConclusion,
+    LipSyncSubmit,
     SubtitleLineUpdate,
     SubtitleTrackCreate,
     VoiceProfileCreate,
@@ -265,7 +267,14 @@ def list_subtitles(
         offset=pagination.offset,
         limit=pagination.limit,
     )
-    return envelope([audio_service.serialize_subtitle(row) for row in rows], pagination.meta(total))
+    lip_map = lip_sync.latest_by_episode(db, rows)
+    items = []
+    for row in rows:
+        item = audio_service.serialize_subtitle(row)
+        check = lip_map.get((row.project_id, row.episode_number))
+        item["lip_sync"] = lip_sync.serialize(check) if check else None
+        items.append(item)
+    return envelope(items, pagination.meta(total))
 
 
 
@@ -380,6 +389,123 @@ def regenerate_subtitle_track(
             "inherited": inherited,
         }
     )
+
+
+@router.get("/projects/{project_id}/episodes/{episode_number}/lip-sync-checks")
+def list_lip_sync_checks(
+    project_id: UUID,
+    episode_number: int,
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按集读取口型校验单：提交号倒序，最近一条即当前结论。"""
+    projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=READ,
+    )
+    rows = lip_sync.list_checks(db, project_id=project_id, episode_number=episode_number)
+    return envelope(
+        [lip_sync.serialize(row) for row in rows],
+        {
+            "total": len(rows),
+            "latest": lip_sync.serialize(rows[0]) if rows else None,
+            "blocking": lip_sync.blocking_reason(
+                db, project_id=project_id, episode_number=episode_number
+            ),
+        },
+    )
+
+
+@router.post("/projects/{project_id}/episodes/{episode_number}/lip-sync-checks", status_code=201)
+def submit_lip_sync_check(
+    project_id: UUID,
+    episode_number: int,
+    payload: LipSyncSubmit,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按集提交口型校验：字幕缺失、过期或同集已有进行中的校验单一律拒绝。"""
+    projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=WRITE,
+    )
+    row = lip_sync.submit(
+        db,
+        project_id=project_id,
+        episode_number=episode_number,
+        note=payload.note,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="lip_sync.submitted",
+        resource_type="lip_sync_check",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={
+            "episode": episode_number,
+            "submission_no": row.submission_no,
+            "subtitle": row.subtitle_version,
+        },
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(lip_sync.serialize(row))
+
+
+@router.post("/lip-sync-checks/{check_id}/conclusion")
+def conclude_lip_sync_check(
+    check_id: UUID,
+    payload: LipSyncConclusion,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """登记结论：通过即解除阻断，未通过必须点名失败镜头并阻断该集成片。"""
+    row = db.get(lip_sync.LipSyncCheck, check_id)
+    if row is None:
+        raise not_found("Lip sync check not found")
+    projects_service.get_accessible_project(
+        db,
+        row.project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=WRITE,
+    )
+    lip_sync.conclude(
+        db,
+        check=row,
+        passed=payload.passed,
+        offset_ms=payload.offset_ms,
+        failed_shots=payload.failed_shots,
+        detail=payload.detail,
+        source=payload.source,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="lip_sync.concluded",
+        resource_type="lip_sync_check",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={
+            "episode": row.episode_number,
+            "passed": payload.passed,
+            "offset_ms": row.offset_ms,
+            "failed_shots": row.failed_shots,
+        },
+    )
+    db.commit()
+    db.refresh(row)
+    return envelope(lip_sync.serialize(row))
 
 
 @router.post("/subtitle-tracks/{track_id}/versions", status_code=201)

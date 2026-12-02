@@ -109,6 +109,7 @@ export function toSubtitleRow(input: unknown): Row {
   const row = asRecord(input)
   const ep = pick(row, 'episode_number', 'ep')
   const version = pick(row, 'version')
+  const lipSync = (row.lip_sync ?? row.lipSync ?? null) as Record<string, unknown> | null
   return {
     id: pickRaw(row, 'id') ? String(row.id) : `${pick(row, 'project_id', 'project')}:${ep}:${version}`,
     recordId: pickRaw(row, 'recordId', 'id'),
@@ -120,6 +121,15 @@ export function toSubtitleRow(input: unknown): Row {
     asr: pick(row, 'review_status', 'asr'),
     style: pick(row, 'style_note', 'style'),
     status: pick(row, 'status'),
+    // 口型结论：按集取最新一张校验单，页面直接展示状态、编号与失败镜头。
+    lipSyncId: lipSync ? String(lipSync.id ?? '') : '',
+    lipSyncCode: lipSync ? String(lipSync.code ?? '—') : '—',
+    lipSyncStatus: lipSync ? String(lipSync.status ?? '—') : '未提交',
+    lipSyncShots: lipSync
+      ? ((lipSync.failed_shots ?? lipSync.failedShots ?? []) as string[]).join('、')
+      : '',
+    lipSyncOffset: lipSync ? Number(lipSync.offset_ms ?? 0) : 0,
+    lipSyncBlocked: lipSync ? String(lipSync.status ?? '') === '未通过' : false,
   }
 }
 

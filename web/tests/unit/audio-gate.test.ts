@@ -5,6 +5,9 @@ import {
   expiringSoon,
   extractVoiceProfileId,
   lipSyncBlockReason,
+  lipSyncCheckSummary,
+  lipSyncConclusionText,
+  lipSyncOutputBlockReason,
   parseDateOnly,
   voiceBlockReason,
 } from '../../src/composables/audioGate'
@@ -56,12 +59,41 @@ describe('audioGate', () => {
     expect(dialogueBatchBlockReason(rows, profile, row({ budget: 100, actual: 100 }), [], 'pending', now)).toContain('预算已用 100%')
   })
 
-  it('blocks a subtitle episode that needs rework and a duplicate lip-sync task', () => {
+  it('blocks a subtitle episode that needs rework and a duplicate lip-sync check', () => {
     const subtitles = [row({ ep: 17, status: '需重做' })]
     expect(lipSyncBlockReason(subtitles, [], 17, row({ budget: 100, actual: 10 }))).toContain('字幕未通过校对')
     const passed = [row({ ep: 17, status: '已通过' })]
-    const tasks = [row({ id: 'T-9001', kind: '口型校验', ep: 17, status: '执行中' })]
-    expect(lipSyncBlockReason(passed, tasks, 17, row({ budget: 100, actual: 10 }))).toContain('T-9001')
+    const checks = [row({ id: 'c1', code: 'LS-17-01', status: '校验中', submission_no: 1 })]
+    expect(lipSyncBlockReason(passed, checks, 17, row({ budget: 100, actual: 10 }))).toContain('LS-17-01')
+  })
+
+  it('summarises the latest lip-sync conclusion and its failed shots', () => {
+    const checks = [
+      row({ code: 'LS-17-01', status: '未通过', submission_no: 1 }),
+      row({ code: 'LS-17-02', status: '通过', submission_no: 2 }),
+    ]
+    const summary = lipSyncCheckSummary(checks)
+    expect(summary.latest?.code).toBe('LS-17-02')
+    expect(summary.active).toBeNull()
+    expect(summary.failed).toBeNull()
+    expect(lipSyncConclusionText(checks)).toContain('LS-17-02 · 通过')
+  })
+
+  it('blocks output only when the latest conclusion failed', () => {
+    const failed = [
+      row({
+        code: 'LS-17-03',
+        status: '未通过',
+        submission_no: 3,
+        episode_number: 17,
+        offset_ms: 120,
+        failed_shots: ['E01-S03', 'E01-S07'],
+      }),
+    ]
+    expect(lipSyncOutputBlockReason(failed)).toContain('E01-S03、E01-S07')
+    expect(lipSyncOutputBlockReason([])).toBe('')
+    const passed = [row({ code: 'LS-17-04', status: '通过', submission_no: 4 })]
+    expect(lipSyncOutputBlockReason(passed)).toBe('')
   })
 
   it('extracts a voice profile id from a shot voice label', () => {
