@@ -5,6 +5,7 @@
  * 避免同一集多条记录时把旧版当成最新版。
  */
 import type { Row } from '../../../../services/types.ts'
+import { variantsSummary } from '../../../../composables/outputVariants'
 
 export interface OutputDigest {
   /** 成片记录编号，如 EO-SP-10001-E01。 */
@@ -61,6 +62,9 @@ export function renderSuccessText(row: Row | undefined, episode: number): string
   const parts = [`第 ${episode} 集成片已生成`]
   if (digest.duration) parts.push(`时长 ${digest.duration}`)
   if (digest.code) parts.push(`记录 ${digest.code}`)
+  // 多规格产出：渲染回执里带档位时一并说明，用户不必进成片页才能知道出了几档。
+  const variants = variantsSummary(Array.isArray(row?.variants) ? (row?.variants as Row[]) : [])
+  if (variants) parts.push(variants)
   return parts.join('，')
 }
 

@@ -190,6 +190,7 @@
             :subtitle-count="epSubtitles.length"
             :stage="cutStage ?? undefined"
             :busy="cutBusy"
+            :variants="currentOutputVariants"
             @rebuild="rebuildTimeline"
             @freeze="freezeTimeline"
             @mix="alignMix"
@@ -644,6 +645,10 @@ const timeline = computed<Row | undefined>(() => timelines.value.find((row) => a
 const shotClips = computed(() => buildShotClips(visibleShots.value))
 /** 当前集最新成片记录：多个版本并存时取最新一版，旧版只留在台账里。 */
 const currentOutput = computed<Row | undefined>(() => latestOutput(allOutputs.value, ep.value))
+/** 当前集成片的档位：后端按项目画幅给出主片、适配与预览，未出片时为空。 */
+const currentOutputVariants = computed<Row[]>(() =>
+  Array.isArray(currentOutput.value?.variants) ? (currentOutput.value?.variants as Row[]) : [],
+)
 /** 导出队列只统计尚无成片的集，已有成片的集不再重复排队。 */
 const exportCount = computed(() => {
   const plan = plannedEpisodes.value.length

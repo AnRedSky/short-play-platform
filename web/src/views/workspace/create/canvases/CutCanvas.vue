@@ -95,6 +95,7 @@
           <div><dt>字幕</dt><dd>{{ subtitle?.version || '未挂载' }}</dd></div>
           <div><dt>音轨</dt><dd>对白 + 音乐 + 音效</dd></div>
           <div><dt>命名</dt><dd>项目编号-集号-版本</dd></div>
+          <div><dt>规格</dt><dd>{{ variantsText }}</dd></div>
         </dl>
       </article>
       <article class="output-card">
@@ -118,6 +119,7 @@
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
+import { variantsHint } from '../../../../composables/outputVariants'
 import {
   canFreeze,
   canRebuild,
@@ -140,6 +142,8 @@ const props = defineProps<{
   subtitleCount: number
   stage?: Row
   busy?: boolean
+  /** 最新成片的多规格档位：主片、横竖适配与预览，未出片时为空。 */
+  variants?: Row[]
 }>()
 const emit = defineEmits<{
   (event: 'rebuild'): void
@@ -150,6 +154,7 @@ const emit = defineEmits<{
 const blockers = computed<Row[]>(() => ((props.stage?.blockers ?? []) as Row[]))
 
 const qcLabel = computed(() => props.quality || '未检测')
+const variantsText = computed(() => variantsHint((props.variants ?? []) as Row[]))
 const totalSeconds = computed(() => props.clips.at(-1)?.end ?? 0)
 const timebaseLabel = computed(() => String(props.timeline?.timebase ?? '—').replace(/\s*时[码基]$/, ''))
 

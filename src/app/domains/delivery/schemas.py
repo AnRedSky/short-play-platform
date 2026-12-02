@@ -41,6 +41,8 @@ class RenderRequest(BaseModel):
     height: int = Field(default=1920, ge=240, le=3840)
     fps: int = Field(default=25, ge=12, le=60)
     note: str = Field(default="", max_length=2000)
+    # 只出指定档位时可显式传代号；不传则按项目画幅出满矩阵档位。
+    profile_codes: list[str] | None = Field(default=None, max_length=6)
 
 
 class EpisodeOutputBatchItem(BaseModel):

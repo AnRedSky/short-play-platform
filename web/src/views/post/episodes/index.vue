@@ -74,6 +74,7 @@ import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
 import { audioApi } from '../../../services/audio'
 import { lipSyncOutputBlockReason } from '../../../composables/audioGate'
+import { variantsSummary } from '../../../composables/outputVariants'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
 import PageHeader from '../../../components/ui/PageHeader.vue'
@@ -242,8 +243,9 @@ async function render(row: Row) {
     timelineId: timeline.record_id ? String(timeline.record_id) : undefined,
   })
   const duration = Number(result?.render?.durationMs ?? 0)
+  const variantsText = variantsSummary(result?.variants)
   ui.toast(
-    `第 ${row.no} 集成片已渲染${duration ? `，时长 ${formatDuration(duration)}` : ''}`,
+    `第 ${row.no} 集成片已渲染${duration ? `，时长 ${formatDuration(duration)}` : ''}${variantsText ? `；${variantsText}` : ''}`,
     'ok',
   )
   await load()

@@ -323,3 +323,79 @@ def render_timeline(
     probed["expectedDurationMs"] = total_ms
     probed["audioSources"] = len(audio_tracks)
     return probed
+
+
+def transcode_video(
+    source: Path,
+    target: Path,
+    *,
+    width: int,
+    height: int,
+    bitrate_kbps: int,
+    fps: int = 25,
+) -> dict:
+    """把一条已渲染成片转成目标档位：只重编码一次，不重新拼接时间线。
+
+    转码从主片取源，保证多档之间画面内容完全一致；音轨原样复制为 AAC，
+    分辨率按目标档位等比缩放后补边，避免横竖互转时画面被拉伸。
+    """
+    if not source.is_file() or source.stat().st_size == 0:
+        raise AppError(
+            "Source video is missing on disk",
+            code="ASSET_FILE_MISSING",
+            status_code=409,
+            details={"path": str(source)},
+        )
+    binaries = MediaBinaries()
+    ffmpeg = binaries.require_ffmpeg()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    command: list[str] = [
+        ffmpeg,
+        "-y",
+        "-i",
+        str(source),
+        "-vf",
+        (
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
+        ),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-b:v",
+        f"{bitrate_kbps}k",
+        "-maxrate",
+        f"{bitrate_kbps}k",
+        "-bufsize",
+        f"{bitrate_kbps * 2}k",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        str(target),
+    ]
+    completed = subprocess.run(  # noqa: S603 - fixed binary, no shell
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+        raise AppError(
+            "FFmpeg failed to transcode the rendered video",
+            code="MEDIA_RENDER_FAILED",
+            status_code=422,
+            details={"stderr": completed.stderr[-400:], "width": width, "height": height},
+        )
+    probed = probe(target)
+    if not probed.get("has_video"):
+        raise AppError(
+            "Transcoded video has no video stream",
+            code="MEDIA_RENDER_FAILED",
+            status_code=422,
+            details={"path": str(target)},
+        )
+    return probed

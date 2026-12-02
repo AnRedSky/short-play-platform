@@ -40,3 +40,91 @@ TRACK_KINDS = (
     ("subtitle", "字幕轨", "muted", "字幕与说明文字"),
     ("effect", "特效轨", "muted", "叠加特效与转场"),
 )
+
+# 转码档位矩阵：分辨率、码率与用途成组给出，页面与导出只认这里的档位代号。
+TRANSCODE_PROFILES = (
+    {
+        "code": "master_vertical",
+        "label": "竖版主片 1080P",
+        "width": 1080,
+        "height": 1920,
+        "bitrate_kbps": 8000,
+        "role": "master",
+        "orientation": "vertical",
+    },
+    {
+        "code": "master_horizontal",
+        "label": "横版主片 1080P",
+        "width": 1920,
+        "height": 1080,
+        "bitrate_kbps": 8000,
+        "role": "master",
+        "orientation": "horizontal",
+    },
+    {
+        "code": "vertical_720",
+        "label": "竖版 720P",
+        "width": 720,
+        "height": 1280,
+        "bitrate_kbps": 4000,
+        "role": "variant",
+        "orientation": "vertical",
+    },
+    {
+        "code": "horizontal_1080",
+        "label": "横版 1080P",
+        "width": 1920,
+        "height": 1080,
+        "bitrate_kbps": 8000,
+        "role": "variant",
+        "orientation": "horizontal",
+    },
+    {
+        "code": "preview_vertical",
+        "label": "竖版预览 540P",
+        "width": 540,
+        "height": 960,
+        "bitrate_kbps": 1800,
+        "role": "preview",
+        "orientation": "vertical",
+    },
+    {
+        "code": "preview_horizontal",
+        "label": "横版预览 540P",
+        "width": 960,
+        "height": 540,
+        "bitrate_kbps": 1800,
+        "role": "preview",
+        "orientation": "horizontal",
+    },
+)
+
+PROFILE_LABELS = {item["code"]: item["label"] for item in TRANSCODE_PROFILES}
+
+# 档位展示顺序：主片在最前，其次适配档，预览档最后，页面按这个序排列下载项。
+VARIANT_ROLE_ORDER = {"master": 0, "variant": 1, "preview": 2}
+
+
+def orientation_of(ratio: str | None) -> str:
+    """项目画幅决定主档方向：宽大于高按横版，其余按竖版，不猜未知比例。"""
+    text = (ratio or "").replace("：", ":").strip()
+    parts = [part for part in text.split(":") if part.strip().isdigit()]
+    if len(parts) == 2 and int(parts[0]) > int(parts[1]):
+        return "horizontal"
+    return "vertical"
+
+
+def profiles_for_project(ratio: str | None) -> list[dict]:
+    """一个项目该出哪些档：主档跟随项目画幅，横竖各留一档，再留一档预览。"""
+    orientation = orientation_of(ratio)
+    other = "horizontal" if orientation == "vertical" else "vertical"
+    selected: list[dict] = []
+    for item in TRANSCODE_PROFILES:
+        if item["role"] == "master" and item["orientation"] != orientation:
+            continue
+        if item["role"] == "preview" and item["orientation"] != orientation:
+            continue
+        if item["role"] == "variant" and item["orientation"] != other:
+            continue
+        selected.append(dict(item))
+    return selected

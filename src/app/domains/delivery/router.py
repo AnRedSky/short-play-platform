@@ -299,6 +299,7 @@ def render_episode_output(
         width=payload.width,
         height=payload.height,
         fps=payload.fps,
+        profile_codes=payload.profile_codes,
     )
     db.commit()
     db.refresh(output)
@@ -315,6 +316,7 @@ def render_episode_output(
         "hasSubtitle": probed.get("has_subtitle"),
         "width": probed.get("width"),
         "height": probed.get("height"),
+        "variants": probed.get("variants") or [],
     }
     return envelope(body)
 

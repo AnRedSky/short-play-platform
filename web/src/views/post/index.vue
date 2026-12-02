@@ -108,6 +108,7 @@ import { postApi } from '../../services/post'
 import { projectApi } from '../../services/projects'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { timelineQcBlockReason } from '../../composables/postGate'
+import { variantsSummary } from '../../composables/outputVariants'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useUiStore } from '../../stores/ui'
@@ -311,8 +312,9 @@ async function render(row: Row) {
   })
   const duration = Number(result?.render?.durationMs ?? 0)
   const subtitle = result?.render?.hasSubtitle ? '，含内嵌字幕' : ''
+  const variantsText = variantsSummary(result?.variants)
   ui.toast(
-    `第 ${row.ep} 集成片已渲染${duration ? `，时长 ${formatDuration(duration)}` : ''}${subtitle}，可在分集成片页查看`,
+    `第 ${row.ep} 集成片已渲染${duration ? `，时长 ${formatDuration(duration)}` : ''}${subtitle}${variantsText ? `；${variantsText}` : ''}，可在分集成片页查看`,
     'ok',
   )
   await load()

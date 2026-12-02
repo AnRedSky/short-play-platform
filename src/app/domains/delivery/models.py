@@ -96,6 +96,40 @@ class EpisodeOutput(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     asset = relationship("MediaAsset", lazy="joined")
 
 
+class EpisodeOutputVariant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """成片的多规格产物：同一集同一条时间线的一组档位，只登记引用不复制内容。"""
+
+    __tablename__ = "episode_output_variants"
+    __table_args__ = (
+        UniqueConstraint(
+            "output_id", "profile_code", name="uq_episode_output_variants_output_profile"
+        ),
+    )
+
+    output_id: Mapped[UUID] = mapped_column(
+        ForeignKey("episode_outputs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    episode_number: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    profile_code: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="variant")
+    width: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    height: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    fps: Mapped[int] = mapped_column(Integer, nullable=False, default=25)
+    bitrate_kbps: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    asset_id: Mapped[UUID] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    storage_key: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="已产出")
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
 class FinalReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "final_reviews"
 

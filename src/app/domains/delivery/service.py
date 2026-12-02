@@ -29,6 +29,7 @@ from app.domains.delivery.constants import (
     OUTPUT_STATUS,
     PACKAGE_FROZEN,
     POST_STATUSES,
+    PROFILE_LABELS,
     QC_FAILED,
     QC_PASSED,
     QC_PENDING,
@@ -38,10 +39,14 @@ from app.domains.delivery.constants import (
     TIMELINE_FROZEN,
     TIMELINE_LABELS,
     TIMELINE_SUPERSEDED,
+    TRANSCODE_PROFILES,
+    VARIANT_ROLE_ORDER,
+    profiles_for_project,
 )
 from app.domains.delivery.models import (
     DeliveryPackage,
     EpisodeOutput,
+    EpisodeOutputVariant,
     FinalReview,
     TimelineVersion,
 )
@@ -732,8 +737,86 @@ def serialize_output(
         "status": output.status,
         "checksum": output.checksum,
         "size_bytes": output.size_bytes,
+        # 多规格产物：一条成片可能有主片、横竖适配与预览多档，页面按档位展示。
+        "variants": list_output_variants(db, output),
         "at": _stamp(output.created_at),
     }
+
+
+def list_output_variants(db: Session, output: EpisodeOutput) -> list[dict]:
+    rows = db.scalars(
+        select(EpisodeOutputVariant)
+        .where(EpisodeOutputVariant.output_id == output.id)
+        .order_by(EpisodeOutputVariant.width.desc())
+    ).all()
+    ordered = sorted(
+        rows, key=lambda row: (VARIANT_ROLE_ORDER.get(row.role, 9), -int(row.width or 0))
+    )
+    return [
+        {
+            "id": str(row.id),
+            "profile_code": row.profile_code,
+            "label": row.label,
+            "role": row.role,
+            "width": row.width,
+            "height": row.height,
+            "fps": row.fps,
+            "bitrate_kbps": row.bitrate_kbps,
+            "asset_id": str(row.asset_id),
+            "storage_key": row.storage_key,
+            "checksum": row.checksum,
+            "size_bytes": row.size_bytes,
+            "status": row.status,
+            "note": row.note,
+        }
+        for row in ordered
+    ]
+
+
+def register_variant(
+    db: Session,
+    *,
+    output: EpisodeOutput,
+    profile: dict,
+    asset: Any,
+    storage_key: str,
+    checksum: str,
+    size_bytes: int,
+    fps: int,
+    width: int | None = None,
+    height: int | None = None,
+    note: str = "",
+) -> EpisodeOutputVariant:
+    """登记一档产物：同一档位重复登记返回既有行，避免一条成片出现两行同档。"""
+    existing = db.scalar(
+        select(EpisodeOutputVariant).where(
+            EpisodeOutputVariant.output_id == output.id,
+            EpisodeOutputVariant.profile_code == profile["code"],
+        )
+    )
+    if existing is not None:
+        return existing
+    variant = EpisodeOutputVariant(
+        output_id=output.id,
+        project_id=output.project_id,
+        episode_number=output.episode_number,
+        profile_code=str(profile["code"]),
+        label=str(profile.get("label") or PROFILE_LABELS.get(profile["code"], profile["code"])),
+        role=str(profile.get("role") or "variant"),
+        width=int(width if width is not None else profile.get("width") or 0),
+        height=int(height if height is not None else profile.get("height") or 0),
+        fps=fps,
+        bitrate_kbps=int(profile.get("bitrate_kbps") or 0),
+        asset_id=asset.id,
+        storage_key=storage_key,
+        checksum=checksum,
+        size_bytes=size_bytes,
+        status="已产出",
+        note=note,
+    )
+    db.add(variant)
+    db.flush()
+    return variant
 
 
 def create_output(
@@ -1059,6 +1142,31 @@ def _timeline_subtitles(timeline: TimelineVersion) -> list[dict]:
     return entries
 
 
+def _plan_profiles(project: Any, *, profile_codes: list[str] | None = None) -> list[dict]:
+    """按项目画幅排出本次要出的档位，主档必须排第一。
+
+    显式传入档位时只出指定档，但仍把主档提到首位：主片始终由时间线直出，
+    其余档位一律从主片转码，避免同一集出现两份以上互不对齐的主片。
+    """
+    available = profiles_for_project(getattr(project, "ratio", None))
+    by_code = {item["code"]: item for item in TRANSCODE_PROFILES}
+    master = next(item for item in available if item["role"] == "master")
+    if not profile_codes:
+        return available
+    wanted: list[dict] = [master]
+    for code in profile_codes:
+        profile = by_code.get(code) or next(
+            (item for item in available if item["code"] == code), None
+        )
+        if profile is None:
+            raise validation_error(f"未知的转码档位：{code}")
+        if profile["code"] == master["code"]:
+            continue
+        if all(item["code"] != profile["code"] for item in wanted):
+            wanted.append(profile)
+    return wanted
+
+
 def render_episode_output(
     db: Session,
     *,
@@ -1070,14 +1178,18 @@ def render_episode_output(
     width: int = 1080,
     height: int = 1920,
     fps: int = 25,
+    profile_codes: list[str] | None = None,
 ) -> tuple[EpisodeOutput, Any, dict]:
-    """把冻结时间线渲染成一条成片，登记为素材后再生成集输出。
+    """把冻结时间线渲染成一条成片，并按项目画幅补齐多规格档位。
 
     这是「时间线 → 可校验 MP4」的唯一入口：先校验冻结与校验和，再按视频轨顺序取
     素材文件拼接，保留片段原声、补齐静音、内嵌字幕轨文本，最后用 ffprobe 复核
-    时长偏差与视频流，才允许登记成品。
+    时长偏差与视频流，才允许登记成品；主片登记后按档位矩阵转码其余规格。
     """
     _ensure_post_state(project)
+    planned = _plan_profiles(project, profile_codes=profile_codes)
+    master_profile = planned[0]
+    extra_profiles = planned[1:]
     lip_sync_service.assert_output_allowed(
         db, project_id=project.id, episode_number=episode_number
     )
@@ -1176,6 +1288,72 @@ def render_episode_output(
         note=note or f"时间线 {timeline.code} 渲染成片",
         actor_user_id=actor_user_id,
     )
+    # 多规格输出：主片登记为项目画幅的主档，其余档位从主片转码，内容与时间线一一对应。
+    variants = [
+        register_variant(
+            db,
+            output=output,
+            profile=master_profile,
+            asset=asset,
+            storage_key=output_key,
+            checksum=_file_checksum(output_path),
+            size_bytes=output_path.stat().st_size,
+            fps=fps,
+            width=int(probed.get("width") or width),
+            height=int(probed.get("height") or height),
+            note="时间线直出主片",
+        )
+    ]
+    for profile in extra_profiles:
+        variant_key = storage.build_key(
+            project.id, f"episode-{episode_number:02d}-{profile['code']}.mp4", prefix="renders"
+        )
+        variant_path = storage.resolve(variant_key)
+        variant_probed = media.transcode_video(
+            output_path,
+            variant_path,
+            width=int(profile["width"]),
+            height=int(profile["height"]),
+            bitrate_kbps=int(profile["bitrate_kbps"]),
+            fps=fps,
+        )
+        variant_asset = assets_service.ensure_generated_asset(
+            db,
+            project=project,
+            storage_key=variant_key,
+            mime_type="video/mp4",
+            size_bytes=variant_path.stat().st_size,
+            checksum=_file_checksum(variant_path),
+            label=f"第 {episode_number} 集 {profile['label']}",
+            actor_user_id=actor_user_id,
+            episode_number=episode_number,
+        )
+        variants.append(
+            register_variant(
+                db,
+                output=output,
+                profile=profile,
+                asset=variant_asset,
+                storage_key=variant_key,
+                checksum=_file_checksum(variant_path),
+                size_bytes=variant_path.stat().st_size,
+                fps=fps,
+                width=int(variant_probed.get("width") or profile["width"]),
+                height=int(variant_probed.get("height") or profile["height"]),
+                note="由主片转码",
+            )
+        )
+    probed["variants"] = [
+        {
+            "profile_code": item.profile_code,
+            "label": item.label,
+            "role": item.role,
+            "width": item.width,
+            "height": item.height,
+            "bitrate_kbps": item.bitrate_kbps,
+        }
+        for item in variants
+    ]
     audit_service.record(
         db,
         actor_user_id=actor_user_id,
