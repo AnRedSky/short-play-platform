@@ -231,9 +231,26 @@ class AssetDetailRead(AssetRead):
     versions: list[AssetVersionRead] = Field(default_factory=list)
 
 
+class CharacterBaselineCreate(BaseModel):
+    """基线建立：可钉在素材上，也可只钉在角色版本上，两者都不给则取当前最新版本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    character_version_id: UUID | None = None
+    asset_id: UUID | None = None
+    note: str = Field(default="", max_length=2000)
+
+
+class CharacterBaselineApply(BaseModel):
+    """基线挂载：不给集号即覆盖全剧，给了就只挂这些集。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    episodes: list[int] = Field(default_factory=list)
+
+
 class CharacterCreate(BaseModel):
     """角色创建：字段与人物档案表单一一对应，不再复用素材创建字段。"""
-
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)

@@ -9,9 +9,10 @@
     </header>
 
     <!-- 角色档案 -->
+    <p v-if="step === 'cast' && baselineText" class="baseline-summary">{{ baselineText }}</p>
     <div v-if="step === 'cast'" class="cast-grid">
       <article
-        v-for="row in characters"
+        v-for="row in castRows"
         :key="row.id"
         class="cast-card"
         :class="{ 'is-selected': String(row.id) === selectedId }"
@@ -28,13 +29,19 @@
           <dt>服装</dt><dd>{{ row.costume }}</dd>
           <dt>禁用</dt><dd class="warn-text">{{ row.forbid }}</dd>
         </dl>
+        <p class="baseline-line" :class="`tone-${row.baseline?.tone ?? 'idle'}`">
+          {{ row.baseline?.versionText ?? '未定基线' }} · {{ row.baseline?.coverageText ?? '未挂到任何集' }}
+          <span v-if="row.baseline?.alert">｜{{ row.baseline?.alert }}</span>
+        </p>
         <footer>
           <span class="tag">{{ row.version }}</span>
           <span class="tag">{{ row.refs }} 张参考</span>
+          <button type="button" class="open-btn ghost" @click="emit('baseline', row.baseline ?? { characterId: String(row.id), name: row.name })">定基线</button>
+          <button type="button" class="open-btn ghost" :disabled="!row.baseline?.hasBaseline" @click="emit('baseline-apply', row.baseline ?? { characterId: String(row.id) })">挂到全剧</button>
           <button type="button" class="open-btn" @click="emit('select', String(row.id))">设为当前角色</button>
         </footer>
       </article>
-      <p v-if="!characters.length" class="empty">尚未建立角色档案，先在剧本里确定出场人物。</p>
+      <p v-if="!castRows.length" class="empty">尚未建立角色档案，先在剧本里确定出场人物。</p>
     </div>
 
     <!-- 场景与道具 -->
@@ -109,8 +116,37 @@ const props = defineProps<{
   propsList: Row[]
   assets: Row[]
   selectedId: string
+  baselines?: {
+    characterId: string
+    name: string
+    versionText: string
+    coverageText: string
+    alert: string
+    tone: 'ok' | 'warn' | 'bad' | 'idle'
+    hasBaseline: boolean
+  }[]
+  baselineText?: string
 }>()
-const emit = defineEmits<{ (event: 'select', id: string): void }>()
+const emit = defineEmits<{
+  (event: 'select', id: string): void
+  (event: 'baseline', row: Record<string, unknown>): void
+  (event: 'baseline-apply', row: Record<string, unknown>): void
+}>()
+
+/** 角色 id 到基线行的映射：卡片用角色 id 取自己的基线，不必再按顺序对齐。 */
+const baselineOf = computed(() => {
+  const map = new Map<string, NonNullable<typeof props.baselines>[number]>()
+  for (const row of props.baselines ?? []) map.set(row.characterId, row)
+  return map
+})
+
+/** 角色卡合并基线：模板里只读一份合并结果，避免逐处查表与空判。 */
+const castRows = computed<Row[]>(() =>
+  props.characters.map((row) => ({
+    ...row,
+    baseline: baselineOf.value.get(String(row.id)) ?? null,
+  })),
+)
 
 const confirmed = computed(() => props.characters.filter((row) => /已确认/.test(String(row.status))).length)
 
@@ -151,6 +187,13 @@ const metaText = computed(() => ({
 .cast-card footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .open-btn { margin-left: auto; padding: 4px 8px; font-size: 11.5px; cursor: pointer; color: var(--ds-interactive); background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: var(--radius-s); }
 .open-btn:hover { background: var(--ds-interactive-soft); }
+.open-btn.ghost { margin-left: 0; color: var(--ds-text-secondary); border-color: var(--ds-border); }
+.open-btn:disabled { cursor: not-allowed; opacity: 0.45; }
+.baseline-summary { margin: 0; padding: 6px 10px; font-size: 11.5px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.baseline-line { margin: 0; padding: 4px 8px; font-size: 11.5px; line-height: 1.5; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.baseline-line.tone-ok { color: var(--ds-success); }
+.baseline-line.tone-warn { color: var(--ds-warn); }
+.baseline-line.tone-bad { color: var(--ds-danger); }
 .scene-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
 .board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }

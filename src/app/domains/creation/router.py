@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
-from app.domains.creation import readiness
+from app.domains.creation import readiness, visual_baseline
 from app.domains.creation import repository as creation_repo
 from app.domains.creation import service as creation_service
 from app.domains.creation.pending import collect_pending_items, pending_summary
@@ -19,6 +19,8 @@ from app.domains.creation.schemas import (
     AssetVersionCreate,
     AssetVersionRead,
     BlankScriptCreate,
+    CharacterBaselineApply,
+    CharacterBaselineCreate,
     CharacterCreate,
     CreativeBriefCreate,
     CreativePlanGenerate,
@@ -56,7 +58,7 @@ from app.domains.creation.schemas import (
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.public.constants import ErrorCode
-from app.public.exceptions import AppError, not_found
+from app.public.exceptions import AppError, ValidationError, not_found
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["creation"])
@@ -909,6 +911,131 @@ def read_character(
             **AssetRead.model_validate(character).model_dump(),
             versions=[AssetVersionRead.model_validate(v) for v in versions],
         ).model_dump(mode="json")
+    )
+
+
+@router.get("/projects/{project_id}/visual-baselines")
+def list_visual_baselines(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """角色视觉基线概览：谁定了基线、覆盖几集、哪几集偏离。"""
+    _access(db, principal, project_id)
+    return envelope(visual_baseline.overview(db, project_id))
+
+
+@router.post("/projects/{project_id}/characters/{character_id}/visual-baseline", status_code=201)
+def create_visual_baseline(
+    project_id: UUID,
+    character_id: UUID,
+    payload: CharacterBaselineCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """定角色视觉基线：钉素材或角色版本，新版本生效、旧版本自动转已取代。"""
+    _access(db, principal, project_id, need="creation.write")
+    character = creation_service.get_character_or_404(db, character_id)
+    baseline = visual_baseline.upsert_baseline(
+        db,
+        project_id=project_id,
+        character=character,
+        character_version_id=payload.character_version_id,
+        asset_id=payload.asset_id,
+        note=payload.note,
+        created_by=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="character.baseline.created",
+        resource_type="character",
+        resource_id=str(character_id),
+        request_id=_request_id(request),
+        details={
+            "baseline_version": baseline.baseline_version,
+            "checksum": baseline.checksum,
+            "asset_id": str(baseline.asset_id) if baseline.asset_id else None,
+        },
+    )
+    db.commit()
+    return envelope(visual_baseline.serialize_baseline(db, baseline, with_links=True))
+
+
+@router.get("/projects/{project_id}/characters/{character_id}/visual-baseline")
+def read_visual_baseline(
+    project_id: UUID,
+    character_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """读角色基线：当前生效版本带逐集校验，历史版本只列版本号与状态。"""
+    _access(db, principal, project_id)
+    character = creation_service.get_character_or_404(db, character_id)
+    current = visual_baseline.latest_baseline(db, character.id)
+    history = [
+        {
+            "id": str(row.id),
+            "baseline_version": row.baseline_version,
+            "status": row.status,
+            "checksum": row.checksum,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in visual_baseline.list_baselines(db, character.id)
+    ]
+    return envelope(
+        {
+            "character_id": str(character.id),
+            "character_name": character.name,
+            "current": (
+                visual_baseline.serialize_baseline(db, current, with_links=True)
+                if current is not None
+                else None
+            ),
+            "history": history,
+        }
+    )
+
+
+@router.post("/projects/{project_id}/characters/{character_id}/visual-baseline/apply")
+def apply_visual_baseline(
+    project_id: UUID,
+    character_id: UUID,
+    payload: CharacterBaselineApply,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """把当前基线挂到集并立刻校验：不给集号即覆盖全剧，重复挂载不新建引用。"""
+    project = _access(db, principal, project_id, need="creation.write")
+    character = creation_service.get_character_or_404(db, character_id)
+    baseline = visual_baseline.latest_baseline(db, character.id)
+    if baseline is None:
+        raise ValidationError("角色还没有视觉基线，先定基线再挂集", code="baseline_missing")
+    links = visual_baseline.apply_baseline(
+        db, project=project, baseline=baseline, episodes=payload.episodes
+    )
+    check = visual_baseline.check_baseline(db, baseline, links=links)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="character.baseline.applied",
+        resource_type="character",
+        resource_id=str(character_id),
+        request_id=_request_id(request),
+        details={
+            "baseline_version": baseline.baseline_version,
+            "episodes": [link.episode_number for link in links],
+            "deviated": check["deviated"],
+        },
+    )
+    db.commit()
+    return envelope(
+        {
+            "baseline": visual_baseline.serialize_baseline(db, baseline, with_links=True),
+            "check": check,
+        }
     )
 
 

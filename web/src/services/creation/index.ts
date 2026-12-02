@@ -42,4 +42,23 @@ export const creationApi = {
   /** 人物外观版本：后端只存外观要点与提示词，版本号由后端递增。 */
   addCharacterVersion: (id: string, payload: { appearance: string; prompt: string }) =>
     http.post(`/characters/${encodeURIComponent(id)}/versions`, payload),
+  /** 全项目角色基线概览：谁定了基线、覆盖几集、哪几集偏离。 */
+  visualBaselines: (project: string) =>
+    http.get<Row>(`/projects/${projectRef(project)}/visual-baselines`),
+  /** 定角色基线：可钉素材，也可只钉角色版本。 */
+  createVisualBaseline: (
+    project: string,
+    characterId: string,
+    payload: { asset_id?: string | null; character_version_id?: string | null; note?: string },
+  ) =>
+    http.post<Row>(
+      `/projects/${projectRef(project)}/characters/${encodeURIComponent(characterId)}/visual-baseline`,
+      payload,
+    ),
+  /** 把当前基线挂到集：不给集号即覆盖全剧，回执带逐集校验结论。 */
+  applyVisualBaseline: (project: string, characterId: string, episodes: number[] = []) =>
+    http.post<Row>(
+      `/projects/${projectRef(project)}/characters/${encodeURIComponent(characterId)}/visual-baseline/apply`,
+      { episodes },
+    ),
 }

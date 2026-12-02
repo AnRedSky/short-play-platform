@@ -132,7 +132,11 @@
             :props-list="projectProps"
             :assets="projectAssets"
             :selected-id="selectedCastId || selectedSceneId"
+            :baselines="baselineRows"
+            :baseline-text="baselineText"
             @select="selectCast"
+            @baseline="makeBaseline"
+            @baseline-apply="applyBaseline"
           />
           <StoryboardCanvas
             v-else-if="stage === 'storyboard'"
@@ -346,6 +350,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
 import { describeWorkbenchError, gateFailureReasons, workbenchApi } from '../../../services/workbench'
+import { creationApi } from '../../../services/creation'
+import {
+  baselineActionHint,
+  baselineResultText,
+  baselineSummary,
+  toBaselineRows,
+} from '../../../composables/visualBaseline'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
 import EmptyState from '../../../components/ui/EmptyState.vue'
@@ -416,6 +427,10 @@ const AI_KEY = 'sp_create_ai_v1'
 const workflow = ref<Row | null>(null)
 const loading = ref(true)
 const error = ref('')
+/** 角色视觉基线概览：只读接口，页面据此显示谁定了脸、哪几集偏离。 */
+const baselines = ref<Row>({})
+const baselineRows = computed(() => toBaselineRows(baselines.value.characters as Row[]))
+const baselineText = computed(() => baselineSummary(baselines.value))
 
 const stageKeys = stages.map((item) => item.key)
 function stageFromQuery(value: unknown): StageKey {
@@ -1510,6 +1525,49 @@ function confirmHandoff(payload: { at: string; note: string }) {
   recordVersion(`恢复自 ${record.name}`, `恢复历史版本：${record.reason}`)
 }
 
+/** 角色视觉基线：读概览；定基线取该角色的最新角色版本，挂载覆盖全剧各集。 */
+async function loadBaselines() {
+  const pid = String(project.value?.id ?? route.query.project ?? '')
+  if (!pid) {
+    baselines.value = {}
+    return
+  }
+  try {
+    baselines.value = await creationApi.visualBaselines(pid)
+  } catch {
+    baselines.value = {}
+  }
+}
+
+async function makeBaseline(row: Row) {
+  const pid = String(project.value?.id ?? '')
+  const characterId = String(row?.characterId ?? '')
+  if (!pid || !characterId) return
+  try {
+    const created = await creationApi.createVisualBaseline(pid, characterId, {})
+    ui.toast(
+      `${String(created.character_name ?? row.name)} 基线已定为 v${Number(created.baseline_version ?? 1)}`,
+      'ok',
+    )
+    await loadBaselines()
+  } catch (err) {
+    ui.toast(err instanceof Error ? err.message : '定基线失败，先确认角色有参考版本', 'bad')
+  }
+}
+
+async function applyBaseline(row: Row) {
+  const pid = String(project.value?.id ?? '')
+  const characterId = String(row?.characterId ?? '')
+  if (!pid || !characterId) return
+  try {
+    const result = await creationApi.applyVisualBaseline(pid, characterId, [])
+    ui.toast(baselineResultText(result.check as Row), 'ok')
+    await loadBaselines()
+  } catch (err) {
+    ui.toast(err instanceof Error ? err.message : '挂载基线失败', 'bad')
+  }
+}
+
 /** 保留当前集与镜头选择地刷新项目数据。 */
 async function refreshWorkflow() {
   const projectId = String(project.value?.id ?? route.query.project ?? '')
@@ -1520,7 +1578,7 @@ async function refreshWorkflow() {
   workflow.value = snapshot.workflow
   allOutputs.value = snapshot.outputs
   if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
-  await Promise.all([loadVideoStage(), loadVoiceStage(), loadCutStage()])
+  await Promise.all([loadVideoStage(), loadVoiceStage(), loadCutStage(), loadBaselines()])
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -2049,6 +2107,7 @@ async function load(id: string) {
     selectedCastId.value = firstCast ? String(firstCast.id) : ''
     const firstScene = locations.value[0]
     selectedSceneId.value = firstScene ? String(firstScene.id) : ''
+    void loadBaselines()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '未知错误'
   } finally {

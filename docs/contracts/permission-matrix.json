@@ -333,6 +333,18 @@
         },
         {
           "domain": "creation",
+          "handler": "create_visual_baseline",
+          "method": "POST",
+          "path": "/projects/{project_id}/characters/{character_id}/visual-baseline"
+        },
+        {
+          "domain": "creation",
+          "handler": "apply_visual_baseline",
+          "method": "POST",
+          "path": "/projects/{project_id}/characters/{character_id}/visual-baseline/apply"
+        },
+        {
+          "domain": "creation",
           "handler": "create_production_scene",
           "method": "POST",
           "path": "/projects/{project_id}/scenes"
@@ -1420,6 +1432,18 @@
         },
         {
           "domain": "creation",
+          "handler": "list_visual_baselines",
+          "method": "GET",
+          "path": "/projects/{project_id}/visual-baselines"
+        },
+        {
+          "domain": "creation",
+          "handler": "read_visual_baseline",
+          "method": "GET",
+          "path": "/projects/{project_id}/characters/{character_id}/visual-baseline"
+        },
+        {
+          "domain": "creation",
           "handler": "diff_storyboard_version",
           "method": "GET",
           "path": "/storyboards/{storyboard_id}/diff"
@@ -1777,6 +1801,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 260,
+  "route_count": 264,
   "unguarded": []
 }

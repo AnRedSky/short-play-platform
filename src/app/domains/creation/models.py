@@ -417,3 +417,74 @@ class CreativePlan(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     created_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class CharacterVisualBaseline(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """角色视觉基线：把一个角色的外观口径钉在某个素材或角色版本上，跨集共用同一条。
+
+    基线自身版本化：新建即生成新版本并把旧版本置为已取代，历史版本保留，
+    便于回答“这一集拍的时候，角色的脸按哪一版算”。
+    """
+
+    __tablename__ = "character_visual_baselines"
+    __table_args__ = (
+        UniqueConstraint(
+            "character_id", "baseline_version", name="uq_visual_baselines_character_version"
+        ),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    baseline_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    character_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("character_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    asset_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
+    )
+    # 基线指纹：引用素材时取素材校验和，只引角色版本时取版本摘要，用于逐集比对。
+    checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    appearance: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reference_key: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="生效", index=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class CharacterBaselineLink(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """基线到集的引用：同一角色在全剧各集指向同一条基线，逐集留一份校验结论。"""
+
+    __tablename__ = "character_baseline_links"
+    __table_args__ = (
+        UniqueConstraint(
+            "baseline_id", "episode_number", name="uq_baseline_links_baseline_episode"
+        ),
+    )
+
+    baseline_id: Mapped[UUID] = mapped_column(
+        ForeignKey("character_visual_baselines.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    episode_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    shot_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("shots.id", ondelete="SET NULL"), nullable=True
+    )
+    # 本集实际使用的角色素材：为空表示该集尚未产出角色画面，校验时按基线素材现状判定。
+    asset_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="待核", index=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
