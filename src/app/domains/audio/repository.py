@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, or_, select, text
 from sqlalchemy.orm import Session
 
-from app.domains.audio.models import AudioAsset, SubtitleTrack, VoiceProfile
+from app.domains.audio.models import AudioAsset, SubtitleLine, SubtitleTrack, VoiceProfile
 
 
 def next_voice_code(db: Session) -> str:
@@ -135,6 +135,52 @@ def find_voice_profile(db: Session, project_id: UUID, character_name: str, langu
         )
     )
 
+
+
+def get_subtitle_track(db: Session, track_id: UUID) -> SubtitleTrack | None:
+    return db.get(SubtitleTrack, track_id)
+
+
+def list_subtitle_tracks(
+    db: Session, *, project_id: UUID, episode_number: int
+) -> list[SubtitleTrack]:
+    """一集的全部字幕版本，新的在前，供过期判定与版本切换共用。"""
+    return list(
+        db.scalars(
+            select(SubtitleTrack)
+            .where(
+                SubtitleTrack.project_id == project_id,
+                SubtitleTrack.episode_number == episode_number,
+            )
+            .order_by(SubtitleTrack.created_at.desc())
+        ).all()
+    )
+
+
+def list_subtitle_lines(db: Session, track_id: UUID) -> list[SubtitleLine]:
+    return list(
+        db.scalars(
+            select(SubtitleLine)
+            .where(SubtitleLine.track_id == track_id)
+            .order_by(SubtitleLine.line_number)
+        ).all()
+    )
+
+
+def get_subtitle_line(
+    db: Session, *, track_id: UUID, line_number: int
+) -> SubtitleLine | None:
+    return db.scalar(
+        select(SubtitleLine).where(
+            SubtitleLine.track_id == track_id,
+            SubtitleLine.line_number == line_number,
+        )
+    )
+
+
+def add_rows(db: Session, rows: list[object]) -> None:
+    db.add_all(rows)
+    db.flush()
 
 
 def get_media_asset(db: Session, code: str):

@@ -991,6 +991,24 @@
         },
         {
           "domain": "audio",
+          "handler": "create_subtitle_track",
+          "method": "POST",
+          "path": "/episodes/{episode_id}/subtitle-tracks"
+        },
+        {
+          "domain": "audio",
+          "handler": "update_subtitle_line",
+          "method": "PATCH",
+          "path": "/subtitle-tracks/{track_id}/lines/{line_number}"
+        },
+        {
+          "domain": "audio",
+          "handler": "snapshot_subtitle_track",
+          "method": "POST",
+          "path": "/subtitle-tracks/{track_id}/versions"
+        },
+        {
+          "domain": "audio",
           "handler": "attach_audio_file",
           "method": "POST",
           "path": "/audio-assets/{code}/file"
@@ -1147,6 +1165,12 @@
           "handler": "list_subtitles",
           "method": "GET",
           "path": "/subtitles"
+        },
+        {
+          "domain": "audio",
+          "handler": "get_subtitle_track",
+          "method": "GET",
+          "path": "/subtitle-tracks/{track_id}"
         },
         {
           "domain": "audio",
@@ -1519,6 +1543,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 217,
+  "route_count": 221,
   "unguarded": []
 }

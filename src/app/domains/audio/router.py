@@ -15,10 +15,13 @@ from app.domains.audio.schemas import (
     AudioAssetCreate,
     AudioAssetUpdate,
     AudioFileAttach,
+    SubtitleLineUpdate,
+    SubtitleTrackCreate,
     VoiceProfileCreate,
     VoiceProfileUpdate,
 )
 from app.domains.audit import service as audit_service
+from app.domains.creation import repository as creation_repo
 from app.domains.delivery import repository as delivery_repo
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
@@ -66,6 +69,13 @@ def _project_for_write(db: Session, principal: Principal, code: str):
         permissions=principal.permissions,
         permission_needed=WRITE,
     )
+
+
+def _track_or_404(db: Session, principal: Principal, track_id: UUID):
+    row = audio_repo.get_subtitle_track(db, track_id)
+    if row is None or row.project_id not in _accessible_ids(db, principal):
+        raise not_found("Subtitle track not found")
+    return row
 
 
 def _voice_or_404(db: Session, principal: Principal, code: str):
@@ -254,6 +264,103 @@ def list_subtitles(
     )
     return envelope([audio_service.serialize_subtitle(row) for row in rows], pagination.meta(total))
 
+
+
+@router.post("/episodes/{episode_id}/subtitle-tracks", status_code=201)
+def create_subtitle_track(
+    episode_id: UUID,
+    payload: SubtitleTrackCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按台词生成一版字幕：只取对白段落，每句都带出处，旧版本原样保留。"""
+    episode = creation_repo.get_episode(db, episode_id)
+    if episode is None or episode.project_id not in _accessible_ids(db, principal):
+        raise not_found("Episode not found")
+    track = audio_service.generate_subtitle_track(
+        db,
+        episode_id=episode_id,
+        script_version_id=UUID(payload.script_version_id) if payload.script_version_id else None,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="subtitle_track.generated",
+        resource_type="subtitle_track",
+        resource_id=str(track.id),
+        request_id=request.headers.get("x-request-id"),
+        details={
+            "project_id": str(track.project_id),
+            "episode_number": track.episode_number,
+            "version": track.version,
+            "lines": track.line_count,
+        },
+    )
+    db.commit()
+    db.refresh(track)
+    return envelope(audio_service.subtitle_track_detail(db, track))
+
+
+@router.get("/subtitle-tracks/{track_id}")
+def get_subtitle_track(
+    track_id: UUID,
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = _track_or_404(db, principal, track_id)
+    return envelope(audio_service.subtitle_track_detail(db, row))
+
+
+@router.patch("/subtitle-tracks/{track_id}/lines/{line_number}")
+def update_subtitle_line(
+    track_id: UUID,
+    line_number: int,
+    payload: SubtitleLineUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """逐句校对：可改字与时间轴，空文本与倒挂时间一并不许落库。"""
+    row = _track_or_404(db, principal, track_id)
+    line = audio_service.update_subtitle_line(
+        db, track=row, line_number=line_number, payload=payload.model_dump(exclude_none=True)
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="subtitle_line.updated",
+        resource_type="subtitle_track",
+        resource_id=str(row.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"line_number": line.line_number, "revision": line.revision},
+    )
+    db.commit()
+    return envelope(audio_service.subtitle_track_detail(db, row))
+
+
+@router.post("/subtitle-tracks/{track_id}/versions", status_code=201)
+def snapshot_subtitle_track(
+    track_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """另存新版本：校对定稿后固化一版，旧版本与其字条原样保留。"""
+    row = _track_or_404(db, principal, track_id)
+    copy = audio_service.snapshot_subtitle_version(db, row)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="subtitle_version.created",
+        resource_type="subtitle_track",
+        resource_id=str(copy.id),
+        request_id=request.headers.get("x-request-id"),
+        details={"from": row.version, "to": copy.version},
+    )
+    db.commit()
+    db.refresh(copy)
+    return envelope(audio_service.subtitle_track_detail(db, copy))
 
 
 @router.get("/audio-assets/pending-file")

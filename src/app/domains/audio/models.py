@@ -97,3 +97,34 @@ class SubtitleTrack(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     review_status: Mapped[str] = mapped_column(String(30), nullable=False, default="处理中")
     style_note: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="待校对")
+    # 本版字幕由哪一版剧本台词生成：台词再出新生效版本时，这一轨即视为过期。
+    source_script_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("script_versions.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class SubtitleLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """字幕字条：逐句文本、时间轴与出处，字幕不允许出现无出处的文本。
+
+    ``source_script_version_id`` 与 ``source_block_number`` 指向台词来源的段落，
+    校对可以改字，但改不掉出处；出处段落随剧本版本删除时，字条一并失效。
+    """
+
+    __tablename__ = "subtitle_lines"
+    __table_args__ = (
+        UniqueConstraint("track_id", "line_number", name="uq_subtitle_lines_track_number"),
+    )
+
+    track_id: Mapped[UUID] = mapped_column(
+        ForeignKey("subtitle_tracks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    line_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    end_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    text: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    speaker: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    source_script_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("script_versions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_block_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

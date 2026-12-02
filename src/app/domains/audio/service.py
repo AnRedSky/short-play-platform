@@ -1,13 +1,18 @@
 """音频域业务规则：授权到期阻断、编号生成与回执序列化。"""
 
+import re
 from datetime import date
+from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domains.audio import repository as audio_repo
-from app.domains.audio.models import AudioAsset, SubtitleTrack, VoiceProfile
+from app.domains.audio.models import AudioAsset, SubtitleLine, SubtitleTrack, VoiceProfile
+from app.domains.creation import repository as creation_repo
+from app.domains.creation.models import Episode
 from app.domains.projects.models import Project
-from app.public.exceptions import ConflictError, ValidationError
+from app.public.exceptions import ConflictError, ValidationError, not_found
 
 
 def _serialize_rights(row: VoiceProfile | AudioAsset) -> dict:
@@ -71,6 +76,9 @@ def serialize_subtitle(row: SubtitleTrack) -> dict:
         "review_status": row.review_status,
         "style_note": row.style_note,
         "status": row.status,
+        "source_script_version_id": (
+            str(row.source_script_version_id) if row.source_script_version_id else None
+        ),
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
 
@@ -188,6 +196,241 @@ def backfill_missing_audio(db: Session, *, project_ids: list | None = None) -> d
         row.origin = "存量待补"
     db.flush()
     return {"marked": len(rows), "codes": [row.code for row in rows]}
+
+
+SUBTITLE_SOURCE_BLOCK_TYPE = "对白"
+
+
+def _next_track_version(tracks: list[SubtitleTrack]) -> str:
+    biggest = 0
+    for row in tracks:
+        matched = re.fullmatch(r"v(\d+)", str(row.version or ""))
+        if matched:
+            biggest = max(biggest, int(matched.group(1)))
+    return f"v{biggest + 1}"
+
+
+def _episode_of_track(db: Session, track: SubtitleTrack) -> Episode | None:
+    return db.scalar(
+        select(Episode).where(
+            Episode.project_id == track.project_id,
+            Episode.episode_number == track.episode_number,
+        )
+    )
+
+
+def _latest_script_version_of_episode(db: Session, episode: Episode | None):
+    if episode is None:
+        return None
+    script = creation_repo.latest_script_of_episode(db, episode.id)
+    if script is None:
+        return None
+    return creation_repo.latest_script_version(db, script.id)
+
+
+def generate_subtitle_track(
+    db: Session, *, episode_id: UUID, script_version_id: UUID | None = None
+) -> SubtitleTrack:
+    """按台词生成字幕：只取对白段落，每句字幕都带出处，生成为新版本而非改写旧版。"""
+    episode = creation_repo.get_episode(db, episode_id)
+    if episode is None:
+        raise not_found("Episode not found")
+    script = creation_repo.latest_script_of_episode(db, episode.id)
+    if script is None:
+        raise ValidationError(
+            "本集还没有剧本版本，字幕没有出处可依", code="SUBTITLE_SOURCE_REQUIRED"
+        )
+    if script_version_id is not None:
+        version = creation_repo.get_script_version(db, script_version_id)
+        if version is None or version.script_id != script.id:
+            raise ValidationError(
+                "指定的剧本版本不属于本集", code="SUBTITLE_SOURCE_REQUIRED"
+            )
+    else:
+        version = creation_repo.latest_script_version(db, script.id)
+    if version is None:
+        raise ValidationError(
+            "本集还没有剧本版本，字幕没有出处可依", code="SUBTITLE_SOURCE_REQUIRED"
+        )
+    blocks = [
+        block
+        for block in creation_repo.list_script_blocks(db, version.id)
+        if block.block_type == SUBTITLE_SOURCE_BLOCK_TYPE and block.content.strip()
+    ]
+    if not blocks:
+        raise ValidationError(
+            "本集正文没有对白，无法生成字幕", code="SUBTITLE_SOURCE_REQUIRED"
+        )
+    tracks = audio_repo.list_subtitle_tracks(
+        db, project_id=episode.project_id, episode_number=episode.episode_number
+    )
+    track = SubtitleTrack(
+        project_id=episode.project_id,
+        episode_number=episode.episode_number,
+        version=_next_track_version(tracks),
+        line_count=len(blocks),
+        timeline_note="整数毫秒 · 待复核",
+        style_note="",
+        status="待校对",
+        source_script_version_id=version.id,
+    )
+    db.add(track)
+    db.flush()
+    lines = [
+        SubtitleLine(
+            track_id=track.id,
+            line_number=index,
+            start_ms=0,
+            end_ms=0,
+            text=block.content.strip()[:500],
+            speaker=block.speaker,
+            source_script_version_id=version.id,
+            source_block_number=block.block_number,
+        )
+        for index, block in enumerate(blocks, start=1)
+    ]
+    audio_repo.add_rows(db, lines)
+    return track
+
+
+def _source_blocks(db: Session, lines: list[SubtitleLine]) -> dict[tuple[UUID, int], str]:
+    cache: dict[UUID, dict[int, str]] = {}
+    result: dict[tuple[UUID, int], str] = {}
+    for line in lines:
+        version_id = line.source_script_version_id
+        if version_id not in cache:
+            cache[version_id] = {
+                block.block_number: block.content.strip()
+                for block in creation_repo.list_script_blocks(db, version_id)
+            }
+        result[(version_id, line.source_block_number)] = cache[version_id].get(
+            line.source_block_number, ""
+        )
+    return result
+
+
+def serialize_subtitle_line(line: SubtitleLine, *, source_text: str) -> dict:
+    return {
+        "id": str(line.id),
+        "line_number": line.line_number,
+        "start_ms": line.start_ms,
+        "end_ms": line.end_ms,
+        "text": line.text,
+        "speaker": line.speaker,
+        "source_script_version_id": str(line.source_script_version_id),
+        "source_block_number": line.source_block_number,
+        "source_text": source_text,
+        # 校对改过字与台词不一致时如实标出，供逐句比对与一键重生成判断。
+        "text_changed": source_text != "" and line.text.strip() != source_text,
+        "revision": line.revision,
+        "updated_at": line.updated_at.isoformat() if line.updated_at else None,
+    }
+
+
+def subtitle_track_detail(db: Session, track: SubtitleTrack) -> dict:
+    """字幕轨明细：字条、出处与过期判定一并返回，页面不再自己算版本先后。"""
+    lines = audio_repo.list_subtitle_lines(db, track.id)
+    source_texts = _source_blocks(db, lines)
+    episode = _episode_of_track(db, track)
+    latest = _latest_script_version_of_episode(db, episode)
+    source_version = (
+        creation_repo.get_script_version(db, track.source_script_version_id)
+        if track.source_script_version_id
+        else None
+    )
+    stale = latest is not None and (
+        track.source_script_version_id is None or latest.id != track.source_script_version_id
+    )
+    stale_reason = ""
+    if stale:
+        stale_reason = (
+            f"台词已更新到第 {latest.version_number} 版，本字幕仍基于第 "
+            f"{source_version.version_number if source_version else '未知'} 版"
+        )
+    return {
+        "track": {
+            **serialize_subtitle(track),
+            "source_script_version_number": (
+                source_version.version_number if source_version else None
+            ),
+        },
+        "latest_script_version_number": latest.version_number if latest else None,
+        "stale": stale,
+        "stale_reason": stale_reason,
+        "lines": [
+            serialize_subtitle_line(
+                line,
+                source_text=source_texts.get(
+                    (line.source_script_version_id, line.source_block_number), ""
+                ),
+            )
+            for line in lines
+        ],
+    }
+
+
+def update_subtitle_line(
+    db: Session, *, track: SubtitleTrack, line_number: int, payload: dict
+) -> SubtitleLine:
+    """逐句校对：可改字与时间轴，不许把字条改成没有出处的空文本。"""
+    line = audio_repo.get_subtitle_line(db, track_id=track.id, line_number=line_number)
+    if line is None:
+        raise not_found("Subtitle line not found")
+    if "text" in payload and payload["text"] is not None:
+        text = str(payload["text"]).strip()
+        if not text:
+            raise ValidationError("字幕文本不能为空", code="SUBTITLE_TEXT_REQUIRED")
+        line.text = text[:500]
+    start = payload.get("start_ms")
+    end = payload.get("end_ms")
+    if start is not None:
+        line.start_ms = int(start)
+    if end is not None:
+        line.end_ms = int(end)
+    if line.end_ms and line.end_ms < line.start_ms:
+        raise ValidationError("字幕结束时间不能早于开始时间", code="SUBTITLE_TIME_INVALID")
+    line.revision += 1
+    db.flush()
+    return line
+
+
+def snapshot_subtitle_version(db: Session, track: SubtitleTrack) -> SubtitleTrack:
+    """另存新版本：逐句改动先在小版本里试，确定后再固化，旧版本原样保留。"""
+    tracks = audio_repo.list_subtitle_tracks(
+        db, project_id=track.project_id, episode_number=track.episode_number
+    )
+    lines = audio_repo.list_subtitle_lines(db, track.id)
+    copy = SubtitleTrack(
+        project_id=track.project_id,
+        episode_number=track.episode_number,
+        version=_next_track_version(tracks),
+        line_count=len(lines),
+        timeline_note=track.timeline_note,
+        style_note=track.style_note,
+        status="待校对",
+        source_script_version_id=track.source_script_version_id,
+    )
+    db.add(copy)
+    db.flush()
+    audio_repo.add_rows(
+        db,
+        [
+            SubtitleLine(
+                track_id=copy.id,
+                line_number=line.line_number,
+                start_ms=line.start_ms,
+                end_ms=line.end_ms,
+                text=line.text,
+                speaker=line.speaker,
+                source_script_version_id=line.source_script_version_id,
+                source_block_number=line.source_block_number,
+                revision=line.revision,
+            )
+            for line in lines
+        ],
+    )
+    return copy
+
 
 def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset | None:
     """合成成功回写：先登记素材，再落一行音频台账；无文件或非音频一律不建行。"""

@@ -55,3 +55,21 @@ class AudioFileAttach(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     media: str = Field(min_length=1, max_length=40)
+
+
+class SubtitleTrackCreate(BaseModel):
+    """按台词生成字幕：不指定版本时取本集最新剧本版本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    script_version_id: str | None = Field(default=None, max_length=40)
+
+
+class SubtitleLineUpdate(BaseModel):
+    """逐句校对：改字与时间轴都可选，改字不许改成空文本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str | None = Field(default=None, max_length=500)
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)

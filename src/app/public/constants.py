@@ -28,6 +28,10 @@ class ErrorCode(StrEnum):
     # 正文仍有未绑定人物、空场次、超时长等待处理项：先改完再提交审核。
     SCRIPT_PENDING_ITEMS = "SCRIPT_PENDING_ITEMS"
 
+    # 字幕必须出自台词：没有台词版本、出处段落或文本为空时不落库。
+    SUBTITLE_SOURCE_REQUIRED = "SUBTITLE_SOURCE_REQUIRED"
+    SUBTITLE_TEXT_REQUIRED = "SUBTITLE_TEXT_REQUIRED"
+
     # media / asset pipeline
     ASSET_FILE_MISSING = "ASSET_FILE_MISSING"
     UPLOAD_TYPE_NOT_ALLOWED = "UPLOAD_TYPE_NOT_ALLOWED"
