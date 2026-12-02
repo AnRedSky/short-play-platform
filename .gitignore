@@ -47,6 +47,7 @@ docker/certs/
 # Local media benchmarks (scripts/bench_transcode.py 与 bench_video_processing.py 的工作目录)
 .bench/
 .bench-vp/
+.bench-sync/
 
 # IDE / OS
 .idea/
