@@ -149,12 +149,15 @@
             :selected-id="selectedShotId"
             :step="step"
             :stage="videoStage ?? undefined"
+            :batch="videoBatch"
             :busy="videoBusy"
             @select="selectShot"
             @submit="submitShotVideo"
             @pause="pauseVideoTask"
             @retry="retryVideoTask"
             @pick="pickVideoCandidate"
+            @batch="submitEpisodeVideo"
+            @batch-retry="retryBatchShot"
           />
           <VoiceCanvas
             v-else-if="stage === 'voice'"
@@ -653,6 +656,8 @@ const exporting = ref(false)
 const exportNotice = ref('')
 /** 视频阶段聚合回执：逐镜候选、最近任务与失败原因。 */
 const videoStage = ref<Row | null>(null)
+/** 最近一次按集批量提交的结论：逐镜结果与失败清单。 */
+const videoBatch = ref<Row | null>(null)
 const videoBusy = ref(false)
 /** 配音阶段聚合回执：逐句对白、配音档案、最近合成与字幕校对现状。 */
 const voiceStage = ref<Row | null>(null)
@@ -1732,6 +1737,33 @@ function pickVideoCandidate(shotId: string, taskId: string) {
   )
 }
 
+/** 一键提交本集：逐镜结论由后端给出，失败项留在清单里可单独重提。 */
+function submitEpisodeVideo() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('未加载项目，无法批量提交', 'bad')
+    return
+  }
+  runVideoAction(async () => {
+    videoBatch.value = await workbenchApi.submitEpisodeBatch(projectId, ep.value)
+  }, '已按集提交，逐镜结论见上方清单')
+}
+
+/** 单项重提：只带这一镜，其他镜头与已提交任务都不动。 */
+function retryBatchShot(shotId: string) {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId || !shotId) {
+    ui.toast('未找到要重提的镜头', 'bad')
+    return
+  }
+  runVideoAction(async () => {
+    videoBatch.value = await workbenchApi.submitEpisodeBatch(projectId, ep.value, {
+      shotIds: [shotId],
+      retryFailed: true,
+    })
+  }, '已单独重提该镜，其余镜头不受影响')
+}
+
 /** 试收听音句是否已入台账：没有产物时按钮禁用，提示由判定模块给出。 */
 async function loadVoiceStage() {
   const projectId = String(project.value?.id ?? '')
@@ -2048,6 +2080,8 @@ watch(
 )
 watch(ep, () => {
   selectFirstShot()
+  // 换集后上一批的逐镜结论不再适用，先清掉再取新集。
+  videoBatch.value = null
   void pullEpisodeScript(ep.value)
   void loadVideoStage()
   void loadVoiceStage()

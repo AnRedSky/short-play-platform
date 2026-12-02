@@ -159,6 +159,12 @@ export const workbenchApi = {
   /** 按镜头提交生成，返回已转成页面行的任务。 */
   submitShotVideo: (projectId: string, payload: { shotId: string; prompt: string; episode: number }) =>
     videoApi.submitForShot(projectId, payload),
+  /** 按集批量提交：一集一次说完，逐镜结论由后端给出。 */
+  submitEpisodeBatch: (
+    projectId: string,
+    episode: number,
+    options: { shotIds?: string[]; retryFailed?: boolean; maxConcurrency?: number } = {},
+  ) => videoApi.submitEpisodeBatch(projectId, episode, options),
   pauseTask: (taskId: string) => videoApi.pause(taskId),
   retryTask: (taskId: string) => videoApi.retry(taskId),
   selectCandidate: (shotId: string, taskId: string) => videoApi.selectCandidate(shotId, taskId),

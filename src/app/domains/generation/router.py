@@ -9,10 +9,12 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
 from app.domains.creation import service as creation_service
+from app.domains.generation import batch as generation_batch
 from app.domains.generation import gate as generation_gate
 from app.domains.generation import service as generation_service
 from app.domains.generation.models import GenerationTask
 from app.domains.generation.schemas import (
+    GenerationBatchCreate,
     GenerationTaskCreate,
     GenerationTaskDetailRead,
     GenerationTaskRead,
@@ -319,6 +321,59 @@ def check_generation(
             model_code=payload.model_code,
         )
     )
+
+
+@router.post("/projects/{project_id}/episodes/{episode_number}/generation-batch", status_code=201)
+def submit_episode_generation_batch(
+    project_id: UUID,
+    episode_number: int,
+    payload: GenerationBatchCreate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按集批量提交：逐镜给结论，失败项带业务码与中文原因，可单独重提。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="creation.write",
+    )
+    capability = generation_service.resolve_capability(payload.capability)
+    result = generation_batch.submit_episode_batch(
+        db,
+        project=project,
+        episode_number=episode_number,
+        capability=capability,
+        prompt_template=payload.prompt,
+        parameters=payload.parameters,
+        provider_code=payload.provider_code,
+        model_code=payload.model_code,
+        max_attempts=payload.max_attempts,
+        max_concurrency=payload.max_concurrency,
+        shot_ids=payload.shot_ids,
+        retry_failed=payload.retry_failed,
+        requested_by=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="generation.batch_submitted",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=_request_id(request),
+        details={
+            "episode_number": episode_number,
+            "created": result["created"],
+            "retried": result["retried"],
+            "failed": result["failed"],
+            "skipped": result["skipped"],
+            "shot_ids": [item["shot_id"] for item in result["items"]],
+        },
+    )
+    db.commit()
+    return envelope(result)
 
 
 @router.get("/projects/{project_id}/episodes/{episode_number}/video-stage")

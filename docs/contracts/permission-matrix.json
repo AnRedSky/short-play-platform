@@ -393,6 +393,12 @@
         },
         {
           "domain": "generation",
+          "handler": "submit_episode_generation_batch",
+          "method": "POST",
+          "path": "/projects/{project_id}/episodes/{episode_number}/generation-batch"
+        },
+        {
+          "domain": "generation",
           "handler": "cancel_generation_task",
           "method": "POST",
           "path": "/generation/tasks/{task_id}/cancel"
@@ -1747,6 +1753,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 255,
+  "route_count": 256,
   "unguarded": []
 }

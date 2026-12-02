@@ -306,3 +306,15 @@ def latest_task_for_shot(db: Session, shot_id: UUID) -> GenerationTask | None:
         .order_by(GenerationTask.created_at.desc())
         .limit(1)
     ).first()
+
+
+def count_tasks_for_shot(db: Session, shot_id: UUID) -> int:
+    """某镜累计提交次数：批量提交用它给幂等键加序号，重提才会生成新任务。"""
+    return int(
+        db.scalar(
+            select(func.count(GenerationTask.id)).where(
+                GenerationTask.request_payload["shot_id"].astext == str(shot_id)
+            )
+        )
+        or 0
+    )

@@ -68,6 +68,26 @@ export const videoApi = {
     )
     return toTaskRow(task, project)
   },
+  /**
+   * 按集批量提交：不给镜头即整集，给了就只提交指定镜头。
+   * 返回逐镜结论（新提交、已在途、重提、未通过、超并发），失败项可单独再提。
+   */
+  submitEpisodeBatch: (
+    project: string,
+    episode: number,
+    options: { shotIds?: string[]; retryFailed?: boolean; maxConcurrency?: number } = {},
+  ) =>
+    http.post<Row>(`/projects/${projectRef(project)}/episodes/${episode}/generation-batch`, {
+      capability: 'video_generation',
+      prompt: '',
+      parameters: { episode_number: episode },
+      model_code: '',
+      provider_code: '',
+      max_attempts: 3,
+      max_concurrency: options.maxConcurrency ?? 4,
+      shot_ids: options.shotIds ?? null,
+      retry_failed: options.retryFailed ?? false,
+    }),
   /** 暂停：排队中与执行中的任务都可暂停，暂停后不再被调度。 */
   pause: (taskId: string) => http.post(`/generation/tasks/${resolveTaskId(taskId)}/pause`),
   /** 选中候选：只有成功且产物已落盘的任务可选，后端会拒绝空头产物。 */

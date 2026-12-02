@@ -18,6 +18,24 @@ class GenerationTaskCreate(BaseModel):
     max_attempts: int = Field(default=3, ge=1, le=10)
 
 
+class GenerationBatchCreate(BaseModel):
+    """按集批量提交：不给镜头即整集，给了就只提交指定镜头。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    capability: str = Field(default="video_generation", min_length=3, max_length=40)
+    prompt: str = Field(default="", max_length=8000)
+    parameters: dict = Field(default_factory=dict)
+    model_code: str = Field(default="", max_length=80)
+    provider_code: str = Field(default="", max_length=60)
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    # 本集同时排队上限：超出部分标记「下一批再提交」，不一次性压满队列。
+    max_concurrency: int = Field(default=4, ge=1, le=20)
+    shot_ids: list[UUID] | None = None
+    # 对已失败的镜按原任务重提；失败原因与尝试记录都留在原任务上。
+    retry_failed: bool = False
+
+
 class TaskAttemptRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

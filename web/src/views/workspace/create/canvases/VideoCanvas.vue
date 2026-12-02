@@ -8,8 +8,34 @@
       <div class="canvas-meta">
         <span class="pill">{{ tasks.length }} 个任务</span>
         <span class="pill" :class="failed ? 'danger' : 'ok'">{{ failed }} 个失败 · {{ accepted }} 个已通过</span>
+        <button
+          v-if="step === 'queue'"
+          type="button"
+          class="task-action"
+          :disabled="busy"
+          @click="emit('batch')"
+        >一键提交本集</button>
       </div>
     </header>
+
+    <!-- 批量提交结论：逐镜给结果，失败项可单独重提 -->
+    <div v-if="step === 'queue' && batchView" class="batch-panel">
+      <div class="batch-head">
+        <b>{{ batchView.summary }}</b>
+        <small>并发上限 {{ batchView.limit }} · 已用在途 {{ batchView.used }}</small>
+      </div>
+      <p class="batch-hint">{{ batchHint }}</p>
+      <div v-for="item in batchView.failures" :key="item.shotId" class="batch-row">
+        <span class="batch-shot">第 {{ item.shotNumber }} 镜</span>
+        <span class="batch-msg">{{ item.message }}</span>
+        <button
+          type="button"
+          class="task-action"
+          :disabled="busy"
+          @click="emit('batchRetry', item.shotId)"
+        >单独重提</button>
+      </div>
+    </div>
 
     <!-- 任务队列 -->
     <div v-if="step === 'queue'" class="video-body">
@@ -145,6 +171,7 @@
 /** 视频生成画布：任务队列、候选版本、失败与重试三个步骤，任务行点击联动镜头。 */
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
+import { batchFailureHint, toBatchView } from '../../../../composables/videoBatch'
 import { statusTone } from '../helpers'
 import { canPause, canPickCandidate, canRetry, latestTaskText } from '../domain/video-actions'
 
@@ -155,6 +182,8 @@ const props = defineProps<{
   step: string
   /** 视频阶段聚合回执：逐镜候选、最近任务与失败原因。 */
   stage?: Row
+  /** 最近一次按集批量提交的结论；没有提交过时为空。 */
+  batch?: Row | null
   /** 有动作在途时禁用重复点击。 */
   busy?: boolean
 }>()
@@ -164,7 +193,12 @@ const emit = defineEmits<{
   (event: 'pause', taskId: string): void
   (event: 'retry', taskId: string): void
   (event: 'pick', shotId: string, taskId: string): void
+  (event: 'batch'): void
+  (event: 'batchRetry', shotId: string): void
 }>()
+
+const batchView = computed(() => toBatchView(props.batch))
+const batchHint = computed(() => batchFailureHint(batchView.value))
 
 /** 聚合回执里的逐镜行；没有回执时退回按镜头清单展示。 */
 const stageShots = computed<Row[]>(() => ((props.stage?.shots ?? []) as Row[]).slice(0, 6))
@@ -254,6 +288,14 @@ function focusTask(task: Row) {
 .retry-row header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .retry-count { margin-left: auto; font-size: 10.5px; color: var(--ds-text-disabled); }
 .empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }
+.batch-panel { display: grid; gap: 6px; padding: 10px 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.batch-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
+.batch-head b { font-weight: 620; color: var(--ds-text-primary); }
+.batch-head small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.batch-hint { margin: 0; font-size: 11.5px; color: var(--ds-text-muted); }
+.batch-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ds-text-secondary); }
+.batch-shot { flex: none; font-family: var(--mono); color: var(--ds-text-muted); }
+.batch-msg { flex: 1; color: var(--ds-danger); overflow-wrap: anywhere; }
 
 @media (max-width: 1000px) {
   .video-body { grid-template-columns: minmax(0, 1fr); }
