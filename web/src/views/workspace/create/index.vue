@@ -155,11 +155,16 @@
           <VoiceCanvas
             v-else-if="stage === 'voice'"
             :step="step"
+            :stage="voiceStage ?? undefined"
+            :busy="voiceBusy"
             :dialogues="epDialogues"
             :profiles="voiceProfiles"
             :audio="epAudio"
             :subtitles="epSubtitles"
-            @demo="demo"
+            @audition="auditionDialogue"
+            @resynth="resynthDialogue"
+            @save-line="saveSubtitleLine"
+            @snapshot="snapshotSubtitle"
           />
           <CutCanvas
             v-else-if="stage === 'cut'"
@@ -635,6 +640,11 @@ const exportNotice = ref('')
 /** 视频阶段聚合回执：逐镜候选、最近任务与失败原因。 */
 const videoStage = ref<Row | null>(null)
 const videoBusy = ref(false)
+/** 配音阶段聚合回执：逐句对白、配音档案、最近合成与字幕校对现状。 */
+const voiceStage = ref<Row | null>(null)
+const voiceBusy = ref(false)
+/** 试听当前播放的音频对象，切句或离开页面时统一释放。 */
+let auditionAudio: HTMLAudioElement | null = null
 
 const models = computed(() => {
   const list = new Set<string>()
@@ -1481,7 +1491,7 @@ async function refreshWorkflow() {
   workflow.value = snapshot.workflow
   allOutputs.value = snapshot.outputs
   if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
-  await loadVideoStage()
+  await Promise.all([loadVideoStage(), loadVoiceStage()])
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -1669,6 +1679,94 @@ function pickVideoCandidate(shotId: string, taskId: string) {
   )
 }
 
+/** 试收听音句是否已入台账：没有产物时按钮禁用，提示由判定模块给出。 */
+async function loadVoiceStage() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId || stage.value !== 'voice') return
+  try {
+    voiceStage.value = await workbenchApi.voiceStage(projectId, ep.value)
+  } catch (error) {
+    voiceStage.value = null
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  }
+}
+
+/** 配音阶段的动作共用一条执行通道：置忙、报错、成功即回读。 */
+async function runVoiceAction(run: () => Promise<unknown>, okText: string) {
+  if (voiceBusy.value) return
+  voiceBusy.value = true
+  try {
+    await run()
+    ui.toast(okText, 'ok')
+    await Promise.all([loadVoiceStage(), refreshWorkflow()])
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  } finally {
+    voiceBusy.value = false
+  }
+}
+
+/** 试听：换句先停掉上一条，播放失败如实提示，不留静默失败。 */
+async function auditionDialogue(row: Row) {
+  const assetId = String(row.auditionAssetId ?? '')
+  if (!assetId) {
+    ui.toast('这一句还没有合成产物，先重配生成', 'bad')
+    return
+  }
+  try {
+    const signed = await workbenchApi.auditionUrl(assetId)
+    auditionAudio?.pause()
+    auditionAudio = new Audio(signed.url)
+    await auditionAudio.play()
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  }
+}
+
+/** 重配：按对白引用提交语音合成，产物回写台账后同一句即可试听。 */
+function resynthDialogue(row: Row) {
+  const projectId = String(project.value?.id ?? '')
+  const profile = (row.profile ?? {}) as Row
+  if (!projectId) {
+    ui.toast('未解析到项目，无法提交重配', 'bad')
+    return
+  }
+  runVoiceAction(
+    () =>
+      workbenchApi.resynthesizeDialogue(projectId, {
+        dialogueRef: String(row.ref ?? ''),
+        text: String(row.text ?? ''),
+        voiceProfile: String(profile.code ?? ''),
+        episode: ep.value,
+      }),
+    '已提交配音任务，合成完成即可试听',
+  )
+}
+
+/** 字幕逐句校对：改字与时间轴一起提交，出处由后端保留。 */
+function saveSubtitleLine(payload: { line: Row; draft: Row }) {
+  const trackId = String((voiceStage.value?.subtitle as Row | undefined)?.track_id ?? '')
+  if (!trackId) {
+    ui.toast('本集还没有字幕版本，先按台词生成一版', 'bad')
+    return
+  }
+  const draft = payload.draft as Row
+  runVoiceAction(
+    () =>
+      workbenchApi.saveSubtitleLine(trackId, Number(payload.line.line_number), {
+        text: String(draft.text ?? ''),
+        startMs: Number(draft.startMs ?? 0),
+        endMs: Number(draft.endMs ?? 0),
+      }),
+    '本句已保存，出处保持不变',
+  )
+}
+
+/** 字幕定稿：逐句改完另存新版本，旧版与其字条原样保留。 */
+function snapshotSubtitle(trackId: string) {
+  runVoiceAction(() => workbenchApi.snapshotSubtitle(trackId), '已另存新版本，旧版本原样保留')
+}
+
 /** 成片记录单独取，项目摘要不背输出台账，避免每次刷新都拉大包。 */
 async function loadOutputs(projectId: string) {  if (!projectId) return
   try {
@@ -1788,6 +1886,7 @@ watch(
     lastSteps.value[stage.value] = step.value
     stage.value = next
     if (next === 'video') void loadVideoStage()
+    if (next === 'voice') void loadVoiceStage()
     step.value = lastSteps.value[next] ?? stageOf(next).steps[0].key
   },
 )
@@ -1802,6 +1901,7 @@ watch(ep, () => {
   selectFirstShot()
   void pullEpisodeScript(ep.value)
   void loadVideoStage()
+  void loadVoiceStage()
   void router.replace({ query: { ...route.query, ep: String(ep.value) } })
 })
 

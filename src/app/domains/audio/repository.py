@@ -141,6 +141,29 @@ def get_subtitle_track(db: Session, track_id: UUID) -> SubtitleTrack | None:
     return db.get(SubtitleTrack, track_id)
 
 
+def latest_tts_tasks(db: Session, *, project_id: UUID, episode_number: int) -> dict[str, object]:
+    """本集逐句配音的最近一次任务：按对白引用取最新，试听与失败原因都以它为准。"""
+    from app.domains.generation.models import GenerationTask
+
+    prefix = f"E{episode_number:02d}-"
+    rows = db.scalars(
+        select(GenerationTask)
+        .where(
+            GenerationTask.project_id == project_id,
+            GenerationTask.capability == "tts",
+        )
+        .order_by(GenerationTask.created_at.desc())
+    ).all()
+    latest: dict[str, object] = {}
+    for row in rows:
+        ref = str((row.request_payload.get("parameters") or {}).get("dialogue_ref") or "")
+        if not ref.startswith(prefix) or ref in latest:
+            continue
+        latest[ref] = row
+    return latest
+
+
+
 def list_subtitle_tracks(
     db: Session, *, project_id: UUID, episode_number: int
 ) -> list[SubtitleTrack]:
@@ -157,8 +180,7 @@ def list_subtitle_tracks(
     )
 
 
-def list_subtitle_lines(db: Session, track_id: UUID) -> list[SubtitleLine]:
-    return list(
+def list_subtitle_lines(db: Session, track_id: UUID) -> list[SubtitleLine]:    return list(
         db.scalars(
             select(SubtitleLine)
             .where(SubtitleLine.track_id == track_id)

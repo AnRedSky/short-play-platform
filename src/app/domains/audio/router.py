@@ -408,6 +408,20 @@ def attach_audio_file(
     return envelope(audio_service.serialize_audio_asset(row))
 
 
+@router.get("/projects/{project_id}/episodes/{episode_number}/voice-stage")
+def voice_stage(
+    project_id: str,
+    episode_number: int,
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """配音阶段聚合：逐句对白、配音档案、最近合成与字幕校对现状一次取齐。"""
+    project = _project_filter(db, principal, project_id)
+    return envelope(
+        audio_service.voice_stage(db, project_id=project, episode_number=episode_number)
+    )
+
+
 @router.get("/timelines/{ref}/audio-tracks")
 def timeline_audio_tracks(
     ref: str,

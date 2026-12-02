@@ -1180,6 +1180,12 @@
         },
         {
           "domain": "audio",
+          "handler": "voice_stage",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes/{episode_number}/voice-stage"
+        },
+        {
+          "domain": "audio",
           "handler": "timeline_audio_tracks",
           "method": "GET",
           "path": "/timelines/{ref}/audio-tracks"
@@ -1549,6 +1555,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 222,
+  "route_count": 223,
   "unguarded": []
 }

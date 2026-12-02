@@ -14,6 +14,7 @@ import { errorCode } from '../../api/errors'
 import { projectApi } from '../projects'
 import { creationApi } from '../creation'
 import { postApi } from '../post'
+import { audioApi, audioPlaybackApi } from '../audio'
 import { videoApi } from '../video'
 
 /** 可自动重试一次的失败码：服务端瞬时状态，重发一次通常就过去了。 */
@@ -148,6 +149,23 @@ export const workbenchApi = {
   pauseTask: (taskId: string) => videoApi.pause(taskId),
   retryTask: (taskId: string) => videoApi.retry(taskId),
   selectCandidate: (shotId: string, taskId: string) => videoApi.selectCandidate(shotId, taskId),
+
+  // --- 配音阶段 ---------------------------------------------------------------
+  /** 配音阶段一次读完：逐句对白、音色档案、最近合成与字幕校对现状。 */
+  voiceStage: (projectId: string, episode: number) => audioApi.voiceStage(projectId, episode),
+  /** 逐句重配：按对白引用提交语音合成，产物回写台账后可试听。 */
+  resynthesizeDialogue: (
+    projectId: string,
+    payload: { dialogueRef: string; text: string; voiceProfile?: string; episode: number },
+  ) => audioApi.resynthesize(projectId, payload),
+  /** 试听取链：后端签发限时地址，播放器不带登录态。 */
+  auditionUrl: (assetId: string) => audioPlaybackApi.signedUrl(assetId),
+  saveSubtitleLine: (
+    trackId: string,
+    lineNumber: number,
+    payload: { text?: string; startMs?: number; endMs?: number },
+  ) => audioApi.updateSubtitleLine(trackId, lineNumber, payload),
+  snapshotSubtitle: (trackId: string) => audioApi.snapshotSubtitle(trackId),
 
   // --- 出片 -------------------------------------------------------------------
   renderEpisode: (

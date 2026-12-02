@@ -65,6 +65,46 @@ export const audioApi = {
     })
     return { ...result, rows: result.rows.map(toSubtitleRow) }
   },
+  /** 配音阶段聚合：逐句对白、配音档案、最近合成与字幕校对现状一次取回。 */
+  voiceStage: (project: string, episode: number) =>
+    http.get<Row>(`/projects/${projectRef(project)}/episodes/${episode}/voice-stage`),
+  /** 逐句重配：按对白引用提交语音合成，产物回写音频台账后可试听。 */
+  resynthesize: async (
+    project: string,
+    payload: { dialogueRef: string; text: string; voiceProfile?: string; episode?: number },
+  ) => {
+    const task = await http.post<Row>(`/projects/${projectRef(project)}/generation/tasks`, {
+      capability: 'tts',
+      prompt: payload.text,
+      parameters: {
+        dialogue_ref: payload.dialogueRef,
+        episode_number: payload.episode ?? 0,
+        voice_profile: payload.voiceProfile ?? '',
+      },
+      model_code: '',
+      provider_code: '',
+      max_attempts: 3,
+    })
+    return task
+  },
+  /** 字幕轨明细：字条、出处与过期判定由后端算，页面不再自己比版本。 */
+  subtitleTrack: (trackId: string) => http.get<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}`),
+  updateSubtitleLine: (
+    trackId: string,
+    lineNumber: number,
+    payload: { text?: string; startMs?: number; endMs?: number },
+  ) => {
+    const body: Record<string, unknown> = {}
+    if (payload.text !== undefined) body.text = payload.text
+    if (payload.startMs !== undefined) body.start_ms = payload.startMs
+    if (payload.endMs !== undefined) body.end_ms = payload.endMs
+    return http.patch<Row>(
+      `/subtitle-tracks/${encodeURIComponent(trackId)}/lines/${lineNumber}`,
+      body,
+    )
+  },
+  snapshotSubtitle: (trackId: string) =>
+    http.post<Row>(`/subtitle-tracks/${encodeURIComponent(trackId)}/versions`, {}),
 }
 
 /** 试听取链：由后端签发限时地址，播放器不再携带登录态。 */

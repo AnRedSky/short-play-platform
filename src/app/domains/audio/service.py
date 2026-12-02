@@ -467,7 +467,147 @@ def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset 
         sample_rate=int((asset.metadata_json or {}).get("sample_rate") or 0),
         origin="合成",
         media_asset_id=asset.id,
+        # 合成任务带上对白引用时登记回去，试听才能按句找回这一条产物。
+        used_in=str(
+            ((getattr(task, "request_payload", {}) or {}).get("parameters") or {}).get(
+                "dialogue_ref"
+            )
+            or ""
+        ),
     )
     db.add(row)
     db.flush()
     return row
+
+
+def _dialogue_items(db: Session, episode: Episode) -> tuple[list[dict], object]:
+    """本集最新剧本版本里的对白：编号与出处以正文段落为准，台词改动即刻可见。"""
+    script = creation_repo.latest_script_of_episode(db, episode.id)
+    version = creation_repo.latest_script_version(db, script.id) if script is not None else None
+    if version is None:
+        return [], None
+    blocks = [
+        block
+        for block in creation_repo.list_script_blocks(db, version.id)
+        if block.block_type == SUBTITLE_SOURCE_BLOCK_TYPE and block.content.strip()
+    ]
+    items = [
+        {
+            "ref": f"E{episode.episode_number:02d}-B{block.block_number:02d}",
+            "block_number": block.block_number,
+            "speaker": block.speaker,
+            "text": block.content.strip(),
+            "script_version_number": version.version_number,
+            "revision": block.revision,
+        }
+        for block in blocks
+    ]
+    return items, version
+
+
+def voice_stage(db: Session, *, project_id: UUID, episode_number: int) -> dict:
+    """配音阶段一次读完：逐句对白、配音档案、最近合成与字幕轨现状。
+
+    试听与重配都按同一份对白清单定位，页面不再自己拼任务参数；字幕轨带上
+    过期判定与逐句字条，校对可以直接落库。
+    """
+    episode = db.scalar(
+        select(Episode).where(
+            Episode.project_id == project_id, Episode.episode_number == episode_number
+        )
+    )
+    if episode is None:
+        raise not_found("该集不存在，请先创建分集")
+    items, version = _dialogue_items(db, episode)
+    profiles, _ = audio_repo.list_voice_profiles(db, project_ids=[project_id], limit=200)
+    profile_by_character = {row.character_name: row for row in profiles if row.status == "启用"}
+    assets, _ = audio_repo.list_audio_assets(db, project_ids=[project_id], limit=200)
+    asset_by_ref = {
+        row.used_in: row
+        for row in assets
+        if row.kind == "对白" and row.storage_key and row.used_in
+    }
+    tasks = audio_repo.latest_tts_tasks(db, project_id=project_id, episode_number=episode_number)
+    tracks = audio_repo.list_subtitle_tracks(
+        db, project_id=project_id, episode_number=episode_number
+    )
+    track = tracks[0] if tracks else None
+    lines = []
+    stale = False
+    stale_reason = ""
+    if track is not None:
+        detail = subtitle_track_detail(db, track)
+        lines = detail["lines"]
+        stale = detail["stale"]
+        stale_reason = detail["stale_reason"]
+    dialogues = []
+    for item in items:
+        profile = profile_by_character.get(item["speaker"])
+        task = tasks.get(item["ref"])
+        asset = asset_by_ref.get(item["ref"])
+        dialogues.append(
+            {
+                **item,
+                "voice_profile": None
+                if profile is None
+                else {
+                    "code": profile.code,
+                    "timbre": profile.timbre,
+                    "language": profile.language,
+                    "rate": profile.rate,
+                    "rights_blocked": _serialize_rights(profile)["rights_blocked"],
+                },
+                "audition_asset_id": (
+                    str(asset.media_asset_id) if asset and asset.media_asset_id else None
+                ),
+                "latest_task": None
+                if task is None
+                else {
+                    "id": str(task.id),
+                    "status": task.status,
+                    "capability": str(getattr(task.capability, "value", task.capability)),
+                    "error_code": task.error_code,
+                    "error_message": task.error_message,
+                    "updated_at": task.updated_at.isoformat() if task.updated_at else None,
+                },
+            }
+        )
+    blockers = [
+        {
+            "ref": row["ref"],
+            "code": (row["latest_task"] or {}).get("error_code") or "VOICE_PROFILE_REQUIRED",
+            "message": (row["latest_task"] or {}).get("error_message")
+            or "该角色还没有启用的配音档案，先建档案再配音",
+        }
+        for row in dialogues
+        if row["voice_profile"] is None or (row["latest_task"] or {}).get("status") == "failed"
+    ]
+    return {
+        "project_id": str(project_id),
+        "episode_number": episode_number,
+        "script_version_number": version.version_number if version is not None else None,
+        "dialogues": dialogues,
+        "profiles": [serialize_voice_profile(row) for row in profiles],
+        "subtitle": None
+        if track is None
+        else {
+            "track_id": str(track.id),
+            "version": track.version,
+            "status": track.status,
+            "line_count": track.line_count,
+            "source_script_version_number": (
+                creation_repo.get_script_version(db, track.source_script_version_id).version_number
+                if track.source_script_version_id
+                else None
+            ),
+            "stale": stale,
+            "stale_reason": stale_reason,
+            "lines": lines,
+        },
+        "summary": {
+            "dialogues": len(dialogues),
+            "voiced": sum(1 for row in dialogues if row["audition_asset_id"]),
+            "failed": len(blockers),
+        },
+        "blockers": blockers,
+    }
