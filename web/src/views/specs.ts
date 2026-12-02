@@ -26,6 +26,7 @@ import {
   routeImpactText,
 } from '../composables/modelGate'
 import { reworkCreateBlockReason } from '../composables/qualityGate'
+import { ROLE_LABELS, ROLE_PERMISSIONS, permissionLabel } from '../config/permissions'
 import { qualityApi } from '../services/quality'
 import { orgApi } from '../services/orgs'
 import { toLocalMoment } from '../services/orgs/contract'
@@ -331,6 +332,42 @@ function openOffboard(row: Row, ctx: SpecContext) {
       ctx.ui.toast(`${name} 已离职，权责已移交 ${target ? String(target.name) : '接手人'}`)
       await ctx.reload()
     },
+  })
+}
+
+/**
+ * 档案页只读：权限按账号实际持有的权限码列出。
+ * 库里还留着早期的冒号式权限码，服务端已不校验，单独归到「历史权限码」并说明，不混进生效清单。
+ */
+async function openAccountPermissions(row: Row, ctx: SpecContext) {
+  const detail = await http.get<Row>(`/users/${String(row.id)}`)
+  const permissions = Array.isArray(detail.permissions) ? detail.permissions.map((item) => String(item)) : []
+  const active = permissions.filter((permission) => permissionLabel(permission) !== permission)
+  const legacy = permissions.filter((permission) => permissionLabel(permission) === permission)
+  const fields: DialogField[] = [{
+    key: 'active',
+    label: `生效权限（${active.length} 项）`,
+    type: 'textarea',
+    rows: 8,
+    value: active.length ? active.map((permission) => permissionLabel(permission)).join('\n') : '未授予任何权限',
+    full: true,
+  }]
+  if (legacy.length) {
+    fields.push({
+      key: 'legacy',
+      label: `历史权限码（${legacy.length} 项，服务端已不校验）`,
+      type: 'textarea',
+      rows: 4,
+      value: legacy.join('\n'),
+      full: true,
+    })
+  }
+  ctx.ui.openDialog({
+    title: `账号权限 · ${String(row.name ?? '未填姓名')}`,
+    subtitle: `生效 ${active.length} 项，按权限码逐个生效；调整走「组织与成员 · 角色与权限」。`,
+    wide: true,
+    fields,
+    submitLabel: '关闭',
   })
 }
 
@@ -2294,53 +2331,77 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/member': {
     kicker: 'ORGS / MEMBER',
     title: '员工档案',
-    desc: '员工产出、成本与质量；档案只读，变更走账号管理。',
+    desc: '账号档案只读：姓名、邮箱、在职状态与实际权限；产出与成本按项目在分析页看。',
     table: {
       endpoint: '/users',
       search: true,
       rowKey: 'id',
       columns: [
         col('name', '姓名'),
-        col('dept', '部门'),
-        col('role', '角色'),
-        col('projects', '项目'),
-        col('delivered', '已交付'),
-        col('episodes', '集数'),
-        col('cost', '成本'),
-        col('quality', '质量分'),
+        col('email', '邮箱'),
+        col('status', '状态', { pill: true }),
+        col('id', '账号', { mono: true }),
       ],
     },
-    rowClick: (row, ctx) => {
-      ctx.ui.openDialog({
-        title: `${row.name} · 员工档案`,
-        subtitle: `${row.dept} / ${row.role}`,
-        fields: [
-          { key: 'k1', label: '账号', value: row.id, type: 'text' },
-          { key: 'k2', label: '邮箱', value: row.email },
-          { key: 'k3', label: '资源', value: row.resources },
-        ],
-        submitLabel: '关闭',
-      })
-    },
-    side: () => [{ title: '档案口径', type: 'kv', items: [{ label: '可编辑', value: '否' }, { label: '产出统计', value: '按交付集数' }, { label: '成本', value: '按归属任务' }] }],
+    rowActions: (row) => [
+      {
+        label: '查看权限',
+        run: (ctx) => openAccountPermissions(row, ctx),
+      },
+    ],
+    side: (rows) => [{
+      title: '档案口径',
+      type: 'kv',
+      items: [
+        { label: '可编辑', value: '否' },
+        { label: '状态来源', value: '账号启停' },
+        { label: '在职', value: `${rows.filter((row) => String(row.status) === '在职').length} 人` },
+        { label: '权限变更', value: '组织与成员 · 角色与权限' },
+      ],
+    }],
   },
 
   '/orgs/roles': {
     kicker: 'ORGS / ROLES',
     title: '角色与权限',
-    desc: '角色到权限码的映射；权限码是唯一鉴权单位，前端只做显隐。',
+    desc: '角色到权限码的映射；权限码是唯一鉴权单位，服务端按码鉴权，前端只按码显隐。',
     table: {
       endpoint: '/roles',
       rowKey: 'code',
       columns: [
         col('code', '角色', { mono: true }),
-        col('name', '名称'),
-        col('scope', '作用域'),
-        col('permCount', '权限数', { format: (row: Row) => (row.perms ? row.perms.length : 0) }),
-        col('duty', '职责'),
+        col('name', '名称', { format: (row: Row) => ROLE_LABELS[String(row.code)] ?? String(row.name ?? '—') }),
+        col('permCount', '权限数', { format: (row: Row) => (ROLE_PERMISSIONS[String(row.code)] ?? []).length }),
+        col('desc', '说明', { format: (row: Row) => (String(row.description ?? '').trim() || '未写职责说明') }),
       ],
     },
-    side: (rows) => [{ title: '权限码覆盖', type: 'kv', items: [{ label: '角色数', value: rows.length }, { label: '权限码', value: 36 }, { label: '鉴权位置', value: '服务端 guard' }] }],
+    rowClick: (row, ctx) => {
+      const permissions = ROLE_PERMISSIONS[String(row.code)] ?? []
+      ctx.ui.openDialog({
+        title: `角色权限 · ${ROLE_LABELS[String(row.code)] ?? String(row.code)}`,
+        subtitle: `${permissions.length} 项权限；调整角色与权限码的映射须走配置变更，不能只改前端。`,
+        wide: true,
+        fields: [{
+          key: 'perms',
+          label: `权限清单（${permissions.length} 项）`,
+          type: 'textarea',
+          rows: 10,
+          value: permissions.length ? permissions.map((permission) => permissionLabel(permission)).join('\n') : '该角色没有任何权限',
+          full: true,
+        }],
+        submitLabel: '关闭',
+      })
+    },
+    side: (rows) => [{
+      title: '权限码覆盖',
+      type: 'kv',
+      items: [
+        { label: '角色数', value: rows.length },
+        { label: '权限码', value: Object.keys(ROLE_PERMISSIONS).length ? 36 : 0 },
+        { label: '鉴权位置', value: '服务端 guard' },
+        { label: '校验方式', value: '前端镜像与后端常量比对' },
+      ],
+    }],
   },
 
   '/orgs/grants': {

@@ -47,7 +47,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
 }
 
 export const ROLE_LABELS: Record<string, string> = {
-  administrator: '企业管理员',
+  administrator: '平台管理员',
   admin: '企业管理员',
   ops: '系统运维',
   dept: '部门负责人',
@@ -58,6 +58,8 @@ export const ROLE_LABELS: Record<string, string> = {
 
 /** 与后端角色模板一一对应：每个角色默认拿到的权限。 */
 export const ROLE_PERMISSIONS: Record<string, string[]> = {
+  // 平台管理员在后端由全部权限码构成，不是另抄一份清单。
+  administrator: Object.keys(PERMISSION_LABELS),
   ops: ['platform.read', 'platform.config'],
   admin: [
     'platform.read',

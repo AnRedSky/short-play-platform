@@ -29,6 +29,8 @@ function backendRoles(): Record<string, string[]> {
   for (const match of block.matchAll(/"(\w+)": \[([\s\S]*?)\],/g)) {
     roles[match[1]] = [...match[2].matchAll(/"([a-z]+\.[a-z]+)"/g)].map((item) => item[1])
   }
+  // 后端单独把 administrator 定义成「全部权限码」，这里按同一口径补上。
+  roles.administrator = backendCatalog()
   return roles
 }
 

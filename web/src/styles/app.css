@@ -35,6 +35,9 @@
 .row-click:focus-visible > td { background: var(--ds-surface-2); }
 .mono-cell { font-family: var(--mono); font-size: 10px; color: var(--muted); }
 .nowrap-cell { white-space: nowrap; }
+/* 动作列宽度按内容给：只写宽度 1% 会把「查看权限」挤成一列竖字。 */
+.table th:has(+ th:empty),
+.table td:has(> .link-btn) { white-space: nowrap; }
 .table td .link-btn { border: 0; background: transparent; color: var(--accent-ink); font-size: 11px; cursor: pointer; padding: 0 6px 0 0; }
 .table td .link-btn.danger { color: var(--bad); }
 /* 行内动作禁用时必须看得出来：变灰、不可点、悬停不划下划线。 */

@@ -79,8 +79,36 @@ describe('离职台账：真实接口与数据推导', () => {
   })
 })
 
-describe('项目成员授权：按项目看成员与角色', () => {
-  it('列出成员姓名与账号，概况按数据统计', () => {
+describe('角色与权限：只列后端有的字段，权限数按真实模板算', () => {
+  const spec = SPECS['/orgs/roles']
+  const columns = spec.table.columns
+  const cell = (key: string, row: Record<string, unknown>) => {
+    const column = columns.find((item) => item.key === key)!
+    return column.format ? column.format(row as never) : row[key]
+  }
+
+  it('去掉后端没有的作用域与职责列', () => {
+    expect(columns.map((item) => item.key)).toEqual(['code', 'name', 'permCount', 'desc'])
+  })
+
+  it('平台管理员按全部权限码计 36 项，企业管理员按 20 项', () => {
+    expect(cell('permCount', { code: 'administrator' })).toBe(36)
+    expect(cell('permCount', { code: 'admin' })).toBe(20)
+  })
+
+  it('两个管理员角色中文名不重名', () => {
+    expect(cell('name', { code: 'administrator', name: 'Administrator' })).toBe('平台管理员')
+    expect(cell('name', { code: 'admin', name: 'Admin' })).toBe('企业管理员')
+  })
+
+  it('角色点开能看到按码逐个中文名的权限清单', () => {
+    const source = String(spec.rowClick)
+    expect(source).toContain('permissionLabel')
+    expect(source).toContain('权限清单')
+  })
+})
+
+describe('项目成员授权：按项目看成员与角色', () => {  it('列出成员姓名与账号，概况按数据统计', () => {
     const keys = SPECS['/orgs/grants'].table.columns.map((column) => column.key)
     expect(keys).toContain('userName')
     expect(keys).toContain('userId')
@@ -101,6 +129,21 @@ describe('离职动作的实现约束', () => {
   const page = read('src/views/SpecPage.vue')
   const specService = read('src/services/spec/index.ts')
   const css = read('src/styles/app.css')
+
+  it('员工档案只列账号真实字段，不再摆空的产出与成本列', () => {
+    const keys = SPECS['/orgs/member'].table.columns.map((column) => column.key)
+    expect(keys).toEqual(['name', 'email', 'status', 'id'])
+    expect(keys).not.toContain('cost')
+    expect(keys).not.toContain('delivered')
+  })
+
+  it('员工档案的权限清单区分生效权限与历史权限码', () => {
+    const specs = read('src/views/specs.ts')
+    const block = specs.slice(specs.indexOf('async function openAccountPermissions'), specs.indexOf('function openUnfreezeDialog'))
+    expect(block).toContain('历史权限码')
+    expect(block).toContain('服务端已不校验')
+    expect(block).toContain('/users/${String(row.id)}')
+  })
 
   it('离职走组织成员离职接口，台账走组织离职记录', () => {
     expect(service).toContain('/organizations/members/${userId}/offboard')
