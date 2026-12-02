@@ -85,6 +85,8 @@ class ErrorCode(StrEnum):
     # 音频轨片段取不到可用文件或授权失效：混音无从取源，不允许静默出无声成片。
     AUDIO_TRACK_UNAVAILABLE = "AUDIO_TRACK_UNAVAILABLE"
     OUTPUT_ALREADY_EXISTS = "OUTPUT_ALREADY_EXISTS"
+    # 封面抽帧没有可用成片：按集取不到该集成片，整剧取不到任何成片。
+    COVER_SOURCE_MISSING = "COVER_SOURCE_MISSING"
     # 口型校验：字幕缺失或已过期不能提交，同集重复提交被拒，未通过的结论阻断成片。
     LIP_SYNC_SUBTITLE_REQUIRED = "LIP_SYNC_SUBTITLE_REQUIRED"
     LIP_SYNC_SUBTITLE_STALE = "LIP_SYNC_SUBTITLE_STALE"

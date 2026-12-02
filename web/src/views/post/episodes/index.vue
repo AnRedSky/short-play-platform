@@ -17,7 +17,8 @@
     <div style="margin-top: 18px">
       <DataTable :columns="columns" :rows="episodes" row-key="id" wide clickable @row-click="open">
         <template #actions="{ row }">
-          <button class="link-btn" @click="render(row)" v-if="session.can('post.write')">渲染成片</button>
+            <button class="link-btn" @click="render(row)" v-if="session.can('post.write')">渲染成片</button>
+          <button class="link-btn" @click="makeCovers(row)" v-if="session.can('post.write')">生成封面</button>
           <button class="link-btn" @click="output(row)">输出</button>
           <button class="link-btn" @click="qc(row)">质检</button>
           <button class="link-btn" @click="openTimeline(row)">时间线</button>
@@ -37,6 +38,8 @@
           <button class="btn primary" @click="render(activeEpisode)">渲染成片</button>
           <button class="btn primary" @click="output(activeEpisode)">输出成片</button>
           <button class="btn" @click="qc(activeEpisode)">提交质检</button>
+          <button class="btn" @click="makeCovers(activeEpisode)">生成封面</button>
+          <button class="btn" @click="makeProjectCovers">生成整剧封面</button>
           <button class="btn" @click="openTimeline(activeEpisode)">查看时间线</button>
         </div>
         <dl class="kv-lite">
@@ -47,7 +50,24 @@
           <dt>时间线</dt><dd>{{ timelineFor(activeEpisode)?.version || activeEpisode.timeline || '未关联' }}</dd>
           <dt>质检</dt><dd>{{ activeEpisode.qc }}</dd>
           <dt>状态</dt><dd>{{ activeEpisode.status }}</dd>
+          <dt>封面</dt><dd>{{ coverStatusText }}</dd>
         </dl>
+        <div
+          v-if="coverRows.length"
+          class="cover-list"
+          style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px"
+        >
+          <article
+            v-for="item in coverRows"
+            :key="item.asset"
+            class="cover-card"
+            style="display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--ds-border); border-radius: 8px"
+          >
+            <strong>{{ item.label }}</strong>
+            <span class="muted">{{ item.resolution }}{{ item.size ? ` · ${item.size}` : '' }}</span>
+            <span class="mono">{{ item.asset }}</span>
+          </article>
+        </div>
         <div class="notice">
           输出前要求质检通过、时间线无过期片段且项目预算未用尽；已输出分集不会被重复覆盖。
         </div>
@@ -75,6 +95,12 @@ import { useUiStore } from '../../../stores/ui'
 import { audioApi } from '../../../services/audio'
 import { lipSyncOutputBlockReason } from '../../../composables/audioGate'
 import { variantsSummary } from '../../../composables/outputVariants'
+import {
+  coverResultText,
+  groupCoverRows,
+  missingCoverText,
+} from '../../../composables/coverAssets'
+import { describeError } from '../../../api/errors'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
 import PageHeader from '../../../components/ui/PageHeader.vue'
@@ -91,6 +117,7 @@ const router = useRouter()
 
 const episodes = ref<Row[]>([])
 const timelines = ref<Row[]>([])
+const covers = ref<Row[]>([])
 const panel = useRoutePanel('post-episode')
 const activeEpisode = computed(() => episodes.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
 
@@ -112,6 +139,7 @@ async function load() {
   ])
   episodes.value = episodeRows.rows.map((row, index) => ({ ...row, no: row.no ?? index + 1 }))
   timelines.value = timelineRows.rows
+  await loadCovers()
 }
 
 function open(row: Row) {
@@ -120,6 +148,48 @@ function open(row: Row) {
 
 function timelineFor(row: Row) {
   return findEpisodeTimeline(row, timelines.value)
+}
+
+/** 封面清单：项目级封面与按集封面同在后端台账里，页面只按用途铺开。 */
+const coverRows = computed(() => groupCoverRows(covers.value))
+const coverStatusText = computed(() =>
+  missingCoverText(covers.value, 'episode', Number(activeEpisode.value?.no ?? 0)),
+)
+
+async function loadCovers() {
+  try {
+    const page = await postApi.covers(projectId.value)
+    covers.value = page.rows
+  } catch {
+    covers.value = []
+  }
+}
+
+/** 按集生成封面：三档一次出齐，已存在的档位复用，提示里给出新出与复用张数。 */
+async function makeCovers(row: Row) {
+  const episode = Number(row.no ?? 0)
+  if (!episode) return
+  try {
+    const result = await postApi.generateCovers(projectId.value, {
+      scope: 'episode',
+      episode,
+    })
+    ui.toast(coverResultText(result), 'ok')
+    await loadCovers()
+  } catch (error) {
+    ui.toast(describeError(error), 'bad')
+  }
+}
+
+/** 整剧封面：剧名与总集数出图，用于投放与详情页，不绑定单集。 */
+async function makeProjectCovers() {
+  try {
+    const result = await postApi.generateCovers(projectId.value, { scope: 'project' })
+    ui.toast(coverResultText(result), 'ok')
+    await loadCovers()
+  } catch (error) {
+    ui.toast(describeError(error), 'bad')
+  }
 }
 
 /** 口型闸门：该集最新一次结论为未通过时，出片与渲染都先在页面这一层拦下。 */

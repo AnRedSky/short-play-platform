@@ -399,3 +399,115 @@ def transcode_video(
             details={"path": str(target)},
         )
     return probed
+
+
+# 封面文字字体候选：先看配置，再按部署平台常见路径探测。
+FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+)
+
+
+def resolve_cover_font() -> Path | None:
+    """找出可用的中文字体；找不到就返回空，封面退化为无标题画面而不是直接失败。"""
+    configured = (get_settings().cover_font_path or "").strip()
+    if configured and Path(configured).is_file():
+        return Path(configured)
+    for candidate in FONT_CANDIDATES:
+        if Path(candidate).is_file():
+            return Path(candidate)
+    return None
+
+
+def render_cover_image(
+    source: Path,
+    target: Path,
+    *,
+    width: int,
+    height: int,
+    at_ms: int = 0,
+    title: str = "",
+    subtitle: str = "",
+) -> dict:
+    """从成片抽一帧做成封面图：铺满目标画幅后裁切，底部压暗并叠加标题文字。
+
+    抽帧只读成片，不改动成片本身；文字走文本文件传给 ffmpeg，避免中文与标点在
+    滤镜参数里被二次转义。字体缺失时保留画面与压暗条，回执里标明未带文字。
+    """
+    if not source.is_file() or source.stat().st_size == 0:
+        raise AppError(
+            "Source video is missing on disk",
+            code="ASSET_FILE_MISSING",
+            status_code=409,
+            details={"path": str(source)},
+        )
+    binaries = MediaBinaries()
+    ffmpeg = binaries.require_ffmpeg()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    font = resolve_cover_font()
+    texts = [part for part in (title.strip(), subtitle.strip()) if part]
+    filters = [
+        f"scale={width}:{height}:force_original_aspect_ratio=increase",
+        f"crop={width}:{height}",
+        "setsar=1",
+        f"drawbox=x=0:y={int(height * 0.72)}:w={width}:h={int(height * 0.28)}:"
+        "color=black@0.45:t=fill",
+    ]
+    text_file: Path | None = None
+    if font is not None and texts:
+        text_file = Path(tempfile.mkstemp(suffix=".txt", text=True)[1])
+        text_file.write_text("\n".join(texts), encoding="utf-8")
+        safe = str(text_file).replace("\\", "/").replace(":", "\\:")
+        filters.append(
+            f"drawtext=fontfile='{str(font).replace(chr(92), '/').replace(':', chr(92) + ':')}'"
+            f":textfile='{safe}':fontcolor=white:fontsize={int(height * 0.045)}"
+            f":line_spacing={int(height * 0.012)}:x=(w-text_w)/2:y={int(height * 0.76)}"
+        )
+    command: list[str] = [
+        ffmpeg,
+        "-y",
+        "-ss",
+        f"{max(int(at_ms), 0) / 1000:.3f}",
+        "-i",
+        str(source),
+        "-frames:v",
+        "1",
+        "-vf",
+        ",".join(filters),
+        "-q:v",
+        "2",
+        str(target),
+    ]
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed binary, no shell
+            command, capture_output=True, text=True, check=False
+        )
+    finally:
+        if text_file is not None:
+            # Windows 上 ffmpeg 退出后可能仍短暂持有文本文件，删不掉不影响出图。
+            try:
+                text_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+    if completed.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+        raise AppError(
+            "FFmpeg failed to build the cover image",
+            code="MEDIA_RENDER_FAILED",
+            status_code=422,
+            details={"stderr": completed.stderr[-400:], "width": width, "height": height},
+        )
+    probed = probe(target)
+    if not probed.get("has_video"):
+        raise AppError(
+            "Cover image could not be decoded",
+            code="MEDIA_RENDER_FAILED",
+            status_code=422,
+            details={"path": str(target)},
+        )
+    probed["text_rendered"] = bool(font is not None and texts)
+    probed["font"] = str(font) if font is not None else ""
+    return probed

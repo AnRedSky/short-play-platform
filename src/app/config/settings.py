@@ -143,6 +143,8 @@ class Settings(BaseSettings):
     )
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
+    # 封面文字字体：留空时按内置候选路径探测，找不到中文字体就只出画面不带标题。
+    cover_font_path: str = Field(default="", validation_alias="COVER_FONT_PATH")
 
     # Operations backups. With no command configured the API writes a verifiable
     # logical metadata snapshot; supply e.g. "pg_dump -Fc -f {output} <conn>" in

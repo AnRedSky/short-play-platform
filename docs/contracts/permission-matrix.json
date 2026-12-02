@@ -1023,6 +1023,12 @@
           "handler": "create_outputs_batch",
           "method": "POST",
           "path": "/projects/{project_id}/episodes/outputs/batch"
+        },
+        {
+          "domain": "delivery",
+          "handler": "generate_covers",
+          "method": "POST",
+          "path": "/projects/{project_id}/covers"
         }
       ],
       "code": "post.write",
@@ -1492,6 +1498,12 @@
         },
         {
           "domain": "delivery",
+          "handler": "list_covers",
+          "method": "GET",
+          "path": "/projects/{project_id}/covers"
+        },
+        {
+          "domain": "delivery",
           "handler": "list_reviews",
           "method": "GET",
           "path": "/projects/{project_id}/reviews"
@@ -1753,6 +1765,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 256,
+  "route_count": 258,
   "unguarded": []
 }

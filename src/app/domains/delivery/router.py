@@ -9,12 +9,15 @@ from sqlalchemy.orm import Session
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.assets import service as assets_service
+from app.domains.audit import service as audit_service
 from app.domains.delivery import consistency as consistency_service
+from app.domains.delivery import covers as covers_service
 from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery import service as delivery_service
 from app.domains.delivery import traceability as traceability_service
 from app.domains.delivery.constants import TRACK_KINDS
 from app.domains.delivery.schemas import (
+    CoverGenerateRequest,
     DeliveryCreate,
     EpisodeOutputBatchCreate,
     EpisodeOutputCreate,
@@ -352,6 +355,53 @@ def create_outputs_batch(
             "failed": failed,
         }
     )
+
+
+@router.post("/projects/{project_id}/covers", status_code=201)
+def generate_covers(
+    project_id: UUID,
+    payload: CoverGenerateRequest,
+    principal: Principal = Depends(require_permission("post.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按集或整剧从最新成片抽帧出封面：竖版、横版与方图三档，已存在的档位复用。"""
+    project = _project(db, principal, project_id, need="post.write", for_update=True)
+    result = covers_service.generate(
+        db,
+        project=project,
+        scope=payload.scope,
+        episode_number=payload.episode_number,
+        layout_codes=payload.layouts,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="post.cover.generated",
+        resource_type="project",
+        resource_id=str(project.id),
+        details={
+            "scope": payload.scope,
+            "episode": result["episode"],
+            "created": result["created"],
+            "reused": result["reused"],
+            "layouts": [item["layout_code"] for item in result["items"]],
+        },
+    )
+    db.commit()
+    return envelope(result)
+
+
+@router.get("/projects/{project_id}/covers")
+def list_covers(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """本项目已生成的封面：按用途排序，页面据此判断哪些档位可以直接用来投放。"""
+    project = _project(db, principal, project_id)
+    items = covers_service.covers_for_delivery(db, project)
+    return envelope(items, {"total": len(items)})
 
 
 @router.get("/projects/{project_id}/reviews")

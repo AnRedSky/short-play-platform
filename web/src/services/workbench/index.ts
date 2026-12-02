@@ -138,6 +138,12 @@ export const workbenchApi = {
     const page = await postApi.outputs(projectId)
     return page.rows
   },
+  /** 封面与宣传图：按集或整剧出图，已生成的档位复用，结果直接进素材库。 */
+  generateCovers: (projectId: string, payload: Row) => postApi.generateCovers(projectId, payload),
+  covers: async (projectId: string): Promise<Row[]> => {
+    const page = await postApi.covers(projectId)
+    return page.rows
+  },
 
   // --- 剧本 -------------------------------------------------------------------
   readEpisodeScript: (episodeId: string) => creationApi.readEpisodeScript(episodeId),

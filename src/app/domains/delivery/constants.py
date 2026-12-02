@@ -104,6 +104,36 @@ PROFILE_LABELS = {item["code"]: item["label"] for item in TRANSCODE_PROFILES}
 # 档位展示顺序：主片在最前，其次适配档，预览档最后，页面按这个序排列下载项。
 VARIANT_ROLE_ORDER = {"master": 0, "variant": 1, "preview": 2}
 
+# 封面与宣传图档位：竖版封面用于竖屏渠道，横版与方图用于投放与详情页。
+COVER_LAYOUTS = (
+    {
+        "code": "cover_vertical",
+        "label": "竖版封面",
+        "width": 1080,
+        "height": 1920,
+        "role": "cover",
+    },
+    {
+        "code": "cover_horizontal",
+        "label": "横版宣传图",
+        "width": 1920,
+        "height": 1080,
+        "role": "banner",
+    },
+    {
+        "code": "cover_square",
+        "label": "方图宣传图",
+        "width": 1080,
+        "height": 1080,
+        "role": "banner",
+    },
+)
+
+COVER_PREFIX = "covers"
+COVER_SCOPE_EPISODE = "episode"
+COVER_SCOPE_PROJECT = "project"
+COVER_SCOPES = frozenset({COVER_SCOPE_EPISODE, COVER_SCOPE_PROJECT})
+
 
 def orientation_of(ratio: str | None) -> str:
     """项目画幅决定主档方向：宽大于高按横版，其余按竖版，不猜未知比例。"""

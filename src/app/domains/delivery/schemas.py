@@ -84,3 +84,13 @@ class DeliveryCreate(BaseModel):
 
     receiver: str = Field(default="企业内容库", min_length=1, max_length=120)
     note: str = Field(default="", max_length=2000)
+
+
+class CoverGenerateRequest(BaseModel):
+    """封面生成：按集或整剧出图，档位不传即出竖版、横版与方图三种。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope: str = Field(default="episode", pattern="^(episode|project)$")
+    episode_number: int | None = Field(default=None, ge=1, le=10000)
+    layouts: list[str] | None = Field(default=None, max_length=3)

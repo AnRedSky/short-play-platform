@@ -1798,6 +1798,13 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
     ]
 
 
+def _delivery_covers(db: Session, project: Any) -> list[dict]:
+    """交付包附带本项目已生成的封面；没有生成过就不附带，不因缺封面阻断交付。"""
+    from app.domains.delivery import covers as covers_service
+
+    return covers_service.covers_for_delivery(db, project)
+
+
 def _write_delivery_archive(
     *,
     project: Any,
@@ -1805,8 +1812,10 @@ def _write_delivery_archive(
     outputs: dict[int, EpisodeOutput],
     generated_at: str,
     trace: list[dict] | None = None,
+    covers: list[dict] | None = None,
 ) -> tuple[bytes, dict, int]:
     items: list[dict] = []
+    cover_items: list[dict] = []
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for episode_number in sorted(outputs):
@@ -1855,6 +1864,34 @@ def _write_delivery_archive(
                     "quality": output.qc_result or QC_PENDING,
                 }
             )
+        # 封面随包附带：同一集的宣传物料与成片出自同一份画面，接收方不必再向平台索取。
+        for index, cover in enumerate(covers or [], start=1):
+            source = storage.resolve(str(cover.get("storage_key") or ""))
+            if not source.is_file():
+                raise AppError(
+                    "封面文件不在存储中，无法打进交付包",
+                    code=ErrorCode.DELIVERY_CHECKLIST_INCOMPLETE,
+                    status_code=409,
+                    details={"asset": cover.get("asset"), "storage_key": cover.get("storage_key")},
+                )
+            data = source.read_bytes()
+            actual = storage.checksum_of(data)
+            arcname = f"COVERS/{index:02d}-{str(cover.get('layout_code') or 'cover')}.png"
+            info = zipfile.ZipInfo(arcname, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
+            cover_items.append(
+                {
+                    "file": arcname,
+                    "asset": cover.get("asset"),
+                    "layout_code": cover.get("layout_code"),
+                    "label": cover.get("label"),
+                    "width": cover.get("width"),
+                    "height": cover.get("height"),
+                    "size_bytes": len(data),
+                    "checksum": actual,
+                }
+            )
         manifest = {
             "package": package_code,
             "project": {
@@ -1866,11 +1903,12 @@ def _write_delivery_archive(
             "items": items,
             # 追溯索引随包冻结：每集成片回到剧本、计划、时间线与报告，接收方可逐集展开。
             "trace": trace or [],
+            "covers": cover_items,
         }
         manifest_info = zipfile.ZipInfo("manifest.json", date_time=(1980, 1, 1, 0, 0, 0))
         manifest_info.compress_type = zipfile.ZIP_DEFLATED
         archive.writestr(manifest_info, _canonical(manifest))
-    return buffer.getvalue(), manifest, len(items)
+    return buffer.getvalue(), manifest, len(items) + len(cover_items)
 
 
 def create_delivery(
@@ -1953,6 +1991,7 @@ def create_delivery(
         outputs=outputs,
         generated_at=generated_at.isoformat(),
         trace=trace,
+        covers=_delivery_covers(db, project),
     )
     package_checksum = storage.checksum_of(archive_bytes)
     storage_key = f"deliveries/{project.id}/{package_code}.zip"

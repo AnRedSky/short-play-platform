@@ -111,6 +111,18 @@ export const postApi = {
   /** 交付前一致性：逐集返回成片、时间线与终审快照的差异，交付前必须先清零。 */
   deliveryConsistency: (project: string) =>
     http.list<Row>(`/projects/${projectRef(project)}/delivery-consistency`),
+  /** 封面与宣传图：按集或整剧从最新成片抽帧出竖版、横版与方图，已生成的档位复用。 */
+  generateCovers: (
+    project: string,
+    payload: { scope?: 'episode' | 'project'; episode?: number; layouts?: string[] } = {},
+  ) =>
+    http.post<Row>(`/projects/${projectRef(project)}/covers`, {
+      scope: payload.scope ?? 'episode',
+      episode_number: payload.episode ?? null,
+      layouts: payload.layouts && payload.layouts.length ? payload.layouts : null,
+    }),
+  /** 本项目已生成的封面清单：按用途排序，页面据此判断哪些档位可直接投放。 */
+  covers: (project: string) => http.list<Row>(`/projects/${projectRef(project)}/covers`),
   /** 跨对象一致性巡检：按项目跑一轮，返回差异清单与汇总。 */
   runConsistencyAudit: (project: string) =>
     http.post<Row[]>(`/consistency-audits?project=${encodeURIComponent(projectRef(project))}`, {}),
