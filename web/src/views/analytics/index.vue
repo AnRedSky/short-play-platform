@@ -37,6 +37,18 @@
         </div>
       </aside>
     </div>
+
+    <div class="card" style="margin-top: 18px">
+      <div class="card-head">
+        <h3 class="card-title">账单口径</h3>
+        <span class="card-sub">{{ statementText }}</span>
+        <button class="btn" v-if="session.can('cost.read')" @click="exportStatement">导出账单</button>
+      </div>
+      <DataTable :columns="statementColumns" :rows="statementRows" row-key="capability" wide />
+      <p v-if="statementHints.length" class="muted" style="margin-top: 8px">
+        {{ statementHints.join('；') }}
+      </p>
+    </div>
   </section>
 </template>
 
@@ -44,13 +56,23 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '../../services/analytics'
+import { costsApi } from '../../services/costs'
+import { useSessionStore } from '../../stores/session'
+import { useUiStore } from '../../stores/ui'
 import type { Row } from '../../services/types.ts'
+import {
+  statementHintsOf,
+  statementSummary,
+  toStatementRows,
+} from '../../composables/costStatement'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
 import DataTable, { type Column } from '../../components/ui/DataTable.vue'
 
 const route = useRoute()
 const router = useRouter()
+const session = useSessionStore()
+const ui = useUiStore()
 
 const scope = computed(() => (String(route.path).endsWith('/me') ? 'me' : 'enterprise'))
 const payload = ref<Row>({})
@@ -79,12 +101,54 @@ const byProject = computed<Row[]>(() => payload.value.by_project || [])
 const byStage = computed<Row[]>(() => payload.value.by_stage || [])
 const taskMix = computed<Row[]>(() => payload.value.task_mix || [])
 
+/** 账单口径：企业视角看全量，个人视角只看自己可见项目，与后端可见范围一致。 */
+const statement = ref<Row>({})
+const statementRows = computed<Row[]>(() => toStatementRows(statement.value.groups as Row[]))
+const statementText = computed(() => statementSummary(statement.value))
+const statementHints = computed(() => statementHintsOf(statement.value))
+const statementColumns: Column[] = [
+  { key: 'name', label: '能力' },
+  { key: 'unit', label: '计费单位' },
+  { key: 'entries', label: '笔数' },
+  { key: 'quantity', label: '数量' },
+  { key: 'amount', label: '金额' },
+  { key: 'failed', label: '失败金额' },
+  { key: 'reconciliation', label: '对账' },
+  { key: 'unitNote', label: '口径' },
+]
+
+async function loadStatement() {
+  if (!session.can('cost.read')) return
+  try {
+    statement.value = await costsApi.statement()
+  } catch {
+    statement.value = {}
+  }
+}
+
+/** 导出账单：口径与页面同一份，导出后不回写任何数据。 */
+async function exportStatement() {
+  try {
+    const blob = await costsApi.exportStatement()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'cost-statement.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+    ui.toast('账单已导出', 'ok')
+  } catch (error) {
+    ui.toast(error instanceof Error ? error.message : '账单导出失败', 'bad')
+  }
+}
+
 function go(target: 'enterprise' | 'me') {
   router.push(`/analytics/${target}`)
 }
 
 async function load() {
   payload.value = await analyticsApi.get(scope.value)
+  await loadStatement()
 }
 
 watch(scope, load)

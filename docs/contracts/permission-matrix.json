@@ -170,6 +170,18 @@
         },
         {
           "domain": "costs",
+          "handler": "cost_statement",
+          "method": "GET",
+          "path": "/costs/statement"
+        },
+        {
+          "domain": "costs",
+          "handler": "export_cost_statement",
+          "method": "GET",
+          "path": "/costs/statement/export"
+        },
+        {
+          "domain": "costs",
           "handler": "list_budgets",
           "method": "GET",
           "path": "/budgets"
@@ -1765,6 +1777,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 258,
+  "route_count": 260,
   "unguarded": []
 }

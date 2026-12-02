@@ -1,8 +1,22 @@
 import { http } from '../../api/client'
+import { apiDownload } from '../../api'
+import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 
 export const costsApi = {
   /** 预算调整落到项目级接口：企业合计由项目预算汇总，不允许单独改。 */
   updateProjectBudget: async (project: string, payload: { total: number; reason: string }) =>
     http.patch(`/projects/${projectRef(project)}/budget`, payload),
+  /** 账单口径：按能力汇总数量与金额，失败与对账状态分列，单位不一致单独点名。 */
+  statement: (project?: string, cap?: string) =>
+    http.get<Row>('/costs/statement', {
+      ...(project ? { project: projectRef(project) } : {}),
+      ...(cap ? { cap } : {}),
+    }),
+  /** 账单导出：表格文件，走受保护下载，不解析为正文。 */
+  exportStatement: (project?: string, signal?: AbortSignal) =>
+    apiDownload(
+      `/costs/statement/export${project ? `?project=${encodeURIComponent(projectRef(project))}` : ''}`,
+      { signal },
+    ),
 }

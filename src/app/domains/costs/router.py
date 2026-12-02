@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
+from app.domains.costs import billing as billing_service
 from app.domains.costs import repository as costs_repo
 from app.domains.costs import service as costs_service
 from app.domains.costs.constants import (
@@ -22,6 +23,7 @@ from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.public.exceptions import conflict, not_found
 from app.public.schemas import envelope
+from app.utils.datetime import utcnow
 
 router = APIRouter(tags=["costs"])
 
@@ -99,6 +101,50 @@ def cost_summary(
         db, project_ids=_accessible_ids(db, principal), project_id=project_id
     )
     return envelope(data)
+
+
+@router.get("/costs/statement")
+def cost_statement(
+    project: str | None = None,
+    cap: str | None = None,
+    principal: Principal = Depends(require_permission("cost.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """账单口径：按能力汇总数量与金额，失败、对账状态与单位不一致分列，供财务核对。"""
+    project_id = _project_id_filter(db, principal, project)
+    data = billing_service.statement(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=project_id,
+        capability=cap,
+    )
+    return envelope(data)
+
+
+@router.get("/costs/statement/export")
+def export_cost_statement(
+    project: str | None = None,
+    cap: str | None = None,
+    principal: Principal = Depends(require_permission("cost.read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """账单导出：按能力逐行，末行合计，直接交给对账方。"""
+    project_id = _project_id_filter(db, principal, project)
+    data = billing_service.statement(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        project_id=project_id,
+        capability=cap,
+    )
+    payload = billing_service.to_csv(data)
+    stamp = utcnow().strftime("%Y%m%d")
+    return Response(
+        content=payload.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="cost-statement-{stamp}.csv"',
+        },
+    )
 
 
 @router.get("/budgets")
