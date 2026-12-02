@@ -396,7 +396,7 @@ def create_timeline(
     _ensure_post_state(project)
     if payload.episode_number > int(project.episodes or 1):
         raise validation_error(
-            "Episode number exceeds the project episode count",
+            "集号超出项目已规划的集数",
             {"episode_number": payload.episode_number, "episodes": project.episodes},
         )
     latest = delivery_repo.latest_timeline(db, project.id, payload.episode_number)
@@ -531,7 +531,7 @@ def freeze_timeline(
         return timeline
     if timeline.status == TIMELINE_SUPERSEDED:
         raise AppError(
-            "Time line version has been superseded",
+            "时间线版本已被新版本取代，请改用最新一版",
             code=ErrorCode.TIMELINE_SUPERSEDED,
             status_code=409,
             details={"timeline": timeline.code},
@@ -546,7 +546,7 @@ def freeze_timeline(
     checksum = _timeline_checksum(timeline)
     if checksum != timeline.checksum:
         raise AppError(
-            "Time line content no longer matches its checksum",
+            "时间线内容与校验和不一致，请重建后重新冻结",
             code=ErrorCode.TIMELINE_CHECKSUM_MISMATCH,
             status_code=409,
             details={"timeline": timeline.code},
@@ -613,17 +613,17 @@ def create_output(
 ) -> EpisodeOutput:
     _ensure_post_state(project)
     if timeline.project_id != project.id or timeline.episode_number != episode_number:
-        raise validation_error("Timeline does not belong to this episode")
+        raise validation_error("该时间线不属于这一集")
     if timeline.status != TIMELINE_FROZEN:
         raise AppError(
-            "Time line must be frozen before output",
+            "时间线必须先冻结才能输出成片",
             code=ErrorCode.TIMELINE_NOT_FROZEN,
             status_code=409,
             details={"timeline": timeline.code, "status": timeline.status},
         )
     if timeline.checksum != _timeline_checksum(timeline):
         raise AppError(
-            "Time line content no longer matches its checksum",
+            "时间线内容与校验和不一致，请重建后重新冻结",
             code=ErrorCode.TIMELINE_CHECKSUM_MISMATCH,
             status_code=409,
             details={"timeline": timeline.code},
@@ -634,14 +634,14 @@ def create_output(
         raise validation_error("Episode output must reference a video asset")
     if not storage.exists(asset.storage_key):
         raise AppError(
-            "The stored file for this asset is missing",
+            "该素材的存储文件已丢失，请重新上传或重新生成",
             code=ErrorCode.ASSET_FILE_MISSING,
             status_code=409,
             details={"asset_id": str(asset.id)},
         )
     if delivery_repo.find_output(db, project.id, episode_number, timeline.id) is not None:
         raise AppError(
-            "This episode already has an output for the frozen time line",
+            "该集已为这条冻结时间线生成过成片，如需重出请先出新版本",
             code=ErrorCode.OUTPUT_ALREADY_EXISTS,
             status_code=409,
             details={"episode": episode_number, "timeline": timeline.code},
@@ -718,7 +718,7 @@ def _timeline_clips(db: Session, project: Any, timeline: TimelineVersion) -> lis
                 entries.append(item)
     if not entries:
         raise AppError(
-            "Video track has no clip bound to an asset",
+            "视频轨没有绑定素材的片段，请先在镜头清单选定产物",
             code=ErrorCode.TIMELINE_NO_CLIP,
             status_code=409,
             details={"hint": "先在镜头清单选中该镜头的产物，片段才会带上素材编号"},
@@ -759,14 +759,14 @@ def _timeline_clips(db: Session, project: Any, timeline: TimelineVersion) -> lis
         )
     if missing:
         raise AppError(
-            "Time line references assets whose files are missing",
+            "时间线引用的素材缺少文件，请补齐后再渲染",
             code=ErrorCode.ASSET_FILE_MISSING,
             status_code=409,
             details={"assets": missing},
         )
     if not clips:
         raise AppError(
-            "Video track has no clip bound to an asset",
+            "视频轨没有绑定素材的片段，请先在镜头清单选定产物",
             code=ErrorCode.TIMELINE_NO_CLIP,
             status_code=409,
             details={"hint": "先在镜头清单选中该镜头的产物，片段才会带上素材编号"},
@@ -813,24 +813,24 @@ def render_episode_output(
     """
     _ensure_post_state(project)
     if timeline.project_id != project.id or timeline.episode_number != episode_number:
-        raise validation_error("Timeline does not belong to this episode")
+        raise validation_error("该时间线不属于这一集")
     if timeline.status != TIMELINE_FROZEN:
         raise AppError(
-            "Time line must be frozen before rendering",
+            "时间线必须先冻结才能渲染成片",
             code=ErrorCode.TIMELINE_NOT_FROZEN,
             status_code=409,
             details={"timeline": timeline.code, "status": timeline.status},
         )
     if timeline.checksum != _timeline_checksum(timeline):
         raise AppError(
-            "Time line content no longer matches its checksum",
+            "时间线内容与校验和不一致，请重建后重新冻结",
             code=ErrorCode.TIMELINE_CHECKSUM_MISMATCH,
             status_code=409,
             details={"timeline": timeline.code},
         )
     if delivery_repo.find_output(db, project.id, episode_number, timeline.id) is not None:
         raise AppError(
-            "This episode already has an output for the frozen time line",
+            "该集已为这条冻结时间线生成过成片，如需重出请先出新版本",
             code=ErrorCode.OUTPUT_ALREADY_EXISTS,
             status_code=409,
             details={"episode": episode_number, "timeline": timeline.code},
@@ -867,21 +867,21 @@ def render_episode_output(
     actual_ms = int(probed.get("duration_ms") or 0)
     if not probed.get("has_video"):
         raise AppError(
-            "Rendered file has no video stream",
+            "渲染产物没有视频流，请检查片段素材",
             code=ErrorCode.MEDIA_RENDER_FAILED,
             status_code=422,
             details={"output": output_key},
         )
     if audio_inputs and not probed.get("has_audio"):
         raise AppError(
-            "Rendered file has no audio stream",
+            "渲染产物没有音频流，请检查片段原声",
             code=ErrorCode.MEDIA_RENDER_FAILED,
             status_code=422,
             details={"output": output_key, "audio": len(audio_inputs)},
         )
     if expected_ms and actual_ms and abs(actual_ms - expected_ms) > max(1500, expected_ms * 0.2):
         raise AppError(
-            "Rendered duration deviates from the time line",
+            "渲染时长与时间线偏差过大，请核对片段时长",
             code=ErrorCode.MEDIA_RENDER_FAILED,
             status_code=422,
             details={"expectedMs": expected_ms, "actualMs": actual_ms},
@@ -1016,7 +1016,7 @@ def create_final_review(
 ) -> FinalReview:
     if normalize_status(project.status) != "待最终审核":
         raise AppError(
-            "Project is not waiting for final review",
+            "项目当前不在终审环节，不能提交终审",
             code=ErrorCode.FINAL_REVIEW_PROJECT_NOT_READY,
             status_code=409,
             details={"status": project.status},
@@ -1024,7 +1024,7 @@ def create_final_review(
     report = delivery_repo.latest_quality_report(db, project.id)
     if report is None or report.result != "PASS":
         raise AppError(
-            "Final review requires a passing quality report",
+            "终审要求先有通过的质检结论",
             code=ErrorCode.FINAL_REVIEW_QUALITY_NOT_PASSED,
             status_code=409,
             details={"result": report.result if report is not None else None},
@@ -1209,7 +1209,7 @@ def _write_delivery_archive(
             timeline = output.timeline
             if asset is None or timeline is None:
                 raise AppError(
-                    "Episode output is missing its asset or timeline",
+                    "该集成片缺少素材或时间线记录，请重新出片",
                     code=ErrorCode.DELIVERY_CHECKLIST_INCOMPLETE,
                     status_code=409,
                     details={"episode": episode_number},
@@ -1219,7 +1219,7 @@ def _write_delivery_archive(
             actual = storage.checksum_of(data)
             if actual != output.checksum or actual != asset.checksum:
                 raise AppError(
-                    "Episode file checksum does not match the frozen output",
+                    "成片文件与冻结输出的校验和不一致",
                     code=ErrorCode.DELIVERY_CHECKSUM_MISMATCH,
                     status_code=409,
                     details={"episode": episode_number, "expected": output.checksum},
@@ -1272,14 +1272,14 @@ def create_delivery(
 ) -> DeliveryPackage:
     if delivery_repo.find_package_for_project(db, project.id) is not None:
         raise AppError(
-            "A frozen delivery package already exists for this project",
+            "该项目已有冻结的交付包，不能重复冻结",
             code=ErrorCode.DELIVERY_ALREADY_FROZEN,
             status_code=409,
             details={"project": project.code},
         )
     if normalize_status(project.status) != "已完成":
         raise AppError(
-            "Project must pass final review before delivery",
+            "项目须先通过终审才能交付",
             code=ErrorCode.DELIVERY_PROJECT_NOT_COMPLETED,
             status_code=409,
             details={"status": project.status},
@@ -1290,7 +1290,7 @@ def create_delivery(
         review, latest
     ):
         raise AppError(
-            "Final review no longer matches the current episode outputs",
+            "终审结论与当前成片不一致，请重新提交终审",
             code=ErrorCode.REVIEW_OUTDATED,
             status_code=409,
             details={"review": str(review.id), "reviewed": len(review.reviewed_outputs or [])},
@@ -1300,7 +1300,7 @@ def create_delivery(
     missing = [row for row in checklist if row["required"] and row["status"] != "已就绪"]
     if missing:
         raise AppError(
-            "Delivery checklist is incomplete",
+            "交付清单不完整，请按缺项补齐",
             code=ErrorCode.DELIVERY_CHECKLIST_INCOMPLETE,
             status_code=409,
             details={"missing": [row["item"] for row in missing]},
@@ -1390,7 +1390,7 @@ def verify_package_file(package: DeliveryPackage) -> Path:
     path = storage.path_of(package.storage_key)
     if not path.is_file():
         raise AppError(
-            "Delivery package file is missing",
+            "交付包文件已丢失，请重新打包",
             code=ErrorCode.ASSET_FILE_MISSING,
             status_code=409,
             details={"package": package.code},
@@ -1398,7 +1398,7 @@ def verify_package_file(package: DeliveryPackage) -> Path:
     checksum = storage.checksum_of(path.read_bytes())
     if checksum != package.checksum:
         raise AppError(
-            "Delivery package checksum no longer matches the frozen manifest",
+            "交付包与冻结清单的校验和不一致",
             code=ErrorCode.DELIVERY_CHECKSUM_MISMATCH,
             status_code=409,
             details={"package": package.code, "expected": package.checksum},

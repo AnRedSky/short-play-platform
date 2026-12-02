@@ -215,7 +215,7 @@ def render_episode_output(
         timeline = delivery_repo.latest_frozen_timeline(db, project.id, episode_number)
         if timeline is None:
             raise AppError(
-                "Time line must be frozen before rendering",
+                "时间线必须先冻结才能渲染成片",
                 code=ErrorCode.TIMELINE_NOT_FROZEN,
                 status_code=409,
                 details={"episode": episode_number},

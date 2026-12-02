@@ -47,16 +47,26 @@
           <b>第 {{ ep }} 集</b>
           <span class="pill accent">当前集</span>
           <span class="pill" :class="statusTone(timeline?.status)">{{ timeline?.status || '未建时间线' }}</span>
+          <span class="pill" :class="output ? 'ok' : 'warn'">{{ output ? '已成片' : '未成片' }}</span>
         </header>
         <dl>
           <div><dt>版本</dt><dd>{{ timeline?.version || '—' }}</dd></div>
-          <div><dt>时长</dt><dd>{{ timeline?.duration || `${totalSeconds} 秒` }}</dd></div>
+          <div><dt>时长</dt><dd>{{ output?.duration || timeline?.duration || `${totalSeconds} 秒` }}</dd></div>
           <div><dt>字幕</dt><dd>{{ subtitle?.version || '未挂载' }}</dd></div>
-          <div><dt>规格</dt><dd>九比十六 · 一千零八十乘一千九百二十</dd></div>
+          <div><dt>成片记录</dt><dd>{{ output?.id || '尚未生成' }}</dd></div>
         </dl>
+        <p v-if="output" class="export-note">
+          最近一次成片：{{ output.at || '时间未记录' }} · 状态 {{ output.status || '—' }}
+          <span v-if="output.checksum" class="mono"> · 校验 {{ String(output.checksum).slice(0, 12) }}</span>
+        </p>
+        <p v-if="exportNotice" class="export-alert">{{ exportNotice }}</p>
         <footer>
-          <button type="button" class="deliver-btn" @click="emit('export')">导出本集</button>
-          <button type="button" class="ghost-btn" @click="emit('demo', '加入批量导出')">加入批量导出</button>
+          <button type="button" class="deliver-btn" :disabled="exporting" @click="emit('export')">
+            {{ exporting ? '正在导出…' : '导出本集' }}
+          </button>
+          <button type="button" class="ghost-btn" :disabled="exporting" @click="emit('batch-export')">
+            批量导出待出集（{{ exportCount }} 集）
+          </button>
         </footer>
       </article>
 
@@ -101,11 +111,17 @@ const props = defineProps<{
   selectedId: string
   exportCount: number
   dialogueCount: number
+  /** 当前集最新一条成片记录；未导出过则没有。 */
+  output?: Row
+  exporting?: boolean
+  /** 最近一次导出的结果或失败原因，直接来自后端回执。 */
+  exportNotice?: string
 }>()
 const emit = defineEmits<{
   (event: 'select', id: string): void
   (event: 'demo', label: string): void
   (event: 'export'): void
+  (event: 'batch-export'): void
 }>()
 
 const totalSeconds = computed(() => props.clips.at(-1)?.end ?? 0)
@@ -131,7 +147,8 @@ const checks = computed(() => [
   { label: '字幕版本', ok: Boolean(props.subtitle), value: props.subtitle?.version || '缺失' },
   { label: '时间线重建', ok: !Number(props.timeline?.stale), value: props.timeline?.stale ? `${props.timeline.stale} 处待补` : '已对齐' },
   { label: '质检结论', ok: Boolean(props.deliveryReady), value: props.quality || '未检测' },
-  { label: '导出队列', ok: props.exportCount > 0, value: `${props.exportCount} 集待导出` },
+  { label: '成片记录', ok: Boolean(props.output), value: props.output?.id ? String(props.output.id) : '尚未导出' },
+  { label: '导出队列', ok: props.exportCount === 0, value: props.exportCount ? `${props.exportCount} 集待导出` : '无待导出' },
 ])
 </script>
 
@@ -188,6 +205,9 @@ const checks = computed(() => [
 .check-label { color: var(--ds-text-primary); }
 .check-value { color: var(--ds-text-muted); text-align: right; }
 .check-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-disabled); }
+.export-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-muted); }
+.export-alert { margin: 0; padding: 8px 10px; font-size: 11.5px; line-height: 1.6; color: var(--ds-warn); background: var(--ds-surface-2); border: 1px solid var(--ds-warn); border-radius: var(--radius-s); }
+.deliver-btn:disabled, .ghost-btn:disabled { cursor: not-allowed; opacity: 0.55; }
 .mono { font-family: var(--mono); }
 
 @media (max-width: 1000px) {

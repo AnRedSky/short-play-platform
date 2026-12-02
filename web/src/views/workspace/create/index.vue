@@ -184,9 +184,12 @@
             :selected-id="selectedShotId"
             :export-count="exportCount"
             :dialogue-count="epDialogues.length"
+            :output="currentOutput"
+            :exporting="exporting"
+            :export-notice="exportNotice"
             @select="selectShot"
-            @demo="demo"
             @export="exportEpisode"
+            @batch-export="exportPendingEpisodes"
           />
         </div>
 
@@ -363,6 +366,13 @@ import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
+import {
+  failureLines,
+  latestOutput,
+  readBatchReport,
+  renderSuccessText,
+} from './domain/delivery-export'
+import { postApi, exportFailureReason } from '../../../services/post'
 import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
@@ -595,6 +605,7 @@ const allTasks = computed<Row[]>(() => (workflow.value?.tasks ?? []) as Row[])
 const allDialogues = computed<Row[]>(() => (workflow.value?.dialogues ?? []) as Row[])
 const allSubtitles = computed<Row[]>(() => (workflow.value?.subtitles ?? []) as Row[])
 const allAudio = computed<Row[]>(() => (workflow.value?.audioAssets ?? []) as Row[])
+const allOutputs = ref<Row[]>([])
 
 const epTasks = computed<Row[]>(() => allTasks.value.filter((task) => activeSourceNos.value.includes(Number(task.ep))))
 const epDialogues = computed<Row[]>(() => allDialogues.value.filter((row) => activeSourceNos.value.includes(Number(row.ep))))
@@ -605,7 +616,18 @@ const epAudio = computed<Row[]>(() => allAudio.value.filter((row) => /配乐|音
 const timelines = computed<Row[]>(() => (workflow.value?.timelines ?? []) as Row[])
 const timeline = computed<Row | undefined>(() => timelines.value.find((row) => activeSourceNos.value.includes(Number(row.ep))))
 const shotClips = computed(() => buildShotClips(visibleShots.value))
-const exportCount = computed(() => Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 1)))
+/** 当前集最新成片记录：多个版本并存时取最新一版，旧版只留在台账里。 */
+const currentOutput = computed<Row | undefined>(() => latestOutput(allOutputs.value, ep.value))
+/** 导出队列只统计尚无成片的集，已有成片的集不再重复排队。 */
+const exportCount = computed(() => {
+  const plan = plannedEpisodes.value.length
+    ? plannedEpisodes.value.map((row) => row.no)
+    : Array.from({ length: Math.max(1, Number(project.value?.episodes ?? 1)) }, (_, i) => i + 1)
+  return plan.filter((no) => !latestOutput(allOutputs.value, no)).length
+})
+const exporting = ref(false)
+/** 导出结果与失败原因都留在这里，页面刷新前不被提示条吞掉。 */
+const exportNotice = ref('')
 
 const models = computed(() => {
   const list = new Set<string>()
@@ -1449,6 +1471,7 @@ async function refreshWorkflow() {
   const keepEp = ep.value
   const keepShot = selectedShotId.value
   workflow.value = await projectApi.summary(projectId)
+  await loadOutputs(projectId)
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -1512,10 +1535,78 @@ function demo(label: string) {
   ui.toast(`${label}：布局预览，尚未接入后端裁决`, 'info')
 }
 
+/** 单集导出：走真实渲染，成功登记成片记录，失败把后端原因原样摆出来。 */
 async function exportEpisode() {
-  const ok = await ui.confirm('导出本集', `按当前时间线导出第 ${ep.value} 集，导出范围与画幅取右侧 AI 参数。`)
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('尚未选中项目，无法导出', 'bad')
+    return
+  }
+  const ok = await ui.confirm('导出本集', `按当前时间线渲染第 ${ep.value} 集成片，画幅取右侧 AI 参数。`)
   if (!ok) return
-  ui.toast(`第 ${ep.value} 集已加入导出队列（模拟环境）`, 'ok')
+  if (exporting.value) return
+  exporting.value = true
+  exportNotice.value = ''
+  try {
+    const recordId = String(timeline.value?.record_id ?? '')
+    const row = await postApi.renderEpisode(projectId, String(ep.value), {
+      timelineId: recordId || undefined,
+    })
+    exportNotice.value = renderSuccessText(row, ep.value)
+    ui.toast(exportNotice.value, 'ok')
+    await loadOutputs(projectId)
+  } catch (error) {
+    exportNotice.value = exportFailureReason(error)
+    ui.toast(exportNotice.value, 'bad')
+  } finally {
+    exporting.value = false
+  }
+}
+
+/** 批量导出：只提交尚无成片的集，逐集回执失败原因，不因单集失败掩盖其余结果。 */
+async function exportPendingEpisodes() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId) {
+    ui.toast('尚未选中项目，无法批量导出', 'bad')
+    return
+  }
+  const pending = plannedEpisodes.value.length
+    ? plannedEpisodes.value.map((row) => row.no)
+    : Array.from({ length: Math.max(1, Number(project.value?.episodes ?? 1)) }, (_, i) => i + 1)
+  const targets = pending.filter((no) => !latestOutput(allOutputs.value, no))
+  if (!targets.length) {
+    ui.toast('当前没有待导出的集，已有成片的集不会重复排队', 'info')
+    return
+  }
+  const ok = await ui.confirm('批量导出', `提交第 ${targets.join('、')} 集，后端按集配对时间线并逐集回执。`)
+  if (!ok) return
+  if (exporting.value) return
+  exporting.value = true
+  exportNotice.value = ''
+  try {
+    const report = await postApi.outputEpisodes(projectId, targets.map(String), '工作台批量导出')
+    const result = readBatchReport(report)
+    const lines = failureLines(result.failures)
+    exportNotice.value = lines.length ? `${result.summary}；${lines.join('；')}` : result.summary
+    ui.toast(exportNotice.value, result.failures.length ? 'bad' : 'ok')
+    await loadOutputs(projectId)
+  } catch (error) {
+    exportNotice.value = exportFailureReason(error)
+    ui.toast(exportNotice.value, 'bad')
+  } finally {
+    exporting.value = false
+  }
+}
+
+/** 成片记录单独取，项目摘要不背输出台账，避免每次刷新都拉大包。 */
+async function loadOutputs(projectId: string) {
+  if (!projectId) return
+  try {
+    const page = await postApi.outputs(projectId)
+    allOutputs.value = page.rows
+  } catch {
+    allOutputs.value = []
+  }
 }
 
 /** 切集前先拦一次未保存正文；用户可以在弹窗里保存、放弃或留在本集。 */
@@ -1587,6 +1678,7 @@ async function load(id: string) {
   try {
     // 工作台需要剧本、镜头、角色、任务、时间线等全套数据，走项目汇总接口。
     workflow.value = await projectApi.summary(id)
+    await loadOutputs(id)
     const saved = loadWorkspace(id)
     entry.value = normalizeEntryKey(saved?.entry)
     entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)

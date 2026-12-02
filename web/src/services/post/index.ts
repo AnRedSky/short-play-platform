@@ -1,5 +1,6 @@
 import { http } from '../../api/client'
 import { apiDownload } from '../../api'
+import { describeError } from '../../api/errors'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { qualityApi } from '../quality'
@@ -53,6 +54,9 @@ export const postApi = {
       note: refs.note ?? '',
     })
   },
+  /** 成片记录：按集号升序、同集新在前，页面据此判断某集是否已有真实成片。 */
+  outputs: (project: string, limit = 60) =>
+    http.list<Row>(`/projects/${projectRef(project)}/episode-outputs`, { page_size: limit }),
   /** 批量输出：一次提交多集，由后端按集配对时间线与成片素材并逐集回执。 */
   outputEpisodes: (project: string, episodes: string[], note = '') =>
     http.post<Row>(`/projects/${projectRef(project)}/episodes/outputs/batch`, {
@@ -72,4 +76,9 @@ export const postApi = {
     http.list<Row>(`/projects/${projectRef(project)}/delivery-checklist`),
   createDelivery: (payload: Row) =>
     http.post<Row>(`/projects/${projectRef(String(payload.project ?? ''))}/deliveries`, toDeliveryBody(payload)),
+}
+
+/** 导出失败提示：后端原文加「下一步去哪儿」，不在页面里另写一套话术。 */
+export function exportFailureReason(error: unknown): string {
+  return describeError(error)
 }
