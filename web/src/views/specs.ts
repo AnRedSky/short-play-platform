@@ -63,7 +63,7 @@ export interface PageAction {
   dialog?: SpecDialog | ((ctx: SpecContext) => SpecDialog)
   confirm?: { title: string; message: string; danger?: boolean }
   post?: (values: Record<string, unknown>, ctx: SpecContext) => Promise<unknown>
-  run?: (ctx: SpecContext) => void
+  run?: (ctx: SpecContext) => void | Promise<unknown>
   toast?: string
 }
 

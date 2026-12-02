@@ -4,7 +4,7 @@
       <HeadActions>
         <button class="btn" @click="$router.push('/post/episodes')">分集成片</button>
         <button class="btn" v-if="session.can('post.write')" @click="createTimeline()">新建时间线</button>
-        <button class="btn primary" v-if="session.can('post.write')" @click="submitQc()">提交质量检测</button>
+        <button class="btn primary" v-if="session.can('post.write')" :disabled="Boolean(actionBusy)" @click="submitQc()">提交质量检测</button>
       </HeadActions>
     </PageHeader>
 
@@ -34,7 +34,7 @@
         </div>
       </div>
       <div class="act-bar" style="margin-top: 12px">
-        <button class="btn" @click="rebuild()">重建片段索引</button>
+        <button class="btn" :disabled="Boolean(actionBusy)" @click="rebuild()">重建片段索引</button>
         <button class="btn" @click="staleCheck">检查过期片段</button>
       </div>
     </div>
@@ -84,8 +84,8 @@
         <div class="act-bar">
           <button v-if="activeTimeline.status !== '已冻结'" class="btn primary" @click="freeze(activeTimeline)">冻结版本</button>
           <button v-if="activeTimeline.status === '已冻结'" class="btn primary" @click="render(activeTimeline)">渲染成片</button>
-          <button class="btn primary" @click="submitQc(activeTimeline)">提交质检</button>
-          <button class="btn" @click="rebuild(activeTimeline)">重建片段索引</button>
+          <button class="btn primary" :disabled="Boolean(actionBusy)" @click="submitQc(activeTimeline)">提交质检</button>
+          <button class="btn" :disabled="Boolean(actionBusy)" @click="rebuild(activeTimeline)">重建片段索引</button>
         </div>
         <dl class="kv-lite">
           <dt>项目 / 集</dt><dd>{{ activeTimeline.project }} · 第 {{ activeTimeline.ep }} 集</dd>
@@ -112,6 +112,7 @@ import { useRoute } from 'vue-router'
 import { postApi } from '../../services/post'
 import { projectApi } from '../../services/projects'
 import { useRoutePanel } from '../../composables/useRoutePanel'
+import { useActionGuard } from '../../composables/useActionGuard'
 import { timelineQcBlockReason } from '../../composables/postGate'
 import { describeError } from '../../api/errors'
 import { variantsSummary } from '../../composables/outputVariants'
@@ -127,6 +128,9 @@ import AppDrawer from '../../components/ui/AppDrawer.vue'
 const session = useSessionStore()
 const projectStore = useProjectStore()
 const ui = useUiStore()
+/** 提交类动作统一护栏：防重复提交、失败必回显、成功才回读。 */
+const actions = useActionGuard()
+const actionBusy = actions.busy
 /** 时间线读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
 const loadError = ref('')
 const route = useRoute()
@@ -351,24 +355,25 @@ function sourceLabel(row: Row) {
   return `${parts.join(' / ')}${row.sourceStale ? ' · 上游已变更' : ''}`
 }
 
-async function submitQc(row: Row | null = timeline.value) {  const blocked = timelineQcBlockReason(row)
+async function submitQc(row: Row | null = timeline.value) {
+  const blocked = timelineQcBlockReason(row)
   if (blocked) {
     ui.toast(blocked, 'bad')
     return
   }
   const target = row as Row
-  const yes = await ui.confirm(
+  await actions.confirmThen(
     '提交质量检测',
     `将按 ${target.version}（第 ${target.ep} 集）执行单集质检，覆盖画质、音画同步与字幕时基；存在阻断项时会退回后期。`,
+    () =>
+      postApi.runQuality({
+        project: projectStore.currentId,
+        ep: target.ep,
+        version: target.version,
+        level: '单集级',
+      }),
+    { success: `第 ${target.ep} 集质检任务已提交，报告可在质量报告页查看`, after: load },
   )
-  if (!yes) return
-  await postApi.runQuality({
-    project: projectStore.currentId,
-    ep: target.ep,
-    version: target.version,
-    level: '单集级',
-  })
-  ui.toast(`第 ${target.ep} 集质检任务已提交，报告可在质量报告页查看`)
 }
 
 async function rebuild(row: Row | null = timeline.value) {
@@ -381,14 +386,12 @@ async function rebuild(row: Row | null = timeline.value) {
     return
   }
   const reason = row.sourceStale ? '剧本或分镜在建版后已变更' : `有 ${row.stale} 个过期片段`
-  const yes = await ui.confirm(
+  await actions.confirmThen(
     '重建片段索引',
     `将重新扫描第 ${row.ep} 集 ${row.version} 的 ${row.clips} 个片段，同步当前剧本与分镜指纹并清除过期引用；已输出成片不会被覆盖。${reason}。`,
+    () => postApi.rebuildTimeline(String(row.version), projectStore.currentId),
+    { success: `第 ${row.ep} 集片段索引已重建，上游指纹已同步`, after: load },
   )
-  if (!yes) return
-  await postApi.rebuildTimeline(String(row.version), projectStore.currentId)
-  ui.toast(`第 ${row.ep} 集片段索引已重建，上游指纹已同步`)
-  await load()
 }
 
 function staleCheck() {

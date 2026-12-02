@@ -2,8 +2,8 @@
   <section class="page">
     <PageHeader :kicker="spec.kicker" :title="title" :desc="spec.desc">
       <HeadActions>
-        <button v-for="action in visibleActions" :key="action.label" class="btn" :class="{ primary: action.tone === 'primary', danger: action.danger }" @click="run(action)">
-          {{ action.label }}
+        <button v-for="action in visibleActions" :key="action.label" class="btn" :class="{ primary: action.tone === 'primary', danger: action.danger }" :disabled="Boolean(busy)" @click="run(action)">
+          {{ busy === action.label ? '处理中…' : action.label }}
         </button>
         <button class="btn" @click="reload">刷新</button>
       </HeadActions>
@@ -43,8 +43,8 @@
           :loading="loading"
           :clickable="!!spec.rowPanel || !!spec.rowClick"
           wide
-          :empty-title="spec.emptyTitle || '暂无数据'"
-          :empty-hint="spec.emptyHint || '调整筛选条件或先创建一条记录。'"
+          :empty-title="spec.emptyTitle"
+          :empty-hint="spec.emptyHint"
           :error="error"
           @retry="reload"
           @row-click="openRow"
@@ -56,8 +56,8 @@
               :asset-id="String(row.recordId)"
               :name="String(row.name ?? '')"
           />
-            <button v-for="action in visibleRowActions(row)" :key="action.label" class="link-btn" :class="{ danger: action.danger }" @click="run(action)">
-              {{ action.label }}
+            <button v-for="action in visibleRowActions(row)" :key="action.label" class="link-btn" :class="{ danger: action.danger }" :disabled="Boolean(busy)" @click="run(action)">
+              {{ busy === action.label ? '处理中…' : action.label }}
             </button>
           </template>
         </DataTable>
@@ -123,7 +123,9 @@ import DataTable from '../components/ui/DataTable.vue'
 import AudioPreview from '../components/ds/AudioPreview.vue'
 import AppDrawer from '../components/ui/AppDrawer.vue'
 import { useRoutePanel } from '../composables/useRoutePanel'
+import { useActionGuard } from '../composables/useActionGuard'
 import { SPECS, type PageAction } from './specs'
+import { describeError } from '../api/errors'
 
 /** 音频资产表带混音说明列：只有这张表给试听入口，其他规格页不受影响。 */
 const audioTable = computed(() => spec.value.table.columns.some((column) => column.key === 'mix'))
@@ -145,6 +147,7 @@ const search = ref('')
 const filterValues = reactive<Record<string, string>>({})
 const panel = useRoutePanel('spec-row')
 const panelOpen = panel.isOpen
+const { busy, run: guarded } = useActionGuard()
 const rowPanel = computed(() => spec.value.rowPanel)
 const rowKey = computed(() => spec.value.table.rowKey || 'id')
 const activeRow = computed(() => {
@@ -206,15 +209,29 @@ async function reload() {
 }
 
 function run(action: PageAction) {
+  // 按钮在飞时是禁用的，这里再兜一层：连点、键盘连按都只会进来一次。
+  if (busy.value) return
   if (action.run) {
-    action.run(ctx)
+    // 动作自己可能弹窗或直接提交；返回 Promise 时统一接管失败提示与忙碌位。
+    // 忙碌判定必须在调用动作之前：动作一旦开始就已在提交，晚一步判会放进来第二次。
+    let result: unknown
+    try {
+      result = action.run(ctx)
+    } catch (error) {
+      showError(error)
+      return
+    }
+    if (result instanceof Promise) {
+      void guarded(action.label, () => result as Promise<unknown>, { after: reload })
+    }
     return
   }
   if (action.confirm) {
-    ui.confirm(action.confirm.title, action.confirm.message, action.confirm.danger).then(async (yes) => {
+    void guarded(action.label, async () => {
+      const yes = await ui.confirm(action.confirm!.title, action.confirm!.message, action.confirm!.danger)
       if (!yes) return
       await action.post?.({}, ctx)
-      ui.toast(action.toast || '操作完成')
+      ui.toast(action.toast || '操作完成', 'ok')
       await reload()
     })
     return
@@ -224,12 +241,17 @@ function run(action: PageAction) {
     ui.openDialog({
       ...dialog,
       onSubmit: async (values: Record<string, unknown>) => {
+        // 弹窗内部已有提交中禁用与失败回显，这里只补成功提示与回读。
         await action.post?.(values, ctx)
-        ui.toast(action.toast || '已提交')
+        ui.toast(action.toast || '已提交', 'ok')
         await reload()
       },
     })
   }
+}
+
+function showError(error: unknown) {
+  ui.toast(describeError(error), 'bad')
 }
 
 let timer: number | undefined

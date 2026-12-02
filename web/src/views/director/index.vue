@@ -4,7 +4,7 @@
       <HeadActions>
         <button class="btn" @click="$router.push('/director/plan')">镜头计划</button>
         <button class="btn" @click="$router.push('/video/production')">视频生产队列</button>
-        <button class="btn primary" v-if="session.can('production.write')" @click="batchSubmit">批量提交生成</button>
+        <button class="btn primary" v-if="session.can('production.write')" :disabled="Boolean(actionBusy)" @click="batchSubmit">批量提交生成</button>
       </HeadActions>
     </PageHeader>
 
@@ -63,7 +63,7 @@
     >
       <div v-if="activeShot" style="display: grid; gap: 12px">
         <div class="act-bar">
-          <button class="btn primary" v-if="session.can('production.write')" @click="submitOne(activeShot)">提交生成</button>
+          <button class="btn primary" v-if="session.can('production.write')" :disabled="Boolean(actionBusy)" @click="submitOne(activeShot)">提交生成</button>
           <button class="btn" @click="loadCandidates(activeShot)">候选产物{{ candidates.length ? `（${candidates.length}）` : '' }}</button>
           <button class="btn" @click="copyId(activeShot)">复制镜头 ID</button>
         </div>
@@ -112,6 +112,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { directorApi } from '../../services/director'
 import { useTableQuery } from '../../composables/useTableQuery'
 import { useRoutePanel } from '../../composables/useRoutePanel'
+import { useActionGuard } from '../../composables/useActionGuard'
+import { describeError } from '../../api/errors'
 import { findShotContractIssues, formatShotContractIssue } from '../../composables/breakdownGate'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
@@ -126,6 +128,9 @@ import StatusPill from '../../components/ui/StatusPill.vue'
 const session = useSessionStore()
 const projectStore = useProjectStore()
 const ui = useUiStore()
+/** 提交类动作统一护栏：防重复提交、失败必回显、成功才回读。 */
+const actions = useActionGuard()
+const actionBusy = actions.busy
 
 const shots = ref<Row[]>([])
 const panel = useRoutePanel('shot')
@@ -197,19 +202,28 @@ async function submitOne(row: Row) {
     open(row)
     return
   }
-  await directorApi.createTask({
-    project: projectStore.currentId,
-    ep: row.ep,
-    scene: row.scene,
-    shot: row.no,
-    kind: '视频生成',
-    model: row.model,
-    input: row.refs,
-    output: 'MP4 1080×1920',
-    est: parseInt(String(row.duration), 10) * 6 || 30,
-  })
-  ui.toast(`镜头 ${row.no} 已提交生成`)
-  panel.close()
+  await actions.run(
+    `提交镜头 ${row.no}`,
+    () =>
+      directorApi.createTask({
+        project: projectStore.currentId,
+        ep: row.ep,
+        scene: row.scene,
+        shot: row.no,
+        kind: '视频生成',
+        model: row.model,
+        input: row.refs,
+        output: 'MP4 1080×1920',
+        est: parseInt(String(row.duration), 10) * 6 || 30,
+      }),
+    {
+      success: `镜头 ${row.no} 已提交生成`,
+      after: () => {
+        panel.close()
+        return load()
+      },
+    },
+  )
 }
 
 async function batchSubmit() {
@@ -220,12 +234,25 @@ async function batchSubmit() {
     if (first) open(first)
     return
   }
-  const yes = await ui.confirm('批量提交生成', `将为当前筛选出的 ${visible.value.length} 个镜头创建生成任务（每个镜头独立任务，可单独重试）。`)
-  if (!yes) return
-  for (const row of visible.value.slice(0, 10)) {
-    await directorApi.createTask({ project: projectStore.currentId, ep: row.ep, scene: row.scene, shot: row.no, kind: '视频生成', model: row.model, input: row.refs })
-  }
-  ui.toast(`已提交 ${Math.min(10, visible.value.length)} 个镜头任务（单次最多 10 条）`)
+  const targets = visible.value.slice(0, 10)
+  await actions.confirmThen(
+    '批量提交生成',
+    `将为当前筛选出的 ${visible.value.length} 个镜头创建生成任务（每个镜头独立任务，可单独重试）。`,
+    async () => {
+      let created = 0
+      for (const row of targets) {
+        try {
+          await directorApi.createTask({ project: projectStore.currentId, ep: row.ep, scene: row.scene, shot: row.no, kind: '视频生成', model: row.model, input: row.refs })
+          created += 1
+        } catch (error) {
+          // 批量是逐条提交的：中途失败必须说清已经建了几条、断在第几条，避免重复补提。
+          throw new Error(`已提交 ${created} 个、共 ${targets.length} 个；第 ${created + 1} 个（镜头 ${row.no}）失败：${describeError(error)}`)
+        }
+      }
+      return created
+    },
+    { success: `已提交 ${Math.min(10, visible.value.length)} 个镜头任务（单次最多 10 条）`, after: load },
+  )
 }
 
 function copyId(row: Row) {

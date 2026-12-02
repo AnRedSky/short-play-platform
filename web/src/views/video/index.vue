@@ -59,7 +59,7 @@
       >
         <template #actions="{ row }">
           <button class="link-btn" @click="retry(row)">重试</button>
-          <button class="link-btn danger" @click="cancel(row)">取消</button>
+          <button class="link-btn danger" :disabled="Boolean(actionBusy)" @click="cancel(row)">取消</button>
           <button class="link-btn" @click="open(row)">详情</button>
         </template>
       </DataTable>
@@ -74,7 +74,7 @@
       <div v-if="activeTask" style="display: grid; gap: 12px">
         <div class="act-bar">
           <button class="btn" @click="retry(activeTask)">重试</button>
-          <button class="btn danger" @click="cancel(activeTask)">取消</button>
+          <button class="btn danger" :disabled="Boolean(actionBusy)" @click="cancel(activeTask)">取消</button>
         </div>
         <dl class="kv-lite">
           <dt>项目 / 集</dt><dd>{{ activeTask.project }} · E{{ activeTask.ep }}</dd>
@@ -110,6 +110,7 @@ import { videoApi } from '../../services/video'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { budgetText as formatBudget, budgetUsedUp, cancelBlockReason, findActiveTask, hasPendingTasks, retryBlockReason } from '../../composables/videoGate'
 import { useAutoRefresh } from '../../composables/useAutoRefresh'
+import { useActionGuard } from '../../composables/useActionGuard'
 import { findShotContractIssues, formatShotContractIssue } from '../../composables/breakdownGate'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
@@ -126,6 +127,9 @@ import StatusPill from '../../components/ui/StatusPill.vue'
 const session = useSessionStore()
 const projectStore = useProjectStore()
 const ui = useUiStore()
+/** 提交类动作统一护栏：防重复提交、失败必回显、成功才回读。 */
+const actions = useActionGuard()
+const actionBusy = actions.busy
 
 const tasks = ref<Row[]>([])
 /** 任务队列读取失败的说明：空队列与读取失败在界面上必须能分辨。 */
@@ -268,16 +272,16 @@ async function cancel(task: Row) {
     ui.toast(`${task.id} ${blocked}`, 'bad')
     return
   }
-  const yes = await ui.confirm(
+  await actions.confirmThen(
     '取消任务',
     `取消 ${task.id} 后该镜头需重新提交，${costNote(task)}；已完成的尝试记录与审计保留。`,
-    true,
+    async () => {
+      await videoApi.cancel(String(task.id))
+      await load()
+      await loadAttempts(String(task.id))
+    },
+    { success: `任务 ${task.id} 已取消`, danger: true },
   )
-  if (!yes) return
-  await videoApi.cancel(String(task.id))
-  ui.toast(`任务 ${task.id} 已取消`)
-  await load()
-  await loadAttempts(String(task.id))
 }
 
 async function advance() {
@@ -285,9 +289,13 @@ async function advance() {
   const running = tasks.value.filter((row) => row.status === '执行中').slice(0, 2)
   // 后端没有手工改状态：每次推进都是一次调度，先结束运行中任务，没有则启动排队任务。
   const steps = Math.max(1, running.length + queued.length)
-  for (let index = 0; index < steps; index += 1) await videoApi.updateTask()
-  ui.toast(`队列已推进：完成 ${running.length}，启动 ${queued.length}`)
-  await load()
+  await actions.run(
+    '推进队列',
+    async () => {
+      for (let index = 0; index < steps; index += 1) await videoApi.updateTask()
+    },
+    { success: `队列已推进：完成 ${running.length}，启动 ${queued.length}`, after: load },
+  )
 }
 
 function createTask() {

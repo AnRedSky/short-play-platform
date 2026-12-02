@@ -38,10 +38,9 @@ export const useUiStore = defineStore('ui', () => {
   function toast(text: string, tone: Toast['tone'] = 'ok') {
     const id = ++toastSeq
     toasts.value.push({ id, text, tone })
-    window.setTimeout(() => {
+    globalThis.setTimeout(() => {
       toasts.value = toasts.value.filter((item) => item.id !== id)
-    }, 2600)
-  }
+    }, 2600)  }
 
   function openDialog(config: DialogConfig) {
     dialog.value = { ...config, open: true }
