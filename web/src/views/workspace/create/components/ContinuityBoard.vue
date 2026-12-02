@@ -226,7 +226,7 @@ function removeTrack(id: string) {
 .ctb-kpis b { font-size: 15px; color: var(--ds-text-primary); }
 .ctb-kpis b.is-bad { color: var(--ds-danger); }
 .ctb-kpis b em { margin-left: 2px; font-size: 9.5px; font-style: normal; color: var(--ds-text-muted); }
-.ctb-kpis span { font-size: 9.5px; color: var(--ds-text-disabled); }
+.ctb-kpis span { font-size: 9.5px; color: var(--ds-text-muted); }
 .ctb-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 0.85fr); gap: 8px; min-height: 0; }
 .ctb-card { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 9px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .ctb-card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
@@ -237,7 +237,7 @@ function removeTrack(id: string) {
 .ctb-list button.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .ctb-list button.is-bad { border-left: 2px solid var(--ds-danger); }
 .ctb-list button span { font-size: 10px; color: var(--ds-text-secondary); }
-.ctb-list button em { grid-column: 1; font-size: 9px; font-style: normal; color: var(--ds-text-disabled); }
+.ctb-list button em { grid-column: 1; font-size: 9px; font-style: normal; color: var(--ds-text-muted); }
 .ctb-list button i { grid-row: 1 / span 2; grid-column: 2; align-self: center; width: 16px; height: 16px; font-size: 9px; font-style: normal; line-height: 16px; color: #fff; text-align: center; background: var(--ds-danger); border-radius: 50%; }
 .ctb-states { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .ctb-states section { display: flex; flex-direction: column; gap: 4px; padding: 7px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
@@ -247,14 +247,14 @@ function removeTrack(id: string) {
 .ctb-states ul, .ctb-tracked ul, .ctb-issues { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .ctb-states li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 4px 5px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
 .ctb-states li b { font-size: 10px; color: var(--ds-text-secondary); }
-.ctb-states li small { font-size: 9px; color: var(--ds-text-disabled); }
+.ctb-states li small { font-size: 9px; color: var(--ds-text-muted); }
 .ctb-states li span { font-size: 9.5px; color: var(--ds-warning); }
 .ctb-tracked { display: flex; flex-direction: column; gap: 4px; }
 .ctb-tracked header { display: flex; align-items: baseline; justify-content: space-between; }
 .ctb-tracked header b { font-size: 10.5px; color: var(--ds-text-primary); }
 .ctb-tracked header small { font-size: 9px; color: var(--ds-text-muted); }
 .ctb-tracked li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 2px 6px; padding: 4px 6px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
-.ctb-tracked li span { font-size: 9px; color: var(--ds-text-disabled); }
+.ctb-tracked li span { font-size: 9px; color: var(--ds-text-muted); }
 .ctb-tracked li b { font-size: 10px; color: var(--ds-text-secondary); }
 .ctb-tracked li small { grid-column: 2; font-size: 9px; color: var(--ds-text-muted); }
 .ctb-tracked li button { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
@@ -265,10 +265,10 @@ function removeTrack(id: string) {
 .ctb-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
 .ctb-form-grid label { display: grid; gap: 2px; }
 .ctb-form-grid label.is-wide { grid-column: 1 / -1; }
-.ctb-form-grid span { font-size: 9px; color: var(--ds-text-disabled); }
+.ctb-form-grid span { font-size: 9px; color: var(--ds-text-muted); }
 .ctb-form-grid input, .ctb-form-grid select { height: 24px; padding: 0 6px; font-family: inherit; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
 .ctb-form footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.ctb-form footer small { font-size: 9px; color: var(--ds-text-disabled); }
+.ctb-form footer small { font-size: 9px; color: var(--ds-text-muted); }
 .ctb-form footer button { height: 24px; padding: 0 10px; font-size: 10px; color: #fff; cursor: pointer; background: var(--ds-interactive); border: 0; border-radius: 5px; }
 .ctb-form footer button:disabled { cursor: not-allowed; opacity: 0.5; }
 .ctb-issues { max-height: 500px; overflow: auto; }
@@ -284,7 +284,7 @@ function removeTrack(id: string) {
 .ctb-issues li button { grid-column: 2; justify-self: start; }
 .ctb-link { padding: 0; font-size: 9px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
 .ctb-empty { margin: 0; padding: 10px; font-size: 9.5px; line-height: 1.6; color: var(--ds-text-muted); text-align: center; background: var(--ds-surface-2); border: 1px dashed var(--ds-border); border-radius: 5px; }
-.ctb-states li.is-empty, .ctb-tracked li.is-empty { font-size: 9px; color: var(--ds-text-disabled); }
+.ctb-states li.is-empty, .ctb-tracked li.is-empty { font-size: 9px; color: var(--ds-text-muted); }
 @media (max-width: 1280px) {
   .ctb-grid { grid-template-columns: minmax(0, 1fr); }
   .ctb-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

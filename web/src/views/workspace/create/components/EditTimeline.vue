@@ -227,9 +227,9 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 .tl-play:hover { background: var(--ds-interactive-hover); color: var(--ds-on-interactive); }
 .tl-time { font-family: var(--mono); font-size: 11.5px; color: var(--ds-text-muted); }
 .tl-time b { color: var(--ds-text-primary); }
-.tl-ep { font-size: 11px; color: var(--ds-text-disabled); }
-.tl-zoom { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 10.5px; color: var(--ds-text-disabled); }
-.tl-zoom input { width: 96px; accent-color: var(--ds-interactive); }
+.tl-ep { font-size: 11px; color: var(--ds-text-muted); }
+.tl-zoom { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 10.5px; color: var(--ds-text-muted); }
+.tl-zoom input { width: 96px; height: 24px; accent-color: var(--ds-interactive); }
 .tl-zoom em { font-style: normal; font-family: var(--mono); color: var(--ds-text-muted); }
 .tl-action {
   padding: 3px 9px; font-size: 11.5px; cursor: pointer;
@@ -242,7 +242,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 .tl-ruler { position: relative; height: 18px; margin-left: 76px; }
 .tl-tick {
   position: absolute; top: 0; padding-left: 4px;
-  font-family: var(--mono); font-size: 10px; color: var(--ds-text-disabled);
+  font-family: var(--mono); font-size: 10px; color: var(--ds-text-muted);
   border-left: 1px solid var(--ds-border); height: 18px; line-height: 18px;
 }
 .tl-track { display: flex; align-items: stretch; height: 30px; margin-bottom: 2px; }

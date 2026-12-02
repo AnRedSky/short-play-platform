@@ -209,7 +209,7 @@ function charsOf(list: Row[]) {
 .line-sheet { flex: 1; }
 .sheet-head { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--ds-text-secondary); }
 .sheet-head > span:first-child { white-space: nowrap; }
-.sheet-hint { color: var(--ds-text-disabled); font-size: 11.5px; }
+.sheet-hint { color: var(--ds-text-muted); font-size: 11.5px; }
 .line-block { border: 1px solid var(--ds-border); border-radius: var(--radius-m); background: var(--ds-surface-1); padding: 10px 12px; }
 .line-block.is-selected { border-color: var(--ds-interactive-line); background: var(--ds-surface-2); }
 .line-summary { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; color: var(--ds-text-muted); }
@@ -229,13 +229,13 @@ function charsOf(list: Row[]) {
 .version-card header b { font-size: 15px; color: var(--ds-text-primary); }
 .version-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
 .version-card dl div { display: grid; gap: 2px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.version-card dt { font-size: 10.5px; color: var(--ds-text-disabled); }
+.version-card dt { font-size: 10.5px; color: var(--ds-text-muted); }
 .version-card dd { margin: 0; font-size: 12.5px; color: var(--ds-text-secondary); }
 .version-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-muted); }
 .scene-ledger { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; }
 .scene-ledger li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 11.5px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .scene-ledger b { min-width: 64px; color: var(--ds-text-primary); font-family: var(--mono); font-size: 11.5px; }
-.ledger-chars { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-disabled); }
+.ledger-chars { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-muted); }
 
 @media (max-width: 1000px) {
   .version-panel { grid-template-columns: minmax(0, 1fr); }

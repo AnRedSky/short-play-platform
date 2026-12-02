@@ -199,7 +199,7 @@ function restorePrefs() {
   margin: var(--space-1) 0 0;
   font-size: 11.5px;
   line-height: 1.6;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .danger-zone {

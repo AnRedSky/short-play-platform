@@ -575,7 +575,7 @@ function submitRound() {
 .rvb-kpis b { font-size: 16px; color: var(--ds-text-primary); }
 .rvb-kpis b.is-bad { color: var(--ds-danger); }
 .rvb-kpis b em { margin-left: 2px; font-size: 9.5px; font-style: normal; color: var(--ds-text-muted); }
-.rvb-kpis span { font-size: 9.5px; color: var(--ds-text-disabled); }
+.rvb-kpis span { font-size: 9.5px; color: var(--ds-text-muted); }
 .rvb-grid { display: grid; grid-template-columns: 104px minmax(0, 1fr) minmax(228px, 0.86fr); gap: 8px; min-height: 0; }
 .rvb-scope { display: flex; flex-direction: column; gap: 3px; padding: 7px 6px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .rvb-scope > b { font-size: 9.5px; color: var(--ds-text-muted); }
@@ -590,7 +590,7 @@ function submitRound() {
 .rvb-episodes button.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .rvb-episodes button span { font-size: 9.5px; color: var(--ds-text-secondary); }
 .rvb-episodes button.is-bad span { color: var(--ds-danger); }
-.rvb-episodes button em { font-size: 8.5px; font-style: normal; color: var(--ds-text-disabled); }
+.rvb-episodes button em { font-size: 8.5px; font-style: normal; color: var(--ds-text-muted); }
 .rvb-locate { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 9px 10px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .rvb-locate > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .rvb-locate > header b { font-size: 12px; color: var(--ds-text-primary); }
@@ -602,11 +602,11 @@ function submitRound() {
 .rvb-blocks { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .rvb-blocks li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 5px; padding: 5px 6px; background: var(--ds-surface-1); border: 1px solid transparent; border-radius: 4px; }
 .rvb-blocks li.is-on { border-color: var(--ds-danger); box-shadow: 0 0 0 1px var(--ds-danger-soft); }
-.rvb-blocks li span { font-size: 9px; color: var(--ds-text-disabled); }
+.rvb-blocks li span { font-size: 9px; color: var(--ds-text-muted); }
 .rvb-blocks li p { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-secondary); }
 .rvb-blocks li.is-empty { display: block; font-size: 10px; color: var(--ds-text-muted); }
 .rvb-scene footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rvb-scene footer span { font-size: 9.5px; color: var(--ds-text-disabled); }
+.rvb-scene footer span { font-size: 9.5px; color: var(--ds-text-muted); }
 .rvb-empty { display: flex; flex-direction: column; gap: 4px; padding: 14px; background: var(--ds-surface-2); border: 1px dashed var(--ds-border); border-radius: var(--radius-s); }
 .rvb-empty b { font-size: 11px; color: var(--ds-text-secondary); }
 .rvb-empty p { margin: 0; font-size: 10px; line-height: 1.6; color: var(--ds-text-muted); }
@@ -636,7 +636,7 @@ function submitRound() {
 .rvb-issue-main { display: grid; gap: 1px; min-width: 0; }
 .rvb-issue-main b { font-size: 10.5px; color: var(--ds-text-primary); }
 .rvb-issue-main small { font-size: 9px; color: var(--ds-text-muted); }
-.rvb-handle { font-size: 9px; color: var(--ds-text-disabled); }
+.rvb-handle { font-size: 9px; color: var(--ds-text-muted); }
 .rvb-detail { display: flex; flex-direction: column; gap: 5px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
 .rvb-detail header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rvb-detail header em { padding: 1px 5px; font-size: 9px; font-style: normal; color: var(--ds-warning); background: var(--ds-warning-soft); border-radius: 999px; }
@@ -659,7 +659,7 @@ function submitRound() {
 .rvb-round-list article b { font-size: 10.5px; color: var(--ds-success); }
 .rvb-round-list article.is-back b { color: var(--ds-danger); }
 .rvb-round-stat { font-size: 9.5px; color: var(--ds-text-muted); }
-.rvb-round-list article small { margin-left: auto; font-size: 9px; color: var(--ds-text-disabled); }
+.rvb-round-list article small { margin-left: auto; font-size: 9px; color: var(--ds-text-muted); }
 .rvb-round-list article p { flex: 1 0 100%; margin: 0; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .rvb-empty-text { margin: 0; padding: 12px; font-size: 10px; color: var(--ds-text-muted); text-align: center; }
 .rvb-mask { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; padding: 24px; background: rgba(9, 13, 20, 0.36); backdrop-filter: blur(2px); }

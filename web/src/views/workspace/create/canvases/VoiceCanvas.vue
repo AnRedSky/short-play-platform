@@ -312,7 +312,7 @@ function draftOf(line: Row) {
 .dialogue { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .dialogue header { display: flex; align-items: center; gap: 8px; }
 .dialogue header b { font-size: 12.5px; color: var(--ds-text-primary); }
-.dialogue-cost { margin-left: auto; font-size: 11px; color: var(--ds-text-disabled); }
+.dialogue-cost { margin-left: auto; font-size: 11px; color: var(--ds-text-muted); }
 .dialogue-text { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ds-text-primary); }
 .dialogue-meta { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ds-text-muted); }
 .dialogue footer { display: flex; gap: 6px; }
@@ -324,7 +324,7 @@ function draftOf(line: Row) {
 .profile-card { display: grid; gap: 4px; padding: 8px 10px; text-align: left; cursor: pointer; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .profile-card:hover { border-color: var(--ds-border-strong); }
 .profile-card b { font-size: 12px; color: var(--ds-text-primary); }
-.profile-card small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.profile-card small { font-size: 10.5px; color: var(--ds-text-muted); }
 .profile-card .pill { justify-self: start; }
 .timbre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
 .timbre-card { display: grid; gap: 8px; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
@@ -333,12 +333,12 @@ function draftOf(line: Row) {
 .timbre-name { margin: 0; font-size: 12px; color: var(--ds-interactive); }
 .timbre-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin: 0; }
 .timbre-card dl div { display: grid; gap: 1px; }
-.timbre-card dt { font-size: 10px; color: var(--ds-text-disabled); }
+.timbre-card dt { font-size: 10px; color: var(--ds-text-muted); }
 .timbre-card dd { margin: 0; font-size: 11.5px; color: var(--ds-text-secondary); overflow-wrap: anywhere; }
 .mix-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); overflow: auto; min-height: 0; }
 .mix-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }
-.board-title small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.board-title small { font-size: 10.5px; color: var(--ds-text-muted); }
 .board-actions { margin-left: auto; display: inline-flex; gap: 6px; }
 .mix-input { width: 100%; padding: 5px 8px; font-size: 11.5px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .mix-input:focus { outline: none; border-color: var(--ds-interactive); }
@@ -351,7 +351,7 @@ function draftOf(line: Row) {
 .line-row header { display: flex; align-items: center; gap: 8px; }
 .line-row header b { font-size: 11px; color: var(--ds-text-primary); }
 .line-input { width: 100%; padding: 6px 8px; font: inherit; font-size: 12px; line-height: 1.6; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); resize: vertical; }
-.line-time { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--ds-text-disabled); }
+.line-time { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--ds-text-muted); }
 .board-foot { display: flex; justify-content: flex-end; }
 .diff-bar { display: flex; gap: 6px; flex-wrap: wrap; }
 .voice-btn.is-primary { color: var(--ds-interactive); border-color: var(--ds-interactive); }

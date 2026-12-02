@@ -98,7 +98,10 @@
   --ink: var(--ds-text-primary);
   --ink-2: var(--ds-text-secondary);
   --muted: var(--ds-text-muted);
-  --faint: var(--ds-text-disabled);
+  /* 旧变量 faint 在 39 处被当「说明文字」用（表头、单位、计数、空态提示），
+     原来指向禁用色，在卡片上只有 4.35:1，九到十一像素的小字读不清；
+     指向次要文字色后回到 6.13:1，禁用态仍走 .is-disabled / :disabled 自己的规则。 */
+  --faint: var(--ds-text-muted);
   --line: var(--ds-border);
   --line-strong: var(--ds-border-strong);
   --accent: var(--ds-interactive);
@@ -320,7 +323,7 @@ body {
 }
 
 .entity small {
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .avatar {
@@ -374,7 +377,7 @@ body {
 }
 
 .field-hint {
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .field.invalid {

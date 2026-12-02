@@ -181,7 +181,7 @@ const metaText = computed(() => ({
 .cast-card h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ds-text-primary); }
 .cast-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--ds-text-muted); }
 .cast-card dl { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 8px; margin: 0; font-size: 12px; }
-.cast-card dt { color: var(--ds-text-disabled); }
+.cast-card dt { color: var(--ds-text-muted); }
 .cast-card dd { margin: 0; color: var(--ds-text-secondary); line-height: 1.55; }
 .warn-text { color: var(--ds-warn); }
 .cast-card footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
@@ -197,7 +197,7 @@ const metaText = computed(() => ({
 .scene-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
 .board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }
-.board-title small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.board-title small { font-size: 10.5px; color: var(--ds-text-muted); }
 .mini-card { display: grid; gap: 4px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .mini-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mini-card header b { font-size: 12.5px; color: var(--ds-text-primary); }
@@ -205,10 +205,10 @@ const metaText = computed(() => ({
 .mini-card footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .asset-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
 .asset-head, .asset-row { display: grid; grid-template-columns: minmax(0, 2.2fr) 72px 108px 48px 72px 52px; gap: 8px; align-items: center; padding: 8px 10px; font-size: 11.5px; }
-.asset-head { color: var(--ds-text-disabled); border-bottom: 1px solid var(--ds-border); font-size: 10.5px; }
+.asset-head { color: var(--ds-text-muted); border-bottom: 1px solid var(--ds-border); font-size: 10.5px; }
 .asset-row { color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .asset-name { display: grid; gap: 1px; min-width: 0; color: var(--ds-text-primary); }
-.asset-name small { font-size: 10px; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-name small { font-size: 10px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-row .pill { justify-self: start; }
 .mono { font-family: var(--mono); }
 .empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }

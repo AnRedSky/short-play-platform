@@ -223,7 +223,7 @@ const propTitle = computed(() => {
 .rp-close { display: none; padding: 0 6px; font-size: 15px; line-height: 1; cursor: pointer; color: var(--ds-text-muted); background: none; border: 0; }
 .rp-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; min-height: 0; }
 .rp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 2px 2px 4px; font-size: 11.5px; color: var(--ds-text-secondary); }
-.rp-head small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.rp-head small { font-size: 10.5px; color: var(--ds-text-muted); }
 .rp-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 7px 9px; text-align: left; cursor: pointer;
@@ -260,9 +260,9 @@ const propTitle = computed(() => {
 }
 .rp-field input[type='range'] { width: 100%; accent-color: var(--ds-interactive); }
 .rp-kv { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 6px; font-size: 11.5px; line-height: 1.55; }
-.rp-kv em { font-style: normal; color: var(--ds-text-disabled); }
+.rp-kv em { font-style: normal; color: var(--ds-text-muted); }
 .rp-kv span { color: var(--ds-text-secondary); }
-.rp-note, .rp-empty { margin: 4px 2px; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-disabled); }
+.rp-note, .rp-empty { margin: 4px 2px; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-muted); }
 
 @media (max-width: 1100px) {
   .resource-panel {

@@ -84,7 +84,7 @@ const emit = defineEmits<{
 .pb-left { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: wrap; }
 .pb-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pb-title h1 { margin: 0; font-size: 16px; font-weight: 660; letter-spacing: 0.01em; color: var(--ds-text-primary); white-space: nowrap; }
-.pb-code { font-family: var(--mono); font-size: 11px; color: var(--ds-text-disabled); }
+.pb-code { font-family: var(--mono); font-size: 11px; color: var(--ds-text-muted); }
 .pb-episode { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ds-text-muted); }
 .pb-episode select {
   height: 28px; padding: 0 6px; font-size: 12px; color: var(--ds-text-primary);

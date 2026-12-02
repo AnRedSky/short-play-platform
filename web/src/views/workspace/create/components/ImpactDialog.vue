@@ -88,14 +88,14 @@ const needCount = computed(() => sceneCount.value + 1)
 .impact { display: flex; flex-direction: column; gap: 10px; width: min(760px, 100%); max-height: min(82vh, 720px); padding: 14px 16px 12px; overflow: hidden; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-l); box-shadow: 0 18px 48px rgba(12, 16, 24, 0.24); }
 .impact-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .impact-head > div { display: grid; gap: 2px; }
-.impact-kicker { font-size: 9.5px; letter-spacing: .12em; color: var(--ds-text-disabled); }
+.impact-kicker { font-size: 9.5px; letter-spacing: .12em; color: var(--ds-text-muted); }
 .impact-head b { font-size: 14px; color: var(--ds-text-primary); }
 .impact-head small { font-size: 10px; color: var(--ds-text-muted); }
 .impact-close { width: 24px; height: 24px; font-size: 16px; line-height: 1; color: var(--ds-text-muted); cursor: pointer; background: transparent; border: 1px solid var(--ds-border); border-radius: 5px; }
 .impact-diff { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
-.impact-diff span { font-size: 9px; color: var(--ds-text-disabled); }
+.impact-diff span { font-size: 9px; color: var(--ds-text-muted); }
 .impact-diff p { margin: 1px 0 0; font-size: 11px; line-height: 1.55; color: var(--ds-text-secondary); }
-.impact-diff i { font-style: normal; color: var(--ds-text-disabled); }
+.impact-diff i { font-style: normal; color: var(--ds-text-muted); }
 .impact-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .impact-kpis article { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
 .impact-kpis small { font-size: 9px; color: var(--ds-text-muted); }
@@ -109,12 +109,12 @@ const needCount = computed(() => sceneCount.value + 1)
 .impact-groups header span.is-bad { color: var(--ds-danger); }
 .impact-groups header span.is-warn { color: var(--ds-warning); }
 .impact-groups header span.is-hint { color: var(--ds-text-muted); }
-.impact-groups header small { width: 100%; font-size: 9px; line-height: 1.5; color: var(--ds-text-disabled); }
+.impact-groups header small { width: 100%; font-size: 9px; line-height: 1.5; color: var(--ds-text-muted); }
 .impact-groups ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .impact-groups li { padding: 4px 6px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
 .impact-groups li b { font-size: 10px; color: var(--ds-text-secondary); }
 .impact-groups li small { display: block; margin-top: 1px; font-size: 9px; line-height: 1.5; color: var(--ds-text-muted); }
-.impact-none { margin: 0; font-size: 9px; color: var(--ds-text-disabled); }
+.impact-none { margin: 0; font-size: 9px; color: var(--ds-text-muted); }
 .impact-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--ds-border); }
 .impact-foot > span { flex: 1; min-width: 220px; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .impact-foot div { display: flex; gap: 6px; }

@@ -151,7 +151,7 @@ async function signOut() {
 }
 
 .crumb .sep {
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .crumb b {

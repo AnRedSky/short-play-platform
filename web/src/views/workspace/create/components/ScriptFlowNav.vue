@@ -165,7 +165,7 @@ function pickEpisode(no: number) {
   border-right: 1px solid var(--ds-border);
 }
 .sf-head { display: grid; gap: 2px; padding: 2px 8px 10px; border-bottom: 1px solid var(--ds-border); }
-.sf-kicker { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; color: var(--ds-text-disabled); }
+.sf-kicker { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; color: var(--ds-text-muted); }
 .sf-title { font-size: 14px; font-weight: 650; color: var(--ds-text-primary); }
 .sf-sub { font-size: 10.5px; color: var(--ds-text-muted); }
 .sf-progress { display: grid; gap: 4px; margin-top: 6px; padding: 7px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
@@ -174,21 +174,21 @@ function pickEpisode(no: number) {
 .sf-progress-top b { font-size: 15px; color: var(--ds-text-primary); }
 .sf-bar { height: 4px; border-radius: 4px; background: var(--ds-surface-3); overflow: hidden; }
 .sf-bar span { display: block; height: 100%; background: var(--ds-interactive); }
-.sf-progress small { font-size: 10px; line-height: 1.5; color: var(--ds-text-disabled); }
+.sf-progress small { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .sf-flow-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -2px 0; padding: 0 2px; }
 .sf-flow-main { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; }
 .sf-step { display: flex; align-items: stretch; border-left: 2px solid transparent; border-radius: var(--radius-s); }
 .sf-step:hover { background: var(--ds-surface-2); }
 .sf-step.is-active { background: var(--ds-interactive-soft); border-left-color: var(--ds-interactive); }
 .sf-step-btn { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 3px 8px; text-align: left; cursor: pointer; border: 0; background: none; color: var(--ds-text-muted); }
-.sf-no { font-family: var(--mono); font-size: 10px; color: var(--ds-text-disabled); }
+.sf-no { font-family: var(--mono); font-size: 10px; color: var(--ds-text-muted); }
 .sf-step.is-active .sf-no { color: var(--ds-interactive); }
 .sf-text { display: grid; gap: 1px; min-width: 0; }
-.sf-text b { font-size: 12.5px; font-weight: 560; color: var(--ds-text-secondary); }
-.sf-text small { font-size: 10px; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-text b { font-size: 12.5px; font-weight: 560; color: var(--ds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-text small { font-size: 10px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-step.is-active .sf-text b { color: var(--ds-text-primary); }
 .sf-step.is-active .sf-text small { color: var(--ds-text-muted); }
-.sf-state { font-size: 9.5px; color: var(--ds-text-disabled); white-space: nowrap; }
+.sf-state { font-size: 9.5px; color: var(--ds-text-muted); white-space: nowrap; }
 .sf-step.is-done .sf-state { color: var(--ds-success); }
 .sf-step.is-active .sf-state { color: var(--ds-interactive); }
 .sf-ep-toggle { flex: none; padding: 0 7px; font-size: 9.5px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
@@ -198,7 +198,7 @@ function pickEpisode(no: number) {
 .sf-ep-item:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
 .sf-ep-item.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .sf-foot { display: grid; gap: 2px; padding: 9px 8px 2px; border-top: 1px solid var(--ds-border); }
-.sf-foot span { font-size: 10px; color: var(--ds-text-disabled); }
+.sf-foot span { font-size: 10px; color: var(--ds-text-muted); }
 .sf-foot b { font-size: 11.5px; color: var(--ds-text-secondary); }
 .sf-foot small { font-size: 10px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

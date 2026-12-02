@@ -394,7 +394,7 @@ let replyTimer: number | undefined
   border-bottom: 1px solid var(--ds-border);
 }
 .sa-head > div { display: grid; gap: 2px; }
-.sa-kicker { font-size: 9.5px; letter-spacing: .14em; color: var(--ds-text-disabled); }
+.sa-kicker { font-size: 9.5px; letter-spacing: .14em; color: var(--ds-text-muted); }
 .sa-title { font-size: 13px; font-weight: 650; color: var(--ds-text-primary); }
 .sa-head small { font-size: 10.5px; color: var(--ds-text-muted); }
 .sa-status { display: flex; align-items: center; gap: 4px; flex: none; font-size: 10px; color: var(--ds-success); }
@@ -419,9 +419,9 @@ let replyTimer: number | undefined
 .sa-chips span { padding: 1px 6px; font-size: 9.5px; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px dashed var(--ds-border); border-radius: 999px; }
 .sa-scene { display: grid; gap: 3px; padding: 7px 12px 9px; border-bottom: 1px solid var(--ds-border); }
 .sa-scene label { display: grid; gap: 2px; }
-.sa-scene label span { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sa-scene label span { font-size: 9.5px; color: var(--ds-text-muted); }
 .sa-scene select { height: 25px; padding: 0 6px; font-family: inherit; font-size: 10.5px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
-.sa-scene small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sa-scene small { font-size: 9.5px; color: var(--ds-text-muted); }
 .sa-scroll { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
 .sa-msg { display: flex; align-items: flex-start; gap: 7px; }
 .sa-msg.is-user { flex-direction: row-reverse; }
@@ -441,7 +441,7 @@ let replyTimer: number | undefined
 }
 .sa-msg.is-user p { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .sa-suggest { display: grid; gap: 5px; padding: 2px 0 0 29px; }
-.sa-suggest > span { font-size: 10px; color: var(--ds-text-disabled); }
+.sa-suggest > span { font-size: 10px; color: var(--ds-text-muted); }
 .sa-suggest button {
   padding: 6px 8px; text-align: left; cursor: pointer;
   font-size: 11px; color: var(--ds-text-muted);
@@ -455,7 +455,7 @@ let replyTimer: number | undefined
 .sa-result > header b { font-size: 11.5px; color: var(--ds-text-primary); }
 .sa-result > header span { padding: 1px 6px; font-size: 9px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
 .sa-result > p { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-secondary); }
-.sa-result > small { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-disabled); }
+.sa-result > small { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sa-findings, .sa-steps { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .sa-findings li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 1px 6px; padding: 4px 6px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left-width: 2px; border-radius: 4px; }
 .sa-findings li.is-bad { border-left-color: var(--ds-danger); }
@@ -472,16 +472,16 @@ let replyTimer: number | undefined
 .sa-candidate > header small { font-size: 9px; color: var(--ds-text-muted); }
 .sa-diff { display: grid; gap: 4px; }
 .sa-diff div { padding: 4px 6px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
-.sa-diff span { font-size: 8.5px; color: var(--ds-text-disabled); }
+.sa-diff span { font-size: 8.5px; color: var(--ds-text-muted); }
 .sa-diff p { margin: 1px 0 0; overflow-wrap: anywhere; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
 .sa-edit { display: grid; gap: 2px; }
-.sa-edit span { font-size: 9px; color: var(--ds-text-disabled); }
+.sa-edit span { font-size: 9px; color: var(--ds-text-muted); }
 .sa-edit textarea { width: 100%; padding: 5px 6px; font: inherit; font-size: 10px; line-height: 1.55; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; resize: vertical; }
-.sa-candidate-note { margin: 0; font-size: 9px; color: var(--ds-text-disabled); }
+.sa-candidate-note { margin: 0; font-size: 9px; color: var(--ds-text-muted); }
 .sa-candidate-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .sa-candidate-actions button { flex: 0 1 auto; max-width: 100%; height: 23px; padding: 0 8px; font-size: 9.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
 .sa-candidate-actions button.is-primary { color: #fff; background: var(--ds-interactive); border-color: transparent; }
-.sa-candidate-actions button.is-quiet { color: var(--ds-text-disabled); }
+.sa-candidate-actions button.is-quiet { color: var(--ds-text-muted); }
 .sa-prompt { padding: 6px 12px; border-top: 1px solid var(--ds-border); }
 .sa-prompt summary { font-size: 9.5px; color: var(--ds-text-muted); cursor: pointer; }
 .sa-prompt pre { max-height: 120px; margin: 5px 0 0; overflow: auto; font-family: inherit; font-size: 9.5px; line-height: 1.6; color: var(--ds-text-secondary); white-space: pre-wrap; }
@@ -501,7 +501,7 @@ let replyTimer: number | undefined
 }
 .sa-compose textarea:focus { outline: none; border-color: var(--ds-interactive); }
 .sa-compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sa-compose-foot small { font-size: 9.5px; color: var(--ds-text-disabled); }
+.sa-compose-foot small { font-size: 9.5px; color: var(--ds-text-muted); }
 .sa-compose-foot button {
   padding: 4px 12px; cursor: pointer;
   font-size: 11.5px; color: var(--ds-text-primary);

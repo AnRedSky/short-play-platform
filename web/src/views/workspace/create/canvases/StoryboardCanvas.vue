@@ -130,7 +130,7 @@ const subtitle = computed(() => ({
 .shot-head b { font-family: var(--mono); font-size: 12px; color: var(--ds-text-primary); }
 .shot-meta { font-size: 11.5px; color: var(--ds-text-muted); }
 .shot-desc { font-size: 12px; line-height: 1.55; color: var(--ds-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.shot-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: auto; font-size: 11px; color: var(--ds-text-disabled); }
+.shot-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: auto; font-size: 11px; color: var(--ds-text-muted); }
 .prop-board { flex: 1; min-height: 0; overflow: auto; }
 .prop-main { display: grid; gap: 12px; padding: 14px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .prop-frame {
@@ -143,15 +143,15 @@ const subtitle = computed(() => ({
 .prop-desc { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ds-text-primary); }
 .prop-main dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
 .prop-main dl div { display: grid; gap: 2px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.prop-main dt { font-size: 10.5px; color: var(--ds-text-disabled); }
+.prop-main dt { font-size: 10.5px; color: var(--ds-text-muted); }
 .prop-main dd { margin: 0; font-size: 12px; line-height: 1.55; color: var(--ds-text-secondary); overflow-wrap: anywhere; }
-.prop-hint { margin: 0; font-size: 11px; color: var(--ds-text-disabled); }
+.prop-hint { margin: 0; font-size: 11px; color: var(--ds-text-muted); }
 .param-table { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
 .param-head, .param-row { display: grid; grid-template-columns: 72px 108px 52px minmax(0, 1.6fr) 64px 64px; gap: 8px; align-items: center; padding: 8px 10px; font-size: 11.5px; }
-.param-head { color: var(--ds-text-disabled); font-size: 10.5px; border-bottom: 1px solid var(--ds-border); }
+.param-head { color: var(--ds-text-muted); font-size: 10.5px; border-bottom: 1px solid var(--ds-border); }
 .param-row { cursor: pointer; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .param-row:hover { border-color: var(--ds-border-strong); }
-.param-refs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-disabled); }
+.param-refs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-muted); }
 .mono { font-family: var(--mono); }
 .param-row .pill { justify-self: start; }
 .empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }

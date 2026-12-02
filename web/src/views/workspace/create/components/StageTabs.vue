@@ -85,9 +85,9 @@ function stageTitle(item: { label: string; projectStages?: string[] }): string {
   background: var(--ds-interactive-soft); border-radius: 3px;
 }
 .st-label { font-weight: 560; }
-.st-count { font-family: var(--mono); font-size: 10.5px; color: var(--ds-text-disabled); }
+.st-count { font-family: var(--mono); font-size: 10.5px; color: var(--ds-text-muted); }
 .stage-tab.is-active .st-count { color: var(--ds-interactive); }
-.st-flow { margin-left: 4px; color: var(--ds-text-disabled); font-size: 11px; }
+.st-flow { margin-left: 4px; color: var(--ds-text-muted); font-size: 11px; }
 
 @media (max-width: 860px) {
   .stage-tabs { height: 47px; padding: 0 6px; }

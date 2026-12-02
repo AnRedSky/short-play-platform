@@ -201,7 +201,7 @@ onMounted(() => {
 .stat-hint {
   margin: var(--space-half) 0 0;
   font-size: 11.5px;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .home-grid {

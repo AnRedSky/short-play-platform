@@ -281,10 +281,10 @@ function focusTask(task: Row) {
 .video-list { display: flex; flex-direction: column; gap: 8px; overflow: auto; padding-right: 4px; }
 .task-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .task-head { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--ds-text-muted); text-align: left; }
-.task-id { font-family: var(--mono); font-size: 11.5px; color: var(--ds-text-disabled); }
+.task-id { font-family: var(--mono); font-size: 11.5px; color: var(--ds-text-muted); }
 .task-shot { font-family: var(--mono); font-size: 12px; color: var(--ds-text-primary); }
 .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 4px 12px; font-size: 11.5px; color: var(--ds-text-secondary); }
-.task-grid em { font-style: normal; margin-right: 6px; color: var(--ds-text-disabled); }
+.task-grid em { font-style: normal; margin-right: 6px; color: var(--ds-text-muted); }
 .task-fail { margin: 0; font-size: 12px; color: var(--ds-danger); }
 .task-input { margin: 0; font-size: 11.5px; color: var(--ds-text-muted); }
 .task-row footer, .retry-row footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -298,10 +298,10 @@ function focusTask(task: Row) {
 .candidate-frame { display: grid; place-items: center; width: 52px; height: 30px; flex: none; border-radius: 4px; background: linear-gradient(145deg, #1a2029, #101319); font-size: 11px; color: var(--ds-text-muted); }
 .candidate-meta { display: grid; gap: 1px; min-width: 0; }
 .candidate-meta b { font-family: var(--mono); font-size: 11.5px; color: var(--ds-text-primary); }
-.candidate-meta small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.candidate-meta small { font-size: 10.5px; color: var(--ds-text-muted); }
 .candidate-group { display: grid; gap: 5px; padding: 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .candidate-group header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--ds-text-secondary); }
-.candidate-group header small { font-size: 10px; color: var(--ds-text-disabled); }
+.candidate-group header small { font-size: 10px; color: var(--ds-text-muted); }
 .candidate-state { margin: 0; font-size: 11px; color: var(--ds-text-muted); }
 .task-action:disabled, .candidate:disabled { cursor: not-allowed; opacity: 0.5; }
 .takes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
@@ -312,19 +312,19 @@ function focusTask(task: Row) {
 .take-frame em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--ds-interactive); }
 .take-info { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .take-info b { font-family: var(--mono); font-size: 12px; color: var(--ds-text-primary); }
-.take-info small { font-size: 10.5px; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.take-info small { font-size: 10.5px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .take-meta { font-size: 11px; color: var(--ds-text-muted); }
 .retry-list { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; }
 .retry-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
-.retry-hint { font-size: 10.5px; color: var(--ds-text-disabled); }
+.retry-hint { font-size: 10.5px; color: var(--ds-text-muted); }
 .retry-row { display: grid; gap: 8px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-danger-soft); border-radius: var(--radius-m); }
 .retry-row header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.retry-count { margin-left: auto; font-size: 10.5px; color: var(--ds-text-disabled); }
+.retry-count { margin-left: auto; font-size: 10.5px; color: var(--ds-text-muted); }
 .empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }
 .batch-panel { display: grid; gap: 6px; padding: 10px 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .batch-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
 .batch-head b { font-weight: 620; color: var(--ds-text-primary); }
-.batch-head small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.batch-head small { font-size: 10.5px; color: var(--ds-text-muted); }
 .batch-hint { margin: 0; font-size: 11.5px; color: var(--ds-text-muted); }
 .batch-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ds-text-secondary); }
 .batch-shot { flex: none; font-family: var(--mono); color: var(--ds-text-muted); }
@@ -336,7 +336,7 @@ function focusTask(task: Row) {
 .pilot-panel.tone-bad { border-left-color: var(--ds-danger); }
 .pilot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ds-text-secondary); }
 .pilot-head b { font-weight: 620; color: var(--ds-text-primary); }
-.pilot-head small { flex: none; font-size: 10.5px; color: var(--ds-text-disabled); }
+.pilot-head small { flex: none; font-size: 10.5px; color: var(--ds-text-muted); }
 .pilot-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ds-text-secondary); }
 .pilot-shot { flex: none; font-family: var(--mono); color: var(--ds-text-muted); }
 .pilot-state { flex: none; }

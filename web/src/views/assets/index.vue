@@ -471,7 +471,7 @@ onMounted(() => {
   background: none;
   font-size: 18px;
   line-height: 1;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .thumb-label {
@@ -493,7 +493,7 @@ onMounted(() => {
   background: none;
   font-family: var(--mono);
   font-size: 10px;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

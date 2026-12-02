@@ -259,7 +259,7 @@ async function restore() {
 .stat-hint {
   margin: var(--space-half) 0 0;
   font-size: 11.5px;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .search-field {
@@ -339,7 +339,7 @@ async function restore() {
 
 .chip-count {
   font-size: 10.5px;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .plugin-grid {
@@ -400,7 +400,7 @@ async function restore() {
 .perms-label {
   font-size: 11px;
   letter-spacing: 0.08em;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .plugin-foot {
@@ -415,7 +415,7 @@ async function restore() {
 
 .plugin-time {
   font-size: 11px;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .plugin-actions {
@@ -449,7 +449,7 @@ async function restore() {
 .field-tip {
   margin: 0;
   font-size: 11.5px;
-  color: var(--ds-text-disabled);
+  color: var(--ds-text-muted);
 }
 
 .config-actions {

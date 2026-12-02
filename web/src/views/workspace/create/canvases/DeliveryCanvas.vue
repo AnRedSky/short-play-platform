@@ -206,7 +206,7 @@ const checks = computed(() => [
 .strip-frame { display: grid; place-items: center; width: 46px; height: 26px; flex: none; border-radius: 3px; background: linear-gradient(145deg, #1a2029, #101319); font-size: 10.5px; color: var(--ds-text-muted); }
 .strip-meta { display: flex; align-items: baseline; gap: 6px; }
 .strip-meta b { font-family: var(--mono); font-size: 11px; color: var(--ds-text-primary); }
-.strip-meta small { font-size: 10px; color: var(--ds-text-disabled); }
+.strip-meta small { font-size: 10px; color: var(--ds-text-muted); }
 .export-board { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 0; }
 .export-row { display: grid; gap: 10px; padding: 14px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .export-row.is-current { border-color: var(--ds-interactive-line); }
@@ -214,7 +214,7 @@ const checks = computed(() => [
 .export-row header b { font-size: 14px; color: var(--ds-text-primary); }
 .export-row dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .export-row dl div { display: grid; gap: 2px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.export-row dt { font-size: 10px; color: var(--ds-text-disabled); }
+.export-row dt { font-size: 10px; color: var(--ds-text-muted); }
 .export-row dd { margin: 0; font-size: 11.5px; color: var(--ds-text-secondary); }
 .export-row footer { display: flex; gap: 8px; flex-wrap: wrap; }
 .deliver-btn { padding: 7px 14px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--ds-on-interactive); background: var(--ds-interactive); border: 0; border-radius: var(--radius-s); }
@@ -233,7 +233,7 @@ const checks = computed(() => [
 .check-list li.is-warn .check-mark { color: var(--ds-warn); }
 .check-label { color: var(--ds-text-primary); }
 .check-value { color: var(--ds-text-muted); text-align: right; }
-.check-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-disabled); }
+.check-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-muted); }
 .export-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-muted); }
 .export-alert { margin: 0; padding: 8px 10px; font-size: 11.5px; line-height: 1.6; color: var(--ds-warn); background: var(--ds-surface-2); border: 1px solid var(--ds-warn); border-radius: var(--radius-s); }
 .deliver-btn:disabled, .ghost-btn:disabled { cursor: not-allowed; opacity: 0.55; }

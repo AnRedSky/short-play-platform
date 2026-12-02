@@ -393,14 +393,14 @@ watch(
 .ce-source { display: flex; align-items: center; gap: 8px; padding: 10px 18px; background: var(--ds-surface-2); border-bottom: 1px solid var(--ds-border); }
 .ce-source-badge { padding: 2px 7px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 999px; }
 .ce-source-badge.is-ai { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.ce-source small { font-size: 10px; line-height: 1.5; color: var(--ds-text-disabled); }
+.ce-source small { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .ce-picker { display: grid; gap: 5px; padding: 12px 18px 0; }
 .ce-picker label { font-size: 11px; color: var(--ds-text-muted); }
 .ce-picker select { height: 34px; padding: 0 9px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .ce-fields { display: grid; gap: 12px; padding: 14px 18px; overflow: auto; }
 .ce-field { display: grid; gap: 5px; }
 .ce-field span { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: var(--ds-text-secondary); }
-.ce-field em { font-size: 9.5px; font-style: normal; color: var(--ds-text-disabled); }
+.ce-field em { font-size: 9.5px; font-style: normal; color: var(--ds-text-muted); }
 .ce-field textarea { width: 100%; padding: 8px 9px; font: inherit; font-size: 12px; line-height: 1.7; color: var(--ds-text-primary); resize: vertical; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .ce-field textarea:focus { outline: none; border-color: var(--ds-interactive-line); }
 .ce-note { margin: 0 18px 12px; padding: 8px 10px; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-muted); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: var(--radius-s); }

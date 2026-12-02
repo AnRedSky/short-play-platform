@@ -2316,7 +2316,7 @@ onBeforeUnmount(() => {
 .stage-status .ss-state.is-dirty i { background: var(--ds-warning); }
 .stage-status .ss-state.is-dirty { color: var(--ds-warning); }
 .stage-status .ss-sep { color: var(--ds-border-strong); }
-.stage-status .ss-muted { color: var(--ds-text-disabled); }
+.stage-status .ss-muted { color: var(--ds-text-muted); }
 .stage-status .ss-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
 .stage-status .ss-spacer { flex: 1; }
 .stage-status .ss-ai {
@@ -2327,7 +2327,7 @@ onBeforeUnmount(() => {
 }
 .stage-status .ss-ai:hover { background: var(--ds-surface-2); }
 .stage-status .ss-ai i { width: 5px; height: 5px; border-radius: 50%; background: var(--ds-success); }
-.stage-status .ss-hint { flex: none; padding-left: 8px; border-left: 1px solid var(--ds-border); color: var(--ds-text-disabled); }
+.stage-status .ss-hint { flex: none; padding-left: 8px; border-left: 1px solid var(--ds-border); color: var(--ds-text-muted); }
 .canvas-area {
   grid-column: 2; grid-row: 2;
   display: flex; flex-direction: column; min-width: 0; min-height: 0;

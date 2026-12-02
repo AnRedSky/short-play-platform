@@ -47,7 +47,7 @@ const emit = defineEmits<{ (event: 'select', key: string): void }>()
   border-right: 1px solid var(--ds-border);
 }
 .wn-head { display: grid; gap: 2px; padding: 0 6px 10px; border-bottom: 1px solid var(--ds-border); }
-.wn-kicker { font-size: 10.5px; letter-spacing: .12em; color: var(--ds-text-disabled); }
+.wn-kicker { font-size: 10.5px; letter-spacing: .12em; color: var(--ds-text-muted); }
 .wn-stage { margin-top: 2px; font-size: 14px; font-weight: 650; color: var(--ds-text-primary); }
 .wn-stage-hint { font-size: 11px; color: var(--ds-text-muted); }
 .wn-list { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 10px 0 0; padding: 0; overflow: auto; }
@@ -59,14 +59,14 @@ const emit = defineEmits<{ (event: 'select', key: string): void }>()
 }
 .wn-item:hover { color: var(--ds-text-secondary); background: var(--ds-surface-2); }
 .wn-item.is-active { color: var(--ds-text-primary); background: var(--ds-interactive-soft); border-left-color: var(--ds-interactive); }
-.wn-no { font-family: var(--mono); font-size: 10.5px; color: var(--ds-text-disabled); padding-top: 2px; }
+.wn-no { font-family: var(--mono); font-size: 10.5px; color: var(--ds-text-muted); padding-top: 2px; }
 .wn-item.is-active .wn-no { color: var(--ds-interactive); }
 .wn-text { display: grid; gap: 2px; min-width: 0; }
 .wn-text b { font-size: 12.5px; font-weight: 560; }
-.wn-text small { font-size: 10.5px; color: var(--ds-text-disabled); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wn-text small { font-size: 10.5px; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wn-item.is-active .wn-text small { color: var(--ds-text-muted); }
 .wn-foot { display: grid; gap: 4px; margin-top: auto; padding: 10px 6px 2px; border-top: 1px solid var(--ds-border); }
-.wn-foot-label { font-size: 10.5px; color: var(--ds-text-disabled); }
+.wn-foot-label { font-size: 10.5px; color: var(--ds-text-muted); }
 .wn-foot-value { font-size: 13px; color: var(--ds-text-secondary); }
 .wn-bar { height: 3px; border-radius: 3px; background: var(--ds-surface-3); overflow: hidden; }
 .wn-bar span { display: block; height: 100%; background: var(--ds-interactive); }
