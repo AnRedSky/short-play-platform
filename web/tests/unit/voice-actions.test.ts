@@ -73,6 +73,14 @@ describe('字幕校对提示与保存条件', () => {
     expect(
       subtitleNotice({ version: 'v2', stale: false, source_script_version_number: 3 }),
     ).toContain('第 3 版')
+    expect(
+      subtitleNotice({
+        version: 'v2',
+        stale: false,
+        source_script_version_number: 3,
+        status: '待校对',
+      }),
+    ).toContain('待校对（配音完成后自动生成）')
   })
 
   it('改字或改时间才可保存，空文本与倒挂时间一律拦下', () => {

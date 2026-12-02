@@ -61,7 +61,12 @@ export function subtitleNotice(subtitle: Row | null | undefined): string {
     return String(reason || '台词已更新，当前字幕需要重新生成')
   }
   const source = subtitle.source_script_version_number ?? subtitle.sourceVersion
-  return `字幕 ${subtitle.version ?? ''} 与台词同版（第 ${source ?? '?'} 版）`
+  const base = `字幕 ${subtitle.version ?? ''} 与台词同版（第 ${source ?? '?'} 版）`
+  // 配音完成会自动落一版草稿，这里把「待校对」说清楚，避免被当成已定稿。
+  if (String(subtitle.status ?? '') === '待校对') {
+    return `${base} · 待校对（配音完成后自动生成）`
+  }
+  return base
 }
 
 /** 差异清单的一句话结论：先给结论，再给四类计数。 */

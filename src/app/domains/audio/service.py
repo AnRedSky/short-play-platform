@@ -557,6 +557,7 @@ def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset 
     if project is None:
         return None
     capability = getattr(task.capability, "value", str(task.capability))
+    parameters = (getattr(task, "request_payload", {}) or {}).get("parameters") or {}
     asset = assets_service.ensure_generated_asset(
         db,
         project=project,
@@ -581,16 +582,57 @@ def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset 
         origin="合成",
         media_asset_id=asset.id,
         # 合成任务带上对白引用时登记回去，试听才能按句找回这一条产物。
-        used_in=str(
-            ((getattr(task, "request_payload", {}) or {}).get("parameters") or {}).get(
-                "dialogue_ref"
-            )
-            or ""
-        ),
+        used_in=str(parameters.get("dialogue_ref") or ""),
     )
     db.add(row)
     db.flush()
+    # 配音完成即联动字幕：本集还没有字幕就生成草稿，台词改过就再生成一版草稿。
+    if capability == "tts":
+        episode_number = int(parameters.get("episode_number") or 0)
+        if episode_number:
+            try:
+                sync_subtitle_draft(
+                    db, project_id=project.id, episode_number=episode_number
+                )
+            except ValidationError:
+                # 剧本还没对白时字幕无从生成，不因联动失败回滚已成功的音频回写。
+                pass
     return row
+
+
+def sync_subtitle_draft(
+    db: Session, *, project_id: UUID, episode_number: int
+) -> tuple[SubtitleTrack | None, str]:
+    """配音完成后对齐字幕草稿：没有字幕就建一版，过期就按当前台词再建一版。
+
+    返回（字幕轨，动作），动作为 created / refreshed / current / missing 四种：
+    current 表示现有字幕已对应当前台词，不再重复建版；missing 表示本集或剧本缺失。
+    """
+    episode = db.scalar(
+        select(Episode).where(
+            Episode.project_id == project_id, Episode.episode_number == episode_number
+        )
+    )
+    if episode is None:
+        return None, "missing"
+    tracks = audio_repo.list_subtitle_tracks(
+        db, project_id=project_id, episode_number=episode_number
+    )
+    if not tracks:
+        draft = generate_subtitle_track(db, episode_id=episode.id)
+        draft.timeline_note = "配音完成后自动生成 · 待校对"
+        db.flush()
+        return draft, "created"
+    latest = tracks[0]
+    detail = subtitle_track_detail(db, latest)
+    if not detail["stale"]:
+        return latest, "current"
+    fresh, inherited = regenerate_subtitle_track(db, latest)
+    fresh.timeline_note = (
+        f"配音完成后按台词自动更新 · 待校对 · 由 {latest.version} 递进，继承 {inherited} 句时间轴"
+    )
+    db.flush()
+    return fresh, "refreshed"
 
 
 def dialogue_items(db: Session, episode: Episode) -> tuple[list[dict], object]:
