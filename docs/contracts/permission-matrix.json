@@ -1758,6 +1758,12 @@
         },
         {
           "domain": "quality",
+          "handler": "series_quality_report",
+          "method": "GET",
+          "path": "/projects/{project_id}/quality/series-report"
+        },
+        {
+          "domain": "quality",
           "handler": "list_reworks",
           "method": "GET",
           "path": "/quality-reworks"
@@ -1837,6 +1843,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 270,
+  "route_count": 271,
   "unguarded": []
 }

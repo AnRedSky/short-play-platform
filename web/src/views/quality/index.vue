@@ -14,6 +14,44 @@
       { label: '阻断', value: reports.filter(row => row.result === 'FAIL').length },
     ]" />
 
+    <div class="card" style="margin: 14px 0">
+      <div class="card-head">
+        <h3 class="card-title">整剧质检</h3>
+        <span class="pill" :class="seriesTone">{{ seriesResultLabel(series?.result) }}</span>
+      </div>
+      <p class="card-sub">{{ seriesCoverageText(series) }} · {{ missingEpisodesText(series) }}</p>
+      <template v-if="series">
+        <p class="muted" style="margin: 6px 0">{{ series.conclusion }}</p>
+        <div v-if="seriesHints.length" class="notice" :class="seriesTone === 'bad' ? 'warn' : ''">
+          <span v-for="hint in seriesHints" :key="hint" style="display: block">{{ hint }}</span>
+        </div>
+        <div class="spec-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 10px">
+          <div>
+            <div class="card-sub" style="margin-bottom: 6px">规则命中（按集去重）</div>
+            <div v-for="rule in seriesRules" :key="rule.rule" class="list-row">
+              <span class="k">{{ rule.rule }} · {{ rule.dimension }}</span>
+              <span class="v">{{ ruleLine(rule) }}</span>
+            </div>
+            <EmptyState v-if="!seriesRules.length" title="暂无规则命中" desc="逐集结论未发现需要处理的问题项。" compact />
+          </div>
+          <div>
+            <div class="card-sub" style="margin-bottom: 6px">同角色跨集问题</div>
+            <div v-for="row in seriesCharacters" :key="row.character" class="list-row">
+              <span class="k">{{ row.character }} <StatusPill :status="String(row.level)" /></span>
+              <span class="v">{{ characterLine(row) }}</span>
+            </div>
+            <EmptyState v-if="!seriesCharacters.length" title="无跨集角色问题" desc="角色基线未偏离，角色维度质检也没有跨集命中。" compact />
+            <div v-if="seriesConsistency.length" class="card-sub" style="margin: 10px 0 6px">交付一致性差异</div>
+            <div v-for="row in seriesConsistency" :key="`${row.code}-${row.episode}-${row.text}`" class="list-row">
+              <span class="k">{{ row.code }}</span>
+              <span class="v">{{ consistencyLine(row) }}</span>
+            </div>
+          </div>
+        </div>
+      </template>
+      <EmptyState v-else title="尚未生成整剧报告" desc="在左侧选择项目并按集跑过质检后，这里会汇总逐集结论与跨集问题。" compact />
+    </div>
+
     <div class="toolbar act-bar" style="margin: 14px 0">
       <select v-model="level" class="filter">
         <option value="">全部级别</option>
@@ -173,6 +211,17 @@ import {
   ruleUpdateBlockReason,
   ruleVersionText,
 } from '../../composables/qualityGate'
+import {
+  characterLine,
+  consistencyLine,
+  missingEpisodesText,
+  ruleLine,
+  seriesActionHint,
+  seriesCoverageText,
+  seriesResultLabel,
+  seriesResultTone,
+  topRules,
+} from '../../composables/seriesQuality'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useUiStore } from '../../stores/ui'
@@ -190,6 +239,7 @@ const projectStore = useProjectStore()
 const ui = useUiStore()
 
 const reports = ref<Row[]>([])
+const series = ref<Row | null>(null)
 const allIssues = ref<Row[]>([])
 const levelRows = ref<Row[]>([])
 const rules = ref<Row[]>([])
@@ -245,6 +295,35 @@ const focusId = computed(() => panel.activeId.value || selectedId.value || Strin
 const focusReport = computed(() => reports.value.find((row) => String(row.id) === focusId.value) ?? null)
 const focusIssues = computed(() => allIssues.value.filter((row) => row.report === focusId.value))
 const focusHigh = computed(() => highRiskIssues(focusIssues.value))
+const seriesTone = computed(() => seriesResultTone(series.value?.result))
+const seriesHints = computed(() => {
+  const hints = Array.isArray(series.value?.hints) ? (series.value?.hints as string[]) : []
+  const action = seriesActionHint(series.value)
+  return action ? [...hints, action] : hints
+})
+const seriesRules = computed(() => topRules(series.value, 4))
+const seriesCharacters = computed(() => {
+  const rows = Array.isArray(series.value?.characters) ? (series.value?.characters as Row[]) : []
+  return rows.slice(0, 4)
+})
+const seriesConsistency = computed(() => {
+  const rows = Array.isArray(series.value?.consistency) ? (series.value?.consistency as Row[]) : []
+  return rows.slice(0, 4)
+})
+
+async function loadSeries() {
+  const project = projectStore.currentId
+  if (!project) {
+    series.value = null
+    return
+  }
+  try {
+    series.value = await qualityApi.seriesReport(project)
+  } catch {
+    // 整剧报告是聚合视图，读不到时不影响页面主流程（报告列表与问题项仍可用）。
+    series.value = null
+  }
+}
 
 function issueRiskLabel(issue: Row): string {
   const risk = String(issue.level ?? '')
@@ -257,6 +336,7 @@ async function load() {
     qualityApi.issues(),
     qualityApi.levels(),
     qualityApi.rules(),
+    loadSeries(),
   ])
   reports.value = reportRows.rows
   allIssues.value = issueRows.rows
@@ -422,5 +502,6 @@ watch(() => projectStore.currentId, () => {
   if (panel.isOpen.value) panel.close()
   load()
 })
+
 onMounted(load)
 </script>

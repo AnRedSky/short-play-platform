@@ -12,6 +12,7 @@ from app.domains.audit import service as audit_service
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.domains.quality import repository as quality_repo
+from app.domains.quality import series as series_service
 from app.domains.quality import service as quality_service
 from app.domains.quality.constants import QUALITY_ENGINE, QUALITY_LEVELS
 from app.domains.quality.schemas import (
@@ -197,6 +198,23 @@ def run_quality(
     db.commit()
     db.refresh(report)
     return envelope(quality_service.serialize_report(report))
+
+
+@router.get("/projects/{project_id}/quality/series-report")
+def series_quality_report(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("quality.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """整剧级质检报告：逐集最新结论、规则命中按集聚合、同角色跨集问题归并。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="quality.read",
+    )
+    return envelope(series_service.build_series_report(db, project=project))
 
 
 @router.post("/quality-reports/{code}/accept")

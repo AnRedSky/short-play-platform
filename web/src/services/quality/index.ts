@@ -31,6 +31,9 @@ export const qualityApi = {
     }),
   ruleVersions: (code: string) =>
     http.list<Row>(`/quality/rules/${encodeURIComponent(code)}/versions`),
+  /** 整剧级报告：逐集最新结论、规则按集命中、同角色跨集问题归并。 */
+  seriesReport: (project: string) =>
+    http.get<Row>(`/projects/${projectRef(project)}/quality/series-report`),
   run: (payload: Record<string, unknown>) => {
     const level = String(payload.level ?? '单集级')
     return http.post(

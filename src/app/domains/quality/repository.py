@@ -173,6 +173,16 @@ def list_reports(
     return list(db.scalars(query.offset(offset).limit(limit)).all()), total
 
 
+def list_project_reports(db: Session, project_id: UUID) -> list[QualityReport]:
+    """整剧聚合用：项目内全部报告按时间正序，后面的同对象记录覆盖前面的结论。"""
+    query = (
+        select(QualityReport)
+        .where(QualityReport.project_id == project_id)
+        .order_by(QualityReport.created_at.asc(), QualityReport.code.asc())
+    )
+    return list(db.scalars(query).all())
+
+
 def list_issues(
     db: Session,
     *,
