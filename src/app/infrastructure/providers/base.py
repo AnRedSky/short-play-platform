@@ -12,6 +12,8 @@ class Capability(StrEnum):
     TTS = "tts"
     ASR = "asr"
     MUSIC_GENERATION = "music_generation"
+    # 口型同步是独立能力：输入是「视频 + 音频」，不能并入视频生成计费与路由。
+    LIP_SYNC = "lip_sync"
 
 
 RETRYABLE_PROVIDER_ERRORS = frozenset(

@@ -97,7 +97,9 @@ CAPABILITY_SPECS: tuple[CapabilitySpec, ...] = (
         Capability.MUSIC_GENERATION,
     ),
     CapabilitySpec("sound_effect", "音效生成", "环境声、拟音、动效声", "文本 → 音频", "条", None),
-    CapabilitySpec("lip_sync", "口型同步", "对白与口型对齐", "视频 + 音频 → 视频", "秒", None),
+    CapabilitySpec(
+        "lip_sync", "口型同步", "对白与口型对齐", "视频 + 音频 → 视频", "秒", Capability.LIP_SYNC
+    ),
     CapabilitySpec("digital_human", "数字人", "数字演员与播报形象", "文本/音频 → 视频", "秒", None),
     CapabilitySpec(
         "visual_understanding",

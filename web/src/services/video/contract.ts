@@ -45,13 +45,15 @@ const CAPABILITY_LABEL: Record<string, string> = {
   tts: '音频合成',
   asr: '语音识别',
   music_generation: '音乐生成',
+  lip_sync: '口型校验',
 }
 
 const KIND_CAPABILITY: Record<string, string> = {
   '视频生成': 'video_generation',
   '音频合成': 'tts',
   '语音合成': 'tts',
-  '口型校验': 'video_generation',
+  // 口型同步是独立能力（视频 + 音频 → 视频，按秒计费），不能落到视频生成。
+  '口型校验': 'lip_sync',
   '参考资产校验': 'image_generation',
   '视觉理解': 'image_generation',
   '推理': 'text_generation',

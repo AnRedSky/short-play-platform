@@ -77,8 +77,16 @@ describe('video contract mapping', () => {
   it('maps audio/video/lip-sync kinds onto supported capabilities', () => {
     expect(toCreatePayload({ kind: '视频生成' }).capability).toBe('video_generation')
     expect(toCreatePayload({ kind: '音频合成' }).capability).toBe('tts')
-    expect(toCreatePayload({ kind: '口型校验' }).capability).toBe('video_generation')
+    // 口型同步是独立能力，不能再落到视频生成。
+    expect(toCreatePayload({ kind: '口型校验' }).capability).toBe('lip_sync')
     expect(toCreatePayload({ kind: '推理' }).capability).toBe('text_generation')
+  })
+
+  it('keeps the lip-sync output as a report rather than a video file', () => {
+    const dto = toCreatePayload({ kind: '口型校验', output: '口型校验报告', est: 60 })
+    expect(dto.capability).toBe('lip_sync')
+    expect(dto.parameters.output).toBe('口型校验报告')
+    expect(dto.parameters.est_seconds).toBe(60)
   })
 
   it('caches the displayed task code back to its UUID', () => {
