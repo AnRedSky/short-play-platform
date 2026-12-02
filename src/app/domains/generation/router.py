@@ -2,12 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, Query, Request
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
+from app.domains.creation import service as creation_service
+from app.domains.generation import gate as generation_gate
 from app.domains.generation import service as generation_service
 from app.domains.generation.models import GenerationTask
 from app.domains.generation.schemas import (
@@ -200,6 +202,122 @@ def create_generation_task(
     return envelope(
         generation_service.serialize_task(task),
         {"created": created, "queued": task.status == "queued"},
+    )
+
+
+@router.get("/projects/{project_id}/generation-defaults")
+def read_generation_defaults(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """项目级生成参数默认值：镜级未覆盖时按这里生效。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    return envelope(
+        {
+            "project_id": str(project.id),
+            "defaults": dict(project.generation_defaults or {}),
+        }
+    )
+
+
+@router.put("/projects/{project_id}/generation-defaults")
+def write_generation_defaults(
+    project_id: UUID,
+    payload: dict = Body(default_factory=dict),
+    request: Request = None,
+    principal: Principal = Depends(require_permission("production.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """整体替换项目默认值：交空对象即清空，避免删不掉旧键。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="production.write",
+    )
+    defaults = generation_gate.set_project_defaults(project, payload)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="generation.defaults_updated",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=_request_id(request),
+        details={"keys": sorted(defaults.keys())},
+    )
+    db.commit()
+    return envelope({"project_id": str(project.id), "defaults": dict(defaults)})
+
+
+@router.put("/shots/{shot_id}/generation-overrides")
+def write_shot_overrides(
+    shot_id: UUID,
+    payload: dict = Body(default_factory=dict),
+    request: Request = None,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """镜级覆盖：只写这一镜要改的键，空对象表示完全继承项目默认值。"""
+    shot = creation_service.get_shot_or_404(db, shot_id)
+    project_id = creation_service.project_of_shot(db, shot_id)
+    projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="creation.write",
+    )
+    overrides = generation_gate.set_shot_overrides(shot, payload)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="generation.shot_overrides_updated",
+        resource_type="shot",
+        resource_id=str(shot.id),
+        request_id=_request_id(request),
+        details={"keys": sorted(overrides.keys())},
+    )
+    db.commit()
+    return envelope({"shot_id": str(shot.id), "overrides": dict(overrides)})
+
+
+@router.post("/shots/{shot_id}/generation-check")
+def check_generation(
+    shot_id: UUID,
+    payload: GenerationTaskCreate,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """提交前预检：五项门禁逐条返回，同时给出合并后的参数与各自来源。"""
+    project_id = creation_service.project_of_shot(db, shot_id)
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="creation.write",
+    )
+    capability = generation_service.resolve_capability(payload.capability)
+    return envelope(
+        generation_gate.preflight(
+            db,
+            project=project,
+            project_id=project_id,
+            capability=capability,
+            shot_id=shot_id,
+            prompt=payload.prompt,
+            parameters=payload.parameters,
+            provider_code=payload.provider_code,
+            model_code=payload.model_code,
+        )
     )
 
 

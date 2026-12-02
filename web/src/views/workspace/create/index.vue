@@ -332,7 +332,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
-import { describeWorkbenchError, workbenchApi } from '../../../services/workbench'
+import { describeWorkbenchError, gateFailureReasons, workbenchApi } from '../../../services/workbench'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
 import EmptyState from '../../../components/ui/EmptyState.vue'
@@ -1647,7 +1647,9 @@ async function runVideoAction(run: () => Promise<unknown>, okText: string) {
     ui.toast(okText, 'ok')
     await Promise.all([loadVideoStage(), refreshWorkflow()])
   } catch (error) {
-    ui.toast(describeWorkbenchError(error).message, 'bad')
+    // 提交前门禁会一次给出全部不满足项，照原话逐条提示，不压成一句「提交失败」。
+    const reasons = gateFailureReasons(error)
+    ui.toast(reasons.length ? reasons.join('；') : describeWorkbenchError(error).message, 'bad')
   } finally {
     videoBusy.value = false
   }

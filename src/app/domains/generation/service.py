@@ -135,17 +135,35 @@ def create_task(
     project = db.get(Project, project_id)
     if project is None:
         raise not_found("Project not found")
-    cost_service.assert_budget_available(db, project)
 
-    # 先判顺序性前置（镜头所属计划是否已固化），再判配置：未固化是用户当场
-    # 就能改的，供应商缺失要跳页配置，两者混在一起会让人改错地方。
-    payload: dict = {"prompt": prompt, "parameters": parameters}
+    # SBD-08 与 VID-08 共用同一入口：参数按「项目默认 < 镜级覆盖 < 请求」合并，
+    # 五项门禁一次判完；未固化、缺输入、超预算、同镜在途、能力不可路由都会在这里被点名。
+    from app.domains.generation import gate
+
     if shot_id is not None:
         creation_service.get_shot_or_404(db, shot_id)
         if creation_service.project_of_shot(db, shot_id) != project_id:
             raise permission_denied(
                 "A generation task cannot reference a shot from another project"
             )
+    report = gate.assert_preflight(
+        db,
+        project=project,
+        project_id=project_id,
+        capability=capability,
+        shot_id=shot_id,
+        prompt=prompt,
+        parameters=parameters,
+        provider_code=provider_code,
+        model_code=model_code,
+    )
+    parameters = report["parameters"]
+
+    payload: dict = {"prompt": prompt, "parameters": parameters}
+    if report["parameter_sources"]:
+        # 记下每个参数来自哪一层，回看任务即可解释某个值为什么是这个值。
+        payload["parameter_sources"] = report["parameter_sources"]
+    if shot_id is not None:
         storyboard = creation_service.assert_shot_dispatchable(db, shot_id)
         payload["shot_id"] = str(shot_id)
         payload["storyboard_id"] = str(storyboard.id)

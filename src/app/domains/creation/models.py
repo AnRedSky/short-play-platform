@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -306,6 +306,10 @@ class Shot(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     camera_angle: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     camera_move: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 镜级生成参数覆盖：只存这一镜需要改的键，其余仍按项目默认值继承。
+    generation_overrides: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     # 当前采用的生成产物：指向成功任务，选中后下游剪辑只认这一条。
     selected_task_id: Mapped[UUID | None] = mapped_column(

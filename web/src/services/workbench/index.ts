@@ -72,6 +72,19 @@ export function describeWorkbenchError(error: unknown): WorkbenchError {
   return { code, message, raw: message === base ? '' : base, retryable: isRetryable(error) }
 }
 
+/** 提交前门禁的逐条原因：后端一次给全，页面照原话列出，不压成一句笼统提示。 */
+export function gateFailureReasons(error: unknown): string[] {
+  if (!(error instanceof ApiError)) return []
+  const details = error.details as { checks?: unknown } | null | undefined
+  const checks = Array.isArray(details?.checks) ? details.checks : []
+  const reasons: string[] = []
+  for (const item of checks) {
+    const row = item as { ok?: boolean; message?: string }
+    if (row?.ok === false && row.message) reasons.push(String(row.message))
+  }
+  return reasons
+}
+
 export interface RetryOptions {
   /** 额外重试次数，默认 1 次；设为 0 表示不重试。 */
   retries?: number

@@ -369,6 +369,18 @@
         },
         {
           "domain": "generation",
+          "handler": "write_shot_overrides",
+          "method": "PUT",
+          "path": "/shots/{shot_id}/generation-overrides"
+        },
+        {
+          "domain": "generation",
+          "handler": "check_generation",
+          "method": "POST",
+          "path": "/shots/{shot_id}/generation-check"
+        },
+        {
+          "domain": "generation",
           "handler": "cancel_generation_task",
           "method": "POST",
           "path": "/generation/tasks/{task_id}/cancel"
@@ -1036,6 +1048,12 @@
           "handler": "freeze_storyboard",
           "method": "POST",
           "path": "/storyboards/{storyboard_id}/freeze"
+        },
+        {
+          "domain": "generation",
+          "handler": "write_generation_defaults",
+          "method": "PUT",
+          "path": "/projects/{project_id}/generation-defaults"
         }
       ],
       "code": "production.write",
@@ -1354,6 +1372,12 @@
         },
         {
           "domain": "generation",
+          "handler": "read_generation_defaults",
+          "method": "GET",
+          "path": "/projects/{project_id}/generation-defaults"
+        },
+        {
+          "domain": "generation",
           "handler": "read_video_stage",
           "method": "GET",
           "path": "/projects/{project_id}/episodes/{episode_number}/video-stage"
@@ -1561,6 +1585,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 224,
+  "route_count": 228,
   "unguarded": []
 }

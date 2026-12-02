@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -55,6 +56,10 @@ class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     delivered_episodes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     quality: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     script_version: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    # 生成参数默认值：镜级未覆盖时按这里的值提交，避免每镜重复填。
+    generation_defaults: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     timeline_version: Mapped[str] = mapped_column(String(120), nullable=False, default="")
 
     owner = relationship("User", lazy="joined", foreign_keys=[owner_user_id])

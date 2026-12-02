@@ -14,6 +14,8 @@ WRITE_ROUTE = re.compile(r'@router\.(post|patch|put|delete)\("([^"]+)"')
 # 用 POST 只是为了把密钥放进请求体而不是查询串，本身不写库的端点。
 READ_ONLY_POST_ROUTES = {
     ("router.py", "POST", "/providers/discover-models"),
+    # 提交前门禁预检：只读五项检查，不写任何表。
+    ("router.py", "POST", "/shots/{shot_id}/generation-check"),
 }
 
 
