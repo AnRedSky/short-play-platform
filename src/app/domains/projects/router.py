@@ -9,6 +9,7 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
+from app.domains.projects import episode_state as episode_state_service
 from app.domains.projects import service as projects_service
 from app.domains.projects import summary as summary_service
 from app.domains.projects.schemas import (
@@ -131,6 +132,24 @@ def read_project_workflow(
         permission_needed="project.read",
     )
     return envelope(summary_service.build_workflow(db, project, principal.permissions))
+
+
+@router.get("/{project_id}/episode-states")
+def read_episode_states(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """集状态口径：逐集七步进度与集状态都由真实对象派生，不另存一份状态字段。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    rows = episode_state_service.build_episode_states(db, project)
+    return envelope(rows, episode_state_service.episode_state_summary(rows))
 
 
 @router.patch("/{project_id}")

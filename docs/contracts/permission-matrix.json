@@ -1474,6 +1474,12 @@
         },
         {
           "domain": "projects",
+          "handler": "read_episode_states",
+          "method": "GET",
+          "path": "/{project_id}/episode-states"
+        },
+        {
+          "domain": "projects",
           "handler": "transition_project",
           "method": "POST",
           "path": "/{project_id}/transitions"
@@ -1645,6 +1651,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 238,
+  "route_count": 239,
   "unguarded": []
 }

@@ -343,14 +343,15 @@ export function buildReviewIssues(input: ReviewInput): ReviewIssue[] {
   }
 
   for (const state of input.states) {
-    if (!state.blocked) continue
-    const no = Number(state.ep)
+    const blocks = (state.blocks ?? []) as string[]
+    if (!blocks.length) continue
+    const no = Number(state.no)
     list.push(issue(input, {
       id: `episode-${no}-blocked`,
       level: '严重',
       layer: '内容质量',
       title: `第 ${no} 集存在生产阻断`,
-      description: String(state.note ?? '分集状态被标记为受阻，剧本不能进入定稿。'),
+      description: blocks.join('；'),
       suggestion: '先在分集剧本处理阻断原因，再发起审核。',
       episode: no,
       position: `第 ${no} 集 / 状态`,

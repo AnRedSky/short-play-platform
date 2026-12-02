@@ -1982,7 +1982,7 @@ async function load(id: string) {
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? 0))
     const fromQuery = Number(route.query.ep)
-    ep.value = fromQuery && fromQuery <= total ? fromQuery : Number(focus?.ep ?? 1)
+    ep.value = fromQuery && fromQuery <= total ? fromQuery : Number(focus?.no ?? 1)
     selectFirstShot()
     const firstCast = characters.value[0]
     selectedCastId.value = firstCast ? String(firstCast.id) : ''

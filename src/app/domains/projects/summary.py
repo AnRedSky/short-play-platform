@@ -336,6 +336,13 @@ def _episode_rows(db: Session, project: Project) -> list[dict[str, Any]]:
     ]
 
 
+def _episode_state_rows(db: Session, project: Project) -> list[dict[str, Any]]:
+    """集状态：七步进度由真实对象派生，页面与报表读同一份结果。"""
+    from app.domains.projects import episode_state as episode_state_service
+
+    return episode_state_service.build_episode_states(db, project)
+
+
 def _project_shots(db: Session, project: Project) -> list[dict[str, Any]]:
     """工作台分镜页要按集铺镜头：这里复用导演页的同一口径，避免两套序列化。"""
     from app.domains.creation import service as creation_service
@@ -460,7 +467,7 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "characters": _characters(db, project),
         "creativePlans": _creative_plans(db, project),
         "episodes": episodes,
-        "episodeStates": episodes,
+        "episodeStates": _episode_state_rows(db, project),
         "shots": _project_shots(db, project),
         "scripts": _script_rows(db, project),
         "dialogues": _dialogue_rows(db, project),

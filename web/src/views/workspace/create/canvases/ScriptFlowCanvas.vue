@@ -796,18 +796,18 @@
       <article class="sfc-card">
         <header class="sfc-card-head">
           <div><b>集次连续性</b><small>只核对剧本节点与阻断，不在剧本阶段重复资产与质检状态</small></div>
-          <span class="sfc-tag">第 {{ ep }} 集高亮</span>
+          <span class="sfc-tag">{{ episodeStateLine }}</span>
         </header>
         <div class="sfc-table-wrap">
           <table class="sfc-table">
-            <thead><tr><th>集</th><th>当前节点</th><th>剧本</th><th>状态</th><th>更新</th></tr></thead>
+            <thead><tr><th>集</th><th>当前节点</th><th>剧本</th><th>进度</th><th>状态</th></tr></thead>
             <tbody>
-              <tr v-for="row in states" :key="row.id" :class="{ 'is-on': Number(row.ep) === ep }">
-                <td>{{ row.ep }}</td>
-                <td>{{ row.currentStep || '—' }}</td>
-                <td>{{ row.scriptLocked ? '已锁' : '未锁' }}</td>
+              <tr v-for="row in states" :key="row.record_id" :class="{ 'is-on': Number(row.no) === ep }">
+                <td>{{ row.no }}</td>
+                <td>{{ row.stepName || '—' }}</td>
+                <td>{{ stepDone(row, 'script') ? '已锁' : '未锁' }}</td>
+                <td>{{ row.progress || '—' }}</td>
                 <td>{{ row.status || '—' }}</td>
-                <td class="is-muted">{{ row.updated || '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -981,6 +981,7 @@ import ReviewBoard from '../components/ReviewBoard.vue'
 import FinalBoard from '../components/FinalBoard.vue'
 import ContinuityBoard from '../components/ContinuityBoard.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
+import { episodeStateText, stepDone } from '../../../../composables/episodeState'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
 import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../domain/gates'
@@ -1582,7 +1583,8 @@ const scriptOutline = computed<ScriptOutline>(() => {
   }
 })
 
-const episodeState = computed(() => props.states.find((row) => Number(row.ep) === props.ep))
+const episodeState = computed(() => props.states.find((row) => Number(row.no) === props.ep))
+const episodeStateLine = computed(() => episodeStateText(episodeState.value))
 const chosenPlan = computed(() => props.creativePlans.find((row) => row.chosen) ?? props.creativePlans[0])
 const ideaValues = computed(() => props.content.idea ?? {})
 const storyValues = computed(() => props.content.story ?? {})
