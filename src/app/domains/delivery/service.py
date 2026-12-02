@@ -1373,6 +1373,154 @@ def review_matches_outputs(review: FinalReview | None, outputs: dict[int, Episod
     return review.outputs_digest == _outputs_digest(_output_snapshot(outputs))
 
 
+def delivery_consistency(db: Session, project: Any) -> dict:
+    """交付前一致性格：逐集比对成片、时间线与终审快照，差异逐项点名。
+
+    三项都要对得上才允许交付：成片挂的是该集最新冻结时间线；成片校验和与素材一致；
+    终审快照里的成片与时间线就是当前这一版。人工成片的独立质检也在这一处复核。
+    """
+    outputs = _latest_outputs(delivery_repo.list_outputs(db, project.id))
+    review = delivery_repo.latest_review(db, project.id)
+    reviewed = {
+        int(item.get("episode") or 0): item
+        for item in ((review.reviewed_outputs if review is not None else None) or [])
+        if isinstance(item, dict)
+    }
+    manual_blocked = set(manual_output_blockers(outputs))
+    items: list[dict] = []
+    for number in sorted(outputs):
+        output = outputs[number]
+        timeline = output.timeline
+        latest_frozen = delivery_repo.latest_frozen_timeline(db, project.id, number)
+        diffs: list[dict] = []
+
+        if timeline is None:
+            diffs.append(
+                {
+                    "field": "timeline",
+                    "expected": "",
+                    "actual": "",
+                    "text": "成片没有关联的时间线记录",
+                }
+            )
+        else:
+            if timeline.episode_number != number:
+                diffs.append(
+                    {
+                        "field": "timeline_episode",
+                        "expected": number,
+                        "actual": timeline.episode_number,
+                        "text": "成片挂的时间线不属于这一集",
+                    }
+                )
+            if timeline.status != TIMELINE_FROZEN:
+                diffs.append(
+                    {
+                        "field": "timeline_status",
+                        "expected": "已冻结",
+                        "actual": TIMELINE_LABELS.get(timeline.status, timeline.status),
+                        "text": "成片所依据的时间线已不是冻结状态",
+                    }
+                )
+            if latest_frozen is not None and timeline.id != latest_frozen.id:
+                diffs.append(
+                    {
+                        "field": "timeline_latest",
+                        "expected": latest_frozen.code,
+                        "actual": timeline.code,
+                        "text": "成片仍挂在旧版时间线上，最新冻结版本已换",
+                    }
+                )
+
+        asset = output.asset
+        if asset is None:
+            diffs.append(
+                {"field": "asset", "expected": "", "actual": "", "text": "成片没有关联素材"}
+            )
+        elif asset.checksum != output.checksum:
+            diffs.append(
+                {
+                    "field": "checksum",
+                    "expected": asset.checksum,
+                    "actual": output.checksum,
+                    "text": "成片校验和与素材不一致",
+                }
+            )
+
+        if review is None or review.decision != FINAL_APPROVED:
+            diffs.append(
+                {
+                    "field": "review",
+                    "expected": "通过",
+                    "actual": FINAL_LABELS.get(
+                        review.decision if review is not None else "", "未终审"
+                    ),
+                    "text": "该集还没有通过的终审结论",
+                }
+            )
+        else:
+            snapshot = reviewed.get(number)
+            if snapshot is None:
+                diffs.append(
+                    {
+                        "field": "review",
+                        "expected": "已纳入终审",
+                        "actual": "未纳入",
+                        "text": "终审没有覆盖这一集",
+                    }
+                )
+            else:
+                if str(snapshot.get("output") or "") != str(output.id):
+                    diffs.append(
+                        {
+                            "field": "review_output",
+                            "expected": str(output.id),
+                            "actual": str(snapshot.get("output") or ""),
+                            "text": "终审绑定的不是当前这条成片",
+                        }
+                    )
+                if str(snapshot.get("timeline") or "") != str(output.timeline_version_id):
+                    diffs.append(
+                        {
+                            "field": "review_timeline",
+                            "expected": str(output.timeline_version_id),
+                            "actual": str(snapshot.get("timeline") or ""),
+                            "text": "终审绑定的时间线与成片当前版本不一致",
+                        }
+                    )
+
+        if number in manual_blocked:
+            diffs.append(
+                {
+                    "field": "manual_quality",
+                    "expected": "通过",
+                    "actual": output.qc_result or QC_PENDING,
+                    "text": "人工成片独立质检未通过",
+                }
+            )
+
+        items.append(
+            {
+                "episode": number,
+                "ok": not diffs,
+                "output": str(output.id),
+                "timeline": timeline.code if timeline is not None else "",
+                "source": SOURCE_LABELS.get(output.source, output.source),
+                "diffs": diffs,
+            }
+        )
+
+    diff_count = sum(len(item["diffs"]) for item in items)
+    return {
+        "items": items,
+        "summary": {
+            "checked": len(items),
+            "consistent": len(items) - sum(1 for item in items if not item["ok"]),
+            "diff_count": diff_count,
+        },
+    }
+
+
 def delivery_checklist(db: Session, project: Any) -> list[dict]:
     outputs = delivery_repo.list_outputs(db, project.id)
     latest_outputs = _latest_outputs(outputs)
@@ -1570,6 +1718,7 @@ def create_delivery(
         )
 
     checklist = delivery_checklist(db, project)
+    # 人工成片未质检先单独点名：比笼统的「三者不一致」更便于直接处理。
     manual_blocked = manual_output_blockers(latest)
     if manual_blocked:
         raise AppError(
@@ -1577,6 +1726,20 @@ def create_delivery(
             code=ErrorCode.DELIVERY_CHECKLIST_INCOMPLETE,
             status_code=409,
             details={"episodes": manual_blocked},
+        )
+    consistency = delivery_consistency(db, project)
+    if consistency["summary"]["diff_count"]:
+        raise AppError(
+            "成片、时间线与终审快照存在不一致，请先按差异清单处理",
+            code=ErrorCode.DELIVERY_OUTPUT_INCONSISTENT,
+            status_code=409,
+            details={
+                "items": [
+                    {"episode": item["episode"], "diffs": [diff["text"] for diff in item["diffs"]]}
+                    for item in consistency["items"]
+                    if not item["ok"]
+                ]
+            },
         )
     missing = [row for row in checklist if row["required"] and row["status"] != "已就绪"]
     if missing:

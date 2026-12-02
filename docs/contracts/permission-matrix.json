@@ -431,6 +431,12 @@
         },
         {
           "domain": "delivery",
+          "handler": "delivery_consistency",
+          "method": "GET",
+          "path": "/projects/{project_id}/delivery-consistency"
+        },
+        {
+          "domain": "delivery",
           "handler": "list_deliveries",
           "method": "GET",
           "path": "/deliveries"
@@ -1603,6 +1609,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 231,
+  "route_count": 232,
   "unguarded": []
 }

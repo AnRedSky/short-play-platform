@@ -116,11 +116,29 @@ export function reviewBlockReason(project: Row | undefined, result: '通过' | '
   return null
 }
 
-export function deliveryBlockReason(project: Row | undefined, checklist: Row[]): string | null {
+/** 交付前一致性差异：逐集点名成片、时间线与终审快照哪里对不上，不压成一句「存在差异」。 */
+export function consistencyBlockReason(rows: Row[] = []): string | null {
+  const broken = rows.filter((row) => row.ok === false)
+  if (!broken.length) return null
+  const first = broken[0]
+  const texts = Array.isArray(first.diffs)
+    ? (first.diffs as Row[]).map((diff) => String(diff.text ?? '')).filter(Boolean)
+    : []
+  const head = `第 ${first.episode ?? '?'} 集：${texts[0] || '成片与时间线或终审快照不一致'}`
+  return broken.length > 1 ? `${head}，另有 ${broken.length - 1} 集同类差异` : head
+}
+
+export function deliveryBlockReason(
+  project: Row | undefined,
+  checklist: Row[],
+  consistency: Row[] = [],
+): string | null {
   const status = String(project?.status ?? '')
   if (status !== '已完成') {
     return `项目当前为「${status || '未知'}」，需终审通过并进入「已完成」后才能交付`
   }
+  const inconsistent = consistencyBlockReason(consistency)
+  if (inconsistent) return `${inconsistent}，不能生成交付包`
   const missing = checklist.filter((item) => item.required && item.status !== '已就绪')
   if (missing.length) return `${missing.length} 项必需交付物未就绪（${missing[0].item}），不能生成交付包`
   return null

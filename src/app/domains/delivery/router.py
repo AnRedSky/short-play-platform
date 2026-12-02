@@ -401,6 +401,18 @@ def delivery_checklist(
     )
 
 
+@router.get("/projects/{project_id}/delivery-consistency")
+def delivery_consistency(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("delivery.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """交付前一致性：逐集给出成片、时间线与终审快照的差异，交付动作据此硬拦。"""
+    project = _project(db, principal, project_id, need="delivery.read")
+    report = delivery_service.delivery_consistency(db, project)
+    return envelope(report["items"], report["summary"])
+
+
 def _accessible_project_ids(db: Session, principal: Principal) -> list[UUID]:
     return projects_repo.list_accessible_project_ids(
         db,

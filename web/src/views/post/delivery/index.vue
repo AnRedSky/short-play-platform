@@ -55,10 +55,14 @@
           <div class="checklist">
             <div class="ck"><i :class="{ on: projectStore.current?.status === '已完成' }">{{ projectStore.current?.status === '已完成' ? '✓' : '' }}</i><span>终审通过</span></div>
             <div class="ck"><i :class="{ on: checklistReady }">{{ checklistReady ? '✓' : '' }}</i><span>必需清单齐备</span></div>
+            <div class="ck"><i :class="{ on: !consistencyReason }">{{ consistencyReason ? '' : '✓' }}</i><span>成片与时间线、终审一致</span></div>
             <div class="ck"><i class="on">✓</i><span>校验和计算并留存</span></div>
             <div class="ck"><i class="on">✓</i><span>交付后冻结，不覆盖历史</span></div>
           </div>
           <div v-if="projectStore.current?.status !== '已完成'" class="notice warn" style="margin-top: 10px">当前状态为「{{ projectStore.current?.status }}」，需终审通过后才能交付。</div>
+          <div v-if="consistencyReason" class="notice warn" style="margin-top: 10px">
+            {{ consistencyReason }}，处理后才能生成交付包。
+          </div>
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">交付规格</h3></div>
@@ -107,7 +111,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { postApi } from '../../../services/post'
 import { useRoutePanel } from '../../../composables/useRoutePanel'
-import { deliveryBlockReason } from '../../../composables/postGate'
+import { consistencyBlockReason, deliveryBlockReason } from '../../../composables/postGate'
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
 import { useUiStore } from '../../../stores/ui'
@@ -124,6 +128,7 @@ const ui = useUiStore()
 
 const deliveries = ref<Row[]>([])
 const checklist = ref<Row[]>([])
+const consistency = ref<Row[]>([])
 const showAllChecklist = ref(false)
 const panel = useRoutePanel('post-delivery')
 const activeDelivery = computed(() => deliveries.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
@@ -145,14 +150,18 @@ const deliveryColumns: Column[] = [
 
 const readyCount = computed(() => checklist.value.filter((item) => item.status === '已就绪').length)
 const checklistReady = computed(() => checklist.value.every((item) => item.status === '已就绪' || !item.required))
+/** 交付前一致性差异：后端逐集比对成片、时间线与终审快照，页面直接给第一条差异。 */
+const consistencyReason = computed(() => consistencyBlockReason(consistency.value))
 
 async function load() {
-  const [deliveryRows, checkRows] = await Promise.all([
+  const [deliveryRows, checkRows, consistencyRows] = await Promise.all([
     postApi.deliveries(projectStore.currentId),
     postApi.deliveryChecklist(projectStore.currentId),
+    postApi.deliveryConsistency(projectStore.currentId),
   ])
   deliveries.value = deliveryRows.rows
   checklist.value = checkRows.rows
+  consistency.value = consistencyRows.rows
 }
 
 function open(row: Row) {
@@ -160,7 +169,7 @@ function open(row: Row) {
 }
 
 async function deliver() {
-  const blocked = deliveryBlockReason(projectStore.current, checklist.value)
+  const blocked = deliveryBlockReason(projectStore.current, checklist.value, consistency.value)
   if (blocked) {
     ui.toast(blocked, 'bad')
     return

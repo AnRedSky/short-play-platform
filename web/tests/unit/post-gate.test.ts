@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Row } from '../../src/services/types.ts'
 import {
   batchOutputBlockReason,
+  consistencyBlockReason,
   deliveryBlockReason,
   episodeOutputBlockReason,
   findEpisodeTimeline,
@@ -71,5 +72,25 @@ describe('postGate', () => {
     expect(reviewBlockReason(project, '退回', readyChecklist)).toBeNull()
     expect(deliveryBlockReason(project, readyChecklist)).toContain('已完成')
     expect(deliveryBlockReason({ ...project, status: '已完成' }, readyChecklist)).toBeNull()
+  })
+
+  it('blocks delivery on a named inconsistency between output, timeline and review', () => {
+    const broken = [
+      { episode: 1, ok: false, diffs: [{ field: 'timeline_latest', text: '成片仍挂在旧版时间线上，最新冻结版本已换' }] },
+      { episode: 2, ok: true, diffs: [] },
+    ]
+    expect(consistencyBlockReason(broken)).toBe('第 1 集：成片仍挂在旧版时间线上，最新冻结版本已换')
+    expect(
+      deliveryBlockReason({ status: '已完成', done: 2, episodes: 2 }, readyChecklist, broken),
+    ).toContain('不能生成交付包')
+    expect(consistencyBlockReason([{ episode: 1, ok: true, diffs: [] }])).toBeNull()
+  })
+
+  it('names the first difference and counts the rest without hiding them', () => {
+    const broken = [
+      { episode: 1, ok: false, diffs: [{ text: '成片校验和与素材不一致' }] },
+      { episode: 2, ok: false, diffs: [{ text: '终审没有覆盖这一集' }] },
+    ]
+    expect(consistencyBlockReason(broken)).toBe('第 1 集：成片校验和与素材不一致，另有 1 集同类差异')
   })
 })

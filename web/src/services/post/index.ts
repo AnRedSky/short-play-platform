@@ -96,6 +96,9 @@ export const postApi = {
   /** 交付清单由后端按项目实时计算，前端不再本地拼装检查项。 */
   deliveryChecklist: (project: string) =>
     http.list<Row>(`/projects/${projectRef(project)}/delivery-checklist`),
+  /** 交付前一致性：逐集返回成片、时间线与终审快照的差异，交付前必须先清零。 */
+  deliveryConsistency: (project: string) =>
+    http.list<Row>(`/projects/${projectRef(project)}/delivery-consistency`),
   createDelivery: (payload: Row) =>
     http.post<Row>(`/projects/${projectRef(String(payload.project ?? ''))}/deliveries`, toDeliveryBody(payload)),
 }
