@@ -4,9 +4,15 @@ import {
   highRiskIssues,
   issueClosed,
   nextReworkRound,
+  parseRuleParams,
   qualityRunBlockReason,
   reportPassBlockReason,
   reworkCreateBlockReason,
+  ruleParamsText,
+  ruleScopeText,
+  ruleSeverityLabel,
+  ruleUpdateBlockReason,
+  ruleVersionText,
 } from '../../src/composables/qualityGate'
 
 const project: Row = { id: 'SP-26031', budget: 18000, actual: 9260 }
@@ -103,5 +109,32 @@ describe('qualityGate', () => {
     ]
     expect(nextReworkRound(rows, 'SH-26031-E17-06')).toBe(3)
     expect(nextReworkRound(rows, 'SH-26031-E17-07')).toBe(1)
+  })
+
+  it('规则库按中文说明严重级别、生效范围与版本', () => {
+    const base: Row = { code: 'Q-E02', level: '单集级', severity: 'warning', version: 3 }
+    expect(ruleSeverityLabel(base)).toBe('警示级')
+    expect(ruleScopeText(base)).toBe('仅单集级')
+    expect(ruleVersionText(base)).toBe('启用 · 第 3 版')
+    expect(ruleVersionText({ ...base, enabled: false })).toContain('已停用')
+    expect(ruleScopeText({ ...base, scope: ['整剧级'] })).toBe('另生效于 整剧级')
+  })
+
+  it('规则参数按行编辑并保留数字与开关类型', () => {
+    const raw = '最短显示秒数=1.2\n容忍帧数=3\n自动放大=false\n备注=人工复核'
+    expect(parseRuleParams(raw)).toEqual({
+      最短显示秒数: 1.2,
+      容忍帧数: 3,
+      自动放大: false,
+      备注: '人工复核',
+    })
+    expect(ruleParamsText({ params: { 容忍帧数: 2 } })).toBe('容忍帧数=2')
+    expect(parseRuleParams('  \n')).toEqual({})
+  })
+
+  it('调整规则必须有原因，否则不生成新版本', () => {
+    expect(ruleUpdateBlockReason({ code: 'Q-E02' }, '')).toContain('调整原因')
+    expect(ruleUpdateBlockReason({}, '字幕闪屏')).toContain('未选中规则')
+    expect(ruleUpdateBlockReason({ code: 'Q-E02' }, '字幕闪屏投诉')).toBe('')
   })
 })

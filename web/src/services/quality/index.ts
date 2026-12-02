@@ -14,6 +14,23 @@ export const qualityApi = {
   reports: (limit = 60) => http.list<Row>('/quality-reports', { page: 1, page_size: limit }),
   issues: () => http.list<Row>('/quality-issues', { page: 1, page_size: 100 }),
   levels: () => http.list<Row>('/quality-levels'),
+  /** 规则库：默认只取启用规则，`all` 为真时连停用规则一起取。 */
+  rules: (level?: string, all = false) =>
+    http.list<Row>('/quality/rules', { level, all: all ? true : undefined }),
+  /** 调整规则即生成新版本，历史报告按各自快照复现。 */
+  updateRule: (code: string, payload: Record<string, unknown>) =>
+    http.patch<Row>(`/quality/rules/${encodeURIComponent(code)}`, {
+      severity: payload.severity ?? undefined,
+      description: payload.description ?? undefined,
+      action: payload.action ?? undefined,
+      auto_fix: typeof payload.auto_fix === 'boolean' ? payload.auto_fix : undefined,
+      enabled: typeof payload.enabled === 'boolean' ? payload.enabled : undefined,
+      params: payload.params ?? undefined,
+      scope: payload.scope ?? undefined,
+      note: payload.note ? String(payload.note) : undefined,
+    }),
+  ruleVersions: (code: string) =>
+    http.list<Row>(`/quality/rules/${encodeURIComponent(code)}/versions`),
   run: (payload: Record<string, unknown>) => {
     const level = String(payload.level ?? '单集级')
     return http.post(

@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
+from app.domains.audit import service as audit_service
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.domains.quality import repository as quality_repo
@@ -16,6 +17,7 @@ from app.domains.quality.constants import QUALITY_ENGINE, QUALITY_LEVELS
 from app.domains.quality.schemas import (
     QualityAcceptRequest,
     QualityReworkCreate,
+    QualityRuleUpdate,
     QualityRunRequest,
 )
 from app.public.exceptions import not_found
@@ -70,11 +72,64 @@ def quality_levels(
 @router.get("/quality/rules")
 def quality_rules(
     level: str | None = None,
+    all: bool = False,
     principal: Principal = Depends(require_permission("quality.read")),
     db: Session = Depends(get_db),
 ) -> dict:
-    rows = quality_repo.list_rules(db, level)
+    """规则库：默认只给启用规则；`all=true` 连停用规则一起给，页面才解释得清。"""
+    rows = quality_repo.list_all_rules(db) if all else quality_repo.list_rules(db, level)
     return envelope([quality_service.serialize_rule(row) for row in rows], {"total": len(rows)})
+
+
+@router.patch("/quality/rules/{code}")
+def update_quality_rule(
+    code: str,
+    payload: QualityRuleUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission("quality.operate")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """调整规则即生成新版本：留档后再改值，已有报告按各自快照复现。"""
+    rule = quality_repo.get_rule(db, code)
+    if rule is None:
+        raise not_found(f"质检规则 {code} 不存在")
+    payload_data = payload.model_dump(exclude_none=True)
+    note = str(payload_data.pop("note", "") or "")
+    quality_service.update_rule(
+        db,
+        rule=rule,
+        payload=payload_data,
+        note=note,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="quality.rule.updated",
+        resource_type="quality_rule",
+        resource_id=rule.code,
+        request_id=request.headers.get("x-request-id"),
+        details={"version": rule.version, "changed": sorted(payload_data.keys())},
+    )
+    db.commit()
+    db.refresh(rule)
+    return envelope(quality_service.serialize_rule(rule))
+
+
+@router.get("/quality/rules/{code}/versions")
+def quality_rule_versions(
+    code: str,
+    principal: Principal = Depends(require_permission("quality.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """规则版本历史：每次调整一条，可见改了哪些字段与当时的参数。"""
+    rule = quality_repo.get_rule(db, code)
+    if rule is None:
+        raise not_found(f"质检规则 {code} 不存在")
+    rows = quality_repo.list_rule_versions(db, code)
+    return envelope(
+        [quality_service.serialize_rule_version(row) for row in rows], {"total": len(rows)}
+    )
 
 
 @router.get("/quality-reports")

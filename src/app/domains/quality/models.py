@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -39,6 +40,32 @@ class QualityRule(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     auto_fix: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # 规则参数化：阈值等判定参数随规则走，历史报告按运行时的快照复现。
+    params: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    # 生效范围：除规则自身层级外还可覆盖的层级，空表示只在本层级生效。
+    scope: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+
+
+class QualityRuleVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """规则版本留档：每次调整生成一条，历史报告按报告内快照引用原版本。"""
+
+    __tablename__ = "quality_rule_versions"
+    __table_args__ = (
+        UniqueConstraint("rule_code", "version", name="uq_quality_rule_versions_rule_version"),
+    )
+
+    rule_code: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    level: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    params: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    scope: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    changed_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    actor_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class QualityReport(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -59,6 +86,8 @@ class QualityReport(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     engine: Mapped[str] = mapped_column(String(80), nullable=False, default="rule-engine")
     ruleset_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # 运行时规则快照：报告一旦生成即按这份快照复现，规则后续调整不改历史结论。
+    rules_snapshot: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     actor_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

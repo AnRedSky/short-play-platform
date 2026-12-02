@@ -38,3 +38,20 @@ class QualityReworkCreate(BaseModel):
     type: Literal["人物不一致", "合规风险", "口型同步", "音频质量", "剪辑质量"]
     report: str | None = Field(default=None, max_length=60)
     note: str = Field(default="", max_length=1000)
+
+
+class QualityRuleUpdate(BaseModel):
+    """调整规则：只收可参数化的字段，改了就生成新版本，历史报告按原版本复现。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["blocker", "warning"] | None = None
+    description: str | None = Field(default=None, max_length=2000)
+    action: str | None = Field(default=None, max_length=2000)
+    auto_fix: bool | None = None
+    enabled: bool | None = None
+    params: dict[str, float | int | str | bool] | None = None
+    scope: list[Literal["资产级", "镜头级", "单集级", "整剧级"]] | None = Field(
+        default=None, max_length=4
+    )
+    note: str = Field(default="", max_length=1000)

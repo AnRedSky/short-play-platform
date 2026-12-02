@@ -10,6 +10,7 @@ from app.domains.projects.state_machine import normalize_status
 from app.domains.quality import repository as quality_repo
 from app.domains.quality.constants import QUALITY_ENGINE, QUALITY_LEVELS
 from app.domains.quality.models import (
+    QUALITY_SEVERITIES,
     REWORK_ROUND_LIMIT,
     QualityIssue,
     QualityReport,
@@ -17,7 +18,7 @@ from app.domains.quality.models import (
     QualityRule,
 )
 from app.public.constants import ErrorCode
-from app.public.exceptions import AppError, not_found, validation_error
+from app.public.exceptions import AppError, ValidationError, not_found, validation_error
 from app.utils.datetime import utcnow
 
 OPEN_ISSUE_STATUSES = ("待处理", "处理中")
@@ -51,7 +52,7 @@ def run_quality(
             details={"status": project.status},
         )
 
-    rules = quality_repo.list_rules(db, level)
+    rules = quality_repo.list_rules(db, applies_to=level)
     rule_by_code = {rule.code: rule for rule in rules}
     supplied: dict[str, dict] = {}
     for check in checks:
@@ -81,6 +82,20 @@ def run_quality(
 
     result = "FAIL" if failed else ("REVIEW_REQUIRED" if review else "PASS")
     report_code = f"QR-{project.code}-{quality_repo.report_count(db, project.id) + 1:03}"
+    # 规则集快照随报告冻结：规则后续调整出新版本，历史报告仍按这一版复现。
+    snapshot = [
+        {
+            "code": rule.code,
+            "level": rule.level,
+            "dimension": rule.dimension,
+            "severity": rule.severity,
+            "version": rule.version,
+            "params": dict(rule.params or {}),
+            "scope": list(rule.scope or []),
+            "enabled": rule.enabled,
+        }
+        for rule in rules
+    ]
     report = quality_repo.add_report(
         db,
         project_id=project.id,
@@ -95,6 +110,7 @@ def run_quality(
         fail_count=len(failed),
         engine=QUALITY_ENGINE,
         ruleset_version=max((rule.version for rule in rules), default=1),
+        rules_snapshot=snapshot,
         note=note,
         actor_user_id=actor_user_id,
     )
@@ -130,6 +146,7 @@ def run_quality(
 
 def serialize_report(report: QualityReport) -> dict:
     project = report.project
+    snapshot = list(report.rules_snapshot or [])
     return {
         "id": report.code,
         "project": project.code if project is not None else "—",
@@ -143,6 +160,10 @@ def serialize_report(report: QualityReport) -> dict:
         "review": report.review_count,
         "fail": report.fail_count,
         "engine": report.engine,
+        # 报告按生成时的规则快照复现：版本号取快照里最高的规则版本。
+        "rulesetVersion": report.ruleset_version,
+        "ruleCount": len(snapshot),
+        "rules": snapshot,
         "note": report.note,
         "at": report.created_at.strftime("%Y-%m-%d %H:%M") if report.created_at else "—",
         "accepted": report.accepted_at is not None,
@@ -297,4 +318,94 @@ def serialize_rule(rule: QualityRule) -> dict:
         "action": rule.action,
         "auto": rule.auto_fix,
         "version": rule.version,
+        "enabled": rule.enabled,
+        "params": dict(rule.params or {}),
+        "scope": list(rule.scope or []),
+        "updatedAt": rule.updated_at.isoformat() if rule.updated_at else None,
     }
+
+
+def serialize_rule_version(row: Any) -> dict:
+    return {
+        "ruleCode": row.rule_code,
+        "version": row.version,
+        "level": row.level,
+        "severity": row.severity,
+        "params": dict(row.params or {}),
+        "scope": list(row.scope or []),
+        "enabled": row.enabled,
+        "changedFields": list(row.changed_fields or []),
+        "note": row.note,
+        "at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+RULE_EDITABLE = ("severity", "description", "action", "auto_fix", "enabled", "params", "scope")
+
+
+def update_rule(
+    db: Session,
+    *,
+    rule: QualityRule,
+    payload: dict[str, Any],
+    note: str,
+    actor_user_id: UUID,
+) -> QualityRule:
+    """调整规则即生成新版本：先留档再改值，历史报告不受影响。"""
+    changed: list[str] = []
+    if "severity" in payload and payload["severity"] != rule.severity:
+        severity = str(payload["severity"])
+        if severity not in QUALITY_SEVERITIES:
+            raise ValidationError(
+                f"严重级别只能是 {'、'.join(QUALITY_SEVERITIES)}",
+                code=ErrorCode.VALIDATION_ERROR,
+            )
+        rule.severity = severity
+        changed.append("severity")
+    for field in ("description", "action"):
+        if field in payload and str(payload[field]) != getattr(rule, field):
+            setattr(rule, field, str(payload[field]))
+            changed.append(field)
+    if "auto_fix" in payload and bool(payload["auto_fix"]) != rule.auto_fix:
+        rule.auto_fix = bool(payload["auto_fix"])
+        changed.append("auto_fix")
+    if "enabled" in payload and bool(payload["enabled"]) != rule.enabled:
+        rule.enabled = bool(payload["enabled"])
+        changed.append("enabled")
+    if "params" in payload:
+        params = {
+            str(key): value
+            for key, value in dict(payload["params"] or {}).items()
+            if isinstance(value, (int, float, str, bool))
+        }
+        if params != dict(rule.params or {}):
+            rule.params = params
+            changed.append("params")
+    if "scope" in payload:
+        scope = [str(item) for item in list(payload["scope"] or []) if str(item)]
+        unknown = [item for item in scope if item not in QUALITY_LEVELS]
+        if unknown:
+            raise ValidationError(
+                f"生效层级不存在：{'、'.join(unknown)}", code=ErrorCode.VALIDATION_ERROR
+            )
+        if scope != list(rule.scope or []):
+            rule.scope = scope
+            changed.append("scope")
+    if not changed:
+        raise ValidationError("规则没有任何改动，未生成新版本", code=ErrorCode.VALIDATION_ERROR)
+    rule.version = int(rule.version or 0) + 1
+    quality_repo.add_rule_version(
+        db,
+        rule_code=rule.code,
+        version=rule.version,
+        level=rule.level,
+        severity=rule.severity,
+        params=dict(rule.params or {}),
+        scope=list(rule.scope or []),
+        enabled=rule.enabled,
+        changed_fields=changed,
+        note=note,
+        actor_user_id=actor_user_id,
+    )
+    db.flush()
+    return rule

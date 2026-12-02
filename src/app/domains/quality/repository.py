@@ -2,21 +2,60 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.domains.quality.models import QualityIssue, QualityReport, QualityRework, QualityRule
+from app.domains.quality.models import (
+    QualityIssue,
+    QualityReport,
+    QualityRework,
+    QualityRule,
+    QualityRuleVersion,
+)
 
 
-def list_rules(db: Session, level: str | None = None) -> list[QualityRule]:
+def list_rules(
+    db: Session, level: str | None = None, *, applies_to: str | None = None
+) -> list[QualityRule]:
+    """按层级取规则：规则自身层级命中，或被生效范围（scope）覆盖，都算命中。"""
     query = select(QualityRule).where(QualityRule.enabled.is_(True))
-    if level:
-        query = query.where(QualityRule.level == level)
+    target = applies_to if applies_to is not None else level
+    if target:
+        query = query.where(
+            or_(
+                QualityRule.level == target,
+                QualityRule.scope.contains([target]),
+            )
+        )
     return list(db.scalars(query.order_by(QualityRule.level, QualityRule.code)).all())
+
+
+def list_all_rules(db: Session) -> list[QualityRule]:
+    """规则库列表：停用规则在库中也要看得见，页面才能解释「为什么没跑这条」。"""
+    return list(
+        db.scalars(select(QualityRule).order_by(QualityRule.level, QualityRule.code)).all()
+    )
 
 
 def get_rule(db: Session, code: str) -> QualityRule | None:
     return db.scalar(select(QualityRule).where(QualityRule.code == code))
+
+
+def add_rule_version(db: Session, **values) -> QualityRuleVersion:
+    row = QualityRuleVersion(**values)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def list_rule_versions(db: Session, code: str) -> list[QualityRuleVersion]:
+    return list(
+        db.scalars(
+            select(QualityRuleVersion)
+            .where(QualityRuleVersion.rule_code == code)
+            .order_by(QualityRuleVersion.version.desc())
+        ).all()
+    )
 
 
 def report_count(db: Session, project_id: UUID) -> int:

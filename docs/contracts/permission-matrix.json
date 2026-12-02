@@ -1559,6 +1559,12 @@
         },
         {
           "domain": "quality",
+          "handler": "update_quality_rule",
+          "method": "PATCH",
+          "path": "/quality/rules/{code}"
+        },
+        {
+          "domain": "quality",
           "handler": "run_quality",
           "method": "POST",
           "path": "/projects/{project_id}/quality/runs"
@@ -1593,6 +1599,12 @@
           "handler": "quality_rules",
           "method": "GET",
           "path": "/quality/rules"
+        },
+        {
+          "domain": "quality",
+          "handler": "quality_rule_versions",
+          "method": "GET",
+          "path": "/quality/rules/{code}/versions"
         },
         {
           "domain": "quality",
@@ -1687,6 +1699,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 245,
+  "route_count": 247,
   "unguarded": []
 }

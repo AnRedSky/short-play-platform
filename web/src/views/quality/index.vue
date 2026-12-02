@@ -49,6 +49,38 @@
             <span class="v">{{ row.object }}</span>
           </div>
         </div>
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">质量规则</h3>
+            <span class="card-sub">{{ rules.length }} 条启用 · 调整即出新版本</span>
+          </div>
+          <div v-for="rule in rules" :key="rule.code" class="list-row">
+            <span class="k">{{ rule.code }} · {{ rule.dimension }}</span>
+            <span class="v"><StatusPill :status="ruleSeverityLabel(rule)" /> {{ ruleVersionText(rule) }}</span>
+            <p class="muted" style="grid-column: 1 / -1; margin: 4px 0 0">
+              {{ ruleScopeText(rule) }} · 建议：{{ rule.action }}
+            </p>
+            <span style="grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 6px">
+              <button class="btn small" @click="openRuleVersions(rule)">版本历史</button>
+              <button v-if="session.can('quality.operate')" class="btn small" @click="openRuleEditor(rule)">调整规则</button>
+            </span>
+          </div>
+          <EmptyState v-if="!rules.length" title="规则库为空" desc="质检规则由平台内置目录初始化，可按层级调整。" compact />
+          <div v-if="historyRuleCode" style="margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px">
+            <div class="card-head">
+              <h3 class="card-title">{{ historyRuleCode }} 版本</h3>
+              <button class="btn small" @click="closeRuleVersions">收起</button>
+            </div>
+            <div v-for="item in ruleHistory" :key="item.version" class="list-row">
+              <span class="k">第 {{ item.version }} 版 · {{ item.at ? String(item.at).slice(0, 16) : '—' }}</span>
+              <span class="v">{{ ruleSeverityLabel(item) }}</span>
+              <p class="muted" style="grid-column: 1 / -1; margin: 4px 0 0">
+                改动：{{ (item.changedFields || []).join('、') || '—' }}；说明：{{ item.note || '—' }}
+              </p>
+            </div>
+            <EmptyState v-if="!ruleHistory.length" title="暂无版本记录" desc="规则自首版起未调整过。" compact />
+          </div>
+        </div>
       </aside>
     </div>
 
@@ -68,11 +100,30 @@
           <dt>检查项</dt><dd>{{ activeReport.items }}</dd>
           <dt>问题统计</dt><dd>问题 {{ activeReport.issues }} / 待复核 {{ activeReport.review }} / 阻断 {{ activeReport.fail }}</dd>
           <dt>检测能力</dt><dd>{{ activeReport.engine }}</dd>
+          <dt>规则集</dt><dd>第 {{ activeReport.rulesetVersion ?? 1 }} 版 · {{ activeReport.ruleCount ?? activeReport.items ?? 0 }} 条规则（生成时快照）</dd>
           <dt>执行时间</dt><dd>{{ activeReport.at }}</dd>
           <dt v-if="activeReport.acceptedBy">确认人</dt><dd v-if="activeReport.acceptedBy">{{ activeReport.acceptedBy }}</dd>
           <dt v-if="activeReport.acceptedAt">确认时间</dt><dd v-if="activeReport.acceptedAt">{{ activeReport.acceptedAt }}</dd>
           <dt>说明</dt><dd>{{ cleanReportText(activeReport.note) || '—' }}</dd>
         </dl>
+
+        <div class="card" style="box-shadow: none; border: 1px solid var(--line)">
+          <div class="card-head">
+            <h3 class="card-title">规则快照</h3>
+            <span class="card-sub">按生成时的版本复现，不受后续调整影响</span>
+          </div>
+          <div v-for="rule in activeReport.rules || []" :key="rule.code" class="list-row">
+            <span class="k">{{ rule.code }} · {{ rule.dimension }}</span>
+            <span class="v">{{ ruleSeverityLabel(rule) }} · 第 {{ rule.version }} 版</span>
+            <p class="muted" style="grid-column: 1 / -1; margin: 4px 0 0">
+              {{ rule.scope && rule.scope.length ? `另生效于 ${rule.scope.join('、')}` : `仅${rule.level}` }}
+              <template v-if="rule.params && Object.keys(rule.params).length">
+                · 参数：{{ Object.entries(rule.params).map(([key, value]) => `${key}=${value}`).join('、') }}
+              </template>
+            </p>
+          </div>
+          <EmptyState v-if="!(activeReport.rules || []).length" title="无规则快照" desc="该报告由早期版本生成，未留存规则明细。" compact />
+        </div>
 
         <div class="card" style="box-shadow: none; border: 1px solid var(--line)">
           <div class="card-head">
@@ -113,8 +164,14 @@ import { useRoutePanel } from '../../composables/useRoutePanel'
 import {
   highRiskIssues,
   issueStatus,
+  parseRuleParams,
   qualityRunBlockReason,
   reportPassBlockReason,
+  ruleParamsText,
+  ruleScopeText,
+  ruleSeverityLabel,
+  ruleUpdateBlockReason,
+  ruleVersionText,
 } from '../../composables/qualityGate'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
@@ -135,6 +192,9 @@ const ui = useUiStore()
 const reports = ref<Row[]>([])
 const allIssues = ref<Row[]>([])
 const levelRows = ref<Row[]>([])
+const rules = ref<Row[]>([])
+const ruleHistory = ref<Row[]>([])
+const historyRuleCode = ref('')
 const level = ref('')
 const selectedId = ref('')
 const panel = useRoutePanel('quality-report')
@@ -192,17 +252,99 @@ function issueRiskLabel(issue: Row): string {
 }
 
 async function load() {
-  const [reportRows, issueRows, levelList] = await Promise.all([
+  const [reportRows, issueRows, levelList, ruleList] = await Promise.all([
     qualityApi.reports(),
     qualityApi.issues(),
     qualityApi.levels(),
+    qualityApi.rules(),
   ])
   reports.value = reportRows.rows
   allIssues.value = issueRows.rows
   levelRows.value = levelList.rows
+  rules.value = ruleList.rows
   if (!reports.value.some((row) => String(row.id) === selectedId.value)) {
     selectedId.value = String(reports.value[0]?.id ?? '')
   }
+}
+
+async function openRuleVersions(rule: Row) {
+  const code = String(rule.code ?? '')
+  historyRuleCode.value = code
+  ruleHistory.value = []
+  try {
+    const history = await qualityApi.ruleVersions(code)
+    ruleHistory.value = history.rows
+  } catch (error) {
+    ui.toast(`版本历史读取失败：${String((error as Error).message || '未知原因')}`, 'bad')
+    historyRuleCode.value = ''
+  }
+}
+
+function closeRuleVersions() {
+  historyRuleCode.value = ''
+  ruleHistory.value = []
+}
+
+function openRuleEditor(rule: Row) {
+  const code = String(rule.code ?? '')
+  const scopeOptions = ['', '资产级', '镜头级', '单集级', '整剧级'].map((value) => ({
+    value,
+    label: value ? `另生效于${value}` : '仅本层级',
+  }))
+  ui.openDialog({
+    title: `调整规则 ${code}`,
+    subtitle: `${rule.dimension} · 第 ${rule.version} 版；保存后生成新版本，历史报告仍按原版本复现`,
+    wide: true,
+    fields: [
+      {
+        key: 'severity',
+        label: '严重级别',
+        type: 'select',
+        options: [
+          { value: 'blocker', label: '阻断级（未清零不得交付）' },
+          { value: 'warning', label: '警示级（可人工确认放行）' },
+        ],
+        value: String(rule.severity ?? 'warning'),
+      },
+      {
+        key: 'scope',
+        label: '生效范围',
+        type: 'select',
+        options: scopeOptions,
+        value: Array.isArray(rule.scope) && rule.scope.length ? String(rule.scope[0]) : '',
+      },
+      {
+        key: 'params',
+        label: '参数',
+        type: 'textarea',
+        rows: 4,
+        value: ruleParamsText(rule),
+        placeholder: '每行一条，键=值；数字与 true/false 会按类型保存',
+      },
+      {
+        key: 'note',
+        label: '调整原因',
+        type: 'textarea',
+        rows: 3,
+        required: true,
+        placeholder: '说明调整依据，版本记录会留存该说明',
+      },
+    ],
+    submitLabel: '保存并生成新版本',
+    onSubmit: async (values) => {
+      const blocked = ruleUpdateBlockReason(rule, String(values.note ?? ''))
+      if (blocked) throw new Error(blocked)
+      await qualityApi.updateRule(code, {
+        severity: String(values.severity ?? rule.severity ?? ''),
+        scope: values.scope ? [String(values.scope)] : [],
+        params: parseRuleParams(String(values.params ?? '')),
+        note: values.note,
+      })
+      ui.toast(`规则 ${code} 已生成新版本`)
+      await load()
+      if (historyRuleCode.value === code) await openRuleVersions(rule)
+    },
+  })
 }
 
 function open(row: Row) {

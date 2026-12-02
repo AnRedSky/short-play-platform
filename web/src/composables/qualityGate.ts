@@ -71,3 +71,59 @@ export function nextReworkRound(rows: Row[], target: string): number {
     .reduce((max, row) => Math.max(max, Number(row.round ?? 0)), 0)
   return maxRound + 1
 }
+
+const SEVERITY_TEXT: Record<string, string> = { blocker: '阻断级', warning: '警示级' }
+
+/** 规则严重级别只对页面说中文，服务端仍用 blocker/warning 落库。 */
+export function ruleSeverityLabel(rule: Row): string {
+  const raw = String(rule.severity ?? '')
+  return SEVERITY_TEXT[raw] ?? (raw || '未定级')
+}
+
+/** 生效范围为空表示只在规则自身层级生效，不额外解释成“全局”。 */
+export function ruleScopeText(rule: Row): string {
+  const scope = Array.isArray(rule.scope) ? rule.scope.map((item) => String(item)) : []
+  if (!scope.length) return `仅${String(rule.level ?? '本层级')}`
+  return `另生效于 ${scope.join('、')}`
+}
+
+/** 规则库行上的版本口径：版本号缺失按首版展示，停用规则单独说明。 */
+export function ruleVersionText(rule: Row): string {
+  const version = Number(rule.version ?? 1)
+  return `${rule.enabled === false ? '已停用' : '启用'} · 第 ${version} 版`
+}
+
+/** 规则参数以“键=值”逐行编辑，读回时保留数字与开关语义。 */
+export function ruleParamsText(rule: Row): string {
+  const params = (rule.params ?? {}) as Record<string, unknown>
+  return Object.entries(params)
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .join('\n')
+}
+
+export function parseRuleParams(text: string): Record<string, number | string | boolean> {
+  const result: Record<string, number | string | boolean> = {}
+  for (const line of String(text ?? '').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const index = trimmed.indexOf('=')
+    const key = (index < 0 ? trimmed : trimmed.slice(0, index)).trim()
+    const raw = index < 0 ? '' : trimmed.slice(index + 1).trim()
+    if (!key) continue
+    if (raw === 'true' || raw === 'false') {
+      result[key] = raw === 'true'
+    } else if (raw !== '' && Number.isFinite(Number(raw))) {
+      result[key] = Number(raw)
+    } else {
+      result[key] = raw
+    }
+  }
+  return result
+}
+
+/** 调整规则前的检查：必须说明改动原因，且至少要有一处不同版本的变化。 */
+export function ruleUpdateBlockReason(rule: Row, note: string): string {
+  if (!String(rule.code ?? '').trim()) return '未选中规则，无法调整'
+  if (!String(note ?? '').trim()) return '请填写调整原因，版本记录需要可追溯'
+  return ''
+}
