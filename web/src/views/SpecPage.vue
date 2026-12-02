@@ -7,8 +7,8 @@
           :key="action.label"
           class="btn"
           :class="{ primary: action.tone === 'primary', danger: action.danger }"
-          :disabled="Boolean(busy) || actionDenied(action)"
-          :title="actionDenied(action) ? permissionHint(action.permission) : undefined"
+          :disabled="Boolean(busy) || actionDenied(action) || Boolean(action.disabled)"
+          :title="actionBlockedReason(action)"
           @click="run(action)"
         >
           {{ busy === action.label ? '处理中…' : action.label }}
@@ -72,8 +72,8 @@
               :key="action.label"
               class="link-btn"
               :class="{ danger: action.danger }"
-              :disabled="Boolean(busy) || actionDenied(action)"
-              :title="actionDenied(action) ? permissionHint(action.permission) : undefined"
+              :disabled="Boolean(busy) || actionDenied(action) || Boolean(action.disabled)"
+              :title="actionBlockedReason(action)"
               @click="run(action)"
             >
               {{ busy === action.label ? '处理中…' : action.label }}
@@ -192,6 +192,12 @@ function actionDenied(action: PageAction) {
   return Boolean(action.permission) && !session.can(action.permission)
 }
 
+/** 禁用原因按优先级取：业务上不能做的先说，其次才是缺权限。 */
+function actionBlockedReason(action: PageAction) {
+  if (action.disabled) return action.disabled
+  return actionDenied(action) ? permissionHint(action.permission) : undefined
+}
+
 function displayField(row: Row, key: string) {
   if (key === 'chosen') return row.chosen ? '已选' : '未选'
   const value = row[key]
@@ -246,6 +252,11 @@ async function reload() {
 function run(action: PageAction) {
   // 按钮在飞时是禁用的，这里再兜一层：连点、键盘连按都只会进来一次。
   if (busy.value) return
+  // 业务上不可做的动作（如已停用账号再办离职）不该发请求，点了只说明原因。
+  if (action.disabled) {
+    ui.toast(action.disabled, 'info')
+    return
+  }
   if (action.run) {
     // 动作自己可能弹窗或直接提交；返回 Promise 时统一接管失败提示与忙碌位。
     // 忙碌判定必须在调用动作之前：动作一旦开始就已在提交，晚一步判会放进来第二次。

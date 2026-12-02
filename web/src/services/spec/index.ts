@@ -2,6 +2,7 @@ import { http } from '../../api/client'
 import type { Row } from '../types.ts'
 import { toAudioAssetRow, toSubtitleRow, toVoiceProfileRow } from '../audio/contract'
 import { toRightRow } from '../compliance/contract'
+import { toUserRow } from '../orgs/contract'
 import { projectRef } from '../projects/registry'
 import endpoints from './spec-endpoints.json'
 
@@ -26,6 +27,7 @@ const ROW_MAPPERS: Record<string, (row: unknown) => Row> = {
   '/audio-assets': toAudioAssetRow,
   '/subtitles': toSubtitleRow,
   '/rights': toRightRow,
+  '/users': toUserRow,
 }
 
 function shape<T extends { rows: Row[] }>(endpoint: string, result: T): T {

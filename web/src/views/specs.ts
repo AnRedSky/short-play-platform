@@ -27,6 +27,8 @@ import {
 } from '../composables/modelGate'
 import { reworkCreateBlockReason } from '../composables/qualityGate'
 import { qualityApi } from '../services/quality'
+import { orgApi } from '../services/orgs'
+import { toLocalMoment } from '../services/orgs/contract'
 import { specApi } from '../services/spec'
 import {
   audioAssetBlockReason,
@@ -60,6 +62,8 @@ export interface PageAction {
   tone?: 'primary' | 'default'
   permission?: string
   danger?: boolean
+  /** 业务上当前做不了时写原因：按钮置灰并把原因放在悬停提示里。 */
+  disabled?: string
   dialog?: SpecDialog | ((ctx: SpecContext) => SpecDialog)
   confirm?: { title: string; message: string; danger?: boolean }
   post?: (values: Record<string, unknown>, ctx: SpecContext) => Promise<unknown>
@@ -108,7 +112,7 @@ export interface PageSpec {
   }
   side?: (rows: Row[], ctx: SpecContext) => SpecPanel[]
   actions?: PageAction[]
-  rowActions?: (row: Row) => Array<{ label: string; danger?: boolean; permission?: string; run?: (ctx: SpecContext) => void }>
+  rowActions?: (row: Row) => Array<{ label: string; danger?: boolean; permission?: string; disabled?: string; run?: (ctx: SpecContext) => void }>
   rowClick?: (row: Row, ctx: SpecContext) => void
   rowPanel?: SpecRowPanel
 }
@@ -280,8 +284,57 @@ async function backfillPlanContracts(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
-function openUnfreezeDialog(row: Row, ctx: SpecContext) {
+/**
+ * 离职移交：先点名对象与后果，再让管理员选接手人。
+ * 后端要求名下有在管项目时必须指定接手人，所以接手人必填、且只能选本组织在职账号。
+ */
+function openOffboard(row: Row, ctx: SpecContext) {
+  const name = String(row.name ?? '未填姓名')
+  const email = String(row.email ?? '')
+  const candidates = ctx.rows.filter((item) => String(item.id) !== String(row.id) && String(item.status) === '在职')
+  if (!candidates.length) {
+    ctx.ui.toast('没有可选的接手人：需要另一位在职账号来接收项目与授权', 'bad')
+    return
+  }
   ctx.ui.openDialog({
+    title: `离职移交 · ${name}`,
+    subtitle: `提交后立即停用 ${email}，并回收其角色、项目授权与会话；名下在管项目转给接手人。此操作不可撤销。`,
+    submitLabel: '确认离职并停用',
+    danger: true,
+    fields: [
+      {
+        key: 'handover_to_user_id',
+        label: '接手人',
+        type: 'select',
+        required: true,
+        value: String(candidates[0].id),
+        options: candidates.map((item) => ({
+          value: String(item.id),
+          label: `${String(item.name ?? '未填姓名')} · ${String(item.email ?? '')}`,
+        })),
+        hint: '只能选本组织在职账号；项目归属与成员授权会一并转给他',
+      },
+      {
+        key: 'note',
+        label: '离职说明',
+        type: 'text',
+        placeholder: '可选：离职原因、交接要点',
+        full: true,
+      },
+    ],
+    onSubmit: async (values) => {
+      const target = candidates.find((item) => String(item.id) === String(values.handover_to_user_id))
+      await orgApi.offboard(String(row.id), {
+        handover_to_user_id: String(values.handover_to_user_id ?? ''),
+        note: String(values.note ?? '').trim() || undefined,
+      })
+      ctx.ui.toast(`${name} 已离职，权责已移交 ${target ? String(target.name) : '接手人'}`)
+      await ctx.reload()
+    },
+  })
+}
+
+function openUnfreezeDialog(row: Row, ctx: SpecContext) {  ctx.ui.openDialog({
     title: `申请解冻 · ${row.id}`,
     subtitle: `固化后修改计划需留理由并经项目负责人审批；审批通过后版本回到编排中，固化时间清空。`,
     submitLabel: '提交申请',
@@ -2212,21 +2265,30 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/members': {
     kicker: 'ORGS / MEMBERS',
     title: '员工账号',
-    desc: '账号、部门、角色与产出；停用账号必须同步回收项目授权。',
+    desc: '账号、姓名与在职状态；离职走「离职移交」，停用与权责回收一次完成。',
     table: {
       endpoint: '/users',
       search: true,
       columns: [
-        col('id', '账号', { mono: true }),
         col('name', '姓名'),
         col('email', '邮箱'),
-        col('dept', '部门'),
-        col('role', '角色'),
         col('status', '状态', { pill: true }),
-        col('joined', '入职'),
+        col('id', '账号', { mono: true }),
       ],
     },
-    side: (rows) => [{ title: '账号分布', type: 'list', items: ['在职', '停用'].map((status) => ({ label: status, value: rows.filter((row) => row.status === status).length })) }],
+    rowActions: (row) => [
+      {
+        label: '离职移交',
+        permission: 'org.manage',
+        disabled: String(row.status) === '停用' ? '该账号已停用，权责已回收，无需再办离职' : undefined,
+        run: (ctx) => openOffboard(row, ctx),
+      },
+    ],
+    side: (rows) => [{
+      title: '账号概况',
+      type: 'list',
+      items: ['在职', '停用'].map((status) => ({ label: status, value: rows.filter((row) => String(row.status) === status).length })),
+    }],
   },
 
   '/orgs/member': {
@@ -2284,26 +2346,58 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/grants': {
     kicker: 'ORGS / GRANTS',
     title: '项目成员授权',
-    desc: '项目级成员与角色；授权与回收必须立即可见，不允许延迟生效。',
+    desc: '按项目看成员与项目角色；回收即时生效，跨部门授权同样留审计。',
     table: {
       endpoint: '/orgs/grants',
       rowKey: 'id',
-      columns: [col('project', '项目', { mono: true }), col('projectName', '项目名'), col('userId', '成员', { mono: true }), col('role', '项目角色')],
+      columns: [col('project', '项目', { mono: true }), col('projectName', '项目名'), col('userName', '成员姓名'), col('userId', '成员账号', { mono: true }), col('role', '项目角色')],
     },
-    side: () => [{ title: '授权口径', type: 'checklist', items: [{ label: '项目 owner 不可移除', on: true }, { label: '回收即时生效', on: true }, { label: '跨部门授权留审计', on: true }] }],
+    side: (rows) => [{
+      title: '授权概况',
+      type: 'kv',
+      items: [
+        { label: '授权条数', value: rows.length },
+        { label: '涉及项目', value: new Set(rows.map((row) => String(row.project))).size },
+        { label: '涉及成员', value: new Set(rows.map((row) => String(row.userId))).size },
+        { label: '回收口径', value: '即时生效' },
+      ],
+    }],
   },
 
   '/orgs/handover': {
     kicker: 'ORGS / HANDOVER',
     title: '离职与移交',
-    desc: '离职前必须完成项目、资产与待办移交；未闭环的账号不得停用。',
-    emptyTitle: '暂无待移交记录',
-    emptyHint: '当有员工离职流程时，这里会列出项目、资产与待办清单。',
+    desc: '每次离职停用账号时，项目归属、角色、项目授权与会话在同一笔事务里回收，结果留在这里。',
+    emptyTitle: '还没有离职记录',
+    emptyHint: '到「员工账号」选中要离职的人，执行「离职移交」并指定接手人，完成后这里会出现回收结果。',
     table: {
       endpoint: '/orgs/handovers',
-      columns: [col('user', '员工'), col('projects', '项目'), col('assets', '资产'), col('tasks', '待办'), col('status', '状态', { pill: true })],
+      columns: [
+        col('user', '员工'),
+        col('email', '账号'),
+        col('projects', '项目转移（已转/名下）'),
+        col('assets', '资产'),
+        col('tasks', '待办'),
+        col('status', '状态', { pill: true }),
+        col('at', '完成时间', { format: (row: Row) => toLocalMoment(row.at) }),
+        col('note', '说明'),
+      ],
     },
-    side: () => [{ title: '移交清单', type: 'checklist', items: [{ label: '项目负责人变更', on: true }, { label: '资产归属转移', on: true }, { label: '待办重新指派', on: true }, { label: '凭据回收', on: true }] }],
+    side: (rows) => {
+      const moved = rows.reduce((sum, row) => sum + Number(String(row.projects ?? '0/0').split('/')[0] || 0), 0)
+      const owned = rows.reduce((sum, row) => sum + Number(String(row.projects ?? '0/0').split('/')[1] || 0), 0)
+      const latest = rows.map((row) => String(row.at ?? '')).filter((at) => at && at !== '—').sort().at(-1)
+      return [{
+        title: '移交概况',
+        type: 'kv',
+        items: [
+          { label: '离职记录', value: `${rows.length} 条` },
+          { label: '项目转移', value: `${moved} / ${owned}` },
+          { label: '已闭环', value: `${rows.filter((row) => String(row.status) === '已闭环').length} 条` },
+          { label: '最近一次', value: toLocalMoment(latest) },
+        ],
+      }]
+    },
   },
 
   /* ---------------- 后期 / 质量 / 任务补充 ---------------- */

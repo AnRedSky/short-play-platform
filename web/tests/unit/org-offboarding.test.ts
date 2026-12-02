@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { toUserRow } from '../../src/services/orgs/contract'
+import { SPECS } from '../../src/views/specs'
+
+function read(path: string) {
+  return readFileSync(resolve(__dirname, '../..', path), 'utf8')
+}
+
+describe('账号离职闭环：真实字段与动作', () => {
+  it('账号回执投影出姓名与在职状态，不再留空列', () => {
+    const row = toUserRow({ id: 'u1', email: 'a@x', full_name: '张三', is_active: true })
+    expect(row.name).toBe('张三')
+    expect(row.status).toBe('在职')
+    expect(String(row.email)).toBe('a@x')
+  })
+
+  it('停用账号投影成停用，缺姓名时给可读占位', () => {
+    expect(toUserRow({ id: 'u2', email: 'b@x', full_name: null, is_active: false }).status).toBe('停用')
+    expect(toUserRow({ id: 'u3', email: 'c@x', full_name: '  ' }).name).toBe('未填姓名')
+  })
+
+  it('员工账号只保留后端真实有的列', () => {
+    const keys = SPECS['/orgs/members'].table.columns.map((column) => column.key)
+    expect(keys).toEqual(['name', 'email', 'status', 'id'])
+    expect(keys).not.toContain('dept')
+    expect(keys).not.toContain('joined')
+  })
+
+  it('在职账号给「离职移交」动作，停用账号置灰并说明原因', () => {
+    const actions = SPECS['/orgs/members'].rowActions!
+    const active = actions({ id: 'u1', name: '张三', email: 'a@x', status: '在职' })
+    expect(active[0].label).toBe('离职移交')
+    expect(active[0].permission).toBe('org.manage')
+    expect(active[0].disabled).toBeUndefined()
+    const stopped = actions({ id: 'u2', name: '李四', email: 'b@x', status: '停用' })
+    expect(String(stopped[0].disabled)).toContain('已停用')
+  })
+
+  it('账号概况按在职状态统计', () => {
+    const panel = SPECS['/orgs/members'].side!([{ status: '在职' }, { status: '停用' }, { status: '在职' }], {} as never)[0]
+    expect(panel.items).toEqual([
+      { label: '在职', value: 2 },
+      { label: '停用', value: 1 },
+    ])
+  })
+})
+
+describe('离职台账：真实接口与数据推导', () => {
+  it('台账读真实离职记录接口', () => {
+    expect(SPECS['/orgs/handover'].table.endpoint).toBe('/orgs/handovers')
+  })
+
+  it('台账列把后端字段全部摊开，完成时间按本机时区读', () => {
+    const columns = SPECS['/orgs/handover'].table.columns
+    const keys = columns.map((column) => column.key)
+    expect(keys).toEqual(['user', 'email', 'projects', 'assets', 'tasks', 'status', 'at', 'note'])
+    const at = columns.find((column) => column.key === 'at')!
+    expect(String(at.format!({ at: '2026-12-03T04:05:00+00:00' }))).toBe('2026-12-03 12:05')
+  })
+
+  it('移交概况按记录推导，不再写死四项打勾', () => {
+    const spec = SPECS['/orgs/handover']
+    const source = String(spec.side)
+    expect(source).not.toContain('on: true')
+    const panel = spec.side!([
+      { projects: '1/2', status: '已闭环', at: '2026-12-03T04:05:00+00:00' },
+      { projects: '0/0', status: '已闭环', at: '2026-12-02T04:05:00+00:00' },
+    ], {} as never)[0]
+    expect(panel.items[1]).toEqual({ label: '项目转移', value: '1 / 2' })
+    expect(panel.items[2]).toEqual({ label: '已闭环', value: '2 条' })
+    expect(String(panel.items[3].value)).toContain('2026-12-03')
+  })
+
+  it('空态告诉人第一条从哪来', () => {
+    expect(String(SPECS['/orgs/handover'].emptyHint)).toContain('员工账号')
+    expect(String(SPECS['/orgs/handover'].emptyHint)).toContain('离职移交')
+  })
+})
+
+describe('项目成员授权：按项目看成员与角色', () => {
+  it('列出成员姓名与账号，概况按数据统计', () => {
+    const keys = SPECS['/orgs/grants'].table.columns.map((column) => column.key)
+    expect(keys).toContain('userName')
+    expect(keys).toContain('userId')
+    const panel = SPECS['/orgs/grants'].side!([
+      { project: 'A', userId: 'a@x' },
+      { project: 'A', userId: 'b@x' },
+      { project: 'B', userId: 'a@x' },
+    ], {} as never)[0]
+    expect(panel.items[0]).toEqual({ label: '授权条数', value: 3 })
+    expect(panel.items[1]).toEqual({ label: '涉及项目', value: 2 })
+    expect(panel.items[2]).toEqual({ label: '涉及成员', value: 2 })
+  })
+})
+
+describe('离职动作的实现约束', () => {
+  const service = read('src/services/orgs/index.ts')
+  const specs = read('src/views/specs.ts')
+  const page = read('src/views/SpecPage.vue')
+  const specService = read('src/services/spec/index.ts')
+  const css = read('src/styles/app.css')
+
+  it('离职走组织成员离职接口，台账走组织离职记录', () => {
+    expect(service).toContain('/organizations/members/${userId}/offboard')
+    expect(service).toContain('/organizations/offboarding')
+  })
+
+  it('账号列表接上真实回执投影', () => {
+    expect(specService).toContain("'/users': toUserRow")
+  })
+
+  it('离职弹窗点名对象与后果，接手人必填且只能选在职账号', () => {
+    const block = specs.slice(specs.indexOf('function openOffboard'), specs.indexOf('function openUnfreezeDialog'))
+    expect(block).toContain('此操作不可撤销')
+    expect(block).toContain('`离职移交 · ${name}`')
+    expect(block).toContain("required: true")
+    expect(block).toContain("String(item.status) === '在职'")
+    expect(block).toContain('确认离职并停用')
+    expect(block).toContain('orgApi.offboard')
+  })
+
+  it('没有接手人时不动手，直接说原因', () => {
+    const block = specs.slice(specs.indexOf('function openOffboard'), specs.indexOf('function openUnfreezeDialog'))
+    expect(block).toContain('没有可选的接手人')
+  })
+
+  it('禁用的动作不发请求，按钮置灰并把原因放进悬停提示', () => {
+    expect(page).toContain('actionBlockedReason(action)')
+    expect(page).toContain('Boolean(action.disabled)')
+    expect(page).toContain('ui.toast(action.disabled')
+    expect(css).toContain('.table td .link-btn:disabled')
+  })
+})

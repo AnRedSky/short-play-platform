@@ -37,6 +37,9 @@
 .nowrap-cell { white-space: nowrap; }
 .table td .link-btn { border: 0; background: transparent; color: var(--accent-ink); font-size: 11px; cursor: pointer; padding: 0 6px 0 0; }
 .table td .link-btn.danger { color: var(--bad); }
+/* 行内动作禁用时必须看得出来：变灰、不可点、悬停不划下划线。 */
+.table td .link-btn:disabled { color: var(--ds-text-disabled, var(--muted)); cursor: not-allowed; opacity: .75; }
+.table td .link-btn:disabled:hover { text-decoration: none; }
 
 .act-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .act-bar .grow { flex: 1; }
