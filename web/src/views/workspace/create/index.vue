@@ -144,8 +144,13 @@
             :shots="visibleShots"
             :selected-id="selectedShotId"
             :step="step"
+            :stage="videoStage ?? undefined"
+            :busy="videoBusy"
             @select="selectShot"
-            @demo="demo"
+            @submit="submitShotVideo"
+            @pause="pauseVideoTask"
+            @retry="retryVideoTask"
+            @pick="pickVideoCandidate"
           />
           <VoiceCanvas
             v-else-if="stage === 'voice'"
@@ -365,6 +370,7 @@ import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
+import { shotPrompt } from './domain/video-actions'
 import {
   failureLines,
   latestOutput,
@@ -626,6 +632,9 @@ const exportCount = computed(() => {
 const exporting = ref(false)
 /** 导出结果与失败原因都留在这里，页面刷新前不被提示条吞掉。 */
 const exportNotice = ref('')
+/** 视频阶段聚合回执：逐镜候选、最近任务与失败原因。 */
+const videoStage = ref<Row | null>(null)
+const videoBusy = ref(false)
 
 const models = computed(() => {
   const list = new Set<string>()
@@ -1472,6 +1481,7 @@ async function refreshWorkflow() {
   workflow.value = snapshot.workflow
   allOutputs.value = snapshot.outputs
   if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
+  await loadVideoStage()
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -1598,9 +1608,69 @@ async function exportPendingEpisodes() {
   }
 }
 
+/** 视频阶段聚合读取：进入本阶段才取，避免每个阶段都拉一遍生成任务。 */
+async function loadVideoStage() {
+  const projectId = String(project.value?.id ?? '')
+  if (!projectId || stage.value !== 'video') return
+  try {
+    videoStage.value = await workbenchApi.videoStage(projectId, ep.value)
+  } catch (error) {
+    videoStage.value = null
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  }
+}
+
+/** 视频阶段的四个真实动作共用一条执行通道：置忙、报错、成功即回读。 */
+async function runVideoAction(run: () => Promise<unknown>, okText: string) {
+  if (videoBusy.value) return
+  videoBusy.value = true
+  try {
+    await run()
+    ui.toast(okText, 'ok')
+    await Promise.all([loadVideoStage(), refreshWorkflow()])
+  } catch (error) {
+    ui.toast(describeWorkbenchError(error).message, 'bad')
+  } finally {
+    videoBusy.value = false
+  }
+}
+
+function submitShotVideo(shotId: string) {
+  const projectId = String(project.value?.id ?? '')
+  const shot = visibleShots.value.find((row) => String(row.id) === shotId)
+  if (!projectId || !shot) {
+    ui.toast('未选中镜头，无法提交生成', 'bad')
+    return
+  }
+  const prompt = shotPrompt(shot)
+  runVideoAction(
+    () =>
+      workbenchApi.submitShotVideo(projectId, {
+        shotId,
+        prompt,
+        episode: ep.value,
+      }),
+    '已提交生成任务，进队列后可在任务列表查看进度',
+  )
+}
+
+function pauseVideoTask(taskId: string) {
+  runVideoAction(() => workbenchApi.pauseTask(taskId), '已暂停该任务')
+}
+
+function retryVideoTask(taskId: string) {
+  runVideoAction(() => workbenchApi.retryTask(taskId), '已重新入队，沿用原提示词与模型')
+}
+
+function pickVideoCandidate(shotId: string, taskId: string) {
+  runVideoAction(
+    () => workbenchApi.selectCandidate(shotId, taskId),
+    '已选中该候选，后续剪辑只认这一条',
+  )
+}
+
 /** 成片记录单独取，项目摘要不背输出台账，避免每次刷新都拉大包。 */
-async function loadOutputs(projectId: string) {
-  if (!projectId) return
+async function loadOutputs(projectId: string) {  if (!projectId) return
   try {
     allOutputs.value = await workbenchApi.outputs(projectId)
   } catch {
@@ -1717,6 +1787,7 @@ watch(
     if (next === stage.value) return
     lastSteps.value[stage.value] = step.value
     stage.value = next
+    if (next === 'video') void loadVideoStage()
     step.value = lastSteps.value[next] ?? stageOf(next).steps[0].key
   },
 )
@@ -1730,6 +1801,7 @@ watch(
 watch(ep, () => {
   selectFirstShot()
   void pullEpisodeScript(ep.value)
+  void loadVideoStage()
   void router.replace({ query: { ...route.query, ep: String(ep.value) } })
 })
 

@@ -31,7 +31,20 @@
           <footer>
             <span class="tag">{{ task.stage }}</span>
             <span class="tag">{{ task.qc }}</span>
-            <button type="button" class="task-action" @click="emit('demo', `${task.id} · 重试生成`)">重试</button>
+            <button
+              v-if="canPause(task.status)"
+              type="button"
+              class="task-action"
+              :disabled="busy"
+              @click="emit('pause', String(task.taskId ?? task.id))"
+            >暂停</button>
+            <button
+              v-else
+              type="button"
+              class="task-action"
+              :disabled="busy || !canRetry(task.status)"
+              @click="emit('retry', String(task.taskId ?? task.id))"
+            >重试</button>
           </footer>
         </article>
         <p v-if="!tasks.length" class="empty">本集暂无生成任务，先在分镜阶段固化镜头计划。</p>
@@ -39,21 +52,38 @@
 
       <aside class="video-side">
         <h3>候选版本</h3>
-        <button
-          v-for="shot in activeShots"
-          :key="shot.id"
-          type="button"
-          class="candidate"
-          :class="{ 'is-selected': shot.id === selectedId }"
-          @click="emit('select', String(shot.id))"
-        >
-          <span class="candidate-frame">{{ shot.frame }}</span>
-          <span class="candidate-meta">
-            <b>{{ shot.no }}</b>
-            <small>{{ metaOf(shot) }}</small>
-          </span>
-        </button>
-        <p v-if="!activeShots.length" class="empty">尚未生成候选版本。</p>
+        <div v-for="row in stageShots" :key="row.shot_id" class="candidate-group">
+          <header>
+            <b>第 {{ row.shot_number }} 镜</b>
+            <small>{{ (row.candidates || []).length }} 个候选</small>
+          </header>
+          <p v-if="row.latest_task && row.latest_task.status === 'failed'" class="task-fail">
+            失败原因：{{ row.latest_task.error_message || '后端未给出原因' }}
+          </p>
+          <p v-else class="candidate-state">最近任务：{{ latestTaskText(row) }}</p>
+          <button
+            v-for="cand in row.candidates || []"
+            :key="cand.task_id"
+            type="button"
+            class="candidate"
+            :class="{ 'is-selected': cand.selected }"
+            :disabled="busy || !canPickCandidate(cand)"
+            @click="emit('pick', String(row.shot_id), String(cand.task_id))"
+          >
+            <span class="candidate-frame">{{ cand.model || '候选' }}</span>
+            <span class="candidate-meta">
+              <b>{{ cand.id }}</b>
+              <small>{{ cand.selectable ? '可选' : cand.status }}</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="task-action"
+            :disabled="busy"
+            @click="emit('submit', String(row.shot_id))"
+          >提交生成</button>
+        </div>
+        <p v-if="!stageShots.length" class="empty">尚未生成候选版本。</p>
       </aside>
     </div>
 
@@ -98,7 +128,12 @@
         <footer>
           <span class="tag">{{ task.model }}</span>
           <span class="tag">{{ task.qc }}</span>
-          <button type="button" class="task-action" @click="emit('demo', `${task.id} · 重试生成`)">重新提交</button>
+          <button
+            type="button"
+            class="task-action"
+            :disabled="busy"
+            @click="emit('retry', String(task.taskId ?? task.id))"
+          >重新提交</button>
         </footer>
       </article>
       <p v-if="!failedTasks.length" class="empty">当前没有失败任务，全部在队列内正常推进。</p>
@@ -111,13 +146,31 @@
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone } from '../helpers'
+import { canPause, canPickCandidate, canRetry, latestTaskText } from '../domain/video-actions'
 
-const props = defineProps<{ tasks: Row[]; shots: Row[]; selectedId: string; step: string }>()
-const emit = defineEmits<{ (event: 'select', id: string): void; (event: 'demo', label: string): void }>()
+const props = defineProps<{
+  tasks: Row[]
+  shots: Row[]
+  selectedId: string
+  step: string
+  /** 视频阶段聚合回执：逐镜候选、最近任务与失败原因。 */
+  stage?: Row
+  /** 有动作在途时禁用重复点击。 */
+  busy?: boolean
+}>()
+const emit = defineEmits<{
+  (event: 'select', id: string): void
+  (event: 'submit', shotId: string): void
+  (event: 'pause', taskId: string): void
+  (event: 'retry', taskId: string): void
+  (event: 'pick', shotId: string, taskId: string): void
+}>()
+
+/** 聚合回执里的逐镜行；没有回执时退回按镜头清单展示。 */
+const stageShots = computed<Row[]>(() => ((props.stage?.shots ?? []) as Row[]).slice(0, 6))
 
 const failed = computed(() => props.tasks.filter((task) => /失败|异常/.test(String(task.status))).length)
 const accepted = computed(() => props.tasks.filter((task) => /已通过|已完成/.test(String(task.status))).length)
-const activeShots = computed(() => props.shots.filter((shot) => /执行中|待生成|待检/.test(String(shot.status))))
 const failedTasks = computed(() => props.tasks.filter((task) => /失败|异常/.test(String(task.status))))
 
 const title = computed(() => ({
@@ -179,6 +232,11 @@ function focusTask(task: Row) {
 .candidate-meta { display: grid; gap: 1px; min-width: 0; }
 .candidate-meta b { font-family: var(--mono); font-size: 11.5px; color: var(--ds-text-primary); }
 .candidate-meta small { font-size: 10.5px; color: var(--ds-text-disabled); }
+.candidate-group { display: grid; gap: 5px; padding: 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.candidate-group header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--ds-text-secondary); }
+.candidate-group header small { font-size: 10px; color: var(--ds-text-disabled); }
+.candidate-state { margin: 0; font-size: 11px; color: var(--ds-text-muted); }
+.task-action:disabled, .candidate:disabled { cursor: not-allowed; opacity: 0.5; }
 .takes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
 .take-card { display: grid; gap: 6px; padding: 10px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .take-card.is-selected { border-color: var(--ds-interactive); background: var(--ds-surface-2); }

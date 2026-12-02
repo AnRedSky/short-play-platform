@@ -14,6 +14,7 @@ import { errorCode } from '../../api/errors'
 import { projectApi } from '../projects'
 import { creationApi } from '../creation'
 import { postApi } from '../post'
+import { videoApi } from '../video'
 
 /** 可自动重试一次的失败码：服务端瞬时状态，重发一次通常就过去了。 */
 const RETRYABLE_CODES = new Set(['STATE_CONFLICT', 'PROVIDER_UNAVAILABLE', 'TIMEOUT'])
@@ -137,6 +138,16 @@ export const workbenchApi = {
   // --- 素材 -------------------------------------------------------------------
   createCharacter: (payload: Row) => creationApi.createCharacter(payload),
   deleteCharacter: (id: string) => creationApi.deleteCharacter(id),
+
+  // --- 视频阶段 ---------------------------------------------------------------
+  /** 视频阶段一次读完：分镜版本、逐镜候选、最近任务与失败原因。 */
+  videoStage: (projectId: string, episode: number) => videoApi.stage(projectId, episode),
+  /** 按镜头提交生成，返回已转成页面行的任务。 */
+  submitShotVideo: (projectId: string, payload: { shotId: string; prompt: string; episode: number }) =>
+    videoApi.submitForShot(projectId, payload),
+  pauseTask: (taskId: string) => videoApi.pause(taskId),
+  retryTask: (taskId: string) => videoApi.retry(taskId),
+  selectCandidate: (shotId: string, taskId: string) => videoApi.selectCandidate(shotId, taskId),
 
   // --- 出片 -------------------------------------------------------------------
   renderEpisode: (

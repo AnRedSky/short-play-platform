@@ -4,6 +4,15 @@ vi.mock('../../src/services/projects', () => ({ projectApi: { summary: vi.fn() }
 vi.mock('../../src/services/post', () => ({
   postApi: { outputs: vi.fn(), renderEpisode: vi.fn(), outputEpisodes: vi.fn() },
 }))
+vi.mock('../../src/services/video', () => ({
+  videoApi: {
+    stage: vi.fn(),
+    submitForShot: vi.fn(),
+    pause: vi.fn(),
+    retry: vi.fn(),
+    selectCandidate: vi.fn(),
+  },
+}))
 vi.mock('../../src/services/creation', () => ({
   creationApi: {
     readEpisodeScript: vi.fn(),
@@ -21,6 +30,7 @@ vi.mock('../../src/services/creation', () => ({
 import { ApiError } from '../../src/api'
 import { projectApi } from '../../src/services/projects'
 import { postApi } from '../../src/services/post'
+import { videoApi } from '../../src/services/video'
 import { describeWorkbenchError, runWithRetry, workbenchApi } from '../../src/services/workbench'
 
 function apiError(status: number, code: string, message: string) {
@@ -101,5 +111,31 @@ describe('工作台聚合读取', () => {
     const snapshot = await workbenchApi.load('P1')
     expect(snapshot.outputs).toEqual([])
     expect(snapshot.outputsError).toContain('台账暂不可用')
+  })
+})
+
+describe('视频阶段动作经适配层落到服务', () => {
+  it('提交、暂停、重试、选中与聚合读取都只走一条入口', async () => {
+    vi.mocked(videoApi.stage).mockResolvedValue({ shots: [] } as never)
+    vi.mocked(videoApi.submitForShot).mockResolvedValue({ id: 'T-1' } as never)
+    vi.mocked(videoApi.pause).mockResolvedValue(undefined as never)
+    vi.mocked(videoApi.retry).mockResolvedValue(undefined as never)
+    vi.mocked(videoApi.selectCandidate).mockResolvedValue({} as never)
+
+    await workbenchApi.videoStage('P1', 2)
+    await workbenchApi.submitShotVideo('P1', { shotId: 'S1', prompt: '雨夜推镜', episode: 2 })
+    await workbenchApi.pauseTask('T-1')
+    await workbenchApi.retryTask('T-1')
+    await workbenchApi.selectCandidate('S1', 'T-1')
+
+    expect(videoApi.stage).toHaveBeenCalledWith('P1', 2)
+    expect(videoApi.submitForShot).toHaveBeenCalledWith('P1', {
+      shotId: 'S1',
+      prompt: '雨夜推镜',
+      episode: 2,
+    })
+    expect(videoApi.pause).toHaveBeenCalledWith('T-1')
+    expect(videoApi.retry).toHaveBeenCalledWith('T-1')
+    expect(videoApi.selectCandidate).toHaveBeenCalledWith('S1', 'T-1')
   })
 })

@@ -1,4 +1,5 @@
 import { http } from '../../api/client'
+import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import {
   idempotencyKey,
@@ -44,4 +45,32 @@ export const videoApi = {
     )
     return toTaskRow(task, project)
   },
+  /** 视频阶段聚合读取：分镜版本、逐镜候选、最近任务与失败原因一次取回。 */
+  stage: (project: string, episode: number) =>
+    http.get<Row>(`/projects/${projectRef(project)}/episodes/${episode}/video-stage`),
+  /** 按镜头提交生成：镜头编号直接给后端，不再塞进提示词里。 */
+  submitForShot: async (
+    project: string,
+    payload: { shotId: string; prompt: string; episode?: number },
+  ) => {
+    const task = await http.post<GenerationTaskDto>(
+      `/projects/${projectRef(project)}/generation/tasks`,
+      {
+        capability: 'video_generation',
+        prompt: payload.prompt || '按分镜提示词生成镜头画面',
+        parameters: { episode_number: payload.episode ?? 0 },
+        model_code: '',
+        provider_code: '',
+        shot_id: payload.shotId,
+        max_attempts: 3,
+      },
+      { 'Idempotency-Key': idempotencyKey() },
+    )
+    return toTaskRow(task, project)
+  },
+  /** 暂停：排队中与执行中的任务都可暂停，暂停后不再被调度。 */
+  pause: (taskId: string) => http.post(`/generation/tasks/${resolveTaskId(taskId)}/pause`),
+  /** 选中候选：只有成功且产物已落盘的任务可选，后端会拒绝空头产物。 */
+  selectCandidate: (shotId: string, taskId: string) =>
+    http.post(`/shots/${shotId}/candidates/${resolveTaskId(taskId)}/select`, {}),
 }
