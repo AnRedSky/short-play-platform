@@ -36,6 +36,8 @@
             :columns="checkColumns"
             :rows="checklist"
             row-key="item"
+            empty-title="交付清单还没有生成"
+            empty-hint="清单随项目推进到交付阶段生成；先完成成片渲染与终审通过。"
             :error="loadError"
             @retry="load"
           />
@@ -72,6 +74,8 @@
             :rows="deliveries"
             row-key="id"
             clickable
+            empty-title="还没有交付记录"
+            empty-hint="交付清单全部就绪、项目状态为「已完成」后，右上角「生成并交付」才会放行；交付后不可回退。"
             @row-click="open"
             :error="loadError"
             @retry="load"

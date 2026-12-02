@@ -149,7 +149,15 @@
           需处理：{{ assetRightsBlockReason(asset) }}
         </p>
       </div>
-      <EmptyState v-if="!visible.length" title="没有匹配的资产" desc="调整分类、质检或放行筛选，或重新搜索资产名与编号。" icon="▦" style="grid-column: 1/-1" />
+      <EmptyState
+        v-if="!visible.length"
+        :title="onlyNarrowed ? '没有符合当前条件的资产' : '素材库里还没有资产'"
+        :desc="onlyNarrowed
+          ? '清空搜索词与分类、质检、放行筛选项后再看。'
+          : '在页面右上角上传第一份素材；视频阶段生成的产物、封面与成片也会自动归档到这里。'"
+        icon="▦"
+        style="grid-column: 1/-1"
+      />
     </div>
 
     <AppDrawer
@@ -256,6 +264,11 @@ query.cat = ''
 query.qc = ''
 query.gate = ''
 query.ep = ''
+
+/** 空表要分清「库是空的」与「筛选没命中」：前者该教人上传，后者该让人清条件。 */
+const onlyNarrowed = computed(
+  () => Boolean(search.value) || Boolean(query.cat) || Boolean(query.qc) || Boolean(query.gate) || Boolean(query.ep),
+)
 
 const categories = computed(() => {
   const list = [...new Set(assets.value.map((row) => String(row.cat ?? '')).filter(Boolean))]

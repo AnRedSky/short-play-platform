@@ -22,5 +22,8 @@ export function useTableQuery<T extends Row>(source: Ref<T[]>, options: TableQue
     for (const key of Object.keys(filters)) delete filters[key]
   }
 
-  return { search, filters, visible, reset }
+  /** 是否收窄过条件：空表时要分清「本来就没有」与「筛选没命中」，两种空态该给的动作不一样。 */
+  const narrowed = computed(() => Boolean(search.value) || Object.values(filters).some((value) => Boolean(value)))
+
+  return { search, filters, visible, narrowed, reset }
 }

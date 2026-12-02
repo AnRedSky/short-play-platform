@@ -77,8 +77,9 @@ const props = withDefaults(defineProps<{
   loading: false,
   clickable: false,
   wide: false,
-  emptyTitle: '暂无记录',
-  emptyHint: '调整筛选条件或稍后重试。',
+  emptyTitle: '这里还没有数据',
+  // 默认文案不能只教人调筛选：新项目首次进来时没有任何条件可调，得先说清怎么建第一条。
+  emptyHint: '按本页说明创建第一条记录；如果是筛选后为空，清空搜索与筛选再看。',
   error: '',
 })
 void props

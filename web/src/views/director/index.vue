@@ -46,8 +46,10 @@
       </div>
       <EmptyState
         v-if="!displayed.length"
-        title="没有符合条件的镜头"
-        desc="调整集数或搜索条件；若项目尚未拆解，请先完成剧本拆解。"
+        :title="onlyNarrowed ? '没有符合当前条件的镜头' : '这个项目还没有镜头'"
+        :desc="onlyNarrowed
+          ? '清空搜索词或切回「全部集数」再看。'
+          : '镜头来自剧本拆解：在项目工作台「剧本」阶段完成拆解并固化计划后，这里会出现逐镜合同与产物。'"
         icon="▤"
         style="grid-column: 1/-1"
       />
@@ -134,6 +136,8 @@ const { search, filters: query, visible } = useTableQuery(shots, {
 
 const episodes = computed(() => [...new Set(shots.value.map((row) => Number(row.ep)))].sort((a, b) => a - b))
 const displayed = computed(() => visible.value.slice(0, 60))
+/** 收窄过条件才提示「调筛选」；一颗镜头都没拆出来时，该说的是先做剧本拆解。 */
+const onlyNarrowed = computed(() => Boolean(search.value) || Boolean(query.ep))
 const activeShot = computed(() => {
   if (!panel.activeId.value) return null
   return shots.value.find((row) => String(row.id) === panel.activeId.value) ?? null

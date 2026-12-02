@@ -21,6 +21,8 @@
         row-key="id"
         wide
         clickable
+        empty-title="这个项目还没有分集"
+        empty-hint="分集在项目工作台「剧本」阶段的分集规划里设定集数后生成；建集后这里会出现逐集的渲染、质检与输出入口。"
         :error="loadError"
         @retry="load"
         @row-click="open"

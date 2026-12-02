@@ -43,6 +43,8 @@
       <div class="card">
         <div class="card-head"><h3 class="card-title">分集时间线</h3></div>
         <DataTable :columns="columns" :rows="timelines" row-key="id" clickable @row-click="open"
+            empty-title="本集还没有时间线"
+            empty-hint="点右上角「新建时间线」：系统会按该集镜头自动铺好视频、对白、字幕三条轨，再逐段绑定素材、冻结版本后出片。"
             :error="loadError"
             @retry="load"
           />

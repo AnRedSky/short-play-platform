@@ -64,6 +64,8 @@
       <div class="card">
         <div class="card-head"><h3 class="card-title">报告</h3><span class="card-sub">点击行查看报告详情与问题项</span></div>
         <DataTable :columns="columns" :rows="visible" row-key="id" clickable @row-click="open"
+            empty-title="还没有质检报告"
+            empty-hint="在「分集成片」对某一集提交质检后，结论、阻断项与规则快照会汇总到这里。"
             :error="loadError"
             @retry="load"
           />

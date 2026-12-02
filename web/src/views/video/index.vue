@@ -28,7 +28,12 @@
             <span class="tag">尝试 {{ task.attempt }}/{{ task.maxAttempts }}</span>
           </div>
         </div>
-        <EmptyState v-if="!column.rows.length" title="本栏暂无任务" desc="切换集数或等待任务进入该状态。" compact />
+        <EmptyState
+          v-if="!column.rows.length"
+          :title="columnEmpty[column.status]?.title ?? '本栏暂无任务'"
+          :desc="columnEmpty[column.status]?.desc ?? '任务进入该状态后会出现在这里。'"
+          compact
+        />
       </div>
     </div>
 
@@ -173,6 +178,18 @@ const columns = computed(() => [
   { status: '失败', rows: tasks.value.filter((row) => row.status === '失败') },
   { status: '已完成', rows: tasks.value.filter((row) => row.status === '成功' || row.status === '已完成') },
 ])
+
+/**
+ * 每一栏的空态都说清「这一栏什么时候才会有东西」。
+ * 统一写「切换集数或等待」等于什么都没说：新项目不知道任务从哪儿来。
+ */
+const columnEmpty: Record<string, { title: string; desc: string }> = {
+  待执行: { title: '暂无待执行任务', desc: '在镜头生产计划里选中镜头提交生成，任务会先落到这一栏。' },
+  排队中: { title: '暂无排队任务', desc: '并发已满时，待执行任务会排到这里等空位。' },
+  执行中: { title: '暂无执行中任务', desc: '任务开始跑后会出现在这里，本页每十五秒自动更新，可在此重试或取消。' },
+  失败: { title: '没有失败任务', desc: '失败任务会带着失败原因落在这里，可在尝试记录里核对后重试。' },
+  已完成: { title: '暂无已完成任务', desc: '渲染出片后，成功的任务会归档到这一栏，产物进入分集成片。' },
+}
 
 function count(status: string) {
   return tasks.value.filter((row) => row.status === status).length

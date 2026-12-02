@@ -56,6 +56,8 @@
         row-key="id"
         :loading="loading"
         :error="loadError"
+        :empty-title="emptyTitle"
+        :empty-hint="emptyHint"
         clickable
         @row-click="openRow"
         @retry="load"
@@ -229,6 +231,17 @@ const { search, filters: query, visible } = useTableQuery(projects, {
 query.relation = 'all'
 query.status = ''
 query.genre = ''
+
+/** 「关联关系」默认就是全部，不能把它当筛选条件；其余条件有值才算收窄。 */
+const onlyNarrowed = computed(
+  () => Boolean(search.value) || Boolean(query.status) || Boolean(query.genre) || Boolean(query.dept),
+)
+const emptyTitle = computed(() => (onlyNarrowed.value ? '没有符合当前条件的项目' : '还没有项目'))
+const emptyHint = computed(() =>
+  onlyNarrowed.value
+    ? '清空搜索词与状态、题材、部门筛选后再看。'
+    : '点「新建项目」创建第一个项目：填标题与集数后自动进入剧本阶段，之后按五区工作台逐步推进。',
+)
 query.dept = ''
 
 const columns: Column[] = [
