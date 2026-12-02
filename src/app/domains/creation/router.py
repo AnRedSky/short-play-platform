@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
+from app.domains.creation import readiness
 from app.domains.creation import repository as creation_repo
 from app.domains.creation import service as creation_service
 from app.domains.creation.pending import collect_pending_items, pending_summary
@@ -1132,6 +1133,53 @@ def freeze_storyboard(
             "locked_at": storyboard.locked_at.isoformat() if storyboard.locked_at else None,
             "asset_baseline": dict(storyboard.asset_baseline or {}),
         }
+    )
+
+
+@router.get("/storyboards/{storyboard_id}/readiness")
+def read_storyboard_readiness(
+    storyboard_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """固化前预告：按集给出齐备度、逐镜缺失项与集内时长偏差，与固化准入同源。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="project.read",
+    )
+    storyboard = creation_service.get_storyboard_or_404(db, storyboard_id)
+    report = readiness.build(db, storyboard)
+    return envelope(
+        report,
+        {"ready": report["ready"], "blockers": len(report["blockers"])},
+    )
+
+
+@router.get("/storyboards/{storyboard_id}/readiness/export")
+def export_storyboard_readiness(
+    storyboard_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """齐备度清单导出：一镜一行，缺失项合并成一列，派活时直接分发。"""
+    _access(
+        db,
+        principal,
+        creation_service.project_of_storyboard(db, storyboard_id),
+        need="project.read",
+    )
+    storyboard = creation_service.get_storyboard_or_404(db, storyboard_id)
+    report = readiness.build(db, storyboard)
+    return Response(
+        content=readiness.to_csv(report),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="plan-readiness-v{storyboard.version_number}.csv"'
+            )
+        },
     )
 
 

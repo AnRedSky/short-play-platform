@@ -1318,6 +1318,18 @@
         },
         {
           "domain": "creation",
+          "handler": "read_storyboard_readiness",
+          "method": "GET",
+          "path": "/storyboards/{storyboard_id}/readiness"
+        },
+        {
+          "domain": "creation",
+          "handler": "export_storyboard_readiness",
+          "method": "GET",
+          "path": "/storyboards/{storyboard_id}/readiness/export"
+        },
+        {
+          "domain": "creation",
           "handler": "list_project_storyboard_plans",
           "method": "GET",
           "path": "/projects/{project_id}/storyboard-plans"
@@ -1621,6 +1633,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 234,
+  "route_count": 236,
   "unguarded": []
 }

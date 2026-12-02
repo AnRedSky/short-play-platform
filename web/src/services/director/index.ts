@@ -1,4 +1,5 @@
 import { http } from '../../api/client'
+import { apiDownload } from '../../api'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { videoApi } from '../video'
@@ -10,6 +11,12 @@ export const directorApi = {
     http.list<Row>(`/projects/${projectRef(project)}/shots`, { limit }),
   /** 生成任务统一走视频域：项目级路径、能力族映射与幂等键只保留一处。 */
   createTask: (payload: Record<string, unknown>) => videoApi.createTask(payload),
+  /** 固化前预告：齐备度、逐镜缺失项与集内时长偏差，与固化准入同源。 */
+  planReadiness: (storyboard: string) =>
+    http.get<Row>(`/storyboards/${storyboard}/readiness`),
+  /** 齐备度清单导出：一镜一行，缺失项合并成一列。 */
+  exportReadiness: (storyboard: string, signal?: AbortSignal) =>
+    apiDownload(`/storyboards/${encodeURIComponent(storyboard)}/readiness/export`, { signal }),
   /** 固化一次计划版本：后端校验镜头契约齐备，固化后同一版本不可再改。 */
   freezePlan: (storyboard: string) =>
     http.post<Row>(`/storyboards/${storyboard}/freeze`, {}),

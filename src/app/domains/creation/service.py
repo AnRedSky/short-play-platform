@@ -409,6 +409,10 @@ def freeze_storyboard(
             code="shot_contract_incomplete",
             details={"missing": len(missing), "total": len(shots)},
         )
+    # 契约在场之后再校验齐备度与集内时长：同一份报告既是页面预告也是固化准入。
+    from app.domains.creation import readiness
+
+    readiness.assert_ready(db, storyboard)
     storyboard.locked_at = datetime.now(UTC)
     storyboard.locked_by = actor_user_id
     storyboard.status = "approved"

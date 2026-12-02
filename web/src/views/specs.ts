@@ -202,14 +202,40 @@ async function cancelTask(row: Row, ctx: SpecContext) {
 }
 
 async function freezePlan(row: Row, ctx: SpecContext) {
+  // 固化前先看齐备度：缺口在哪一镜、差多少时长一次说清，而不是提交后才报错。
+  const readiness = await directorApi.planReadiness(String(row.record_id))
+  const blockers = (readiness.blockers ?? []) as Row[]
+  const duration = (readiness.duration ?? {}) as Row
+  const detail = blockers.length
+    ? `；${blockers.length} 项未齐备：${blockers
+        .slice(0, 3)
+        .map((item) => (item.shot ? `第 ${item.shot} 镜 ${item.text}` : `集内时长 ${item.text}`))
+        .join('；')}`
+    : '；齐备度已满'
+  const durationText = duration.measured
+    ? `；集内合计 ${duration.total} 秒，目标 ${duration.target} 秒，偏差 ${Number(duration.delta) >= 0 ? '+' : ''}${duration.delta} 秒${duration.underfilled ? '（未排满，可固化）' : ''}`
+    : '；集内时长尚未填写'
   const yes = await ctx.ui.confirm(
     '固化计划',
-    `固化 ${row.id} 后该版本不再改动，后续调整需新建版本；当前 ${row.shots} 个镜头、${row.contracted ?? 0} 条契约。`,
+    `固化 ${row.id} 后该版本不再改动，后续调整需新建版本；当前 ${row.shots} 个镜头、${row.contracted ?? 0} 条契约，齐备度 ${readiness.ready_ratio ?? '0%'}${detail}${durationText}。`,
   )
   if (!yes) return
   await directorApi.freezePlan(String(row.record_id))
   ctx.ui.toast(`计划 ${row.id} 已固化`)
   await ctx.reload()
+}
+
+async function exportPlanReadiness(row: Row, ctx: SpecContext) {
+  const blob = await directorApi.exportReadiness(String(row.record_id))
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `齐备度-${row.id}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  ctx.ui.toast(`计划 ${row.id} 的齐备度清单已开始下载`)
 }
 
 async function clonePlanVersion(row: Row, ctx: SpecContext) {
@@ -332,6 +358,15 @@ function planRowActions(row: Row) {
       permission: 'production.write',
       run: (ctx: SpecContext) => {
         void backfillPlanContracts(row, ctx)
+      },
+    })
+  }
+  if (!frozen) {
+    actions.push({
+      label: '导出齐备度',
+      permission: 'project.read',
+      run: (ctx: SpecContext) => {
+        void exportPlanReadiness(row, ctx)
       },
     })
   }
