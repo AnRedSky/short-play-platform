@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -762,3 +763,86 @@ def handle_provider_callback(
     outcome["duplicate"] = False
     db.flush()
     return outcome
+
+
+# --- video stage aggregate -----------------------------------------------------
+
+VIDEO_CAPABILITY = "video_generation"
+
+
+def _task_brief(task: GenerationTask | None) -> dict | None:
+    if task is None:
+        return None
+    return {
+        "id": str(task.id),
+        "status": task.status,
+        "model_code": task.model_code,
+        "provider_code": task.provider_code,
+        "error_code": task.error_code or "",
+        "error_message": task.error_message or "",
+        "created_at": task.created_at.isoformat() if task.created_at else None,
+    }
+
+
+def serialize_video_shot(db: Session, shot: Any) -> dict:
+    """单镜的视频阶段视图：候选、最近任务、失败原因一次给全。"""
+    candidates = creation_service.list_shot_candidates(db, shot.id, VIDEO_CAPABILITY)
+    latest = generation_repo.latest_task_for_shot(db, shot.id)
+    return {
+        "shot_id": str(shot.id),
+        "shot_number": shot.shot_number,
+        "shot_size": shot.shot_size,
+        "duration_seconds": shot.duration_seconds,
+        "prompt": shot.prompt or shot.description,
+        "status": shot.status,
+        "selected_task_id": str(shot.selected_task_id) if shot.selected_task_id else None,
+        "extra_candidate_count": len(candidates),
+        "candidates": candidates,
+        "latest_task": _task_brief(latest),
+    }
+
+
+def video_stage(db: Session, *, project_id: UUID, episode_number: int) -> dict:
+    """视频阶段一次读完：分镜版本、逐镜候选、最近任务与失败原因。
+
+    页面据此一次渲染阶段页，不再按镜头逐个再取候选与任务；失败原因取自
+    最近一次任务的原始错误，不在这里改写成笼统提示。
+    """
+    from app.domains.creation import repository as creation_repo
+
+    episode = creation_repo.get_episode_by_number(db, project_id, episode_number)
+    if episode is None:
+        raise not_found("该集不存在，请先创建分集")
+    storyboard = creation_repo.latest_storyboard(db, episode.id)
+    shots = creation_repo.list_shots(db, storyboard.id) if storyboard is not None else []
+    items = [serialize_video_shot(db, shot) for shot in shots]
+    blockers = [
+        {
+            "shot_number": item["shot_number"],
+            "code": (item["latest_task"] or {}).get("error_code", ""),
+            "message": (item["latest_task"] or {}).get("error_message")
+            or "该镜生成失败，后端未给出原因",
+        }
+        for item in items
+        if (item["latest_task"] or {}).get("status") == "failed"
+    ]
+    return {
+        "project_id": str(project_id),
+        "episode_number": episode_number,
+        "storyboard": None
+        if storyboard is None
+        else {
+            "id": str(storyboard.id),
+            "version": f"v{storyboard.version_number}",
+            "status": storyboard.status,
+            "locked": storyboard.locked_at is not None,
+        },
+        "shots": items,
+        "summary": {
+            "shots": len(items),
+            "with_candidates": sum(1 for item in items if item["candidates"]),
+            "selected": sum(1 for item in items if item["selected_task_id"]),
+            "failed": len(blockers),
+        },
+        "blockers": blockers,
+    }

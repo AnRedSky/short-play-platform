@@ -1342,6 +1342,12 @@
         },
         {
           "domain": "generation",
+          "handler": "read_video_stage",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes/{episode_number}/video-stage"
+        },
+        {
+          "domain": "generation",
           "handler": "read_generation_task",
           "method": "GET",
           "path": "/generation/tasks/{task_id}"
@@ -1543,6 +1549,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 221,
+  "route_count": 222,
   "unguarded": []
 }

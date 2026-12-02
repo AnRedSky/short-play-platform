@@ -203,6 +203,28 @@ def create_generation_task(
     )
 
 
+@router.get("/projects/{project_id}/episodes/{episode_number}/video-stage")
+def read_video_stage(
+    project_id: UUID,
+    episode_number: int,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """视频阶段聚合读取：一次返回分镜版本、逐镜候选、最近任务与失败原因。"""
+    projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    return envelope(
+        generation_service.video_stage(
+            db, project_id=project_id, episode_number=episode_number
+        )
+    )
+
+
 @router.get("/generation/tasks/{task_id}")
 def read_generation_task(
     task_id: UUID,

@@ -227,6 +227,27 @@ def pending_unfreeze_request(
     ).first()
 
 
+def latest_storyboard(db: Session, episode_id: UUID) -> Storyboard | None:
+    """取该集最新一版分镜：聚合读取只认最新版，旧版只留在历史里。"""
+    return db.scalars(
+        select(Storyboard)
+        .where(Storyboard.episode_id == episode_id)
+        .order_by(Storyboard.version_number.desc())
+        .limit(1)
+    ).first()
+
+
+def get_episode_by_number(
+    db: Session, project_id: UUID, episode_number: int
+) -> Episode | None:
+    return db.scalars(
+        select(Episode).where(
+            Episode.project_id == project_id,
+            Episode.episode_number == episode_number,
+        )
+    ).first()
+
+
 def previous_storyboard(db: Session, episode_id: UUID, version_number: int) -> Storyboard | None:
     """同集里版本号小于当前值的最近一版，用于补齐契约时借用上一版载荷。"""
     return db.scalars(

@@ -281,3 +281,13 @@ def has_non_terminal_tasks(db: Session, project_id: UUID) -> bool:
         )
         is not None
     )
+
+
+def latest_task_for_shot(db: Session, shot_id: UUID) -> GenerationTask | None:
+    """某镜最近一次任务：聚合读取据此给出该镜最新状态与失败原因。"""
+    return db.scalars(
+        select(GenerationTask)
+        .where(GenerationTask.request_payload["shot_id"].astext == str(shot_id))
+        .order_by(GenerationTask.created_at.desc())
+        .limit(1)
+    ).first()
