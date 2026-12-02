@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
-from app.domains.audio import ledger_sync, lip_sync
+from app.domains.audio import audio_gate, ledger_sync, lip_sync
 from app.domains.audio import repository as audio_repo
 from app.domains.audio import service as audio_service
 from app.domains.audio import sources as audio_sources
@@ -389,6 +389,24 @@ def regenerate_subtitle_track(
             "inherited": inherited,
         }
     )
+
+
+@router.get("/projects/{project_id}/audio-gate")
+def read_audio_gate(
+    project_id: UUID,
+    episode: int | None = Query(default=None, ge=1),
+    principal: Principal = Depends(require_permission(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """音频字幕阶段门禁：不传集号即整项目逐集校验，逐项给出所属集与对象。"""
+    projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed=READ,
+    )
+    return envelope(audio_gate.evaluate(db, project_id=project_id, episode_number=episode))
 
 
 @router.get("/projects/{project_id}/episodes/{episode_number}/lip-sync-checks")

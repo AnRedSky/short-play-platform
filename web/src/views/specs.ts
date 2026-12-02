@@ -30,6 +30,7 @@ import { qualityApi } from '../services/quality'
 import { specApi } from '../services/spec'
 import {
   audioAssetBlockReason,
+  audioGateSummary,
   dialogueBatchBlockReason,
   dialogueScopeRows,
   expiringSoon,
@@ -670,6 +671,20 @@ function openAssetRenewal(row: Row, ctx: SpecContext) {
 function apiMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
   return '口型校验提交失败，请稍后重试'
+}
+
+/** 音频字幕阶段门禁：一次校验对白齐备、授权有效与字幕挂轨，未通过项逐条点名。 */
+async function runAudioGate(ctx: SpecContext) {
+  const project = ctx.project.currentId
+  const gate = await audioApi.audioGate(project)
+  const summary = audioGateSummary(gate)
+  if (summary.ok) {
+    ctx.ui.toast(summary.headline)
+    return
+  }
+  const detail = summary.failures.slice(0, 6).map((item) => `· ${item}`).join('\n')
+  const more = summary.failures.length > 6 ? `\n……另有 ${summary.failures.length - 6} 项` : ''
+  await ctx.ui.confirm('音频字幕门禁未通过', `${summary.headline}\n${detail}${more}`)
 }
 
 async function submitLipSync(ep: unknown, ctx: SpecContext) {
@@ -1644,6 +1659,11 @@ export const SPECS: Record<string, PageSpec> = {
       },
     ],
     actions: [
+      {
+        label: '音频字幕门禁',
+        permission: 'project.read',
+        run: (ctx) => { void runAudioGate(ctx) },
+      },
       {
         label: '提交口型校验',
         tone: 'primary',

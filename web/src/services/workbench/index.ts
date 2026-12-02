@@ -183,8 +183,9 @@ export const workbenchApi = {
   subtitleDiff: (trackId: string) => audioApi.subtitleDiff(trackId),
   /** 一键重生成：按当前台词新建一版，旧版保留。 */
   regenerateSubtitle: (trackId: string) => audioApi.regenerateSubtitle(trackId),
-  /** 按集口型校验单：最近一条即当前结论，未通过带阻断原因。 */
-  lipSyncChecks: (projectId: string, episode: number) =>
+  /** 音频字幕阶段门禁：对白齐备、授权有效、字幕挂轨一次校验。 */
+  audioGate: (projectId: string, episode?: number) => audioApi.audioGate(projectId, episode),
+  /** 按集口型校验单：最近一条即当前结论，未通过带阻断原因。 */  lipSyncChecks: (projectId: string, episode: number) =>
     audioApi.lipSyncChecks(projectId, episode),
   /** 提交口型校验：字幕版本由后端锁定。 */
   submitLipSync: (projectId: string, episode: number, note = '') =>

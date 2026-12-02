@@ -1258,6 +1258,12 @@
         },
         {
           "domain": "audio",
+          "handler": "read_audio_gate",
+          "method": "GET",
+          "path": "/projects/{project_id}/audio-gate"
+        },
+        {
+          "domain": "audio",
           "handler": "list_lip_sync_checks",
           "method": "GET",
           "path": "/projects/{project_id}/episodes/{episode_number}/lip-sync-checks"
@@ -1681,6 +1687,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 244,
+  "route_count": 245,
   "unguarded": []
 }

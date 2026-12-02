@@ -128,8 +128,10 @@ export const audioApi = {
     http.post<Row>(`/projects/${projectRef(project)}/episodes/${episode}/lip-sync-checks`, {
       note,
     }),
-  /** 登记结论：未通过必须点名失败镜头，否则无法定位要重做的镜头。 */
-  concludeLipSync: (
+  /** 音频字幕阶段门禁：不传集号即整项目逐集校验，逐项带所属集与对象。 */
+  audioGate: (project: string, episode?: number) =>
+    http.get<Row>(`/projects/${projectRef(project)}/audio-gate`, { episode }),
+  /** 登记结论：未通过必须点名失败镜头，否则无法定位要重做的镜头。 */  concludeLipSync: (
     checkId: string,
     payload: { passed: boolean; offsetMs?: number; failedShots?: string[]; detail?: string },
   ) =>

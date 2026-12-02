@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   audioAssetBlockReason,
+  audioGateSummary,
   dialogueBatchBlockReason,
   expiringSoon,
   extractVoiceProfileId,
@@ -98,5 +99,33 @@ describe('audioGate', () => {
 
   it('extracts a voice profile id from a shot voice label', () => {
     expect(extractVoiceProfileId('顾沉 · 声音档案 VO-01')).toBe('VO-01')
+  })
+
+  it('summarises an audio gate that passes every item', () => {
+    const gate = row({
+      summary: { episodes: 2, items: 6, passed: 6, failed: 0 },
+      by_group: [{ group: '对白齐备', items: 2, passed: 2, failed: 0 }],
+      failed: [],
+    })
+    const summary = audioGateSummary(gate)
+    expect(summary.ok).toBe(true)
+    expect(summary.headline).toContain('门禁通过')
+    expect(summary.groups[0].group).toBe('对白齐备')
+    expect(summary.failures).toEqual([])
+  })
+
+  it('names the episode and object of every failed gate item', () => {
+    const gate = row({
+      summary: { episodes: 1, items: 4, passed: 2, failed: 2 },
+      failed: [
+        row({ episode: 1, object: 'E01-B02 · 林夏', detail: '该句还没有带文件的配音产物' }),
+        row({ episode: 1, object: '第 1 集 · 字幕 v1', detail: '冻结时间线里没有字幕轨条目' }),
+      ],
+    })
+    const summary = audioGateSummary(gate)
+    expect(summary.ok).toBe(false)
+    expect(summary.headline).toContain('2 项需处理')
+    expect(summary.failures[0]).toBe('第 1 集 · E01-B02 · 林夏｜该句还没有带文件的配音产物')
+    expect(summary.failures[1]).toContain('字幕 v1')
   })
 })

@@ -593,7 +593,7 @@ def register_synthesis_result(db: Session, *, task, output: dict) -> AudioAsset 
     return row
 
 
-def _dialogue_items(db: Session, episode: Episode) -> tuple[list[dict], object]:
+def dialogue_items(db: Session, episode: Episode) -> tuple[list[dict], object]:
     """本集最新剧本版本里的对白：编号与出处以正文段落为准，台词改动即刻可见。"""
     script = creation_repo.latest_script_of_episode(db, episode.id)
     version = creation_repo.latest_script_version(db, script.id) if script is not None else None
@@ -631,7 +631,7 @@ def voice_stage(db: Session, *, project_id: UUID, episode_number: int) -> dict:
     )
     if episode is None:
         raise not_found("该集不存在，请先创建分集")
-    items, version = _dialogue_items(db, episode)
+    items, version = dialogue_items(db, episode)
     profiles, _ = audio_repo.list_voice_profiles(db, project_ids=[project_id], limit=200)
     profile_by_character = {row.character_name: row for row in profiles if row.status == "启用"}
     assets, _ = audio_repo.list_audio_assets(db, project_ids=[project_id], limit=200)

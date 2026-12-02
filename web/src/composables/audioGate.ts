@@ -151,8 +151,48 @@ export function lipSyncOutputBlockReason(checks: Row[]): string {
   return `${episode}口型校验未通过（最大偏移 ${offset} 毫秒，失败镜头：${shots}），需重做后再输出成片`
 }
 
-export function lipSyncBlockReason(
-  subtitles: Row[],
+export interface AudioGateSummary {
+  ok: boolean
+  headline: string
+  groups: { group: string; items: number; passed: number; failed: number }[]
+  failures: string[]
+}
+
+/** 门禁结论：一句话给出通过与否，未通过项逐条带集号与对象，不压成「未通过」。 */
+export function audioGateSummary(gate: Row | null | undefined): AudioGateSummary {
+  const row = (gate ?? {}) as Row
+  const summary = (row.summary ?? {}) as Row
+  const failed = Number(summary.failed ?? 0)
+  const items = Number(summary.items ?? 0)
+  const passed = Number(summary.passed ?? 0)
+  const episodes = Number(summary.episodes ?? 0)
+  const rawFailures = Array.isArray(row.failed) ? (row.failed as Row[]) : []
+  const failures = rawFailures.map((item) => {
+    const episode = Number(item.episode ?? 0)
+    const prefix = episode ? `第 ${episode} 集 · ` : ''
+    const detail = String(item.detail ?? '')
+    return `${prefix}${String(item.object ?? '')}｜${detail}`
+  })
+  const groups = Array.isArray(row.by_group)
+    ? (row.by_group as Row[]).map((item) => ({
+        group: String(item.group ?? ''),
+        items: Number(item.items ?? 0),
+        passed: Number(item.passed ?? 0),
+        failed: Number(item.failed ?? 0),
+      }))
+    : []
+  return {
+    ok: failed === 0,
+    headline:
+      failed === 0
+        ? `门禁通过：${episodes} 集共 ${items} 项，逐项已核`
+        : `门禁未通过：${episodes} 集共 ${items} 项，${failed} 项需处理（已通过 ${passed} 项）`,
+    groups,
+    failures,
+  }
+}
+
+export function lipSyncBlockReason(  subtitles: Row[],
   checks: Row[],
   ep: unknown,
   project: Row | undefined,
