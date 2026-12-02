@@ -1,6 +1,19 @@
 import type { ApiEnvelope, ApiErrorBody } from '../types/api'
 import { resolveProjectPath } from '../services/projects/registry'
 
+/**
+ * 后端没有给文案时的兜底。
+ *
+ * 网关层最常见的失败（后端没起、代理拿到 500、路径打错）并不带接口错误体，
+ * 此前直接把状态码拼成英文句子甩到界面上，用户既看不懂也不知道该怎么办。
+ */
+function fallbackMessage(status: number): string {
+  if (status === 0) return '无法连接服务：请确认后端已启动，或网络是否中断'
+  if (status >= 500) return `服务暂时不可用（状态码 ${status}），请稍后重新连接`
+  if (status === 404) return '要读取的内容不存在（状态码 404），可能已被删除'
+  return `请求未被执行（状态码 ${status}）`
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code?: string
@@ -8,7 +21,7 @@ export class ApiError extends Error {
   readonly requestId?: string
 
   constructor(status: number, body?: ApiErrorBody) {
-    super(body?.error?.message ?? `API request failed (${status})`)
+    super(body?.error?.message ?? fallbackMessage(status))
     this.name = 'ApiError'
     this.status = status
     this.code = body?.error?.code
@@ -68,11 +81,30 @@ async function parseError(response: Response) {
   return new ApiError(response.status, body)
 }
 
+/**
+ * 传输层失败的归一。
+ *
+ * 连不上服务时 `fetch` 抛的是浏览器原文的 `TypeError`，上层拿到的既不是接口错误、
+ * 也没有状态码，只能当「未知异常」处理：登录态校验会被误判成「未登录」，
+ * 页面要么跳走要么白屏，用户看不到「现在连不上服务」这句实话。
+ * 这里统一成状态 0 的接口错误，让调用方能识别「连不上」并给出重试入口。
+ */
+async function sendWithTransportGuard(send: () => Promise<Response>): Promise<Response> {
+  try {
+    return await send()
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === 'AbortError') throw cause
+    throw new ApiError(0, {
+      error: { code: 'NETWORK_UNREACHABLE', message: '无法连接服务：请确认后端已启动，或网络是否中断' },
+    })
+  }
+}
+
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { auth = true, ...init } = options
   const resolved = await resolveProjectPath(path)
   const url = `${API_BASE_URL}${resolved.startsWith('/') ? resolved : `/${resolved}`}`
-  const send = () => fetch(url, { ...init, headers: buildHeaders(init, auth) })
+  const send = () => sendWithTransportGuard(() => fetch(url, { ...init, headers: buildHeaders(init, auth) }))
   let response = await send()
   if (response.status === 401 && auth && tokenRefresher && replayable(init.body)) {
     const renewed = await tokenRefresher()
@@ -94,10 +126,12 @@ export const apiPatch = <T, B>(path: string, body: B, options: ApiRequestOptions
 
 /** Download a protected binary resource without attempting to parse it as JSON. */
 export async function apiDownload(path: string, options: Pick<ApiRequestOptions, 'signal' | 'auth'> = {}): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`, {
-    signal: options.signal,
-    headers: buildHeaders({}, options.auth !== false),
-  })
+  const response = await sendWithTransportGuard(() =>
+    fetch(`${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`, {
+      signal: options.signal,
+      headers: buildHeaders({}, options.auth !== false),
+    }),
+  )
   if (!response.ok) throw await parseError(response)
   return response.blob()
 }

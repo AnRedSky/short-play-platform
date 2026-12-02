@@ -50,7 +50,16 @@
           {{ profileSummary }}<template v-if="coverageSummary"> · {{ coverageSummary }}</template>
         </p>
 
-        <DataTable :columns="columns" :rows="visible" row-key="id" :loading="loading" clickable @row-click="openRow" />
+        <DataTable
+        :columns="columns"
+        :rows="visible"
+        row-key="id"
+        :loading="loading"
+        :error="loadError"
+        clickable
+        @row-click="openRow"
+        @retry="load"
+      />
       </div>
 
       <aside class="ws-side">
@@ -166,6 +175,7 @@ import { coverageText, profileOptions, profileSummaryText } from '../../composab
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useInboxStore } from '../../stores/inbox'
+import { describeError } from '../../api/errors'
 import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
@@ -184,6 +194,8 @@ const router = useRouter()
 const home = ref<Row>({})
 const projects = ref<Row[]>([])
 const loading = ref(false)
+/** 列表读取失败的说明：与「没有项目」是两回事，不能都显示成空表。 */
+const loadError = ref('')
 const createOpen = ref(false)
 const showAudits = ref(false)
 const { activeId, isOpen, open: openPanel, close: closePanel } = useRoutePanel('project')
@@ -285,6 +297,7 @@ function openRow(row: Row) {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const [summary, list, stats, coverage] = await Promise.all([
       workspaceApi.home(),
@@ -296,6 +309,9 @@ async function load() {
     projects.value = list.rows
     profileGenre.value = stats
     profileCoverage.value = coverage
+  } catch (cause) {
+    // 失败要说出来：留空会被读成「一个项目都没有」。
+    loadError.value = describeError(cause)
   } finally {
     loading.value = false
   }

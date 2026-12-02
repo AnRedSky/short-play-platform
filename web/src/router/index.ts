@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { useSessionStore } from '../stores/session'
+import { isAuthFailure, useSessionStore } from '../stores/session'
 import routeMeta from '../config/routes.json'
 
 /**
@@ -150,14 +150,20 @@ router.beforeEach(async (to) => {
     if (session.hasCredentials) {
       try {
         await session.refresh()
-      } catch {
-        return { name: 'login', query: { redirect: to.fullPath } }
+      } catch (cause) {
+        // 只有会话真的失效才回登录页。连不上服务时若也往登录页跳，目标本身就是登录页
+        // 的那一次导航会再进这个分支、再跳同一个地址，路由原地打转，页面只剩一屏空白。
+        if (isAuthFailure(cause)) return { name: 'login', query: { redirect: to.fullPath } }
+        return true
       }
     } else if (!isLogin) {
       return { name: 'login', query: { redirect: to.fullPath } }
     }
   }
   if (isLogin) return session.ready ? { path: '/home' } : true
+  // 身份没读到时权限集合是空的，任何权限判定都会失败并把人送去「无权限」；
+  // 此时放行到页面，由外壳给出「连不上服务」的说明与重试入口。
+  if (!session.ready) return true
   if (to.name === 'no-access') return true
   const permission = to.meta.permission
   if (!permission) return true

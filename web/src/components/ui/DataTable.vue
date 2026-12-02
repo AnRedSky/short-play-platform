@@ -11,6 +11,14 @@
         <tr v-if="loading">
           <td :colspan="columns.length + 1"><EmptyState title="正在读取数据…" desc="接口返回后本表自动刷新。" icon="…" /></td>
         </tr>
+        <!-- 读取失败必须与「没有数据」分开：把故障显示成空表，用户会以为数据被清空了。 -->
+        <tr v-else-if="error">
+          <td :colspan="columns.length + 1">
+            <EmptyState title="数据没有读取成功" :desc="error" icon="!">
+              <button class="btn ghost" type="button" @click="$emit('retry')">重新读取</button>
+            </EmptyState>
+          </td>
+        </tr>
         <tr v-else-if="!rows.length">
           <td :colspan="columns.length + 1">
             <EmptyState :title="emptyTitle" :desc="emptyHint" icon="∅" />
@@ -63,16 +71,19 @@ const props = withDefaults(defineProps<{
   wide?: boolean
   emptyTitle?: string
   emptyHint?: string
+  /** 读取失败的说明；有值时优先于空态展示，并给出重新读取入口。 */
+  error?: string
 }>(), {
   loading: false,
   clickable: false,
   wide: false,
   emptyTitle: '暂无记录',
   emptyHint: '调整筛选条件或稍后重试。',
+  error: '',
 })
 void props
 
-const emit = defineEmits<{ (event: 'row-click', row: Row): void }>()
+const emit = defineEmits<{ (event: 'row-click', row: Row): void; (event: 'retry'): void }>()
 
 /**
  * 整行可点时，键盘要能激活它。

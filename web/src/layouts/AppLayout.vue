@@ -1,6 +1,23 @@
 <template>
   <!-- 登录页是独立全屏页：只有会话就绪后才渲染外壳，避免未登录时先拉一轮必然 401 的数据。 -->
-  <RouterView v-if="!showShell" />
+  <RouterView v-if="!showShell && !bootFailed" />
+  <!-- 启动时身份读不到（服务没起、网络断了）不能留一屏黑：给出原因与重试入口。 -->
+  <div v-else-if="bootFailed" class="boot-fail">
+    <div class="boot-card" role="alert" aria-live="assertive">
+      <div class="boot-mark" aria-hidden="true">!</div>
+      <h1 class="boot-title">工作区没能打开</h1>
+      <p class="boot-reason">{{ session.bootError }}</p>
+      <p class="boot-hint">
+        启动时要先确认身份与权限，这一步没有成功，所以页面没有加载出内容；项目与素材都在，恢复连接后照常继续。
+      </p>
+      <div class="boot-actions">
+        <button class="btn" type="button" :disabled="session.loading" @click="retryBoot">
+          {{ session.loading ? '正在重连…' : '重新连接' }}
+        </button>
+        <button class="btn ghost" type="button" @click="signOut">改用其他账号登录</button>
+      </div>
+    </div>
+  </div>
   <div
     v-else
     class="app-layout"
@@ -40,7 +57,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import AppTopbar from './AppTopbar.vue'
 import AppIndexDrawer from './AppIndexDrawer.vue'
@@ -54,6 +71,7 @@ import { usePreferencesStore } from '../stores/preferences'
 import { useUiStore } from '../stores/ui'
 
 const route = useRoute()
+const router = useRouter()
 const session = useSessionStore()
 const project = useProjectStore()
 const inbox = useInboxStore()
@@ -62,6 +80,18 @@ const ui = useUiStore()
 
 /** 登录页不套外壳；其余页面在会话就绪后才出现顶栏与侧栏。 */
 const showShell = computed(() => session.ready && route.name !== 'login')
+
+/** 有令牌但读不到身份：不能当未登录处理，也不能让页面空着。 */
+const bootFailed = computed(() => !session.ready && Boolean(session.bootError))
+
+async function retryBoot() {
+  await session.retryBootstrap()
+}
+
+async function signOut() {
+  await session.logout()
+  await router.replace({ name: 'login' })
+}
 
 const drawerOpen = ref(false)
 const indexOpen = ref(false)
@@ -238,6 +268,64 @@ onUnmounted(() => {
 
 .skip-link:focus-visible {
   transform: translateY(0);
+}
+
+/* 启动故障页：与登录页同为全屏，但语义是「服务连不上」而不是「请登录」。 */
+.boot-fail {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-4);
+  background: var(--ds-bg);
+}
+
+.boot-card {
+  width: 100%;
+  max-width: 520px;
+  padding: var(--space-4);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--radius-l);
+  background: var(--ds-surface-1);
+}
+
+.boot-mark {
+  width: 32px;
+  height: 32px;
+  margin-bottom: var(--space-2);
+  border-radius: 50%;
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 32px;
+  text-align: center;
+}
+
+.boot-title {
+  margin: 0 0 var(--space-1);
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+.boot-reason {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ds-text-primary);
+}
+
+.boot-hint {
+  margin: 0 0 var(--space-3);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ds-text-muted);
+}
+
+.boot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 @media (max-width: 1024px) {

@@ -73,6 +73,11 @@ function clearTokensDirect() {
   localStorage.removeItem(REFRESH_KEY)
 }
 
+/** 会话失效（令牌过期或被撤销）与「连不上服务」必须分开：只有前者才该回登录页。 */
+export function isAuthFailure(cause: unknown): boolean {
+  return cause instanceof ApiError && cause.status === 401
+}
+
 const ROLE_LABELS: Record<string, string> = {
   administrator: '企业管理员',
   admin: '企业管理员',
@@ -89,6 +94,13 @@ export const useSessionStore = defineStore('session', () => {
   const loading = ref(false)
   const ready = ref(false)
   const error = ref('')
+  /**
+   * 启动时读取身份失败的说明。
+   *
+   * 有令牌但连不上服务时，会话永远到不了「就绪」，此前的表现是全站空白；
+   * 这里把原因留下来，交给外壳给出可见说明与重试入口。
+   */
+  const bootError = ref('')
 
   const name = computed(() => identity.value?.name ?? '未登录')
   const shortName = computed(() => name.value.split(' · ')[0])
@@ -126,6 +138,7 @@ export const useSessionStore = defineStore('session', () => {
       dept: '',
     }
     permissions.value = me.permissions ?? []
+    bootError.value = ''
     ready.value = true
   }
 
@@ -158,13 +171,32 @@ export const useSessionStore = defineStore('session', () => {
     try {
       applyMe(await http.get<MePayload>('/auth/me'))
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) {
+      if (isAuthFailure(cause)) {
         clearTokens()
         identity.value = null
         permissions.value = []
+        bootError.value = ''
+        ready.value = false
+      } else {
+        // 连不上服务、服务端 5xx 都不是「没登录」：令牌要留着，原因要说清。
+        bootError.value =
+          cause instanceof ApiError ? cause.message : '无法连接服务：请确认后端已启动，或网络是否中断'
         ready.value = false
       }
       throw cause
+    }
+  }
+
+  /** 故障页上的「重新连接」：失败原因继续留在 bootError 里，由外壳展示。 */
+  async function retryBootstrap() {
+    loading.value = true
+    bootError.value = ''
+    try {
+      await refresh()
+    } catch {
+      // refresh 已把原因写进 bootError
+    } finally {
+      loading.value = false
     }
   }
 
@@ -190,6 +222,7 @@ export const useSessionStore = defineStore('session', () => {
     loading,
     ready,
     error,
+    bootError,
     name,
     shortName,
     roleName,
@@ -197,6 +230,7 @@ export const useSessionStore = defineStore('session', () => {
     can,
     loginWithPassword,
     refresh,
+    retryBootstrap,
     logout,
     isForbidden,
   }
