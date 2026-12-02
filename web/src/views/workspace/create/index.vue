@@ -21,11 +21,14 @@
         :saving="saving"
         :saved-at="savedAt"
         :panel-open="panelOpen"
+        :migratable="migratable"
+        :migrating="migrating"
         @update:ep="switchEpisode"
         @save="save"
         @preview="previewOpen = true"
         @export="exportEpisode"
         @toggle-panel="panelOpen = !panelOpen"
+        @migrate="migrateLocalScripts"
       />
 
       <ScriptFlowNav
@@ -359,6 +362,7 @@ import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
+import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
 import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
@@ -737,6 +741,72 @@ async function pullEpisodeScript(no: number) {
     await applyContent({ scope: `script.${no}`, source: 'auto', values: { doc: result.doc } })
   } finally {
     hydratingScript = false
+  }
+}
+
+/** 老项目的正文只存在浏览器里，这里把工作区里已有的分集正文搬到云端。 */
+const migrating = ref(false)
+const migratable = computed(
+  () =>
+    Boolean(project.value?.id) &&
+    Object.entries(content.value).some(
+      ([key, values]) => /^script\.\d+$/.test(key) && String(values?.doc ?? '').trim(),
+    ),
+)
+
+/**
+ * 迁移：先按指纹跳过云端已有的同一份正文，再写入空白集，搬完逐段比对。
+ * 云端已有不同正文的集不擅自覆盖，交由用户确认后写成新版本；失败的集可重试且不会重复建版本。
+ */
+async function migrateLocalScripts() {
+  const projectId = currentProjectId()
+  if (!projectId) {
+    ui.toast('先选定项目再迁移本地正文', 'bad')
+    return
+  }
+  const bundle = buildBundle({
+    projectId,
+    content: content.value,
+    episodeIds: Object.fromEntries(
+      episodeRows.value.map((row) => [Number(row.no), String(row.id)]),
+    ),
+  })
+  if (!bundle.episodes.length) {
+    ui.toast('本地没有可迁移的分集正文', 'info')
+    return
+  }
+  migrating.value = true
+  try {
+    let report = await runMigration(episodeDeps, bundle)
+    const conflicts = report.results
+      .filter((row) => row.outcome === 'conflict')
+      .map((row) => row.ep)
+    if (conflicts.length) {
+      const ok = await ui.confirm(
+        '云端已有不同正文',
+        `第 ${conflicts.join('、')} 集云端已有不同版本。继续会把本地正文写成新版本，云端旧版本仍保留在历史里；选择取消则保持云端不动。`,
+      )
+      if (ok) report = await runMigration(episodeDeps, bundle, { force: conflicts })
+    }
+    const failed = retryTargets(report)
+    if (failed.length) {
+      const retry = await ui.confirm(
+        '迁移未全部成功',
+        `第 ${failed.join('、')} 集迁移失败。重试只补这些集，已成功的集不会重复建版本。`,
+      )
+      if (retry) report = await runMigration(episodeDeps, bundle, { onlyFailed: failed })
+    }
+    const remaining = retryTargets(report)
+    ui.toast(
+      remaining.length
+        ? `${report.summary}；第 ${remaining.join('、')} 集仍未成功，可稍后再试`
+        : report.summary,
+      remaining.length || report.conflict ? 'info' : 'ok',
+    )
+  } catch (err) {
+    ui.toast(err instanceof Error ? err.message : '本地正文迁移失败', 'bad')
+  } finally {
+    migrating.value = false
   }
 }
 

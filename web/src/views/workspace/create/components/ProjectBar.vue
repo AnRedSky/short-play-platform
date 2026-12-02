@@ -24,6 +24,17 @@
     </div>
 
     <div class="pb-right">
+      <AppButton
+        v-if="migratable"
+        size="sm"
+        variant="ghost"
+        icon="history"
+        :loading="migrating"
+        title="把浏览器里保存的历史正文搬到云端，可逐集核对、失败可重试"
+        @click="emit('migrate')"
+      >
+        迁移本地正文
+      </AppButton>
       <AppButton size="sm" variant="ghost" icon="panel" class="pb-panel" @click="emit('toggle-panel')">
         {{ panelOpen ? 'AI 助手' : '资源面板' }}
       </AppButton>
@@ -49,6 +60,8 @@ defineProps<{
   saving: boolean
   savedAt: string
   panelOpen: boolean
+  migratable?: boolean
+  migrating?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -57,6 +70,7 @@ const emit = defineEmits<{
   (event: 'preview'): void
   (event: 'export'): void
   (event: 'toggle-panel'): void
+  (event: 'migrate'): void
 }>()
 </script>
 
