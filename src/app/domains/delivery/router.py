@@ -153,6 +153,20 @@ def freeze_timeline(
     return envelope(delivery_service.serialize_timeline(timeline))
 
 
+@router.get("/projects/{project_id}/episodes/{episode_number}/cut-stage")
+def cut_stage(
+    project_id: UUID,
+    episode_number: int,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """剪辑阶段聚合：时间线、片段、音频取源、台词与字幕一次取齐，无二次请求依赖。"""
+    _project(db, principal, project_id)
+    return envelope(
+        delivery_service.cut_stage(db, project_id=project_id, episode_number=episode_number)
+    )
+
+
 @router.get("/projects/{project_id}/episode-outputs")
 def list_outputs(
     project_id: UUID,

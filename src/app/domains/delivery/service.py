@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.assets import repository as assets_repo
 from app.domains.assets import service as assets_service
+from app.domains.audio import repository as audio_repo
 from app.domains.audio import sources as audio_sources
 from app.domains.audit import service as audit_service
 from app.domains.creation import repository as creation_repo
@@ -563,6 +564,129 @@ def freeze_timeline(
         details={"code": timeline.code, "checksum": timeline.checksum},
     )
     return timeline
+
+
+def cut_stage(db: Session, *, project_id: UUID, episode_number: int) -> dict:
+    """剪辑阶段一次读完：时间线、片段、音频轨取源、台词与字幕现状。
+
+    页面据此一次渲染剪辑页：片段来自时间线视频轨，音频可用性与缺源原因来自取源报告，
+    字幕与台词各自给出最新版本与条数；能否冻结、能否出片的问题单列，不用页面再算。
+    """
+    episode = db.scalars(
+        select(Episode).where(
+            Episode.project_id == project_id, Episode.episode_number == episode_number
+        )
+    ).first()
+    if episode is None:
+        raise not_found("该集不存在，请先创建分集")
+    timelines = delivery_repo.list_timelines(db, project_id, episode_number)
+    timeline = timelines[0] if timelines else None
+    annotate_source_stale(db, timelines[:1])
+    clips: list[dict] = []
+    audio: dict = {
+        "tracks": [],
+        "summary": {
+            "tracks": 0,
+            "availableTracks": 0,
+            "items": 0,
+            "ready": 0,
+            "blocked": 0,
+            "unbound": 0,
+        },
+    }
+    if timeline is not None:
+        for track in timeline.tracks or []:
+            if not isinstance(track, dict):
+                continue
+            if str(track.get("kind") or "") == "video":
+                clips = [
+                    {
+                        "shot": item.get("shot"),
+                        "label": item.get("name") or item.get("label") or "",
+                        "asset": item.get("asset") or item.get("assetCode") or "",
+                        "start": int(item.get("start") or 0),
+                        "end": int(item.get("end") or 0),
+                    }
+                    for item in (track.get("items") or [])
+                    if isinstance(item, dict)
+                ]
+                break
+        audio = audio_sources.resolve_timeline(db, timeline=timeline)
+
+    subtitles = audio_repo.list_subtitle_tracks(
+        db, project_id=project_id, episode_number=episode_number
+    )
+    subtitle = subtitles[0] if subtitles else None
+    dialogue_count = len(
+        [
+            block
+            for block in _latest_blocks(db, episode)
+            if block.block_type == "对白" and block.content.strip()
+        ]
+    )
+    blockers: list[dict] = []
+    if timeline is not None:
+        if getattr(timeline, "source_stale", False):
+            blockers.append(
+                {
+                    "code": "SOURCE_CHANGED",
+                    "message": "剧本或分镜在本版时间线之后改过，先重建再冻结",
+                }
+            )
+        if timeline.stale_clips:
+            blockers.append(
+                {
+                    "code": "CLIP_STALE",
+                    "message": f"有 {timeline.stale_clips} 个片段引用的素材已失效，先重建",
+                }
+            )
+        if audio["summary"]["blocked"]:
+            blockers.append(
+                {
+                    "code": "AUDIO_SOURCE_MISSING",
+                    "message": (
+                        f"有 {audio['summary']['blocked']} 个音频片段缺源或授权无效，"
+                        "不能进入混音"
+                    ),
+                }
+            )
+    if subtitle is None:
+        blockers.append(
+            {"code": "SUBTITLE_REQUIRED", "message": "本集还没有字幕版本，出片前需要生成"}
+        )
+    return {
+        "project_id": str(project_id),
+        "episode_number": episode_number,
+        "timeline": None if timeline is None else serialize_timeline(timeline),
+        "clips": clips,
+        "audio": audio,
+        "subtitle": None
+        if subtitle is None
+        else {
+            "track_id": str(subtitle.id),
+            "version": subtitle.version,
+            "status": subtitle.status,
+            "line_count": subtitle.line_count,
+        },
+        "summary": {
+            "clips": len(clips),
+            "audio_items": audio["summary"]["items"],
+            "audio_blocked": audio["summary"]["blocked"],
+            "dialogues": dialogue_count,
+            "frozen": bool(timeline is not None and timeline.status == "frozen"),
+        },
+        "blockers": blockers,
+    }
+
+
+def _latest_blocks(db: Session, episode) -> list:
+    script = creation_repo.latest_script_of_episode(db, episode.id)
+    if script is None:
+        return []
+    version = creation_repo.latest_script_version(db, script.id)
+    if version is None:
+        return []
+    return creation_repo.list_script_blocks(db, version.id)
 
 
 def _episode_title(db: Session, project_id: UUID, episode_number: int) -> str:

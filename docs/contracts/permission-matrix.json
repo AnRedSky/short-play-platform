@@ -1330,6 +1330,12 @@
         },
         {
           "domain": "delivery",
+          "handler": "cut_stage",
+          "method": "GET",
+          "path": "/projects/{project_id}/episodes/{episode_number}/cut-stage"
+        },
+        {
+          "domain": "delivery",
           "handler": "list_outputs",
           "method": "GET",
           "path": "/projects/{project_id}/episode-outputs"
@@ -1555,6 +1561,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 223,
+  "route_count": 224,
   "unguarded": []
 }
