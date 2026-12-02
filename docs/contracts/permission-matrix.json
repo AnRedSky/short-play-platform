@@ -1032,6 +1032,12 @@
         },
         {
           "domain": "delivery",
+          "handler": "save_timeline_finecut",
+          "method": "PUT",
+          "path": "/timelines/{ref}/finecut"
+        },
+        {
+          "domain": "delivery",
           "handler": "create_output",
           "method": "POST",
           "path": "/projects/{project_id}/episodes/{episode_number}/outputs"
@@ -1534,6 +1540,12 @@
         },
         {
           "domain": "delivery",
+          "handler": "read_timeline_finecut",
+          "method": "GET",
+          "path": "/timelines/{ref}/finecut"
+        },
+        {
+          "domain": "delivery",
           "handler": "cut_stage",
           "method": "GET",
           "path": "/projects/{project_id}/episodes/{episode_number}/cut-stage"
@@ -1825,6 +1837,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 268,
+  "route_count": 270,
   "unguarded": []
 }

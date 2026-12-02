@@ -98,6 +98,18 @@ export const postApi = {
     http.get<Row>(`/projects/${projectRef(project)}/episodes/${episode}/cut-stage`),
   /** 时间线音频取源报告：逐轨可用性与缺源原因，与出片混音共用同一套判定。 */
   timelineAudio: (ref: string) => http.get<Row>(`/timelines/${encodeURIComponent(ref)}/audio-tracks`),
+  /** 精剪卡：逐段变速、转场与调色参数，以及按效果时长重排后的时间轴。 */
+  timelineFinecut: (ref: string) => http.get<Row>(`/timelines/${encodeURIComponent(ref)}/finecut`),
+  /** 保存精剪参数：只有编辑中的版本可改，冻结后需出新版本。 */
+  saveTimelineFinecut: (ref: string, items: Row[]) =>
+    http.putJson<Row>(`/timelines/${encodeURIComponent(ref)}/finecut`, {
+      items: items.map((item) => ({
+        asset: String(item.asset ?? ''),
+        speed: Number(item.speed ?? 1),
+        transition: item.transition ?? null,
+        color: item.color ?? null,
+      })),
+    }),
   /** 质检执行统一走质检域，避免同一能力出现两份请求口径。 */
   runQuality: (payload: Record<string, unknown>) => qualityApi.run(payload),
   /** 终审记录按项目归属，避免跨项目读到别人的审核。 */

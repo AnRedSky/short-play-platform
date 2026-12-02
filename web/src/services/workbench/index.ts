@@ -238,6 +238,11 @@ export const workbenchApi = {
   freezeTimeline: (timelineRef: string) => postApi.freezeTimeline(timelineRef),
   /** 音频取源：只在重建或对齐混音后按当前轨道重取，判定与出片一致。 */
   timelineAudio: (timelineRef: string) => postApi.timelineAudio(timelineRef),
+  /** 精剪卡：逐段变速、转场与调色，以及按效果时长重排后的时间轴。 */
+  timelineFinecut: (timelineRef: string) => postApi.timelineFinecut(timelineRef),
+  /** 保存精剪：整轨覆盖，返回重排后的逐段卡与汇总。 */
+  saveTimelineFinecut: (timelineRef: string, items: Row[]) =>
+    postApi.saveTimelineFinecut(timelineRef, items),
 
   // --- 出片 -------------------------------------------------------------------
   renderEpisode: (

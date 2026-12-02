@@ -23,6 +23,39 @@ class TimelineCreate(BaseModel):
         return value
 
 
+class TimelineFinecutColor(BaseModel):
+    """调色四个参数按百分制给，零表示不调；边界与中文原因统一由业务层判。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brightness: int = 0
+    contrast: int = 0
+    saturation: int = 0
+    temperature: int = 0
+
+
+class TimelineFinecutTransition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["none", "fade", "dissolve", "wipeleft", "slideup"] = "none"
+    durationMs: int = 0
+
+
+class TimelineFinecutItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset: str = Field(min_length=1, max_length=80)
+    speed: float = 1.0
+    transition: TimelineFinecutTransition | None = None
+    color: TimelineFinecutColor | None = None
+
+
+class TimelineFinecutUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TimelineFinecutItem] = Field(min_length=1, max_length=200)
+
+
 class EpisodeOutputCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

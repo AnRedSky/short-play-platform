@@ -20,6 +20,7 @@ from app.domains.audio import sources as audio_sources
 from app.domains.audit import service as audit_service
 from app.domains.creation import repository as creation_repo
 from app.domains.creation.models import Episode, Script, ScriptVersion, Shot, Storyboard
+from app.domains.delivery import finecut
 from app.domains.delivery import repository as delivery_repo
 from app.domains.delivery.constants import (
     FINAL_APPROVED,
@@ -535,6 +536,156 @@ def rebuild_timeline(
         },
     )
     return timeline
+
+
+def _video_track_items(timeline: TimelineVersion) -> list[dict]:
+    for track in timeline.tracks or []:
+        if isinstance(track, dict) and str(track.get("kind") or "") == "video":
+            return [item for item in (track.get("items") or []) if isinstance(item, dict)]
+    return []
+
+
+def _finecut_payload(timeline: TimelineVersion) -> list[dict]:
+    """把已保存的编辑参数还原成精剪入参，供读取与保存两处共用同一套归一。"""
+    payload: list[dict] = []
+    for item in _video_track_items(timeline):
+        key = (
+            item.get("asset")
+            or item.get("assetCode")
+            or item.get("assetId")
+            or item.get("id")
+            or ""
+        )
+        if not key:
+            continue
+        edits = item.get("edits") or {}
+        payload.append(
+            {
+                "asset": str(key),
+                "speed": edits.get("speed"),
+                "transition": edits.get("transition"),
+                "color": edits.get("color"),
+            }
+        )
+    return payload
+
+
+def read_finecut(timeline: TimelineVersion) -> dict:
+    """读精剪卡：逐段当前参数、源时长与效果时长、重排后的起止毫秒与汇总。"""
+    video_items = _video_track_items(timeline)
+    normalized = finecut.normalize(_finecut_payload(timeline), video_items=video_items)
+    totals = normalized["totals"]
+    items = [
+        {
+            "asset": plan["asset"],
+            "label": _item_label(video_items, plan["asset"]),
+            "speed": plan["speed"],
+            "transition": {
+                **plan["transition"],
+                "typeName": finecut.TRANSITIONS.get(plan["transition"]["type"], ""),
+            },
+            "color": plan["color"],
+            "sourceDurationMs": plan["sourceDurationMs"],
+            "effectiveDurationMs": plan["effectiveDurationMs"],
+            "start": plan["start"],
+            "end": plan["end"],
+            "plain": plan["plain"],
+        }
+        for plan in normalized["items"]
+    ]
+    return {
+        "timeline": timeline.code,
+        "status": TIMELINE_LABELS.get(timeline.status, timeline.status),
+        "editable": timeline.status == TIMELINE_DRAFT,
+        "items": items,
+        "totals": totals,
+        "digest": finecut.digest(totals, normalized["items"]),
+        "summary": finecut.summary(totals),
+        "hints": finecut.hints(totals),
+        "rules": {
+            "speeds": {"min": finecut.SPEED_MIN, "max": finecut.SPEED_MAX, "step": 0.05},
+            "transitions": [
+                {"code": code, "name": name} for code, name in finecut.TRANSITIONS.items()
+            ],
+            "transitionMs": {
+                "min": finecut.TRANSITION_MIN_MS,
+                "max": finecut.TRANSITION_MAX_MS,
+            },
+            "color": {
+                "fields": [
+                    {"field": field, "name": name}
+                    for field, name in finecut.COLOR_FIELDS.items()
+                ],
+                "min": finecut.COLOR_MIN,
+                "max": finecut.COLOR_MAX,
+            },
+        },
+    }
+
+
+def _item_label(items: list[dict], key: str) -> str:
+    for item in items:
+        if str(item.get("asset") or item.get("assetCode") or item.get("id") or "") == key:
+            return str(item.get("label") or item.get("name") or "")
+    return ""
+
+
+def save_finecut(
+    db: Session,
+    *,
+    timeline: TimelineVersion,
+    items: list[dict],
+    actor_user_id: UUID,
+) -> dict:
+    """保存精剪参数：只允许编辑中的版本，按视频轨真实片段校验后整轨重写。"""
+    if timeline.status != TIMELINE_DRAFT:
+        raise AppError(
+            "只有编辑中的时间线能改精剪参数，冻结后请出新版本",
+            code=ErrorCode.TIMELINE_NOT_DRAFT,
+            status_code=409,
+            details={"timeline": timeline.code, "status": timeline.status},
+        )
+    video_items = _video_track_items(timeline)
+    if not video_items:
+        raise validation_error(
+            "视频轨还没有绑定素材的片段，先在镜头清单选定产物",
+            {"timeline": timeline.code},
+        )
+    try:
+        normalized = finecut.normalize(items, video_items=video_items)
+    except finecut.FinecutError as error:
+        raise validation_error(error.message, error.details) from None
+
+    plans = normalized["items"]
+    tracks: list = []
+    for track in timeline.tracks or []:
+        if not isinstance(track, dict) or str(track.get("kind") or "") != "video":
+            tracks.append(track)
+            continue
+        source_items = track.get("items") or []
+        editable = [item for item in source_items if isinstance(item, dict)]
+        rebuilt = finecut.apply_to_items(editable, plans)
+        # 非对象条目理论上不存在；万一有也原样附在末尾，保存时不能悄悄丢数据。
+        rebuilt += [item for item in source_items if not isinstance(item, dict)]
+        tracks.append({**track, "items": rebuilt})
+    timeline.tracks = tracks
+    # 片段起止与编辑参数都进了轨道内容，校验和必须跟着重算，冻结时才不会判成被篡改。
+    timeline.checksum = _timeline_checksum(timeline)
+    db.flush()
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action="post.timeline.finecut",
+        resource_type="timeline_version",
+        resource_id=str(timeline.id),
+        details={
+            "code": timeline.code,
+            "changed": normalized["totals"]["changed"],
+            "duration_ms": normalized["totals"]["durationMs"],
+            "digest": finecut.digest(normalized["totals"], plans),
+        },
+    )
+    return read_finecut(timeline)
 
 
 def freeze_timeline(
@@ -1092,20 +1243,32 @@ def _timeline_clips(db: Session, project: Any, timeline: TimelineVersion) -> lis
             discovered = {"duration_ms": None, "has_audio": False}
         else:
             discovered = probed
-        span = int(item.get("end") or 0) - int(item.get("start") or 0)
+        span = int(item.get("sourceDurationMs") or 0)
+        if span <= 0:
+            span = int(item.get("end") or 0) - int(item.get("start") or 0)
         if span <= 0:
             span = int(discovered.get("duration_ms") or 0)
         if span <= 0:
             span = 3000
-        clips.append(
-            {
-                "path": path,
-                "durationMs": span,
-                "hasAudio": bool(discovered.get("has_audio")),
-                "isImage": asset.kind == "image",
-                "code": code,
-            }
-        )
+        edits = item.get("edits") or {}
+        clip = {
+            "path": path,
+            "durationMs": span,
+            "hasAudio": bool(discovered.get("has_audio")),
+            "isImage": asset.kind == "image",
+            "code": code,
+        }
+        # 精剪参数随片段进渲染：变速、入点转场与调色都在媒体层落到 ffmpeg 滤镜上。
+        speed = float(edits.get("speed") or 1.0)
+        if abs(speed - 1.0) > 1e-6:
+            clip["speed"] = speed
+        transition = edits.get("transition") or {}
+        if str(transition.get("type") or "none") != "none":
+            clip["transition"] = transition
+        color = edits.get("color") or {}
+        if any(int(value or 0) for value in color.values()):
+            clip["color"] = color
+        clips.append(clip)
     if missing:
         raise AppError(
             "时间线引用的素材缺少文件，请补齐后再渲染",
@@ -1121,6 +1284,22 @@ def _timeline_clips(db: Session, project: Any, timeline: TimelineVersion) -> lis
             details={"hint": "先在镜头清单选中该镜头的产物，片段才会带上素材编号"},
         )
     return clips
+
+
+def _finecut_duration_ms(clips: list[dict]) -> int:
+    """精剪后的成片时长：逐段按倍率折成效果时长，相邻转场按叠加扣除。
+
+    第一段没有上一段可接，转场不计；其余都按保存时校验过的时长扣减，
+    与媒体层的 xfade 串行口径保持一致。
+    """
+    total = 0
+    for index, clip in enumerate(clips):
+        speed = float(clip.get("speed") or 1.0)
+        effective = int(round(int(clip["durationMs"]) / speed))
+        transition = clip.get("transition") or {}
+        overlap = int(transition.get("durationMs") or 0) if index else 0
+        total += effective - overlap
+    return max(total, 0)
 
 
 def _timeline_subtitles(timeline: TimelineVersion) -> list[dict]:
@@ -1219,7 +1398,7 @@ def render_episode_output(
 
     clips = _timeline_clips(db, project, timeline)
     subtitles = _timeline_subtitles(timeline)
-    video_ms = sum(int(clip["durationMs"]) for clip in clips)
+    video_ms = _finecut_duration_ms(clips)
     # 音频轨取源与混音同源：先按台账判定每条片段能否取到真实文件，取不到就不出片。
     audio_inputs, audio_problems = audio_sources.build_render_sources(
         db, timeline=timeline, video_duration_ms=video_ms

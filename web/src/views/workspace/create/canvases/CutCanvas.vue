@@ -37,6 +37,115 @@
         </li>
       </ol>
       <p v-if="!clips.length" class="empty">本集还没有可编排的镜头。</p>
+
+      <!-- 精剪：变速、转场、调色 -->
+      <section class="finecut-board">
+        <header class="finecut-head">
+          <h3>精剪 · 变速 / 转场 / 调色</h3>
+          <span class="finecut-total">{{ finecutSummary(finecutDraft) }}</span>
+        </header>
+        <p v-if="!finecutDraft.length" class="empty">
+          视频轨还没有绑定素材的片段，先在镜头清单选定产物再调精剪。
+        </p>
+        <template v-else>
+          <ol class="finecut-list">
+            <li v-for="(item, index) in finecutDraft" :key="item.asset">
+              <span class="fc-index">{{ String(index + 1).padStart(2, '0') }}</span>
+              <b class="fc-name">{{ item.label || item.asset }}</b>
+              <label class="fc-field">
+                变速
+                <select v-model.number="item.speed">
+                  <option v-for="rate in FINECUT_SPEED_CHOICES" :key="rate" :value="rate">
+                    {{ rate }} 倍
+                  </option>
+                </select>
+              </label>
+              <label class="fc-field">
+                转场
+                <select v-model="item.transition.type" :disabled="index === 0">
+                  <option v-for="entry in FINECUT_TRANSITIONS" :key="entry.code" :value="entry.code">
+                    {{ entry.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="fc-field">
+                时长
+                <input
+                  v-model.number="item.transition.durationMs"
+                  type="number"
+                  :min="FINECUT_TRANSITION_MIN_MS"
+                  :max="FINECUT_TRANSITION_MAX_MS"
+                  step="50"
+                  :disabled="index === 0 || item.transition.type === 'none'"
+                />
+                <span class="fc-unit">毫秒</span>
+              </label>
+              <span class="fc-color">
+                <label class="fc-field">
+                  亮度
+                  <input
+                    v-model.number="item.color.brightness"
+                    type="number"
+                    :min="FINECUT_COLOR_MIN"
+                    :max="FINECUT_COLOR_MAX"
+                    step="5"
+                  />
+                </label>
+                <label class="fc-field">
+                  对比
+                  <input
+                    v-model.number="item.color.contrast"
+                    type="number"
+                    :min="FINECUT_COLOR_MIN"
+                    :max="FINECUT_COLOR_MAX"
+                    step="5"
+                  />
+                </label>
+                <label class="fc-field">
+                  饱和
+                  <input
+                    v-model.number="item.color.saturation"
+                    type="number"
+                    :min="FINECUT_COLOR_MIN"
+                    :max="FINECUT_COLOR_MAX"
+                    step="5"
+                  />
+                </label>
+                <label class="fc-field">
+                  色温
+                  <input
+                    v-model.number="item.color.temperature"
+                    type="number"
+                    :min="FINECUT_COLOR_MIN"
+                    :max="FINECUT_COLOR_MAX"
+                    step="5"
+                  />
+                </label>
+              </span>
+              <span class="fc-dur">{{ (effectiveMs(item.sourceDurationMs, item.speed) / 1000).toFixed(1) }} 秒</span>
+            </li>
+          </ol>
+          <p class="finecut-hint">
+            变速与转场会改动成片节奏；音频轨与字幕轨仍按原时间轴，保存后请核对音画对齐。
+            <template v-if="finecut && finecut.editable === false">
+              当前版本已冻结，改精剪需先出新版本。
+            </template>
+          </p>
+          <div class="track-actions">
+            <button
+              type="button"
+              class="cut-action primary"
+              :disabled="!finecutEditable || busy"
+              @click="saveFinecut"
+            >
+              保存精剪
+            </button>
+            <button type="button" class="cut-action" :disabled="busy" @click="resetFinecutDraft">
+              撤销改动
+            </button>
+          </div>
+        </template>
+      </section>
     </div>
 
     <!-- 轨道与混音 -->
@@ -116,10 +225,22 @@
 
 <script setup lang="ts">
 /** 剪辑与合成画布：片段顺序、轨道与混音、字幕与质检、输出交付四个步骤。 */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
 import { variantsHint } from '../../../../composables/outputVariants'
+import {
+  FINECUT_COLOR_MAX,
+  FINECUT_COLOR_MIN,
+  FINECUT_TRANSITION_MAX_MS,
+  FINECUT_TRANSITION_MIN_MS,
+  FINECUT_TRANSITIONS,
+  type FinecutItemDraft,
+  effectiveMs,
+  finecutSummary,
+  itemFromCard,
+  toSavePayload,
+} from '../../../../composables/finecut'
 import {
   canFreeze,
   canRebuild,
@@ -144,12 +265,37 @@ const props = defineProps<{
   busy?: boolean
   /** 最新成片的多规格档位：主片、横竖适配与预览，未出片时为空。 */
   variants?: Row[]
+  /** 精剪卡：逐段变速、转场与调色，以及按效果时长重排后的时间轴。 */
+  finecut?: Row
 }>()
 const emit = defineEmits<{
   (event: 'rebuild'): void
   (event: 'freeze'): void
   (event: 'mix'): void
+  (event: 'save-finecut', items: Row[]): void
 }>()
+
+const FINECUT_SPEED_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 2]
+
+/** 页面草稿：从后端精剪卡还原，本地改动只在点保存时提交。 */
+const finecutDraft = ref<FinecutItemDraft[]>([])
+const finecutEditable = computed(() => props.finecut?.editable !== false)
+
+watch(
+  () => props.finecut,
+  (card) => {
+    finecutDraft.value = ((card?.items ?? []) as Row[]).map((entry) => itemFromCard(entry))
+  },
+  { immediate: true, deep: true },
+)
+
+function saveFinecut() {
+  emit('save-finecut', toSavePayload(finecutDraft.value) as Row[])
+}
+
+function resetFinecutDraft() {
+  finecutDraft.value = ((props.finecut?.items ?? []) as Row[]).map((entry) => itemFromCard(entry))
+}
 
 const blockers = computed<Row[]>(() => ((props.stage?.blockers ?? []) as Row[]))
 
@@ -226,6 +372,22 @@ const stageHint = computed(() => ({
 .gate-list li.is-warn { border-color: var(--ds-warn); color: var(--ds-warn); }
 .empty { margin: var(--space-2) 0; font-size: 12px; color: var(--ds-text-muted); }
 .mono { font-family: var(--mono); }
+
+.finecut-board { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.finecut-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.finecut-head h3 { margin: 0; font-size: 12.5px; font-weight: 640; color: var(--ds-text-secondary); }
+.finecut-total { font-size: 11px; color: var(--ds-text-muted); }
+.finecut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+.finecut-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); font-size: 11.5px; color: var(--ds-text-muted); }
+.fc-index { font-family: var(--mono); color: var(--ds-text-disabled); }
+.fc-name { font-family: var(--mono); color: var(--ds-interactive); font-weight: 600; }
+.fc-field { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-text-disabled); white-space: nowrap; }
+.fc-field select, .fc-field input { padding: 3px 4px; width: 64px; font-size: 11px; color: var(--ds-text-primary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.fc-field input:disabled, .fc-field select:disabled { opacity: 0.45; }
+.fc-unit { color: var(--ds-text-disabled); font-size: 10.5px; }
+.fc-color { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fc-dur { margin-left: auto; font-family: var(--mono); color: var(--ds-text-disabled); }
+.finecut-hint { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-disabled); }
 
 @media (max-width: 900px) {
   .qc-board, .output-board { grid-template-columns: minmax(0, 1fr); }

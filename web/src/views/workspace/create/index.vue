@@ -199,9 +199,11 @@
             :stage="cutStage ?? undefined"
             :busy="cutBusy"
             :variants="currentOutputVariants"
+            :finecut="finecutCard ?? undefined"
             @rebuild="rebuildTimeline"
             @freeze="freezeTimeline"
             @mix="alignMix"
+            @save-finecut="saveFinecut"
           />
           <DeliveryCanvas
             v-else
@@ -693,6 +695,8 @@ const subtitleDiff = ref<Row | null>(null)
 const voiceBusy = ref(false)
 /** 剪辑阶段聚合回执：时间线、片段、音频取源与字幕现状。 */
 const cutStage = ref<Row | null>(null)
+/** 精剪卡：逐段变速、转场与调色，随剪辑阶段一起读取。 */
+const finecutCard = ref<Row | null>(null)
 const cutBusy = ref(false)
 /** 试听当前播放的音频对象，切句或离开页面时统一释放。 */
 let auditionAudio: HTMLAudioElement | null = null
@@ -2012,9 +2016,14 @@ async function loadCutStage() {
   const projectId = String(project.value?.id ?? '')
   if (!projectId || stage.value !== 'cut') return
   try {
-    cutStage.value = await workbenchApi.cutStage(projectId, ep.value)
+    const stageRow = await workbenchApi.cutStage(projectId, ep.value)
+    cutStage.value = stageRow
+    // 精剪卡跟时间线走：没有时间线就没有可调的片段，清空避免显示上一集的参数。
+    const ref = String((stageRow as Row)?.timeline?.version ?? '')
+    finecutCard.value = ref ? await workbenchApi.timelineFinecut(ref) : null
   } catch (error) {
     cutStage.value = null
+    finecutCard.value = null
     ui.toast(describeWorkbenchError(error).message, 'bad')
   }
 }
@@ -2081,6 +2090,18 @@ async function alignMix() {
   } finally {
     cutBusy.value = false
   }
+}
+
+/** 保存精剪：整轨覆盖后回读精剪卡，时间线与校验和由后端按新节奏重算。 */
+function saveFinecut(items: Row[]) {
+  const ref = timelineRef()
+  if (!ref) {
+    ui.toast('本集还没有时间线，先按镜头铺一版', 'bad')
+    return
+  }
+  runCutAction(async () => {
+    finecutCard.value = await workbenchApi.saveTimelineFinecut(ref, items)
+  }, '精剪已保存，出片将按新节奏渲染')
 }
 
 /** 成片记录单独取，项目摘要不背输出台账，避免每次刷新都拉大包。 */

@@ -72,6 +72,14 @@ export const http = {
     })
     return envelope.data
   },
+  /** 覆盖式保存的结构化请求：与二进制直传分开，避免调用方误把 JSON 当文件体传。 */
+  async putJson<T>(path: string, body: unknown = {}): Promise<T> {
+    const envelope = await apiRequest<ApiEnvelope<T>>(path, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    })
+    return envelope.data
+  },
   async del<T>(path: string): Promise<T> {
     const envelope = await apiRequest<ApiEnvelope<T>>(path, { method: 'DELETE' })
     return envelope.data

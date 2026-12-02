@@ -25,6 +25,7 @@ from app.domains.delivery.schemas import (
     ManualQualityRequest,
     RenderRequest,
     TimelineCreate,
+    TimelineFinecutUpdate,
 )
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
@@ -158,6 +159,38 @@ def freeze_timeline(
     db.commit()
     db.refresh(timeline)
     return envelope(delivery_service.serialize_timeline(timeline))
+
+
+@router.get("/timelines/{ref}/finecut")
+def read_timeline_finecut(
+    ref: str,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """读精剪卡：逐段变速、转场与调色参数，以及按效果时长重排后的时间轴。"""
+    timeline = _timeline_by_ref(db, ref)
+    _project(db, principal, timeline.project_id)
+    return envelope(delivery_service.read_finecut(timeline))
+
+
+@router.put("/timelines/{ref}/finecut")
+def save_timeline_finecut(
+    ref: str,
+    payload: TimelineFinecutUpdate,
+    principal: Principal = Depends(require_permission("post.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """保存精剪参数：只有编辑中的时间线可改，冻结后需出新版本。"""
+    timeline = _timeline_by_ref(db, ref)
+    _project(db, principal, timeline.project_id, need="post.write", for_update=True)
+    result = delivery_service.save_finecut(
+        db,
+        timeline=timeline,
+        items=[item.model_dump(exclude_none=True) for item in payload.items],
+        actor_user_id=principal.user.id,
+    )
+    db.commit()
+    return envelope(result)
 
 
 @router.get("/projects/{project_id}/episodes/{episode_number}/cut-stage")

@@ -167,6 +167,28 @@ def _write_srt(entries: list[dict], target: Path) -> None:
     target.write_text("\n".join(lines), encoding="utf-8")
 
 
+_XFADE_TYPES = {"fade", "dissolve", "wipeleft", "slideup"}
+
+
+def _color_filters(color: dict) -> list[str]:
+    """调色参数换成 ffmpeg 滤镜：百分制往滤镜取值范围折算，零值不产生滤镜。"""
+    filters: list[str] = []
+    brightness = float(color.get("brightness") or 0) / 100
+    contrast = 1 + float(color.get("contrast") or 0) / 100
+    saturation = 1 + float(color.get("saturation") or 0) / 100
+    if abs(brightness) > 1e-6 or abs(contrast - 1) > 1e-6 or abs(saturation - 1) > 1e-6:
+        filters.append(
+            f"eq=brightness={brightness:.3f}:contrast={contrast:.3f}:"
+            f"saturation={saturation:.3f}"
+        )
+    temperature = float(color.get("temperature") or 0)
+    if abs(temperature) > 1e-6:
+        # 色温按「偏暖为正」给，滤镜按开尔文越高越冷，所以取反折算并夹到滤镜量程内。
+        kelvin = max(1000, min(40000, 6500 - temperature * 30))
+        filters.append(f"colortemperature=temperature={kelvin:.0f}")
+    return filters
+
+
 def render_timeline(
     clips: list[dict],
     output: Path,
@@ -196,8 +218,8 @@ def render_timeline(
     command: list[str] = [ffmpeg, "-y"]
     chains: list[str] = []
     concat_inputs: list[str] = []
-    total_ms = 0
-    for index, clip in enumerate(clips):
+    plans: list[dict] = []
+    for clip in clips:
         path = Path(clip["path"])
         if not path.is_file():
             raise AppError(
@@ -206,39 +228,119 @@ def render_timeline(
                 status_code=409,
                 details={"path": str(path)},
             )
-        span = max(int(clip.get("durationMs") or 0), 200)
-        total_ms += span
-        seconds = span / 1000
+        source_span = max(int(clip.get("durationMs") or 0), 200)
+        speed = float(clip.get("speed") or 1.0)
+        # 变速只改播放速度：源片段按原时长裁剪，再按倍率压缩或拉长，时长不会漂。
+        speed = min(max(speed, 0.5), 2.0)
+        effective = max(int(round(source_span / speed)), 100)
+        transition = clip.get("transition") or {}
+        kind = str(transition.get("type") or "none")
+        transition_ms = (
+            int(transition.get("durationMs") or 0) if kind in _XFADE_TYPES else 0
+        )
+        plans.append(
+            {
+                "source": source_span,
+                "effective": effective,
+                "speed": speed,
+                "transition": kind if transition_ms else "none",
+                "transitionMs": transition_ms,
+            }
+        )
+    if plans and plans[0]["transitionMs"]:
+        # 第一段没有上一段可接，转场落不下去，按无转场处理。
+        plans[0]["transition"] = "none"
+        plans[0]["transitionMs"] = 0
+    total_ms = sum(plan["effective"] for plan in plans) - sum(
+        plan["transitionMs"] for plan in plans
+    )
+
+    for index, clip in enumerate(clips):
+        path = Path(clip["path"])
+        plan = plans[index]
+        seconds = plan["source"] / 1000
+        effective_seconds = plan["effective"] / 1000
         if clip.get("isImage"):
-            # 单帧静图按镜头时长铺成一段视频，和真实片段一起参与拼接。
+            # 单帧静图按镜头源时长铺成一段视频，和真实片段一起参与拼接。
             command += ["-loop", "1", "-t", f"{seconds:.3f}", "-i", str(path)]
         else:
             command += ["-i", str(path)]
-        chains.append(
-            f"[{index}:v]trim=duration={seconds:.3f},setpts=PTS-STARTPTS,"
-            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},"
-            f"format=yuv420p[v{index}]"
-        )
+        video_filters = [
+            f"trim=duration={seconds:.3f}",
+            f"setpts=(PTS-STARTPTS)/{plan['speed']:.3f}",
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease",
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2",
+            "setsar=1",
+            f"fps={fps}",
+        ]
+        video_filters += _color_filters(clip.get("color") or {})
+        video_filters.append("format=yuv420p")
+        chains.append(f"[{index}:v]{','.join(video_filters)}[v{index}]")
+        audio_filters = [
+            f"atrim=duration={seconds:.3f}",
+            "asetpts=PTS-STARTPTS",
+        ]
+        if abs(plan["speed"] - 1.0) > 1e-6:
+            # atempo 支持的倍率区间与精剪规则一致，不需要串两级。
+            audio_filters.append(f"atempo={plan['speed']:.3f}")
+        audio_filters += [
+            f"apad=whole_dur={effective_seconds:.3f}",
+            "atrim=duration=" + f"{effective_seconds:.3f}",
+            "aformat=sample_rates=48000:channel_layouts=stereo",
+        ]
         if clip.get("hasAudio"):
-            chains.append(
-                f"[{index}:a]atrim=duration={seconds:.3f},asetpts=PTS-STARTPTS,"
-                f"aformat=sample_rates=48000:channel_layouts=stereo[a{index}]"
-            )
+            chains.append(f"[{index}:a]{','.join(audio_filters)}[a{index}]")
         else:
             chains.append(
-                f"anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.3f}[a{index}]"
+                "anullsrc=r=48000:cl=stereo,"
+                f"atrim=duration={effective_seconds:.3f}[a{index}]"
             )
         concat_inputs += [f"[v{index}]", f"[a{index}]"]
 
-    chains.append(
-        f"{''.join(concat_inputs)}concat=n={len(clips)}:v=1:a=1[v][a]"
-    )
+    has_transition = any(plan["transitionMs"] for plan in plans)
+    video_label = "[v]"
+    audio_label = "[a]"
+    if has_transition:
+        # 转场路径：相邻两段用 xfade 叠化，音频用 acrossfade 同长交叉，
+        # 没有转场的衔接处退回两段首尾相接，保证音视频始终一一对应。
+        previous_video = "v0"
+        previous_audio = "a0"
+        accumulated = plans[0]["effective"]
+        for index in range(1, len(plans)):
+            plan = plans[index]
+            overlap = plan["transitionMs"] / 1000
+            target_video = f"vx{index}"
+            target_audio = f"ax{index}"
+            if overlap:
+                offset = max(accumulated - plan["transitionMs"], 0) / 1000
+                chains.append(
+                    f"[{previous_video}][v{index}]xfade=transition={plan['transition']}:"
+                    f"duration={overlap:.3f}:offset={offset:.3f}[{target_video}]"
+                )
+                chains.append(
+                    f"[{previous_audio}][a{index}]acrossfade=d={overlap:.3f}:"
+                    f"c1=tri:c2=tri[{target_audio}]"
+                )
+            else:
+                chains.append(
+                    f"[{previous_video}][v{index}]concat=n=2:v=1:a=0[{target_video}]"
+                )
+                chains.append(
+                    f"[{previous_audio}][a{index}]concat=n=2:v=0:a=1[{target_audio}]"
+                )
+            previous_video = target_video
+            previous_audio = target_audio
+            accumulated = accumulated + plan["effective"] - plan["transitionMs"]
+        video_label = f"[{previous_video}]"
+        audio_label = f"[{previous_audio}]"
+    else:
+        chains.append(
+            f"{''.join(concat_inputs)}concat=n={len(clips)}:v=1:a=1[v][a]"
+        )
 
     audio_tracks = list(audio_tracks or [])
-    audio_label = "[a]"
     if audio_tracks:
-        mix_labels = ["[a]"]
+        mix_labels = [audio_label]
         for order, audio in enumerate(audio_tracks):
             path = Path(str(audio.get("path") or ""))
             if not path.is_file():
@@ -280,7 +382,7 @@ def render_timeline(
         "-filter_complex",
         ";".join(chains),
         "-map",
-        "[v]",
+        video_label,
         "-map",
         audio_label,
     ]
