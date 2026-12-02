@@ -47,7 +47,7 @@
           </select>
         </div>
         <p class="card-sub" style="margin: 0">
-          {{ profileSummary }}
+          {{ profileSummary }}<template v-if="coverageSummary"> · {{ coverageSummary }}</template>
         </p>
 
         <DataTable :columns="columns" :rows="visible" row-key="id" :loading="loading" clickable @row-click="openRow" />
@@ -162,7 +162,7 @@ import { workspaceApi } from '../../services/workspace'
 import { projectApi } from '../../services/projects'
 import { useRoutePanel } from '../../composables/useRoutePanel'
 import { useTableQuery } from '../../composables/useTableQuery'
-import { profileOptions, profileSummaryText } from '../../composables/projectProfile'
+import { coverageText, profileOptions, profileSummaryText } from '../../composables/projectProfile'
 import { useSessionStore } from '../../stores/session'
 import { useProjectStore } from '../../stores/project'
 import { useInboxStore } from '../../stores/inbox'
@@ -243,8 +243,10 @@ const statuses = computed(() => [...new Set(projects.value.map((row) => String(r
 const depts = computed(() => [...new Set(projects.value.map((row) => String(row.dept)))].filter(Boolean))
 const genres = computed(() => profileOptions(projects.value, 'genre'))
 const profileGenre = ref<Row[]>([])
+const profileCoverage = ref<Row>({})
 // 画像分布由服务端按可见范围统计，页面只读结论；未标注单列，便于识别待回填项目。
 const profileSummary = computed(() => profileSummaryText(profileGenre.value[0] as Row | undefined))
+const coverageSummary = computed(() => coverageText(profileCoverage.value))
 
 const relationTabs = computed(() => [
   { key: 'all', label: '全部', count: projects.value.length },
@@ -284,14 +286,16 @@ function openRow(row: Row) {
 async function load() {
   loading.value = true
   try {
-    const [summary, list, stats] = await Promise.all([
+    const [summary, list, stats, coverage] = await Promise.all([
       workspaceApi.home(),
       projectApi.list(),
       projectApi.profileStats('genre'),
+      projectApi.profileCoverage(),
     ])
     home.value = summary
     projects.value = list.rows
     profileGenre.value = stats
+    profileCoverage.value = coverage
   } finally {
     loading.value = false
   }

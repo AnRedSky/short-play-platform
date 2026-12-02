@@ -10,6 +10,8 @@ from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
 from app.domains.projects import episode_state as episode_state_service
+from app.domains.projects import profile_backfill
+from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.domains.projects import summary as summary_service
 from app.domains.projects.schemas import (
@@ -105,6 +107,22 @@ def create_project(
     db.commit()
     db.refresh(project)
     return envelope(projects_service.serialize_project(project))
+
+
+@router.get("/profile-coverage")
+def project_profile_coverage(
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """画像回填覆盖率：逐维度给已标注与未标注，并列出仍缺画像、待人工补齐的项目。"""
+    manageable = "project.manage" in principal.permissions
+    project_ids = projects_repo.list_accessible_project_ids(
+        db,
+        principal.organization_id,
+        user_id=principal.user.id,
+        manage=manageable,
+    )
+    return envelope(profile_backfill.coverage(db, project_ids=project_ids))
 
 
 @router.get("/{project_id}")

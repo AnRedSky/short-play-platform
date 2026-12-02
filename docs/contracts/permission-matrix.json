@@ -1498,6 +1498,12 @@
         },
         {
           "domain": "projects",
+          "handler": "project_profile_coverage",
+          "method": "GET",
+          "path": "/profile-coverage"
+        },
+        {
+          "domain": "projects",
           "handler": "read_project",
           "method": "GET",
           "path": "/{project_id}"
@@ -1705,6 +1711,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 248,
+  "route_count": 249,
   "unguarded": []
 }

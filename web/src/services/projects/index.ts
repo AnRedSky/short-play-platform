@@ -38,6 +38,11 @@ export const projectApi = {
     })
     return (data?.dimensions ?? []) as Row[]
   },
+  /** 画像回填覆盖率：逐维度给出已标注与未标注，并附待人工补齐的项目清单。 */
+  profileCoverage: async () => {
+    const data = await http.get<Row>('/projects/profile-coverage')
+    return data as Row
+  },
   workflow: (id: string) => http.get<Row>(`/projects/${projectRef(id)}/workflow`),
   transition: async (id: string, action: string, reason?: string, expectedState?: string) => {
     const body: Record<string, unknown> = { action }
