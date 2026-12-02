@@ -32,6 +32,47 @@ interface TokenPayload {
 const ACCESS_KEY = 'sp_studio_access'
 const REFRESH_KEY = 'sp_studio_refresh'
 
+let renewal: Promise<string | null> | null = null
+
+/**
+ * 用刷新令牌换一个新的访问令牌。
+ *
+ * 访问令牌只有 15 分钟，剪辑一集往往超过这个时长；并发请求共用同一次续期，
+ * 避免同一条会话被刷出多条。续期失败说明会话确实失效，清掉本地令牌并按未登录处理。
+ */
+export async function renewAccessToken(): Promise<string | null> {
+  if (renewal) return renewal
+  const refreshToken = localStorage.getItem(REFRESH_KEY)
+  if (!refreshToken) return null
+  renewal = (async () => {
+    try {
+      const response = await apiRequest<ApiEnvelope<TokenPayload>>('/auth/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        auth: false,
+      })
+      saveTokensDirect(response.data)
+      return response.data.access_token
+    } catch {
+      clearTokensDirect()
+      return null
+    } finally {
+      renewal = null
+    }
+  })()
+  return renewal
+}
+
+function saveTokensDirect(tokens: TokenPayload) {
+  localStorage.setItem(ACCESS_KEY, tokens.access_token)
+  localStorage.setItem(REFRESH_KEY, tokens.refresh_token)
+}
+
+function clearTokensDirect() {
+  localStorage.removeItem(ACCESS_KEY)
+  localStorage.removeItem(REFRESH_KEY)
+}
+
 const ROLE_LABELS: Record<string, string> = {
   administrator: '企业管理员',
   admin: '企业管理员',

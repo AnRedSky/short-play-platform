@@ -2012,7 +2012,9 @@ function regenerateSubtitle(trackId: string) {
 
 /** 剪辑阶段聚合读取：进入本阶段才取，避免每阶段都拉时间线与音频判定。 */
 async function loadCutStage() {
-  const projectId = String(project.value?.id ?? '')
+  // 与同页其它阶段同口径：项目还没进状态时用地址里的项目编号兜底，
+  // 否则直链打开剪辑画布会静默跳过，精剪卡与逐段参数全空。
+  const projectId = String(project.value?.id ?? route.query.project ?? '')
   if (!projectId || stage.value !== 'cut') return
   try {
     const stageRow = await workbenchApi.cutStage(projectId, ep.value)
@@ -2201,6 +2203,11 @@ async function load(id: string) {
     const firstScene = locations.value[0]
     selectedSceneId.value = firstScene ? String(firstScene.id) : ''
     void loadBaselines()
+    // 带阶段参数直链打开时不会触发阶段切换的 watcher，
+    // 这里按当前阶段补一次聚合读取，否则视频、配音、剪辑三页都是空的且没有提示。
+    if (stage.value === 'video') void loadVideoStage()
+    if (stage.value === 'voice') void loadVoiceStage()
+    if (stage.value === 'cut') void loadCutStage()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '未知错误'
   } finally {

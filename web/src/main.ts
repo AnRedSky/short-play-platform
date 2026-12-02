@@ -2,7 +2,8 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
 import pinia from './stores'
-import { configureApiTokenProvider } from './api'
+import { configureApiTokenProvider, configureApiTokenRefresher } from './api'
+import { renewAccessToken } from './stores/session'
 import './styles/studio/base.css'
 import './styles/studio/components.css'
 import './styles/studio/studio.css'
@@ -14,6 +15,8 @@ import './styles/theme.dark.css'
 
 // 访问令牌由登录页写入本地存储，请求层按需取用；无令牌时请求不带 Authorization。
 configureApiTokenProvider(() => localStorage.getItem('sp_studio_access'))
+// 令牌 15 分钟到期后由请求层自动续期一次，避免长时间剪辑在保存时被 401 打断。
+configureApiTokenRefresher(renewAccessToken)
 
 const app = createApp(App)
 app.use(pinia)
