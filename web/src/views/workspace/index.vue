@@ -124,8 +124,8 @@
           </div>
           <p v-if="!showAudits" class="card-sub">默认收起；展开后查看最近操作留痕。</p>
           <div v-else>
-            <div v-for="audit in home.audits || []" :key="audit.time + audit.action" class="list-row">
-              <span class="k">{{ audit.time }}</span>
+            <div v-for="audit in home.audits || []" :key="(audit.time || audit.at) + audit.action" class="list-row">
+              <span class="k">{{ formatDateTime(audit.time || audit.at) }}</span>
               <span class="v" :title="`动作编号：${audit.action}`">{{ audit.action_label || '未收录的操作' }}</span>
             </div>
           </div>
@@ -214,6 +214,7 @@ import { useInboxStore } from '../../stores/inbox'
 import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
 import { useAutoRefresh } from '../../composables/useAutoRefresh'
+import { formatDateTime } from '../../composables/formatDateTime'
 import type { Row } from '../../services/types.ts'
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'

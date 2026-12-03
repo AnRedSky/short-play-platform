@@ -12,6 +12,7 @@ import { creationApi } from '../services/creation'
 import { directorApi } from '../services/director'
 import { videoApi } from '../services/video'
 import { findShotContractIssues, formatShotContractIssue } from '../composables/breakdownGate'
+import { formatDateTime } from '../composables/formatDateTime'
 import { budgetText, budgetUsedUp, findActiveTask } from '../composables/videoGate'
 import {
   taskCancelBlockReason,
@@ -2595,7 +2596,7 @@ export const SPECS: Record<string, PageSpec> = {
       endpoint: '/audit-logs',
       search: true,
       columns: [
-        col('time', '时间', { mono: true }),
+        col('time', '时间', { mono: true, format: (row) => formatDateTime(row.time) }),
         col('actor', '操作人'),
         col('object', '对象'),
         col('action_label', '动作'),

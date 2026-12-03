@@ -134,3 +134,5 @@ def test_workspace_home_audits_use_the_same_chinese_label(client, admin):
     assert audits
     entry = next(item for item in audits if item["action"] == "project.created")
     assert entry["action_label"] == "项目创建"
+    # 工作台也要能拿到时间，不能只给一个字段名对不上的值。
+    assert entry["time"]

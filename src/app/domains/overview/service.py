@@ -132,6 +132,7 @@ def _audits(db: Session, organization_id: UUID, limit: int = AUDIT_LIMIT) -> lis
             "resource_type": row.resource_type,
             "resource_id": row.resource_id,
             "result": row.result,
+            "time": row.created_at.isoformat(),
             "at": row.created_at.isoformat(),
         }
         for row in rows
