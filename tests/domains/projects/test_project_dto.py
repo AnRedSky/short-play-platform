@@ -38,7 +38,11 @@ def test_project_dto_exposes_business_id_and_brief_fields(client, admin):
     assert project["stageIndex"] == 0
     assert project["budgetState"] == "正常"
     assert len(project["created"]) == 10
-    assert len(project["updated"]) == 16
+    # 最近更新给带时区的标准时间，界面自己按本地时区渲染；不再由后端截成另一时区的墙上时间。
+    from datetime import datetime
+
+    updated = datetime.fromisoformat(project["updated"])
+    assert updated.tzinfo is not None
 
     detail = client.get(
         f"/api/v1/projects/{project['record_id']}", headers=admin["headers"]

@@ -1,5 +1,6 @@
 """Project business rules: access control, creation, membership and transitions."""
 
+from datetime import UTC
 from typing import Any
 from uuid import UUID
 
@@ -29,6 +30,15 @@ from app.domains.projects.state_machine import (
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, conflict, not_found, permission_denied
 from app.utils.datetime import utcnow
+
+
+def _iso_moment(moment: Any) -> str:
+    """带时区的时刻给标准串；万一拿到不带时区的旧值，按协调世界时补齐，别让界面猜。"""
+    if moment is None:
+        return ""
+    if getattr(moment, "tzinfo", None) is None:
+        return moment.replace(tzinfo=UTC).isoformat()
+    return moment.isoformat()
 
 
 def _budget_state(project: Project) -> str:
@@ -78,7 +88,8 @@ def serialize_project(project: Project) -> dict[str, Any]:
         dept=project.department.name if project.department is not None else "",
         budgetState=_budget_state(project),
         created=project.created_at.strftime("%Y-%m-%d"),
-        updated=project.updated_at.strftime("%Y-%m-%d %H:%M"),
+        # 时间交给界面按本地时区渲染：这里只给带时区的标准值，不在这里截成另一个时区的墙上时间。
+        updated=_iso_moment(project.updated_at),
         scriptVersion=project.script_version or "",
         timelineVersion=project.timeline_version or "",
         previousStatus=normalize_status(project.previous_status or ""),

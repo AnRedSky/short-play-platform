@@ -286,7 +286,7 @@ const columns: Column[] = [
   { key: 'dept', label: '部门', width: '120px', nowrap: true, format: (row) => String(row.dept || UNASSIGNED_DEPARTMENT) },
   { key: 'done', label: '集数', width: '52px', nowrap: true, format: (row) => `${row.done ?? 0} / ${row.episodes ?? 0}` },
   { key: 'quality', label: '质量', pill: true, width: '58px', nowrap: true },
-  { key: 'updated', label: '最近更新', width: '104px', nowrap: true },
+  { key: 'updated', label: '最近更新', width: '112px', nowrap: true, format: (row) => formatDateTime(row.updated) },
 ]
 
 const runningTasks = computed(() => Number((home.value.metrics || []).find((item: Row) => item.label === '运行任务')?.value ?? 0))
