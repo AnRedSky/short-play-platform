@@ -1,6 +1,6 @@
 """治理明细查询：只读聚合既有表，不新增事实来源。"""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import Select, desc, func, or_, select
@@ -158,10 +158,12 @@ def list_offboarding(
     organization_id: UUID,
     query: str | None = None,
     days: int | None = None,
+    month: str | None = None,
 ) -> list[tuple[OffboardingRecord, User | None, User | None]]:
     """离职记录连同离职人与接手人一起取出：台账要显示接手对象，不能只回编号。
 
     记录会一直累积，台账必须能按时间收窄、能按人找：关键字同时匹配离职人与接手人的姓名与账号。
+    月份按中国时区切分——数据库存的是世界时，直接按月截断会把月初月末各八小时的记录算错月份。
     """
     handover = aliased(User)
     statement = (
@@ -174,6 +176,12 @@ def list_offboarding(
         statement = statement.where(
             OffboardingRecord.completed_at >= func.now() - timedelta(days=days)
         )
+    if month:
+        # 月份按中国时区切分：数据库存世界时，直接按月截断会把月初月末各八小时的记录算错月份。
+        start = datetime.strptime(month, "%Y-%m")
+        end = (start + timedelta(days=32)).replace(day=1)
+        local_month = func.timezone("Asia/Shanghai", OffboardingRecord.completed_at)
+        statement = statement.where(local_month >= start, local_month < end)
     if query:
         pattern = f"%{query.strip()}%"
         statement = statement.where(

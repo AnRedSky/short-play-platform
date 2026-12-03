@@ -152,11 +152,14 @@ def list_grants(
 def list_handovers(
     q: str | None = Query(default=None, description="按离职人或接手人的姓名、账号匹配"),
     days: int | None = Query(default=None, ge=1, le=3650, description="只看最近若干天的记录"),
+    month: str | None = Query(
+        default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="只看某个月，按中国时区切分"
+    ),
     principal: Principal = Depends(require_permission("enterprise.read")),
     db: Session = Depends(get_db),
 ) -> dict:
     rows = governance_repo.list_offboarding(
-        db, organization_id=principal.organization_id, query=q, days=days
+        db, organization_id=principal.organization_id, query=q, days=days, month=month
     )
     # 台账要能回溯到具体项目与角色：编号在这里一次性还原，避免每行回查一遍。
     revoked_ids: list[str] = []

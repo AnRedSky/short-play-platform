@@ -1,4 +1,6 @@
 import uuid
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
@@ -410,6 +412,21 @@ def test_offboarding_transfers_ownership_revokes_and_is_idempotent(client, admin
 
     impossible = client.get("/api/v1/orgs/handovers?days=0", headers=admin["headers"])
     assert impossible.status_code == 422
+
+    # 月份口径：按中国时区切分，月初月末各八小时的记录不会被算错月份。
+    this_month = datetime.now(UTC).astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
+    by_month = client.get(
+        f"/api/v1/orgs/handovers?month={this_month}", headers=admin["headers"]
+    )
+    assert by_month.status_code == 200, by_month.text
+    assert len(by_month.json()["data"]) == 1
+
+    empty_month = client.get("/api/v1/orgs/handovers?month=2001-01", headers=admin["headers"])
+    assert empty_month.status_code == 200
+    assert empty_month.json()["data"] == []
+
+    bad_month = client.get("/api/v1/orgs/handovers?month=2026-13", headers=admin["headers"])
+    assert bad_month.status_code == 422
 
     expired = client.get("/api/v1/projects", headers=_headers(victim_session))
     assert expired.status_code == 401
