@@ -13,7 +13,7 @@ export function toEpisodeRow(raw: Row): Row {
     no: Number(raw.episode_number ?? 0),
     title: String(raw.title ?? ''),
     synopsis: String(raw.synopsis ?? ''),
-    // 后端暂不返回场次、镜头与时长统计，缺失时留空而不是伪造数字。
+    // 场次与镜头由接口按最新剧本、最新分镜给出；时长仍由页面按时间线统计，缺了就留空不造数。
     scenes: raw.scenes ?? '—',
     shots: raw.shots ?? '—',
     duration: raw.duration ?? '—',

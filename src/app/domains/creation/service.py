@@ -380,6 +380,31 @@ def list_episodes(
     return creation_repo.list_episodes(db, project_id, offset=offset, limit=limit)
 
 
+def episode_content_counts(db: Session, project_id: UUID) -> dict[int, dict[str, int | None]]:
+    """分集清单要显示的「几场」「几镜」：场次按最新剧本版本、镜头按最新分镜版本。
+
+    旧版本不计入，避免一改稿场次就翻倍；没有剧本或分镜的集留空，不拿零充数。
+    """
+    episodes = creation_repo.list_episodes(db, project_id)
+    if not episodes:
+        return {}
+    numbers = {row.id: row.episode_number for row in episodes}
+
+    def latest_counts(rows: list[tuple[UUID, int, int]]) -> dict[int, int]:
+        best: dict[UUID, tuple[int, int]] = {}
+        for owner, version, count in rows:
+            if owner not in best or version > best[owner][0]:
+                best[owner] = (version, count)
+        return {numbers[owner]: count for owner, (_, count) in best.items() if owner in numbers}
+
+    scenes = latest_counts(creation_repo.scene_counts_by_episode(db, project_id))
+    shots = latest_counts(creation_repo.shot_counts_by_episode(db, project_id))
+    return {
+        number: {"scenes": scenes.get(number), "shots": shots.get(number)}
+        for number in numbers.values()
+    }
+
+
 def list_stories(db: Session, project_id: UUID) -> list[Story]:
     return creation_repo.list_stories(db, project_id)
 

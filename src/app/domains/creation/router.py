@@ -81,6 +81,14 @@ def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
+def _episode_payload(episode, counts: dict | None = None) -> dict:
+    """分集回执：基础字段加场次、镜头两项统计，没统计到就留空。"""
+    payload = EpisodeRead.model_validate(episode).model_dump(mode="json")
+    payload["scenes"] = (counts or {}).get("scenes")
+    payload["shots"] = (counts or {}).get("shots")
+    return payload
+
+
 def _project_ref(
     db: Session,
     principal: Principal,
@@ -139,8 +147,9 @@ def list_episodes(
     rows = creation_service.list_episodes(
         db, project_id, offset=(page - 1) * page_size, limit=page_size
     )
+    counts = creation_service.episode_content_counts(db, project_id)
     return envelope(
-        [EpisodeRead.model_validate(row).model_dump(mode="json") for row in rows],
+        [_episode_payload(row, counts.get(row.episode_number)) for row in rows],
         {"page": page, "page_size": page_size},
     )
 
@@ -171,7 +180,7 @@ def create_episode(
         details={"episode_number": episode.episode_number},
     )
     db.commit()
-    return envelope(EpisodeRead.model_validate(episode).model_dump(mode="json"))
+    return envelope(_episode_payload(episode))
 
 
 @router.get("/episodes/{episode_id}")
@@ -182,7 +191,8 @@ def read_episode(
 ) -> dict:
     episode = creation_service.get_episode_or_404(db, episode_id)
     _access(db, principal, episode.project_id)
-    return envelope(EpisodeRead.model_validate(episode).model_dump(mode="json"))
+    counts = creation_service.episode_content_counts(db, episode.project_id)
+    return envelope(_episode_payload(episode, counts.get(episode.episode_number)))
 
 
 @router.patch("/episodes/{episode_id}")
@@ -211,7 +221,8 @@ def update_episode(
     )
     db.commit()
     db.refresh(episode)
-    return envelope(EpisodeRead.model_validate(episode).model_dump(mode="json"))
+    counts = creation_service.episode_content_counts(db, episode.project_id)
+    return envelope(_episode_payload(episode, counts.get(episode.episode_number)))
 
 
 # --- stories and story bible --------------------------------------------------

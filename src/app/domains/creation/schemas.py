@@ -32,6 +32,9 @@ class EpisodeRead(BaseModel):
     title: str
     synopsis: str
     status: str
+    # 场次与镜头按最新剧本、最新分镜统计；还没有剧本或分镜时留空，不写零。
+    scenes: int | None = None
+    shots: int | None = None
 
 
 class StoryCreate(BaseModel):

@@ -658,3 +658,67 @@ def test_episode_can_be_renamed_and_blank_title_is_rejected(client, admin):
         f"/api/v1/episodes/{uuid.uuid4()}", headers=_headers(admin), json={"title": "无此集"}
     )
     assert missing.status_code == 404
+
+def test_episode_list_counts_scenes_and_shots_from_latest_versions(client, admin):
+    """分集清单的「场次」「镜头」按最新剧本版本与最新分镜版本统计，旧版本不重复计入。"""
+    project = _create_project(client, admin)
+    project_id = project["record_id"]
+    created = client.post(
+        f"/api/v1/projects/{project_id}/episodes",
+        headers=_headers(admin),
+        json={"episode_number": 1, "title": "第 1 集"},
+    )
+    episode_id = created.json()["data"]["id"]
+
+    # 还没剧本、还没分镜：两项留空，不写零。
+    fresh = client.get(f"/api/v1/projects/{project_id}/episodes", headers=_headers(admin))
+    assert fresh.json()["data"][0]["scenes"] is None
+    assert fresh.json()["data"][0]["shots"] is None
+
+    script = client.post(
+        f"/api/v1/episodes/{episode_id}/scripts", headers=_headers(admin), json={"title": "一稿"}
+    )
+    script_id = script.json()["data"]["id"]
+    first = client.post(
+        f"/api/v1/scripts/{script_id}/versions",
+        headers=_headers(admin),
+        json={"content": "一稿正文"},
+    )
+    second = client.post(
+        f"/api/v1/scripts/{script_id}/versions",
+        headers=_headers(admin),
+        json={"content": "二稿正文"},
+    )
+    first_version_id = first.json()["data"]["id"]
+    second_version_id = second.json()["data"]["id"]
+    for version_id, count in ((first_version_id, 4), (second_version_id, 2)):
+        for number in range(1, count + 1):
+            made = client.post(
+                f"/api/v1/script-versions/{version_id}/scenes",
+                headers=_headers(admin),
+                json={"scene_number": number, "location": f"场景 {number}"},
+            )
+            assert made.status_code == 201, made.text
+
+    board = client.post(
+        f"/api/v1/episodes/{episode_id}/storyboards",
+        headers=_headers(admin),
+        json={"version_number": 1},
+    )
+    board_id = board.json()["data"]["id"]
+    for number in (1, 2, 3):
+        made = client.post(
+            f"/api/v1/storyboards/{board_id}/shots",
+            headers=_headers(admin),
+            json={"shot_number": number, "description": f"镜头 {number}"},
+        )
+        assert made.status_code == 201, made.text
+
+    listed = client.get(f"/api/v1/projects/{project_id}/episodes", headers=_headers(admin))
+    row = listed.json()["data"][0]
+    assert row["scenes"] == 2
+    assert row["shots"] == 3
+
+    single = client.get(f"/api/v1/episodes/{episode_id}", headers=_headers(admin))
+    assert single.json()["data"]["scenes"] == 2
+    assert single.json()["data"]["shots"] == 3

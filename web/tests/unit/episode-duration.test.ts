@@ -7,6 +7,7 @@ import {
   parseDurationText,
   timelineDurationMs,
 } from '../../src/composables/episodeDuration'
+import { toEpisodeRow } from '../../src/services/post/contract'
 import { episodesEmptyCopy } from '../../src/composables/episodeEmpty'
 
 function timeline(items: Array<{ start: number; end: number }>, duration = '') {
@@ -94,5 +95,14 @@ describe('短时长不写成「0 分 01 秒」', () => {
     expect(formatDurationText(59000)).toBe('59 秒')
     expect(formatDurationText(60000)).toBe('1 分 00 秒')
     expect(formatDurationText(3723000)).toBe('1 小时 02 分')
+  })
+})
+
+describe('场次与镜头取接口值', () => {
+  it('接口给数字就显示数字，没给就留「—」，不写零', () => {
+    expect(toEpisodeRow({ id: 'e1', episode_number: 1, title: '第一集', scenes: 4, shots: 12 }).scenes).toBe(4)
+    expect(toEpisodeRow({ id: 'e1', episode_number: 1, title: '第一集', scenes: 4, shots: 12 }).shots).toBe(12)
+    expect(toEpisodeRow({ id: 'e2', episode_number: 2, title: '第二集', scenes: null, shots: 2 }).scenes).toBe('—')
+    expect(toEpisodeRow({ id: 'e2', episode_number: 2, title: '第二集', scenes: null, shots: 2 }).shots).toBe(2)
   })
 })

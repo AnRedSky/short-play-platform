@@ -105,6 +105,34 @@ def list_episodes(
     return list(db.scalars(query).all())
 
 
+def scene_counts_by_episode(db: Session, project_id: UUID) -> list[tuple[UUID, int, int]]:
+    """每集按剧本版本统计场次条数，返回（集标识、剧本版本号、场次数）。
+
+    剧本可能改过多版，版本号交给服务层挑最新，避免把历史版本的场次一起算进去。
+    """
+    rows = db.execute(
+        select(Script.episode_id, ScriptVersion.version_number, func.count(ScriptScene.id))
+        .join(Episode, Episode.id == Script.episode_id)
+        .join(ScriptVersion, ScriptVersion.script_id == Script.id)
+        .outerjoin(ScriptScene, ScriptScene.script_version_id == ScriptVersion.id)
+        .where(Episode.project_id == project_id)
+        .group_by(Script.episode_id, ScriptVersion.version_number)
+    ).all()
+    return [(row[0], int(row[1]), int(row[2])) for row in rows]
+
+
+def shot_counts_by_episode(db: Session, project_id: UUID) -> list[tuple[UUID, int, int]]:
+    """每集按分镜版本统计镜头条数，返回（集标识、分镜版本号、镜头数）。"""
+    rows = db.execute(
+        select(Storyboard.episode_id, Storyboard.version_number, func.count(Shot.id))
+        .join(Episode, Episode.id == Storyboard.episode_id)
+        .outerjoin(Shot, Shot.storyboard_id == Storyboard.id)
+        .where(Episode.project_id == project_id)
+        .group_by(Storyboard.episode_id, Storyboard.version_number)
+    ).all()
+    return [(row[0], int(row[1]), int(row[2])) for row in rows]
+
+
 def list_stories(db: Session, project_id: UUID) -> list[Story]:
     statement = select(Story).where(Story.project_id == project_id).order_by(Story.created_at)
     return list(db.scalars(statement).all())
