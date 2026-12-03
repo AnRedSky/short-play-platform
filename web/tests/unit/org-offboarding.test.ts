@@ -13,6 +13,7 @@ import {
   handoverMonths,
   handoverMonthSummary,
   safeFileName,
+  shortAccountId,
 } from '../../src/views/specs'
 
 function read(path: string) {
@@ -751,6 +752,29 @@ describe('台账月份筛选与可点汇总', () => {
       if ((spec.table.filters?.length ?? 0) < 2) continue
       expect(spec.filterNote, `${path} 有两个以上筛选，却没有说明它们怎么一起生效`).toBeTruthy()
     }
+  })
+
+  /**
+   * 列表里的账号编号只露前八位：整段三十六位既占宽又没人能用它查东西，
+   * 但截断必须在页头写明，不能让人以为账号真的只有八位。
+   */
+  it('账号编号只露前八位，并在页头写明是截断的', () => {
+    for (const path of ['/orgs/members', '/orgs/member']) {
+      const spec = SPECS[path]
+      const column = spec.table.columns.find((item) => item.label === '账号编号')
+      expect(column, `${path} 缺账号编号列`).toBeTruthy()
+      expect(column?.width).toBe('96px')
+      expect(typeof column?.format).toBe('function')
+      expect(column?.format?.({ user_id: '515574e9-a8ff-4263-8687-e265970849fb', id: '515574e9-a8ff-4263-8687-e265970849fb' })).toBe('515574e9')
+      expect(spec.desc).toContain('前八位')
+    }
+  })
+
+  it('账号编号截断保留原值与缺值口径', () => {
+    expect(shortAccountId('515574e9-a8ff-4263-8687-e265970849fb')).toBe('515574e9')
+    expect(shortAccountId('short')).toBe('short')
+    expect(shortAccountId('   ')).toBe('—')
+    expect(shortAccountId(undefined)).toBe('—')
   })
 })
 

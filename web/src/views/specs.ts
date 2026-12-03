@@ -600,6 +600,16 @@ export function handoverArchiveText(row: Row) {
 /** Windows 与 macOS 都不接受的文件名字符，另外首尾的点、空格与不可见控制字符也会让下载失败。 */
 const ILLEGAL_FILE_CHARS = /[\\/:*?"<>|]/g
 
+/**
+ * 内部账号编号在列表里只露前八位：整段编号有三十六位，占掉两百多像素却没法被人拿去查任何东西，
+ * 而人对账号的识别靠的是邮箱。需要完整编号时按这八位在库内定位即可。
+ */
+export function shortAccountId(value: unknown, length = 8): string {
+  const text = String(value ?? '').trim()
+  if (!text) return '—'
+  return text.length > length ? text.slice(0, length) : text
+}
+
 /** 姓名里带「/」或「*」时直接拼进文件名，浏览器会把整次下载判为非法而静默失败。 */
 export function safeFileName(name: string, fallback = '未命名') {
   const printable = Array.from(name)
@@ -3085,7 +3095,7 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/members': {
     kicker: 'ORGS / MEMBERS',
     title: '员工账号',
-    desc: '账号、姓名、部门与在职状态；角色可随时调整，部门可改归属，离职走「离职移交」。',
+    desc: '账号、姓名、部门与在职状态；账号编号取内部编号前八位，角色可随时调整，部门可改归属，离职走「离职移交」。',
     emptyTitle: '还没有账号',
     emptyHint: '点右上角「新增账号」建第一个；建号时即可分配角色与部门。',
     actions: [
@@ -3105,7 +3115,8 @@ export const SPECS: Record<string, PageSpec> = {
         col('email', '邮箱'),
         col('dept', '部门'),
         col('status', '状态', { pill: true }),
-        col('user_id', '账号', { mono: true }),
+        // 整段内部编号有三十六位，列表里只露前八位；识别账号靠邮箱。
+        col('user_id', '账号编号', { mono: true, width: '96px', format: (row: Row) => shortAccountId(row.user_id) }),
       ],
     },
     rowActions: (row) => [
@@ -3142,7 +3153,7 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/member': {
     kicker: 'ORGS / MEMBER',
     title: '员工档案',
-    desc: '账号档案只读：姓名、邮箱、在职状态与实际权限；产出与成本按项目在分析页看。',
+    desc: '账号档案只读：姓名、邮箱、在职状态与实际权限；账号编号取内部编号前八位，产出与成本按项目在分析页看。',
     emptyTitle: '还没有账号',
     emptyHint: '账号由组织管理员在「员工账号」新增，或随组织开通时创建；这里只读档案与权限。',
     table: {
@@ -3153,7 +3164,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('name', '姓名'),
         col('email', '邮箱'),
         col('status', '状态', { pill: true }),
-        col('id', '账号', { mono: true }),
+        col('id', '账号编号', { mono: true, width: '96px', format: (row: Row) => shortAccountId(row.id) }),
       ],
     },
     rowActions: (row) => [
