@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { toDepartmentRows, toUserRow } from '../../src/services/orgs/contract'
+import { ROLE_LABELS } from '../../src/config/permissions'
 import { SPECS } from '../../src/views/specs'
 
 function read(path: string) {
@@ -21,29 +22,62 @@ describe('账号离职闭环：真实字段与动作', () => {
     expect(toUserRow({ id: 'u3', email: 'c@x', full_name: '  ' }).name).toBe('未填姓名')
   })
 
-  it('员工账号只保留后端真实有的列', () => {
-    const keys = SPECS['/orgs/members'].table.columns.map((column) => column.key)
-    expect(keys).toEqual(['name', 'email', 'status', 'id'])
-    expect(keys).not.toContain('dept')
+  it('员工账号以组织成员档案为源，列含部门与账号', () => {
+    const spec = SPECS['/orgs/members']
+    expect(spec.table.endpoint).toBe('/organizations/members')
+    expect(spec.table.rowKey).toBe('user_id')
+    const keys = spec.table.columns.map((column) => column.key)
+    expect(keys).toEqual(['name', 'email', 'dept', 'status', 'user_id'])
     expect(keys).not.toContain('joined')
   })
 
-  it('在职账号给「离职移交」动作，停用账号置灰并说明原因', () => {
+  it('在职账号给改角色、调整部门与离职移交，停用账号按动作后果置灰', () => {
     const actions = SPECS['/orgs/members'].rowActions!
-    const active = actions({ id: 'u1', name: '张三', email: 'a@x', status: '在职' })
-    expect(active[0].label).toBe('离职移交')
-    expect(active[0].permission).toBe('org.manage')
-    expect(active[0].disabled).toBeUndefined()
-    const stopped = actions({ id: 'u2', name: '李四', email: 'b@x', status: '停用' })
+    const active = actions({ user_id: 'u1', name: '张三', email: 'a@x', status: '在职', dept: '制作组' })
+    expect(active.map((action) => action.label)).toEqual(['改角色', '调整部门', '离职移交'])
+    expect(active[0].permission).toBe('grant.manage')
+    expect(active[1].permission).toBe('org.manage')
+    expect(active[2].permission).toBe('org.manage')
+    active.forEach((action) => expect(action.disabled).toBeUndefined())
+
+    const stopped = actions({ user_id: 'u2', name: '李四', status: '停用' })
     expect(String(stopped[0].disabled)).toContain('已停用')
+    expect(stopped[1].disabled).toBeUndefined()
+    expect(String(stopped[2].disabled)).toContain('已停用')
   })
 
-  it('账号概况按在职状态统计', () => {
-    const panel = SPECS['/orgs/members'].side!([{ status: '在职' }, { status: '停用' }, { status: '在职' }], {} as never)[0]
+  it('账号概况按在职状态与部门归属统计', () => {
+    const panel = SPECS['/orgs/members']
+      .side!([
+        { status: '在职', dept: '制作组' },
+        { status: '停用', dept: '未分配部门' },
+        { status: '在职', dept: '未分配部门' },
+      ], {} as never)[0]
     expect(panel.items).toEqual([
-      { label: '在职', value: 2 },
-      { label: '停用', value: 1 },
+      { label: '在职', value: '2 人' },
+      { label: '停用', value: '1 人' },
+      { label: '未分配部门', value: '2 人' },
+      { label: '部门来源', value: '按组织成员档案' },
     ])
+  })
+
+  it('改角色读成员详情、只提交差异，调整部门只提交部门编号', () => {
+    const source = readFileSync(resolve(__dirname, '../..', 'src/views/specs.ts'), 'utf8')
+    expect(source).toContain('orgApi.memberDetail(userId)')
+    expect(source).toContain('role_codes')
+    expect(source).toContain('/assignments`, { user_id: userId }')
+    expect(source).toContain('/assignments/${userId}')
+    expect(source).toContain('/organizations/members/${userId}`, { department_id: departmentId || null }')
+    expect(source).toContain('角色没有变化')
+    expect(source).toContain('已解除部门归属')
+  })
+
+  it('角色中文名只有一份来源，顶栏不再自建映射表', () => {
+    const session = readFileSync(resolve(__dirname, '../..', 'src/stores/session.ts'), 'utf8')
+    expect(session).toContain("import { ROLE_LABELS } from '../config/permissions'")
+    expect(session).not.toContain("administrator: '企业管理员'")
+    expect(ROLE_LABELS.administrator).toBe('平台管理员')
+    expect(ROLE_LABELS.admin).toBe('企业管理员')
   })
 })
 

@@ -3,6 +3,11 @@ import { computed, ref } from 'vue'
 import { http } from '../api/client'
 import { ApiError, apiRequest } from '../api'
 import type { ApiEnvelope } from '../types/api'
+/**
+ * 角色中文名只留一份：`config/permissions.ts` 是唯一来源。
+ * 这里再存一张表，就会出现同一角色两个名字、顶栏与角色页各说各话。
+ */
+import { ROLE_LABELS } from '../config/permissions'
 
 interface Identity {
   id: string
@@ -76,16 +81,6 @@ function clearTokensDirect() {
 /** 会话失效（令牌过期或被撤销）与「连不上服务」必须分开：只有前者才该回登录页。 */
 export function isAuthFailure(cause: unknown): boolean {
   return cause instanceof ApiError && cause.status === 401
-}
-
-const ROLE_LABELS: Record<string, string> = {
-  administrator: '企业管理员',
-  admin: '企业管理员',
-  ops: '系统运维',
-  dept: '部门负责人',
-  owner: '项目负责人',
-  staff: '制作员工',
-  auditor: '审计经营',
 }
 
 export const useSessionStore = defineStore('session', () => {

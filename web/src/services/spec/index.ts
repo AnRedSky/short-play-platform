@@ -2,7 +2,7 @@ import { http } from '../../api/client'
 import type { Row } from '../types.ts'
 import { toAudioAssetRow, toSubtitleRow, toVoiceProfileRow } from '../audio/contract'
 import { toRightRow } from '../compliance/contract'
-import { toUserRow, toDepartmentRows } from '../orgs/contract'
+import { toUserRow, toDepartmentRows, toMemberRow } from '../orgs/contract'
 import { orgApi } from '../orgs'
 import { projectRef } from '../projects/registry'
 import endpoints from './spec-endpoints.json'
@@ -29,6 +29,7 @@ const ROW_MAPPERS: Record<string, (row: unknown) => Row> = {
   '/subtitles': toSubtitleRow,
   '/rights': toRightRow,
   '/users': toUserRow,
+  '/organizations/members': toMemberRow,
 }
 
 /**

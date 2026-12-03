@@ -292,7 +292,8 @@ async function backfillPlanContracts(row: Row, ctx: SpecContext) {
 function openOffboard(row: Row, ctx: SpecContext) {
   const name = String(row.name ?? '未填姓名')
   const email = String(row.email ?? '')
-  const candidates = ctx.rows.filter((item) => String(item.id) !== String(row.id) && String(item.status) === '在职')
+  const userId = String(row.user_id ?? row.id)
+  const candidates = ctx.rows.filter((item) => String(item.user_id ?? item.id) !== userId && String(item.status) === '在职')
   if (!candidates.length) {
     ctx.ui.toast('没有可选的接手人：需要另一位在职账号来接收项目与授权', 'bad')
     return
@@ -324,12 +325,118 @@ function openOffboard(row: Row, ctx: SpecContext) {
       },
     ],
     onSubmit: async (values) => {
-      const target = candidates.find((item) => String(item.id) === String(values.handover_to_user_id))
-      await orgApi.offboard(String(row.id), {
+      const target = candidates.find((item) => String(item.user_id ?? item.id) === String(values.handover_to_user_id))
+      await orgApi.offboard(userId, {
         handover_to_user_id: String(values.handover_to_user_id ?? ''),
         note: String(values.note ?? '').trim() || undefined,
       })
       ctx.ui.toast(`${name} 已离职，权责已移交 ${target ? String(target.name) : '接手人'}`)
+      await ctx.reload()
+    },
+  })
+}
+
+/**
+ * 改角色：先读成员详情拿到当前角色码，勾选后只提交差异。
+ * 授予与收回是两条独立接口，逐条提交，避免一条失败后整批被误认为成功。
+ */
+async function openUserRoles(row: Row, ctx: SpecContext): Promise<void> {
+  const userId = String(row.user_id ?? row.id)
+  const name = String(row.name ?? '未填姓名')
+  let detail: Row
+  let roles: Row[]
+  try {
+    detail = await orgApi.memberDetail(userId)
+    roles = (await http.list<Row>('/roles')).rows
+  } catch {
+    ctx.ui.toast('读取账号当前角色失败，请稍后重试', 'bad')
+    return
+  }
+  const current = new Set(
+    (Array.isArray(detail.role_codes) ? (detail.role_codes as unknown[]) : []).map((code) => String(code)),
+  )
+  if (!roles.length) {
+    ctx.ui.toast('本组织没有可分配的角色', 'bad')
+    return
+  }
+  ctx.ui.openDialog({
+    title: `改角色 · ${name}`,
+    subtitle:
+      current.size
+        ? `当前 ${current.size} 个角色。勾选即为目标状态，保存后只提交差异并立即生效。`
+        : '该账号当前没有任何角色，只能看到无权页面。勾选后保存即生效。',
+    submitLabel: '保存角色',
+    fields: roles.map((role) => {
+      const code = String(role.code)
+      const label = ROLE_LABELS[code] ?? String(role.name ?? code)
+      const count = (ROLE_PERMISSIONS[code] ?? []).length
+      return {
+        key: `role_${code}`,
+        label: `${label}（${count} 项权限）`,
+        type: 'checkbox' as const,
+        value: current.has(code),
+      }
+    }),
+    onSubmit: async (values) => {
+      const granted: string[] = []
+      const revoked: string[] = []
+      for (const role of roles) {
+        const code = String(role.code)
+        const wanted = Boolean(values[`role_${code}`])
+        const held = current.has(code)
+        if (wanted && !held) {
+          await http.post(`/roles/${String(role.id)}/assignments`, { user_id: userId })
+          granted.push(ROLE_LABELS[code] ?? code)
+        }
+        if (!wanted && held) {
+          await http.del(`/roles/${String(role.id)}/assignments/${userId}`)
+          revoked.push(ROLE_LABELS[code] ?? code)
+        }
+      }
+      if (!granted.length && !revoked.length) {
+        ctx.ui.toast('角色没有变化')
+        return
+      }
+      const parts: string[] = []
+      if (granted.length) parts.push(`授予 ${granted.join('、')}`)
+      if (revoked.length) parts.push(`收回 ${revoked.join('、')}`)
+      ctx.ui.toast(`${name} ${parts.join('，')}`)
+      await ctx.reload()
+    },
+  })
+}
+
+/** 调整部门：只提交 department_id，留空表示不归属任何部门。 */
+async function openUserDepartment(row: Row, ctx: SpecContext): Promise<void> {
+  const userId = String(row.user_id ?? row.id)
+  const name = String(row.name ?? '未填姓名')
+  let departments: Row[] = []
+  try {
+    departments = (await orgApi.departments()).rows.filter((item) => item.is_active !== false)
+  } catch {
+    ctx.ui.toast('读取部门列表失败，请稍后重试', 'bad')
+    return
+  }
+  ctx.ui.openDialog({
+    title: `调整部门 · ${name}`,
+    subtitle: '只改归属部门，不影响角色与项目授权；部门停用不影响已归属的成员。',
+    submitLabel: '保存部门',
+    fields: [{
+      key: 'department_id',
+      label: '所属部门',
+      type: 'select',
+      value: String(row.department_id ?? ''),
+      options: [
+        { value: '', label: '不归属任何部门' },
+        ...departments.map((item) => ({ value: String(item.id), label: String(item.name ?? '未命名部门') })),
+      ],
+      hint: departments.length ? '只列启用的部门' : '当前没有启用部门，可选「不归属任何部门」',
+    }],
+    onSubmit: async (values) => {
+      const departmentId = String(values.department_id ?? '')
+      await http.patch(`/organizations/members/${userId}`, { department_id: departmentId || null })
+      const target = departments.find((item) => String(item.id) === departmentId)
+      ctx.ui.toast(target ? `${name} 已归入 ${String(target.name)}` : `${name} 已解除部门归属`)
       await ctx.reload()
     },
   })
@@ -2479,7 +2586,7 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/members': {
     kicker: 'ORGS / MEMBERS',
     title: '员工账号',
-    desc: '账号、姓名与在职状态；新增账号即分配角色，离职走「离职移交」。',
+    desc: '账号、姓名、部门与在职状态；角色可随时调整，部门可改归属，离职走「离职移交」。',
     actions: [
       {
         label: '新增账号',
@@ -2489,16 +2596,29 @@ export const SPECS: Record<string, PageSpec> = {
       },
     ],
     table: {
-      endpoint: '/users',
+      endpoint: '/organizations/members',
+      rowKey: 'user_id',
       search: true,
       columns: [
         col('name', '姓名'),
         col('email', '邮箱'),
+        col('dept', '部门'),
         col('status', '状态', { pill: true }),
-        col('id', '账号', { mono: true }),
+        col('user_id', '账号', { mono: true }),
       ],
     },
     rowActions: (row) => [
+      {
+        label: '改角色',
+        permission: 'grant.manage',
+        disabled: String(row.status) === '停用' ? '账号已停用，改角色不会生效，请先启用账号' : undefined,
+        run: (ctx) => openUserRoles(row, ctx),
+      },
+      {
+        label: '调整部门',
+        permission: 'org.manage',
+        run: (ctx) => openUserDepartment(row, ctx),
+      },
       {
         label: '离职移交',
         permission: 'org.manage',
@@ -2508,8 +2628,13 @@ export const SPECS: Record<string, PageSpec> = {
     ],
     side: (rows) => [{
       title: '账号概况',
-      type: 'list',
-      items: ['在职', '停用'].map((status) => ({ label: status, value: rows.filter((row) => String(row.status) === status).length })),
+      type: 'kv',
+      items: [
+        { label: '在职', value: `${rows.filter((row) => String(row.status) === '在职').length} 人` },
+        { label: '停用', value: `${rows.filter((row) => String(row.status) === '停用').length} 人` },
+        { label: '未分配部门', value: `${rows.filter((row) => String(row.dept) === '未分配部门').length} 人` },
+        { label: '部门来源', value: '按组织成员档案' },
+      ],
     }],
   },
 

@@ -18,6 +18,28 @@ export function toUserRow(raw: unknown): Row {
   }
 }
 
+/**
+ * 组织成员回执整形：后端给 user_id、user_name、user_email、department_name 与在职标记，
+ * 页面按人读，所以统一成姓名、邮箱、部门、状态四列。
+ */
+export function toMemberRow(raw: unknown): Row {
+  const member = (raw ?? {}) as {
+    id?: string
+    user_id?: string
+    user_name?: string | null
+    user_email?: string | null
+    department_name?: string | null
+    is_active?: boolean
+  }
+  return {
+    ...member,
+    name: member.user_name && String(member.user_name).trim() ? String(member.user_name) : '未填姓名',
+    email: String(member.user_email ?? ''),
+    dept: member.department_name && String(member.department_name).trim() ? String(member.department_name) : '未分配部门',
+    status: member.is_active === false ? '停用' : '在职',
+  }
+}
+
 /** 后端回执是带时区的 ISO 串，台账里按本机时区读到分钟就够。 */
 export function toLocalMoment(value: unknown): string {
   const text = String(value ?? '').trim()
