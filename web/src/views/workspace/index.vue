@@ -230,6 +230,8 @@ const session = useSessionStore()
 const project = useProjectStore()
 const inbox = useInboxStore()
 const router = useRouter()
+// 未挂部门的项目在列表、筛选与抽屉里都写同一句话，避免一处空白一处破折号。
+const UNASSIGNED_DEPARTMENT = '未归属部门'
 const home = ref<Row>({})
 const projects = ref<Row[]>([])
 const loading = ref(false)
@@ -254,7 +256,7 @@ const { search, filters: query, visible } = useTableQuery(projects, {
   filter: (row, filters) => {
     if (filters.status && row.status !== filters.status) return false
     if (filters.genre && String(row.genre ?? '') !== filters.genre) return false
-    if (filters.dept && row.dept !== filters.dept) return false
+    if (filters.dept && String(row.dept || UNASSIGNED_DEPARTMENT) !== filters.dept) return false
     if (filters.relation === 'own') return row.ownerId === session.identity?.userId
     if (filters.relation === 'join') return row.ownerId !== session.identity?.userId && related(row)
     if (filters.relation === 'review') return String(row.status).includes('待') && related(row)
@@ -281,6 +283,7 @@ const columns: Column[] = [
   { key: 'name', label: '项目', width: '184px' },
   { key: 'status', label: '状态', pill: true, width: '94px', nowrap: true },
   { key: 'phase', label: '阶段', width: '100px', nowrap: true },
+  { key: 'dept', label: '部门', width: '120px', nowrap: true, format: (row) => String(row.dept || UNASSIGNED_DEPARTMENT) },
   { key: 'done', label: '集数', width: '52px', nowrap: true, format: (row) => `${row.done ?? 0} / ${row.episodes ?? 0}` },
   { key: 'quality', label: '质量', pill: true, width: '58px', nowrap: true },
   { key: 'updated', label: '最近更新', width: '104px', nowrap: true },
@@ -315,7 +318,9 @@ const {
   idleIntervalMs: 60000,
 })
 const statuses = computed(() => [...new Set(projects.value.map((row) => String(row.status)))].filter(Boolean))
-const depts = computed(() => [...new Set(projects.value.map((row) => String(row.dept)))].filter(Boolean))
+const depts = computed(() => [
+  ...new Set(projects.value.map((row) => String(row.dept || UNASSIGNED_DEPARTMENT))),
+])
 
 /** 归属部门可在详情抽屉里改；候选取在职部门，保存后整页重读，列表筛选与概览同口径。 */
 const departments = ref<{ id: string; name: string }[]>([])
