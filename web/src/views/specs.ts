@@ -635,6 +635,87 @@ function exportHandover(row: Row, ctx: SpecContext) {
   ctx.ui.toast(`${name} 的离职留档已开始下载`)
 }
 
+/** 逗号分隔表里一个格子：含逗号、引号或换行时必须整体加引号，引号自身要成对。 */
+function csvCell(value: unknown) {
+  const text = value === undefined || value === null || value === '' ? '—' : String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** 台账表头与列序：与逐条留档文本同源，避免两份口径对不上。 */
+export const HANDOVER_LEDGER_COLUMNS = [
+  '离职员工',
+  '账号',
+  '接手人',
+  '接手账号',
+  '状态',
+  '完成时间',
+  '项目转移（已转/名下）',
+  '名下项目',
+  '转出的项目',
+  '回收授权的项目',
+  '回收角色数',
+  '回收的角色',
+  '回收权限授权',
+  '回收项目授权',
+  '失效会话',
+  '说明',
+] as const
+
+/**
+ * 整本台账导出为逗号分隔表：人事要把离职与移交汇进表格系统，逐条开文本文件拼不起来。
+ * 首行表头，缺失值写「—」，未留档的口径原样保留，不做补算；开头加字节序标记，表格软件打开不乱码。
+ */
+export function handoverLedgerCsv(rows: Row[]) {
+  const lines = [HANDOVER_LEDGER_COLUMNS.map(csvCell).join(',')]
+  for (const row of rows) {
+    lines.push(
+      [
+        row.user,
+        row.email,
+        row.handoverTo,
+        row.handoverEmail,
+        row.status,
+        toLocalMoment(row.at),
+        row.projects,
+        row.owned,
+        row.transferredProjects,
+        row.revokedProjects,
+        row.roles,
+        row.revokedRoles,
+        row.grants,
+        row.projectGrants,
+        row.sessions,
+        row.note,
+      ]
+        .map(csvCell)
+        .join(','),
+    )
+  }
+  return `\ufeff${lines.join('\r\n')}`
+}
+
+function todayStamp() {
+  const now = new Date()
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+function exportHandoverLedger(ctx: SpecContext) {
+  if (!ctx.rows.length) {
+    ctx.ui.toast('当前没有可导出的离职记录；先把筛选切回「全部」再看', 'info')
+    return
+  }
+  const filename = `离职移交台账-${todayStamp()}.csv`
+  try {
+    const content = handoverLedgerCsv(ctx.rows)
+    saveBlob(new Blob([content], { type: 'text/csv;charset=utf-8' }), filename)
+  } catch {
+    ctx.ui.toast('台账没能导出，请重试', 'bad')
+    return
+  }
+  ctx.ui.toast(`已导出 ${ctx.rows.length} 条离职记录，文件 ${filename}`)
+}
+
 /**
  * 只看某个项目：授权列表是平铺的，项目一多就要能一键收敛。
  * 选项来自当前列表里的真实项目，选中后走搜索（后端按项目编码、项目名与成员账号匹配）。
@@ -3211,6 +3292,12 @@ export const SPECS: Record<string, PageSpec> = {
         col('note', '说明'),
       ],
     },
+    actions: [{
+      // 逐条留档是给单个人的档案，整本台账是给月度汇总之用，两者都在这一页给到。
+      label: '导出台账',
+      permission: 'enterprise.read',
+      run: (ctx) => exportHandoverLedger(ctx),
+    }],
     side: (rows) => {
       const moved = rows.reduce((sum, row) => sum + Number(String(row.projects ?? '0/0').split('/')[0] || 0), 0)
       const owned = rows.reduce((sum, row) => sum + Number(String(row.projects ?? '0/0').split('/')[1] || 0), 0)

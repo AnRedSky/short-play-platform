@@ -4,7 +4,13 @@ import { resolve } from 'node:path'
 import { toDepartmentRows, toUserRow } from '../../src/services/orgs/contract'
 import { ROLE_LABELS } from '../../src/config/permissions'
 import { SPECS } from '../../src/views/specs'
-import { handoverArchiveText, handoverFileName, safeFileName } from '../../src/views/specs'
+import {
+  HANDOVER_LEDGER_COLUMNS,
+  handoverArchiveText,
+  handoverFileName,
+  handoverLedgerCsv,
+  safeFileName,
+} from '../../src/views/specs'
 
 function read(path: string) {
   return readFileSync(resolve(__dirname, '../..', path), 'utf8')
@@ -544,6 +550,92 @@ describe('离开时导出的留档文件', () => {
     expect(source).toContain('saveBlob(blob, `齐备度-${row.id}.csv`)')
     expect(source).toContain('没能导出，请重试')
     expect(source).toContain('的齐备度清单没能导出，请重试')
+  })
+})
+
+
+describe('整本台账导出为逗号分隔表', () => {
+  const rows = [
+    {
+      user: '张三',
+      email: 'zhang@local',
+      handoverTo: '李四',
+      handoverEmail: 'li@local',
+      status: '已闭环',
+      at: '2026-12-03T05:00:00Z',
+      projects: '1/1',
+      owned: '1',
+      transferredProjects: 'WSP03CHECK',
+      revokedProjects: 'WSP03CHECK',
+      roles: '1',
+      revokedRoles: '剪辑',
+      grants: '1',
+      projectGrants: '0',
+      sessions: '1',
+      note: '正常离职',
+    },
+    {
+      user: '王五',
+      email: 'wang@local',
+      handoverTo: '李四, 兼岗',
+      handoverEmail: 'li@local',
+      status: '已闭环',
+      at: '2026-12-01T05:00:00Z',
+      projects: '0/0',
+      owned: '0',
+      transferredProjects: '—',
+      revokedProjects: '未留档项目编号',
+      roles: '0',
+      revokedRoles: '—',
+      grants: '0',
+      projectGrants: '0',
+      sessions: '1',
+      note: '备注里有"引号"和\n换行',
+    },
+  ]
+
+  it('首行固定表头，开头带字节序标记，表格软件打开不乱码', () => {
+    const csv = handoverLedgerCsv([])
+    expect(csv.startsWith('\ufeff')).toBe(true)
+    expect(csv.slice(1).split('\r\n')[0]).toBe(HANDOVER_LEDGER_COLUMNS.join(','))
+  })
+
+  it('每条记录一行，字段按表头顺序对应', () => {
+    const lines = handoverLedgerCsv(rows).slice(1).split('\r\n')
+    expect(lines).toHaveLength(3)
+    expect(lines[1].startsWith('张三,zhang@local,李四,li@local,已闭环,')).toBe(true)
+    expect(lines[1]).toContain('WSP03CHECK')
+  })
+
+  it('含逗号、引号、换行的值整体加引号，引号成对转义', () => {
+    const lines = handoverLedgerCsv(rows).slice(1).split('\r\n')
+    const joined = lines.slice(1).join('\r\n')
+    expect(joined).toContain('"李四, 兼岗"')
+    expect(joined).toContain('"备注里有""引号""和\n换行"')
+    // 一条记录即使带换行也只占一行记录：换行被引号包住，不会把表撑错列。
+    expect(lines).toHaveLength(3)
+  })
+
+  it('空值与未留档口径原样保留，不补算成 0', () => {
+    const lines = handoverLedgerCsv([{ user: '赵六', status: '已闭环', revokedProjects: '未留档项目编号' }])
+      .slice(1)
+      .split('\r\n')
+    expect(lines[1]).toContain('赵六,—,—,—')
+    expect(lines[1]).toContain('未留档项目编号')
+  })
+
+  it('台账页给出「导出台账」入口，缺权限时按钮灰带有说明', () => {
+    const spec = SPECS['/orgs/handover']
+    const action = (spec.actions ?? []).find((item) => item.label === '导出台账')
+    expect(action?.permission).toBe('enterprise.read')
+    expect(typeof action?.run).toBe('function')
+  })
+
+  it('导出用表格类型的文件与当天日期命名，空台账不生成空文件', () => {
+    const specsSource = read('src/views/specs.ts')
+    expect(specsSource).toContain("type: 'text/csv;charset=utf-8'")
+    expect(specsSource).toContain('`离职移交台账-${todayStamp()}.csv`')
+    expect(specsSource).toContain('当前没有可导出的离职记录')
   })
 })
 
