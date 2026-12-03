@@ -74,6 +74,8 @@ def serialize_project(project: Project) -> dict[str, Any]:
         quality=project.quality or "",
         ownerId=str(project.owner_user_id) if project.owner_user_id else "",
         owner=owner.full_name if owner is not None else "",
+        deptId=str(project.department_id) if project.department_id else "",
+        dept=project.department.name if project.department is not None else "",
         budgetState=_budget_state(project),
         created=project.created_at.strftime("%Y-%m-%d"),
         updated=project.updated_at.strftime("%Y-%m-%d %H:%M"),
@@ -161,10 +163,28 @@ def create_project(
     title: str,
     summary: str,
     owner_user_id: UUID | None,
+    department_id: UUID | None = None,
     brief: dict[str, Any] | None = None,
 ) -> Project:
     if projects_repo.get_project_by_code(db, organization_id, code) is not None:
         raise conflict("Project code already exists", {"code": code})
+    if owner_user_id is not None and not organizations_repo.is_active_member(
+        db, organization_id, owner_user_id
+    ):
+        # 负责人必须是在册成员：停用账号或跨组织账号建出来的项目没人能接。
+        raise AppError(
+            "Project owner must be an active member of the organization",
+            code=ErrorCode.PROJECT_OWNER_UNAVAILABLE,
+            status_code=409,
+        )
+    if department_id is not None:
+        department = organizations_repo.get_department(db, department_id)
+        if department is None or department.organization_id != organization_id:
+            raise AppError(
+                "Department not found in this organization",
+                code=ErrorCode.PROJECT_DEPARTMENT_UNAVAILABLE,
+                status_code=409,
+            )
     project = projects_repo.create_project_row(
         db,
         organization_id=organization_id,
@@ -172,6 +192,7 @@ def create_project(
         title=title,
         summary=summary,
         owner_user_id=owner_user_id,
+        department_id=department_id,
         brief=brief,
     )
     if owner_user_id is not None:

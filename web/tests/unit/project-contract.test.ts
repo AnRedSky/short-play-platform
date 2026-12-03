@@ -90,6 +90,26 @@ describe('project contract mapping', () => {
     })
   })
 
+  it('建项时把负责人、归属部门与启动方式一并送到后端', () => {
+    const dto = toCreateDto({
+      name: '潮汐来信',
+      genre: '悬疑 / 都市',
+      episodes: 2,
+      budget: 9000,
+      ownerId: 'de819474-adb9-4e1d-bc75-45d3ae3cbc62',
+      departmentId: '1b3b62bb-91f5-4c00-b45f-ee66e4b01c8e',
+      startMode: 'start',
+    })
+    expect(dto.owner_user_id).toBe('de819474-adb9-4e1d-bc75-45d3ae3cbc62')
+    expect(dto.department_id).toBe('1b3b62bb-91f5-4c00-b45f-ee66e4b01c8e')
+    expect(dto.start_workflow).toBe(true)
+
+    const draft = toCreateDto({ name: '仅存草稿', genre: '悬疑', startMode: 'draft' })
+    expect(draft.start_workflow).toBeUndefined()
+    expect(draft.owner_user_id).toBeUndefined()
+    expect(draft.department_id).toBeUndefined()
+  })
+
   it('normalizes nested project objects in summary and transition responses', () => {
     const summary = toProjectSummary({
       project: { code: 'SP-1', title: '项目一', status: 'draft' },

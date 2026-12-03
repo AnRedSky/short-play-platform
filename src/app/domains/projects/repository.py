@@ -46,6 +46,7 @@ def create_project_row(
     title: str,
     summary: str = "",
     owner_user_id: UUID | None = None,
+    department_id: UUID | None = None,
     brief: dict | None = None,
 ) -> Project:
     brief = brief or {}
@@ -55,6 +56,7 @@ def create_project_row(
         title=title,
         summary=summary,
         owner_user_id=owner_user_id,
+        department_id=department_id,
         genre=brief.get("genre", ""),
         audience=brief.get("audience", ""),
         episodes=brief.get("episodes", 1),

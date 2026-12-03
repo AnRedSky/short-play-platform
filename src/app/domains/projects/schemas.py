@@ -23,6 +23,9 @@ class ProjectCreate(BaseModel):
     style: str = Field(default="", max_length=300)
     constraints: str = Field(default="", max_length=2000)
     budget: float = Field(default=0, ge=0)
+    owner_user_id: UUID | None = None
+    department_id: UUID | None = None
+    start_workflow: bool = False
 
     @model_validator(mode="after")
     def _one_title(self):

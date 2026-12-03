@@ -134,9 +134,13 @@
             </div>
             <div class="field-wrap">
               <label class="field-label" for="np-dept">归属部门</label>
-              <select id="np-dept" v-model="form.dept" class="field">
-                <option v-for="dept in departments" :key="dept" :value="dept">{{ dept }}</option>
+              <select id="np-dept" v-model="form.deptId" class="field">
+                <option value="">暂不指定</option>
+                <option v-for="dept in departments" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
               </select>
+              <small v-if="!departments.length" class="field-hint">
+                当前没有可用部门，项目先不归属部门；需要归属时请让组织管理员先把部门建起来。
+              </small>
             </div>
             <div class="field-wrap">
               <label class="field-label" for="np-owner">项目负责人 <span class="text-bad">*</span></label>
@@ -148,6 +152,7 @@
                 :aria-invalid="!!errors.ownerId"
                 :aria-describedby="errors.ownerId ? 'np-owner-error' : undefined"
               >
+                <option value="" disabled>请选择负责人</option>
                 <option v-for="user in owners" :key="user.id" :value="user.id">{{ user.name }}</option>
               </select>
               <small v-if="errors.ownerId" id="np-owner-error" class="field-error">{{ errors.ownerId }}</small>
@@ -182,6 +187,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from
 import { useRouter } from 'vue-router'
 import { projectApi } from '../../../services/projects'
 import { useProjectStore } from '../../../stores/project'
+import { useSessionStore } from '../../../stores/session'
 import { useUiStore } from '../../../stores/ui'
 import type { Row } from '../../../services/types.ts'
 import { audienceOptions, durationOptions, genreOptions, languageOptions, ratioOptions, styleOptions } from './projectOptions'
@@ -198,8 +204,9 @@ const saving = ref(false)
 const error = ref('')
 const optionsError = ref('')
 const errors = reactive<Record<string, string>>({})
-const departments = ref<string[]>([])
+const departments = ref<{ id: string; name: string }[]>([])
 const owners = ref<Row[]>([])
+const session = useSessionStore()
 let loadedOptions = false
 
 const form = reactive({
@@ -213,8 +220,8 @@ const form = reactive({
   style: '',
   constraints: '',
   budget: 18000,
-  dept: '内容创新部',
-  ownerId: 'u-01',
+  deptId: '',
+  ownerId: '',
   startMode: 'start',
 })
 const initialSnapshot = JSON.stringify(form)
@@ -236,8 +243,8 @@ function reset() {
     style: '',
     constraints: '',
     budget: 18000,
-    dept: '内容创新部',
-    ownerId: 'u-01',
+    deptId: '',
+    ownerId: '',
     startMode: 'start',
   })
   saving.value = false
@@ -272,8 +279,22 @@ async function loadOptions() {
   optionsError.value = ''
   try {
     const [depts, users] = await Promise.all([projectApi.departments(), projectApi.users()])
-    departments.value = depts.rows.map((row) => String(row.name))
-    owners.value = users.rows.filter((row) => ['项目负责人', '制作员工'].includes(String(row.role)))
+    departments.value = depts.rows
+      .filter((row) => row.is_active !== false)
+      .map((row) => ({ id: String(row.id), name: String(row.name ?? row.code ?? '') }))
+      .filter((row) => row.name)
+    // 账号接口只回 id / 全名 / 邮箱 / 在职状态：负责人取在职账号，显示名按全名、邮箱兜底。
+    owners.value = users.rows
+      .filter((row) => row.is_active !== false)
+      .map((row) => ({
+        ...row,
+        name: String(row.full_name ?? row.name ?? row.email ?? ''),
+      }))
+      .filter((row) => row.name)
+    const currentUserId = session.identity?.userId ?? ''
+    if (!form.ownerId && currentUserId && owners.value.some((row) => row.id === currentUserId)) {
+      form.ownerId = currentUserId
+    }
     loadedOptions = true
   } catch (err) {
     optionsError.value = (err as Error).message || '部门与成员读取失败'
@@ -356,8 +377,8 @@ async function submit() {
       delivered: 0,
       quality: '未检测',
       ownerId: form.ownerId,
-      owner: owners.value.find((row) => row.id === form.ownerId)?.name,
-      dept: form.dept,
+      departmentId: form.deptId,
+      startMode: form.startMode,
       budgetState: '正常',
       created: new Date().toISOString().slice(0, 10),
       updated: new Date().toISOString().slice(0, 16).replace('T', ' '),

@@ -129,3 +129,66 @@ def test_project_member_must_belong_to_the_same_organization(client, admin, db_s
     )
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_create_project_records_chosen_owner_and_department(client, admin):
+    email, _password, member = _create_user(client, admin)
+    department = client.post(
+        "/api/v1/organizations/departments",
+        headers=admin["headers"],
+        json={"name": f"Production {uuid.uuid4().hex[:6]}"},
+    )
+    assert department.status_code == 201, department.text
+    department = department.json()["data"]
+
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={
+            "code": f"owned-{uuid.uuid4().hex[:6]}",
+            "title": "Chosen owner",
+            "owner_user_id": member["id"],
+            "department_id": department["id"],
+        },
+    )
+    assert created.status_code == 201, created.text
+    payload = created.json()["data"]
+    assert payload["ownerId"] == member["id"]
+    assert payload["deptId"] == department["id"]
+    assert payload["dept"] == department["name"]
+
+    members = client.get(
+        f"/api/v1/projects/{payload['record_id']}/members", headers=admin["headers"]
+    )
+    assert members.status_code == 200, members.text
+    rows = members.json()["data"]
+    assert [(row["user_id"], row["project_role"]) for row in rows] == [(member["id"], "owner")]
+
+
+def test_create_project_rejects_owner_outside_the_organization(client, admin):
+    stranger = str(uuid.uuid4())
+    response = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={
+            "code": f"ownerless-{uuid.uuid4().hex[:6]}",
+            "title": "No such owner",
+            "owner_user_id": stranger,
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "PROJECT_OWNER_UNAVAILABLE"
+
+
+def test_create_project_rejects_department_from_another_organization(client, admin):
+    response = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={
+            "code": f"deptless-{uuid.uuid4().hex[:6]}",
+            "title": "No such department",
+            "department_id": str(uuid.uuid4()),
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "PROJECT_DEPARTMENT_UNAVAILABLE"

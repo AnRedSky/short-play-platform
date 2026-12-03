@@ -104,6 +104,8 @@ export function toCreateDto(payload: Record<string, unknown>): Record<string, un
   const code =
     String(payload.code ?? payload.id ?? '') ||
     `SP-${Date.now().toString(36).toUpperCase()}`
+  const ownerId = String(payload.owner_user_id ?? payload.ownerId ?? '').trim()
+  const departmentId = String(payload.department_id ?? payload.departmentId ?? '').trim()
   return {
     code,
     name: String(payload.name ?? payload.title ?? ''),
@@ -117,6 +119,9 @@ export function toCreateDto(payload: Record<string, unknown>): Record<string, un
     style: String(payload.style ?? ''),
     constraints: String(payload.constraints ?? ''),
     budget: Number(payload.budget ?? 0),
+    ...(ownerId ? { owner_user_id: ownerId } : {}),
+    ...(departmentId ? { department_id: departmentId } : {}),
+    ...(payload.startMode === 'start' ? { start_workflow: true } : {}),
   }
 }
 

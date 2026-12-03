@@ -83,7 +83,8 @@ def create_project(
         code=payload.code,
         title=payload.resolved_title,
         summary=payload.summary,
-        owner_user_id=principal.user.id,
+        owner_user_id=payload.owner_user_id or principal.user.id,
+        department_id=payload.department_id,
         brief={
             "genre": payload.genre,
             "audience": payload.audience,
@@ -105,9 +106,27 @@ def create_project(
         request_id=getattr(request.state, "request_id", None),
         details={"code": project.code},
     )
+    started = False
+    # 「创建后直接进入剧本创作」在两个过渡里落地：草稿→创意策划中→剧本创作中。
+    # 缺 creation.write 的账号只建草稿，回执里的状态就是真实状态。
+    if payload.start_workflow and "creation.write" in principal.permissions:
+        for action in ("start", "confirmBrief"):
+            projects_service.transition_project(
+                db,
+                project,
+                action=action,
+                reason="建项后直接开始剧本创作",
+                expected_state=None,
+                permissions=principal.permissions,
+                actor_user_id=principal.user.id,
+                request_id=getattr(request.state, "request_id", None),
+            )
+        started = True
     db.commit()
     db.refresh(project)
-    return envelope(projects_service.serialize_project(project))
+    body = projects_service.serialize_project(project)
+    body["started"] = started
+    return envelope(body)
 
 
 @router.get("/profile-coverage")

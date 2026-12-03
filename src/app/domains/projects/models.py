@@ -41,6 +41,9 @@ class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     owner_user_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    department_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     genre: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     audience: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     episodes: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -63,6 +66,7 @@ class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     timeline_version: Mapped[str] = mapped_column(String(120), nullable=False, default="")
 
     owner = relationship("User", lazy="joined", foreign_keys=[owner_user_id])
+    department = relationship("Department", lazy="joined")
 
 
 class ProjectMember(Base, UUIDPrimaryKeyMixin, TimestampMixin):
