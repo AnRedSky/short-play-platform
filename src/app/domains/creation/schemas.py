@@ -10,6 +10,19 @@ class EpisodeCreate(BaseModel):
     synopsis: str = Field(default="", max_length=5000)
 
 
+class EpisodeUpdate(BaseModel):
+    """改分集信息：只提交要改的字段，片名不接受空白。"""
+
+    title: str | None = Field(default=None, max_length=200)
+    synopsis: str | None = Field(default=None, max_length=5000)
+
+    def changes(self) -> dict:
+        data = self.model_dump(exclude_unset=True)
+        if data.get("title") is not None:
+            data["title"] = data["title"].strip()
+        return data
+
+
 class EpisodeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

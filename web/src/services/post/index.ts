@@ -58,6 +58,13 @@ export const postApi = {
     const page = await http.list<Row>(`/projects/${projectRef(project)}/episodes`, { page_size: limit })
     return { ...page, rows: page.rows.map(toEpisodeRow) }
   },
+  /** 改片名与简介：只提交要改的字段，集号与状态不在这一层改。 */
+  updateEpisode: (episodeId: string, payload: { title?: string; synopsis?: string }) => {
+    const body: Record<string, unknown> = {}
+    if (payload.title !== undefined) body.title = payload.title
+    if (payload.synopsis !== undefined) body.synopsis = payload.synopsis
+    return http.patch<Row>(`/episodes/${encodeURIComponent(episodeId)}`, body)
+  },
   outputEpisode: (project: string, no: string, refs?: { timelineId: string; assetId: string; note?: string }) => {
     if (!refs) throw new Error('输出成片必须绑定时间线记录与成片素材')
     return http.post(`/projects/${projectRef(project)}/episodes/${no}/outputs`, {

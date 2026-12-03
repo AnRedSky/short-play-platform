@@ -60,6 +60,12 @@
           <button class="btn" @click="makeCovers(activeEpisode)">生成封面</button>
           <button class="btn" @click="makeProjectCovers">生成整剧封面</button>
           <button class="btn" @click="openTimeline(activeEpisode)">查看时间线</button>
+          <button
+            class="btn"
+            :disabled="!canRename"
+            :title="canRename ? undefined : permissionHint('creation.write')"
+            @click="rename(activeEpisode)"
+          >改片名</button>
         </div>
         <dl class="kv-lite">
           <dt>项目 / 集</dt><dd>{{ projectStore.currentId }} · 第 {{ activeEpisode.no }} 集</dd>
@@ -135,6 +141,8 @@ import AppDrawer from '../../../components/ui/AppDrawer.vue'
 const session = useSessionStore()
 /** 本页写操作归后期权限：缺了就说清缺哪一个。 */
 const deniedHint = computed(() => (session.can('post.write') ? '' : permissionHint('post.write')))
+/** 改片名属创作侧动作：剪辑补建出来的集默认叫「第 N 集」，这里给它起真正的名字。 */
+const canRename = computed(() => session.can('creation.write'))
 const projectStore = useProjectStore()
 const { projectId } = useProjectScope(load)
 const ui = useUiStore()
@@ -439,6 +447,41 @@ async function outputAll() {
 
 function openTimeline(row: Row) {
   router.push({ path: '/post/timeline', query: { ep: String(row.no) } })
+}
+
+/** 改片名与简介：分集表里只存这两项可写信息，集号与状态不在这里改。 */
+function rename(row: Row) {
+  ui.openDialog({
+    title: `改第 ${row.no} 集片名`,
+    subtitle: `这一集现在叫「${row.title || '未命名'}」；改完立即生效，已出的成片与时间线按集号绑定，不受影响。`,
+    fields: [
+      {
+        key: 'title',
+        label: '分集标题',
+        type: 'text',
+        required: true,
+        placeholder: '例如：雨夜重逢',
+        value: String(row.title ?? ''),
+      },
+      {
+        key: 'synopsis',
+        label: '内容简介',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '可选：这一集讲什么',
+        value: String(row.synopsis ?? ''),
+      },
+    ],
+    submitLabel: '保存',
+    onSubmit: async (values) => {
+      await postApi.updateEpisode(String(row.id), {
+        title: String(values.title ?? ''),
+        synopsis: String(values.synopsis ?? ''),
+      })
+      ui.toast(`第 ${row.no} 集改名为「${String(values.title ?? '').trim()}」`)
+      await load()
+    },
+  })
 }
 
 onMounted(load)

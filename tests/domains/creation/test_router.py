@@ -621,3 +621,40 @@ def test_blank_script_is_created_and_reviewed_in_one_call(client, admin):
         json={"result": "退回", "note": "重复审核"},
     )
     assert repeated.status_code == 409
+
+def test_episode_can_be_renamed_and_blank_title_is_rejected(client, admin):
+    project = _create_project(client, admin)
+    project_id = project["record_id"]
+    created = client.post(
+        f"/api/v1/projects/{project_id}/episodes",
+        headers=_headers(admin),
+        json={"episode_number": 1, "title": "第 1 集"},
+    )
+    assert created.status_code == 201, created.text
+    episode_id = created.json()["data"]["id"]
+
+    renamed = client.patch(
+        f"/api/v1/episodes/{episode_id}",
+        headers=_headers(admin),
+        json={"title": "  雨夜重逢  ", "synopsis": "开场十分钟交代两个人的旧账。"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    data = renamed.json()["data"]
+    assert data["title"] == "雨夜重逢"
+    assert data["synopsis"] == "开场十分钟交代两个人的旧账。"
+    assert data["episode_number"] == 1
+
+    blank = client.patch(
+        f"/api/v1/episodes/{episode_id}", headers=_headers(admin), json={"title": "   "}
+    )
+    assert blank.status_code == 422
+    assert blank.json()["error"]["message"] == "分集标题不能为空"
+
+    empty = client.patch(f"/api/v1/episodes/{episode_id}", headers=_headers(admin), json={})
+    assert empty.status_code == 422
+    assert empty.json()["error"]["message"] == "没有要改的字段"
+
+    missing = client.patch(
+        f"/api/v1/episodes/{uuid.uuid4()}", headers=_headers(admin), json={"title": "无此集"}
+    )
+    assert missing.status_code == 404

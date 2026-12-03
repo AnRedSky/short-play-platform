@@ -45,6 +45,7 @@ from app.public.exceptions import (
     conflict,
     not_found,
     permission_denied,
+    validation_error,
 )
 
 # kind -> (row model, version model, version owner column, "not found" label)
@@ -184,6 +185,31 @@ def get_prop_or_404(db: Session, prop_id: UUID) -> Prop:
 
 def project_of_episode(db: Session, episode_id: UUID) -> UUID:
     return get_episode_or_404(db, episode_id).project_id
+
+
+def update_episode(db: Session, episode: Episode, changes: dict) -> Episode:
+    """改片名与简介：只动传进来的字段，集号与状态不在这一层改。"""
+    if "title" in changes:
+        title = str(changes["title"] or "").strip()
+        if not title:
+            raise validation_error("分集标题不能为空", {"title": changes["title"]})
+        episode.title = title
+    if "synopsis" in changes:
+        episode.synopsis = str(changes["synopsis"] or "")
+    db.flush()
+    return episode
+
+
+def episode_brief(db: Session, episode: Episode) -> dict:
+    """分集编辑读回：片名、简介与数量级信息，供界面改完就地刷新。"""
+    return {
+        "id": str(episode.id),
+        "project_id": str(episode.project_id),
+        "episode_number": episode.episode_number,
+        "title": episode.title,
+        "synopsis": episode.synopsis,
+        "status": episode.status,
+    }
 
 
 def project_of_script(db: Session, script_id: UUID) -> UUID:

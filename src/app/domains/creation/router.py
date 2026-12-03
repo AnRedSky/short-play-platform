@@ -28,6 +28,7 @@ from app.domains.creation.schemas import (
     EpisodeCreate,
     EpisodeRead,
     EpisodeScriptSave,
+    EpisodeUpdate,
     ScriptBlockRead,
     ScriptBlocksSave,
     ScriptCreate,
@@ -58,7 +59,7 @@ from app.domains.creation.schemas import (
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.public.constants import ErrorCode
-from app.public.exceptions import AppError, ValidationError, not_found
+from app.public.exceptions import AppError, ValidationError, not_found, validation_error
 from app.public.schemas import envelope
 
 router = APIRouter(tags=["creation"])
@@ -181,6 +182,35 @@ def read_episode(
 ) -> dict:
     episode = creation_service.get_episode_or_404(db, episode_id)
     _access(db, principal, episode.project_id)
+    return envelope(EpisodeRead.model_validate(episode).model_dump(mode="json"))
+
+
+@router.patch("/episodes/{episode_id}")
+def update_episode(
+    episode_id: UUID,
+    payload: EpisodeUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """改分集片名与简介：剪辑补建出来的集会叫「第 N 集」，这里给它起真正的名字。"""
+    episode = creation_service.get_episode_or_404(db, episode_id)
+    _access(db, principal, episode.project_id, need="creation.write")
+    changes = payload.changes()
+    if not changes:
+        raise validation_error("没有要改的字段", {"fields": []})
+    creation_service.update_episode(db, episode, changes)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="episode.updated",
+        resource_type="episode",
+        resource_id=str(episode.id),
+        request_id=_request_id(request),
+        details={"episode_number": episode.episode_number, "fields": sorted(changes)},
+    )
+    db.commit()
+    db.refresh(episode)
     return envelope(EpisodeRead.model_validate(episode).model_dump(mode="json"))
 
 
