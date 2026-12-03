@@ -389,6 +389,28 @@ def test_offboarding_transfers_ownership_revokes_and_is_idempotent(client, admin
     assert entry["revokedProjects"] == project["id"]
     assert entry["revokedRoles"] == role["name"]
 
+    # 台账会一直累积：按人找（离职人或接手人）与按时间段收窄都要真的作用到查询上。
+    by_person = client.get("/api/v1/orgs/handovers?q=Governance", headers=admin["headers"])
+    assert by_person.status_code == 200, by_person.text
+    assert [row["id"] for row in by_person.json()["data"]] == [record["id"]]
+
+    by_email = client.get(
+        f"/api/v1/orgs/handovers?q={victim_email.split('@')[0]}", headers=admin["headers"]
+    )
+    assert by_email.status_code == 200
+    assert len(by_email.json()["data"]) == 1
+
+    miss = client.get("/api/v1/orgs/handovers?q=nobody-here", headers=admin["headers"])
+    assert miss.status_code == 200
+    assert miss.json()["data"] == []
+
+    recent = client.get("/api/v1/orgs/handovers?days=7", headers=admin["headers"])
+    assert recent.status_code == 200
+    assert len(recent.json()["data"]) == 1
+
+    impossible = client.get("/api/v1/orgs/handovers?days=0", headers=admin["headers"])
+    assert impossible.status_code == 422
+
     expired = client.get("/api/v1/projects", headers=_headers(victim_session))
     assert expired.status_code == 401
     assert expired.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"

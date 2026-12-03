@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
@@ -150,16 +150,25 @@ def list_grants(
 
 @router.get("/orgs/handovers")
 def list_handovers(
+    q: str | None = Query(default=None, description="按离职人或接手人的姓名、账号匹配"),
+    days: int | None = Query(default=None, ge=1, le=3650, description="只看最近若干天的记录"),
     principal: Principal = Depends(require_permission("enterprise.read")),
     db: Session = Depends(get_db),
 ) -> dict:
-    rows = governance_repo.list_offboarding(db, organization_id=principal.organization_id)
+    rows = governance_repo.list_offboarding(
+        db, organization_id=principal.organization_id, query=q, days=days
+    )
     # 台账要能回溯到具体项目与角色：编号在这里一次性还原，避免每行回查一遍。
     revoked_ids: list[str] = []
     role_codes: list[str] = []
     for record, _user, _handover in rows:
         details = record.details or {}
-        revoked_ids.extend(str(item) for item in (details.get("revoked_project_codes") or details.get("revoked_projects") or []))
+        revoked_ids.extend(
+            str(item)
+            for item in (
+                details.get("revoked_project_codes") or details.get("revoked_projects") or []
+            )
+        )
         role_codes.extend(str(item) for item in (details.get("revoked_role_codes") or []))
     project_codes = governance_repo.project_codes(db, revoked_ids)
     role_names = governance_repo.role_names(

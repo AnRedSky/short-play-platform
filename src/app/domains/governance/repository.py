@@ -1,6 +1,6 @@
 """治理明细查询：只读聚合既有表，不新增事实来源。"""
 
-from datetime import date
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy import Select, desc, func, or_, select
@@ -153,17 +153,38 @@ def list_project_members(
 
 
 def list_offboarding(
-    db: Session, *, organization_id: UUID
+    db: Session,
+    *,
+    organization_id: UUID,
+    query: str | None = None,
+    days: int | None = None,
 ) -> list[tuple[OffboardingRecord, User | None, User | None]]:
-    """离职记录连同离职人与接手人一起取出：台账要显示接手对象，不能只回编号。"""
+    """离职记录连同离职人与接手人一起取出：台账要显示接手对象，不能只回编号。
+
+    记录会一直累积，台账必须能按时间收窄、能按人找：关键字同时匹配离职人与接手人的姓名与账号。
+    """
     handover = aliased(User)
-    rows = db.execute(
+    statement = (
         select(OffboardingRecord, User, handover)
         .outerjoin(User, User.id == OffboardingRecord.user_id)
         .outerjoin(handover, handover.id == OffboardingRecord.handover_to_user_id)
         .where(OffboardingRecord.organization_id == organization_id)
-        .order_by(desc(OffboardingRecord.completed_at))
-    ).all()
+    )
+    if days is not None:
+        statement = statement.where(
+            OffboardingRecord.completed_at >= func.now() - timedelta(days=days)
+        )
+    if query:
+        pattern = f"%{query.strip()}%"
+        statement = statement.where(
+            or_(
+                User.full_name.ilike(pattern),
+                User.email.ilike(pattern),
+                handover.full_name.ilike(pattern),
+                handover.email.ilike(pattern),
+            )
+        )
+    rows = db.execute(statement.order_by(desc(OffboardingRecord.completed_at))).all()
     return [(record, user, handover_user) for record, user, handover_user in rows]
 
 
