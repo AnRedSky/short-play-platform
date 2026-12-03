@@ -333,6 +333,20 @@ describe('项目成员授权：按项目看成员与角色', () => {
     expect(panel.items[3]).toEqual({ label: '账号已停用', value: 1 })
   })
 
+  it('侧栏按项目汇总人数与负责人，平铺列表也能看出归属', () => {
+    const panels = spec.side!([
+      { projectName: '甲项目', userId: 'a@x', userName: '张三', roleCode: 'owner', userActive: true },
+      { projectName: '甲项目', userId: 'b@x', userName: '李四', roleCode: 'writer', userActive: true },
+      { projectName: '乙项目', userId: 'c@x', userName: '王五', roleCode: 'owner', userActive: false },
+    ], {} as never)
+    const byProject = panels.find((panel) => panel.title === '按项目看成员')!
+    expect(byProject.type).toBe('list')
+    expect(byProject.items).toEqual([
+      { label: '甲项目', value: '2 人 · 负责人 张三' },
+      { label: '乙项目', value: '1 人 · 负责人 王五 · 停用 1' },
+    ])
+  })
+
   it('负责人不能直接降级，改角色与回收都走真实接口', () => {
     const actions = spec.rowActions!
     const owner = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'owner', userActive: true })
@@ -413,5 +427,37 @@ describe('离职动作的实现约束', () => {
     expect(page).toContain('Boolean(action.disabled)')
     expect(page).toContain('ui.toast(action.disabled')
     expect(css).toContain('.table td .link-btn:disabled')
+  })
+})
+
+describe('离职台账：能看到回收了哪几个项目与角色', () => {
+  const spec = SPECS['/orgs/handover']
+  const panel = spec.rowPanel!
+
+  it('详情字段覆盖转出项目、回收项目、回收角色与授权计数', () => {
+    expect(panel.fields.map((field) => field.key)).toEqual([
+      'user',
+      'email',
+      'handoverTo',
+      'handoverEmail',
+      'status',
+      'at',
+      'projects',
+      'transferredProjects',
+      'revokedProjects',
+      'roles',
+      'revokedRoles',
+      'grants',
+      'projectGrants',
+      'sessions',
+      'note',
+    ])
+    const at = panel.fields.find((field) => field.key === 'at')!
+    expect(at.format!({ at: '2026-12-03T04:12:27.155704Z' } as never)).toMatch(/^2026-12-03 \d{2}:\d{2}$/)
+  })
+
+  it('详情是只读的，不提供任何提交入口', () => {
+    expect(panel.hint).toContain('记录写入时留档')
+    expect(spec.rowActions).toBeUndefined()
   })
 })

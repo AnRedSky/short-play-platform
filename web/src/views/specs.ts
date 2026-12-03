@@ -82,7 +82,7 @@ export interface SpecPanel {
 export interface SpecRowPanel {
   title: string
   hint?: string
-  fields: Array<{ key: string; label: string }>
+  fields: Array<{ key: string; label: string; format?: (row: Row) => string }>
 }
 
 export interface SpecContext {
@@ -3026,17 +3026,41 @@ export const SPECS: Record<string, PageSpec> = {
         run: (ctx) => revokeGrant(row, ctx),
       },
     ],
-    side: (rows) => [{
-      title: '授权概况',
-      type: 'kv',
-      items: [
-        { label: '授权条数', value: rows.length },
-        { label: '涉及项目', value: new Set(rows.map((row) => String(row.project))).size },
-        { label: '涉及成员', value: new Set(rows.map((row) => String(row.userId))).size },
-        { label: '账号已停用', value: rows.filter((row) => row.userActive === false).length },
-        { label: '回收口径', value: '即时生效，留审计' },
-      ],
-    }],
+    side: (rows) => {
+      const byProject = new Map<string, Row[]>()
+      for (const row of rows) {
+        const key = String(row.projectName ?? row.project ?? '未命名项目')
+        byProject.set(key, [...(byProject.get(key) ?? []), row])
+      }
+      const projectRows = [...byProject.entries()]
+        .sort((left, right) => right[1].length - left[1].length)
+        .map(([name, members]) => {
+          const owner = members.find((item) => String(item.roleCode ?? '') === 'owner')
+          const stopped = members.filter((item) => item.userActive === false).length
+          return {
+            label: name,
+            value: `${members.length} 人 · 负责人 ${String(owner?.userName ?? '未指定')}${stopped ? ` · 停用 ${stopped}` : ''}`,
+          }
+        })
+      return [
+        {
+          title: '授权概况',
+          type: 'kv' as const,
+          items: [
+            { label: '授权条数', value: rows.length },
+            { label: '涉及项目', value: byProject.size },
+            { label: '涉及成员', value: new Set(rows.map((row) => String(row.userId))).size },
+            { label: '账号已停用', value: rows.filter((row) => row.userActive === false).length },
+            { label: '回收口径', value: '即时生效，留审计' },
+          ],
+        },
+        {
+          title: '按项目看成员',
+          type: 'list' as const,
+          items: projectRows,
+        },
+      ]
+    },
   },
 
   '/orgs/handover': {
@@ -3075,6 +3099,27 @@ export const SPECS: Record<string, PageSpec> = {
           { label: '最近一次', value: toLocalMoment(latest) },
         ],
       }]
+    },
+    rowPanel: {
+      title: '离职移交详情',
+      hint: '只读：本次离职实际转出的项目、回收的角色与授权都在记录写入时留档，事后不再变化。',
+      fields: [
+        { key: 'user', label: '离职员工' },
+        { key: 'email', label: '账号' },
+        { key: 'handoverTo', label: '接手人' },
+        { key: 'handoverEmail', label: '接手账号' },
+        { key: 'status', label: '状态' },
+        { key: 'at', label: '完成时间', format: (row: Row) => toLocalMoment(row.at) },
+        { key: 'projects', label: '项目转移（已转/名下）' },
+        { key: 'transferredProjects', label: '转出的项目' },
+        { key: 'revokedProjects', label: '回收授权的项目' },
+        { key: 'roles', label: '回收角色数' },
+        { key: 'revokedRoles', label: '回收的角色' },
+        { key: 'grants', label: '回收权限授权' },
+        { key: 'projectGrants', label: '回收项目授权' },
+        { key: 'sessions', label: '失效会话' },
+        { key: 'note', label: '说明' },
+      ],
     },
   },
 

@@ -119,7 +119,7 @@
       <dl v-if="activeRow" class="kv-lite">
         <template v-for="field in rowPanel.fields" :key="field.key">
           <dt>{{ field.label }}</dt>
-          <dd>{{ displayField(activeRow, field.key) }}</dd>
+          <dd>{{ field.format ? field.format(activeRow) : displayField(activeRow, field.key) }}</dd>
         </template>
       </dl>
       <p v-else class="muted">记录不存在：链接中的记录可能已删除，或当前筛选下不可见。</p>
