@@ -68,9 +68,10 @@ export function durationTotals(rows: Row[], timelineFor: (row: Row) => Row | nul
   return { totalMs, covered, missing: Math.max(rows.length - covered, 0) }
 }
 
-/** 与渲染成功提示同一口径：一小时内给「分/秒」，超过一小时补上小时。 */
+/** 与渲染成功提示同一口径：不足一分钟只给秒，一小时内给分秒，超过一小时补上小时。 */
 export function formatDurationText(ms: number): string {
   const seconds = Math.max(Math.round(ms / 1000), 0)
+  if (seconds < 60) return `${seconds} 秒`
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) {
     return `${minutes} 分 ${String(seconds % 60).padStart(2, '0')} 秒`

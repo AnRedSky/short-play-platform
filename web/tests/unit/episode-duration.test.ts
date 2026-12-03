@@ -87,3 +87,12 @@ describe('分集表空态说准话', () => {
     expect(episodesEmptyCopy(2, [{ ep: 1 }]).title).toBe('这个项目还没有分集')
   })
 })
+
+describe('短时长不写成「0 分 01 秒」', () => {
+  it('不足一分钟只给秒，一分钟以上仍给分秒', () => {
+    expect(formatDurationText(1200)).toBe('1 秒')
+    expect(formatDurationText(59000)).toBe('59 秒')
+    expect(formatDurationText(60000)).toBe('1 分 00 秒')
+    expect(formatDurationText(3723000)).toBe('1 小时 02 分')
+  })
+})

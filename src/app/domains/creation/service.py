@@ -319,6 +319,25 @@ def ensure_unique_episode_number(db: Session, project_id: UUID, episode_number: 
         )
 
 
+def ensure_episode(db: Session, *, project_id: UUID, episode_number: int) -> Episode:
+    """剪辑先开工、分集还没建时补建这一集。
+
+    时间线是针对「第几集」建的，能在剪辑那边立起来就说明这一集已经开始制作；
+    分集清单只认分集表，不补这一行的话会出现「交付包说分集视频已就绪、分集页说还没建集」。
+    已存在就直接返回，不覆盖片名、简介与状态。
+    """
+    existing = db.scalars(
+        select(Episode).where(
+            Episode.project_id == project_id, Episode.episode_number == episode_number
+        )
+    ).first()
+    if existing is not None:
+        return existing
+    return create_episode(
+        db, project_id=project_id, episode_number=episode_number, title=f"第 {episode_number} 集"
+    )
+
+
 def ensure_unique_shot_number(db: Session, storyboard_id: UUID, shot_number: int) -> None:
     if creation_repo.shot_number_exists(db, storyboard_id, shot_number):
         raise conflict(

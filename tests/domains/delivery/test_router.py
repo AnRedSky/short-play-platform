@@ -511,3 +511,44 @@ def test_delivery_ref_accepts_the_business_code_for_read_and_download(
 
     missing = client.get("/api/v1/deliveries/DP-NOT-EXIST/download", headers=admin["headers"])
     assert missing.status_code == 404
+
+def test_timeline_brings_its_episode_into_the_episode_list(client, admin, db_session):
+    """剪辑先开工时补建分集：分集清单要能看见这条时间线所属的那一集。"""
+    project = _project(client, admin, db_session, episodes=2)
+    project_id = project["record_id"]
+
+    before = client.get(f"/api/v1/projects/{project_id}/episodes", headers=admin["headers"])
+    assert before.status_code == 200, before.text
+    assert before.json()["data"] == []
+
+    _timeline(client, admin, project_id, 2)
+    after = client.get(f"/api/v1/projects/{project_id}/episodes", headers=admin["headers"])
+    rows = after.json()["data"]
+    assert [row["episode_number"] for row in rows] == [2]
+    assert rows[0]["title"] == "第 2 集"
+    assert rows[0]["status"] == "draft"
+
+    # 同一集再建一版时间线，不能重复建集。
+    _timeline(client, admin, project_id, 2)
+    again = client.get(f"/api/v1/projects/{project_id}/episodes", headers=admin["headers"])
+    assert len(again.json()["data"]) == 1
+
+
+def test_timeline_keeps_an_existing_episode_untouched(client, admin, db_session):
+    """分集先建好时，建时间线不能改名、改状态。"""
+    project = _project(client, admin, db_session, episodes=1)
+    project_id = project["record_id"]
+    created = client.post(
+        f"/api/v1/projects/{project_id}/episodes",
+        headers=admin["headers"],
+        json={"episode_number": 1, "title": "第一集 · 开头", "synopsis": "开场"},
+    )
+    assert created.status_code == 201, created.text
+
+    _timeline(client, admin, project_id, 1)
+    listed = client.get(
+        f"/api/v1/projects/{project_id}/episodes", headers=admin["headers"]
+    )
+    rows = listed.json()["data"]
+    assert rows[0]["title"] == "第一集 · 开头"
+    assert rows[0]["synopsis"] == "开场"

@@ -19,6 +19,7 @@ from app.domains.audio import repository as audio_repo
 from app.domains.audio import sources as audio_sources
 from app.domains.audit import service as audit_service
 from app.domains.creation import repository as creation_repo
+from app.domains.creation import service as creation_service
 from app.domains.creation.models import Episode, Script, ScriptVersion, Shot, Storyboard
 from app.domains.delivery import finecut
 from app.domains.delivery import repository as delivery_repo
@@ -413,6 +414,10 @@ def create_timeline(
             "集号超出项目已规划的集数",
             {"episode_number": payload.episode_number, "episodes": project.episodes},
         )
+    # 剪辑能针对这一集立起时间线，就说明这一集已经开工：分集清单里必须能看见它。
+    creation_service.ensure_episode(
+        db, project_id=project.id, episode_number=payload.episode_number
+    )
     latest = delivery_repo.latest_timeline(db, project.id, payload.episode_number)
     if latest is not None and latest.status == TIMELINE_DRAFT:
         latest.status = TIMELINE_SUPERSEDED
