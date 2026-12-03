@@ -153,6 +153,7 @@ def list_handovers(
 ) -> dict:
     rows = governance_repo.list_offboarding(db, organization_id=principal.organization_id)
     data = [
-        governance_service.serialize_handover(record, user) for record, user in rows
+        governance_service.serialize_handover(record, user, handover_user)
+        for record, user, handover_user in rows
     ]
     return envelope(data, {"total": len(data)})

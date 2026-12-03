@@ -129,17 +129,24 @@ def serialize_grant(member: ProjectMember, project: Project, user: User) -> dict
     }
 
 
-def serialize_handover(record: OffboardingRecord, user: User | None) -> dict:
+def serialize_handover(
+    record: OffboardingRecord, user: User | None, handover: User | None = None
+) -> dict:
+    """离职台账只回真实发生过的事：项目、角色、授权、会话各自回收了多少。"""
     details = record.details or {}
-    assets = details.get("assets")
-    tasks = details.get("tasks")
+    owned = details.get("owned_projects") or []
     return {
         "id": str(record.id),
         "user": user.full_name if user is not None else "—",
         "email": user.email if user is not None else "—",
+        "handoverTo": handover.full_name if handover is not None else "—",
+        "handoverEmail": handover.email if handover is not None else "—",
         "projects": f"{record.transferred_project_count}/{record.project_count}",
-        "assets": str(assets) if assets is not None else "—",
-        "tasks": str(tasks) if tasks is not None else "—",
+        "roles": record.roles_revoked,
+        "grants": record.permission_grants_revoked,
+        "projectGrants": record.project_authorizations_revoked,
+        "sessions": record.sessions_revoked,
+        "owned": "、".join(owned) if owned else "—",
         "status": "已闭环" if record.status == "completed" else record.status,
         "at": record.completed_at.isoformat() if record.completed_at else "—",
         "note": record.note,

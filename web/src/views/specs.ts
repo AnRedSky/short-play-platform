@@ -29,7 +29,7 @@ import { reworkCreateBlockReason } from '../composables/qualityGate'
 import { ROLE_LABELS, ROLE_PERMISSIONS, permissionLabel } from '../config/permissions'
 import { qualityApi } from '../services/quality'
 import { orgApi } from '../services/orgs'
-import { toLocalMoment } from '../services/orgs/contract'
+import { toLocalMoment, toUserRow } from '../services/orgs/contract'
 import { specApi } from '../services/spec'
 import {
   audioAssetBlockReason,
@@ -368,6 +368,55 @@ async function openAccountPermissions(row: Row, ctx: SpecContext) {
     wide: true,
     fields,
     submitLabel: '关闭',
+  })
+}
+
+/**
+ * 新建部门：后端只认名称、上级部门与负责人编号，其余字段会被拒。
+ * 负责人只能是在职账号，上级部门从当前列表里选，避免手填编号。
+ */
+async function openCreateDepartment(ctx: SpecContext) {
+  let users: Row[] = []
+  try {
+    users = (await orgApi.users()).rows.map(toUserRow)
+  } catch {
+    ctx.ui.toast('读取账号失败，暂时无法指定负责人；可以稍后重试', 'bad')
+    return
+  }
+  const active = users.filter((user) => String(user.status) === '在职')
+  const parents = ctx.rows.filter((row) => String(row.status) === '启用')
+  ctx.ui.openDialog({
+    title: '新建部门',
+    subtitle: '部门决定项目可见范围；负责人可暂不指定，之后在同一页面调整。',
+    submitLabel: '创建部门',
+    fields: [
+      { key: 'name', label: '部门名称', required: true, placeholder: '例如：后期制作组', full: true },
+      {
+        key: 'parent_id',
+        label: '上级部门',
+        type: 'select',
+        value: '',
+        options: [{ value: '', label: '无（顶层部门）' }, ...parents.map((row) => ({ value: String(row.id), label: String(row.name) }))],
+      },
+      {
+        key: 'manager_user_id',
+        label: '负责人',
+        type: 'select',
+        value: '',
+        options: [{ value: '', label: '暂不指定' }, ...active.map((user) => ({ value: String(user.id), label: `${String(user.name)} · ${String(user.email)}` }))],
+      },
+    ],
+    onSubmit: async (values) => {
+      const parentId = String(values.parent_id ?? '').trim()
+      const managerId = String(values.manager_user_id ?? '').trim()
+      await http.post('/organizations/departments', {
+        name: String(values.name ?? '').trim(),
+        parent_id: parentId || null,
+        manager_user_id: managerId || null,
+      })
+      ctx.ui.toast(`部门「${String(values.name ?? '').trim()}」已创建`)
+      await ctx.reload()
+    },
   })
 }
 
@@ -2178,8 +2227,8 @@ export const SPECS: Record<string, PageSpec> = {
       columns: [
         col('cap', '能力族'),
         col('use', '用途'),
-        col('routePrimary', '主模型'),
-        col('routeBackup', '备选'),
+        col('routePrimary', '主模型', { format: (row: Row) => String(row.routePrimary ?? '').trim() || '未配置' }),
+        col('routeBackup', '备选', { format: (row: Row) => String(row.routeBackup ?? '').trim() || '未配置' }),
         col('routeFallback', '降级策略'),
         col('unit', '计费单位'),
         col('models', '档案'),
@@ -2266,17 +2315,17 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/departments': {
     kicker: 'ORGS / DEPARTMENTS',
     title: '部门与组织单元',
-    desc: '部门、负责人、成员与预算占用；部门决定项目可见范围。',
+    desc: '部门名称、负责人、上级部门与启停状态；负责人须是本组织在职账号。',
+    emptyTitle: '还没有部门',
+    emptyHint: '点右上角「新建部门」建第一个；成员与预算按项目归属在项目与分析页看。',
     table: {
       endpoint: '/departments',
       columns: [
-        col('id', '编号', { mono: true }),
         col('name', '部门'),
-        col('code', '编码', { mono: true }),
-        col('leader', '负责人'),
-        col('members', '成员'),
-        col('projects', '项目'),
+        col('manager', '负责人'),
+        col('parent', '上级部门'),
         col('status', '状态', { pill: true }),
+        col('id', '编号', { mono: true }),
       ],
     },
     actions: [
@@ -2284,19 +2333,19 @@ export const SPECS: Record<string, PageSpec> = {
         label: '新建部门',
         tone: 'primary',
         permission: 'org.manage',
-        dialog: {
-          title: '新建部门',
-          fields: [
-            { key: 'name', label: '部门名称', required: true },
-            { key: 'code', label: '编码', required: true },
-            { key: 'leader', label: '负责人', required: true },
-          ],
-        },
-        post: async (values) => http.post('/organizations/departments', { ...values, members: 0, projects: 0, status: '启用' }),
-        toast: '部门已创建',
+        run: (ctx) => openCreateDepartment(ctx),
       },
     ],
-    side: () => [{ title: '组织口径', type: 'checklist', items: [{ label: '一员工一主部门', on: true }, { label: '跨部门授权走项目成员', on: true }, { label: '部门预算独立记账', on: true }] }],
+    side: (rows) => [{
+      title: '部门概况',
+      type: 'kv',
+      items: [
+        { label: '部门数', value: `${rows.length} 个` },
+        { label: '已指定负责人', value: `${rows.filter((row) => String(row.manager) !== '未指定').length} 个` },
+        { label: '顶层部门', value: `${rows.filter((row) => String(row.parent) === '顶层部门').length} 个` },
+        { label: '启停', value: '由组织管理维护' },
+      ],
+    }],
   },
 
   '/orgs/members': {
@@ -2434,11 +2483,14 @@ export const SPECS: Record<string, PageSpec> = {
     table: {
       endpoint: '/orgs/handovers',
       columns: [
-        col('user', '员工'),
+        col('user', '离职员工'),
         col('email', '账号'),
+        col('handoverTo', '接手人'),
         col('projects', '项目转移（已转/名下）'),
-        col('assets', '资产'),
-        col('tasks', '待办'),
+        col('owned', '名下项目'),
+        col('roles', '回收角色'),
+        col('projectGrants', '回收项目授权'),
+        col('sessions', '失效会话'),
         col('status', '状态', { pill: true }),
         col('at', '完成时间', { format: (row: Row) => toLocalMoment(row.at) }),
         col('note', '说明'),

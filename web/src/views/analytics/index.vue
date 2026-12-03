@@ -105,7 +105,8 @@ const projectColumns: Column[] = [
   { key: 'done', label: '完成' },
   { key: 'stage', label: '阶段', pill: true },
   { key: 'cost', label: '成本', format: (row) => `¥${Number(row.cost || 0).toLocaleString('zh-CN')}` },
-  { key: 'quality', label: '质量' },
+  // 没有质检报告时后端回破折号，直接摆出来像缺数据；写明「未质检」才是实情。
+  { key: 'quality', label: '质量', format: (row) => (String(row.quality ?? '').trim() === '—' || !row.quality ? '未质检' : String(row.quality)) },
 ]
 
 const byProject = computed<Row[]>(() => payload.value.by_project || [])

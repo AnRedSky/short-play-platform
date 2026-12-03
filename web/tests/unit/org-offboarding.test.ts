@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { toUserRow } from '../../src/services/orgs/contract'
+import { toDepartmentRows, toUserRow } from '../../src/services/orgs/contract'
 import { SPECS } from '../../src/views/specs'
 
 function read(path: string) {
@@ -55,9 +55,26 @@ describe('离职台账：真实接口与数据推导', () => {
   it('台账列把后端字段全部摊开，完成时间按本机时区读', () => {
     const columns = SPECS['/orgs/handover'].table.columns
     const keys = columns.map((column) => column.key)
-    expect(keys).toEqual(['user', 'email', 'projects', 'assets', 'tasks', 'status', 'at', 'note'])
+    expect(keys).toEqual(['user', 'email', 'handoverTo', 'projects', 'owned', 'roles', 'projectGrants', 'sessions', 'status', 'at', 'note'])
     const at = columns.find((column) => column.key === 'at')!
     expect(String(at.format!({ at: '2026-12-03T04:05:00+00:00' }))).toBe('2026-12-03 12:05')
+  })
+
+  it('台账只列真实回收项，不再摆从不写入的资产与待办', () => {
+    const keys = SPECS['/orgs/handover'].table.columns.map((column) => column.key)
+    expect(keys).not.toContain('assets')
+    expect(keys).not.toContain('tasks')
+    expect(keys).toContain('roles')
+    expect(keys).toContain('projectGrants')
+    expect(keys).toContain('sessions')
+  })
+
+  it('后端台账回执补齐接手人与回收计数', () => {
+    const service = read('../src/app/domains/governance/service.py')
+    const block = service.slice(service.indexOf('def serialize_handover'), service.indexOf('def ', service.indexOf('def serialize_handover') + 10))
+    for (const key of ['handoverTo', 'roles', 'grants', 'projectGrants', 'sessions', 'owned']) {
+      expect(block, `缺少 ${key}`).toContain(`"${key}"`)
+    }
   })
 
   it('移交概况按记录推导，不再写死四项打勾', () => {
@@ -76,6 +93,73 @@ describe('离职台账：真实接口与数据推导', () => {
   it('空态告诉人第一条从哪来', () => {
     expect(String(SPECS['/orgs/handover'].emptyHint)).toContain('员工账号')
     expect(String(SPECS['/orgs/handover'].emptyHint)).toContain('离职移交')
+  })
+})
+
+describe('部门与组织单元：编号换成人名，新建只提交后端认的字段', () => {
+  const spec = SPECS['/orgs/departments']
+
+  it('列只保留后端真实字段', () => {
+    expect(spec.table.columns.map((column) => column.key)).toEqual(['name', 'manager', 'parent', 'status', 'id'])
+  })
+
+  it('负责人与上级部门由编号解析成名称', () => {
+    const rows = toDepartmentRows([
+      { id: 'd1', name: '后期组', manager_user_id: 'u1', parent_id: null, is_active: true },
+      { id: 'd2', name: '混音小组', manager_user_id: 'u2', parent_id: 'd1', is_active: false },
+    ], [{ id: 'u1', name: '张三' }])
+    expect(rows[0].manager).toBe('张三')
+    expect(rows[0].parent).toBe('顶层部门')
+    expect(rows[0].status).toBe('启用')
+    expect(rows[1].manager).toBe('账号已不存在')
+    expect(rows[1].parent).toBe('后期组')
+    expect(rows[1].status).toBe('停用')
+  })
+
+  it('读不到账号表时说明读不到，不编造姓名', () => {
+    const rows = toDepartmentRows([{ id: 'd1', name: '后期组', manager_user_id: 'u1' }], null)
+    expect(rows[0].manager).toBe('账号名不可读')
+    expect(rows[0].parent).toBe('顶层部门')
+  })
+
+  it('新建部门不再提交后端会拒的编码、成员、项目字段', () => {
+    const action = spec.actions![0]
+    expect(action.run).toBeTruthy()
+    expect(action.post).toBeUndefined()
+    const source = read('src/views/specs.ts')
+    const block = source.slice(source.indexOf('async function openCreateDepartment'), source.indexOf('function openUnfreezeDialog'))
+    expect(block).toContain('parent_id: parentId || null')
+    expect(block).toContain('manager_user_id: managerId || null')
+    expect(block).not.toContain("code:")
+    expect(block).not.toContain('members:')
+  })
+
+  it('部门页取数时补一次账号表换人名', () => {
+    expect(read('src/services/spec/index.ts')).toContain("'/departments': async (rows)")
+  })
+
+  it('空态指明第一条从哪来', () => {
+    expect(String(spec.emptyHint)).toContain('新建部门')
+    expect(String(spec.side)).not.toContain('on: true')
+  })
+})
+
+describe('空值不冒充数据：质量与模型路由写清未配置', () => {
+  const analytics = read('src/views/analytics/index.vue')
+  const routing = SPECS['/models/routing']
+  const cell = (key: string, row: Record<string, unknown>) => {
+    const column = routing.table.columns.find((item) => item.key === key)!
+    return column.format ? column.format(row as never) : row[key]
+  }
+
+  it('没有质检报告时写「未质检」而不是破折号', () => {
+    expect(analytics).toContain("'未质检'")
+  })
+
+  it('未配路由时主模型与备选都写「未配置」', () => {
+    expect(cell('routePrimary', { routePrimary: '' })).toBe('未配置')
+    expect(cell('routeBackup', { routeBackup: '' })).toBe('未配置')
+    expect(cell('routePrimary', { routePrimary: '文本大模型甲' })).toBe('文本大模型甲')
   })
 })
 

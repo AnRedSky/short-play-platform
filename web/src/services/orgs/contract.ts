@@ -27,3 +27,21 @@ export function toLocalMoment(value: unknown): string {
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
 }
+
+/**
+ * 部门回执只给编号、名称、上级编号、负责人编号与启停标记；
+ * 直接把编号摆到表里没人看得懂，这里用账号与部门两份列表换成人名。
+ */
+export function toDepartmentRows(rows: Row[], users: Row[] | null): Row[] {
+  const userName = users ? new Map(users.map((user) => [String(user.id), String(user.name ?? user.email ?? '')])) : null
+  const departmentName = new Map(rows.map((row) => [String(row.id), String(row.name ?? '')]))
+  return rows.map((row) => ({
+    ...row,
+    name: String(row.name ?? '未命名部门'),
+    manager: row.manager_user_id
+      ? (userName ? userName.get(String(row.manager_user_id)) ?? '账号已不存在' : '账号名不可读')
+      : '未指定',
+    parent: row.parent_id ? departmentName.get(String(row.parent_id)) ?? '上级部门已删除' : '顶层部门',
+    status: row.is_active === false ? '停用' : '启用',
+  }))
+}

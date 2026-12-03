@@ -2,7 +2,8 @@ import { http } from '../../api/client'
 import type { Row } from '../types.ts'
 import { toAudioAssetRow, toSubtitleRow, toVoiceProfileRow } from '../audio/contract'
 import { toRightRow } from '../compliance/contract'
-import { toUserRow } from '../orgs/contract'
+import { toUserRow, toDepartmentRows } from '../orgs/contract'
+import { orgApi } from '../orgs'
 import { projectRef } from '../projects/registry'
 import endpoints from './spec-endpoints.json'
 
@@ -30,6 +31,22 @@ const ROW_MAPPERS: Record<string, (row: unknown) => Row> = {
   '/users': toUserRow,
 }
 
+/**
+ * 少数页面要看的名字不在本接口里（部门只回负责人编号），取完主表再补一次辅助表。
+ * 辅助表读失败不影响主表：名称位置写明读不到，而不是把整页打成失败。
+ */
+const ROW_ENRICHERS: Record<string, (rows: Row[]) => Promise<Row[]>> = {
+  '/departments': async (rows) => {
+    let users: Row[] | null = null
+    try {
+      users = (await orgApi.users()).rows.map(toUserRow)
+    } catch {
+      users = null
+    }
+    return toDepartmentRows(rows, users)
+  },
+}
+
 function shape<T extends { rows: Row[] }>(endpoint: string, result: T): T {
   const mapper = ROW_MAPPERS[endpoint]
   if (!mapper) return result
@@ -42,10 +59,19 @@ export const specApi = {
     if (scoped) {
       const project = String(params.project ?? '')
       if (!project) return { rows: [] as Row[], total: 0, page: 1, page_size: 0 }
-      const { project: _project, ...rest } = params
+      const rest = { ...params }
+      delete rest.project
       return http.list<Row>(scoped.replace('{project}', projectRef(project)), rest)
     }
     const result = await http.list<Row>(RENAMED_ENDPOINTS[endpoint] ?? endpoint, params)
-    return shape(endpoint, result)
+    const shaped = shape(endpoint, result)
+    const enrich = ROW_ENRICHERS[endpoint]
+    if (!enrich) return shaped
+    // 辅助表出问题不能把主表打成失败：退回原行，名称位置仍由页面显示为缺省。
+    try {
+      return { ...shaped, rows: await enrich(shaped.rows) }
+    } catch {
+      return shaped
+    }
   },
 }

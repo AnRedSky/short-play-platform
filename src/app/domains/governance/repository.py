@@ -4,7 +4,7 @@ from datetime import date
 from uuid import UUID
 
 from sqlalchemy import Select, desc, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.domains.compliance.models import RightRecord
 from app.domains.generation.models import GenerationTask, TaskAttempt, UsageRecord
@@ -137,11 +137,14 @@ def list_project_members(
 
 def list_offboarding(
     db: Session, *, organization_id: UUID
-) -> list[tuple[OffboardingRecord, User | None]]:
+) -> list[tuple[OffboardingRecord, User | None, User | None]]:
+    """离职记录连同离职人与接手人一起取出：台账要显示接手对象，不能只回编号。"""
+    handover = aliased(User)
     rows = db.execute(
-        select(OffboardingRecord, User)
+        select(OffboardingRecord, User, handover)
         .outerjoin(User, User.id == OffboardingRecord.user_id)
+        .outerjoin(handover, handover.id == OffboardingRecord.handover_to_user_id)
         .where(OffboardingRecord.organization_id == organization_id)
         .order_by(desc(OffboardingRecord.completed_at))
     ).all()
-    return [(record, user) for record, user in rows]
+    return [(record, user, handover_user) for record, user, handover_user in rows]
