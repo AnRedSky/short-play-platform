@@ -231,6 +231,68 @@ def update_project(db: Session, project: Project, changes: dict) -> Project:
     return project
 
 
+def describe_changes(db: Session, project: Project, changes: dict) -> list[dict[str, Any]]:
+    """把一次改动翻成「字段中文名 + 改前改后」，留痕给人看，而不是只留编号。"""
+    from app.domains.audit.labels import FIELD_LABELS, NO_DEPARTMENT, NO_OWNER
+
+    described: list[dict[str, Any]] = []
+    for field, value in changes.items():
+        before: str
+        after: str
+        if field == "department_id":
+            before = _department_name(db, project.department_id)
+            after = _department_name(db, value)
+        elif field == "owner_user_id":
+            before = _user_name(db, project.owner_user_id)
+            after = _user_name(db, value)
+        else:
+            before = _plain(project_value(project, field))
+            after = _plain(value)
+        described.append(
+            {
+                "field": field,
+                "label": FIELD_LABELS.get(field, field),
+                "from": before,
+                "to": after,
+            }
+        )
+    # 空值与缺省都写成可读文案，读接口直接拼句子。
+    for item in described:
+        if item["field"] == "department_id":
+            item["from"] = item["from"] or NO_DEPARTMENT
+            item["to"] = item["to"] or NO_DEPARTMENT
+        elif item["field"] == "owner_user_id":
+            item["from"] = item["from"] or NO_OWNER
+            item["to"] = item["to"] or NO_OWNER
+    return described
+
+
+def project_value(project: Project, field: str) -> Any:
+    return getattr(project, field, None)
+
+
+def _plain(value: Any) -> str:
+    if value is None or value == "":
+        return "空"
+    return str(value)
+
+
+def _department_name(db: Session, department_id: UUID | None) -> str:
+    if department_id is None:
+        return ""
+    department = organizations_repo.get_department(db, department_id)
+    return department.name if department is not None else "已删除的部门"
+
+
+def _user_name(db: Session, user_id: UUID | None) -> str:
+    if user_id is None:
+        return ""
+    from app.domains.users.repository import get_user_by_id
+
+    user = get_user_by_id(db, user_id)
+    return user.full_name if user is not None else "已离岗账号"
+
+
 def list_projects(
     db: Session,
     *,

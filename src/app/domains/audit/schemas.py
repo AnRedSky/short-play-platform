@@ -31,5 +31,6 @@ class AuditLogRead(BaseModel):
     time: datetime
     actor: str | None = None
     object: str
+    change: str = ""
     src: str | None = None
     link: str | None = None

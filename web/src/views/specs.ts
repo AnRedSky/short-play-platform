@@ -2599,6 +2599,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('actor', '操作人'),
         col('object', '对象'),
         col('action_label', '动作'),
+        col('change', '变更', { wrap: true }),
         col('result', '结果', { pill: true }),
         col('src', '来源'),
       ],

@@ -230,6 +230,7 @@ def update_project(
         permission_needed="project.manage",
     )
     changes = payload.changes()
+    described = projects_service.describe_changes(db, project, changes)
     projects_service.update_project(db, project, changes)
     audit_service.record(
         db,
@@ -239,8 +240,9 @@ def update_project(
         resource_id=str(project.id),
         request_id=getattr(request.state, "request_id", None),
         details={
-            key: (str(value) if isinstance(value, UUID) else value)
-            for key, value in changes.items()
+            "code": project.code,
+            "name": project.title,
+            "changes": described,
         },
     )
     db.commit()

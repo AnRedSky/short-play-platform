@@ -243,6 +243,40 @@ def test_project_department_can_be_changed_and_cleared(client, admin):
     assert cleared.json()["data"]["deptId"] == ""
     assert cleared.json()["data"]["dept"] == ""
 
+
+def test_project_update_audit_says_what_changed(client, admin):
+    project = _create_project(client, admin, f"audit-{uuid.uuid4().hex[:6]}")
+    department = client.post(
+        "/api/v1/organizations/departments",
+        headers=admin["headers"],
+        json={"name": f"Audit {uuid.uuid4().hex[:6]}"},
+    ).json()["data"]
+
+    renamed = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"title": f"改过的项目名 {uuid.uuid4().hex[:4]}"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    moved = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"department_id": department["id"]},
+    )
+    assert moved.status_code == 200, moved.text
+
+    rows = client.get("/api/v1/audit-logs?action=project.updated", headers=admin["headers"]).json()[
+        "data"
+    ]
+    mine = [row for row in rows if row["details"].get("code") == project["id"]]
+    assert mine
+    # 两次改动各留一条：改部门的留痕要写清改前改后，而不是只留编号。
+    assert any(
+        row["change"] == f"归属部门：未归属部门 → {department['name']}" for row in mine
+    )
+    assert all(row["object"] == f"项目 {project['id']}" for row in mine)
+    assert any("项目名：" in row["change"] and "→" in row["change"] for row in mine)
+
     rejected = client.patch(
         f"/api/v1/projects/{project['record_id']}",
         headers=admin["headers"],

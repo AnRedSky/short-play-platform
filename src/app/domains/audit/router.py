@@ -7,7 +7,7 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
-from app.domains.audit.labels import RESOURCE_LABELS, RESULT_LABELS, action_label
+from app.domains.audit.labels import RESOURCE_LABELS, RESULT_LABELS, action_label, change_summary
 from app.domains.audit.models import AuditLog
 from app.domains.audit.schemas import AuditLogRead
 from app.public.schemas import envelope
@@ -38,6 +38,7 @@ def _serialize(log: AuditLog, business_code: str | None = None) -> dict:
         time=log.created_at,
         actor=actor_name,
         object=object_label,
+        change=change_summary(details),
         src=details.get("src") or log.request_id or "api",
         link=details.get("link"),
     ).model_dump(mode="json")

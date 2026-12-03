@@ -106,6 +106,7 @@ def test_audit_object_column_shows_the_project_code_not_the_primary_key(client, 
         resource_type="project",
         resource_id=str(project.id),
         organization_id=project.organization_id,
+        details={"department_id": str(uuid.uuid4())},
     )
     db_session.commit()
 
@@ -115,6 +116,8 @@ def test_audit_object_column_shows_the_project_code_not_the_primary_key(client, 
     assert rows
     assert rows[0]["object"] == f"项目 {code}"
     assert str(project.id) not in rows[0]["object"]
+    # 旧留痕没有改前改后，也要说清改了哪个字段，而不是留一片空白。
+    assert rows[0]["change"] == "归属部门：已更新（旧记录未记改前值）"
 
 
 def test_workspace_home_audits_use_the_same_chinese_label(client, admin):

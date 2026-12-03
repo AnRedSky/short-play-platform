@@ -128,6 +128,54 @@ RESULT_LABELS: dict[str, str] = {
     "failure": "失败",
 }
 
+# 项目信息更新会按字段留痕；界面上的字段名也从这里取，避免露出字段键。
+FIELD_LABELS: dict[str, str] = {
+    "title": "项目名",
+    "name": "名称",
+    "summary": "简介",
+    "genre": "类型",
+    "audience": "受众",
+    "episodes": "集数",
+    "duration": "单集时长",
+    "ratio": "画幅",
+    "language": "语言",
+    "style": "风格",
+    "constraints": "限制条件",
+    "budget": "预算",
+    "department_id": "归属部门",
+    "owner_user_id": "项目负责人",
+    "status": "状态",
+}
+
+NO_DEPARTMENT = "未归属部门"
+NO_OWNER = "未指定"
+
+
+def change_summary(details: dict) -> str:
+    """把一条留痕的字段改动拼成一句可读的话；没有字段改动就留空。"""
+    items = details.get("changes")
+    if not isinstance(items, list):
+        # 早期留痕只记了字段键与编号：至少说清改了哪个字段，并注明没有改前值。
+        legacy = [key for key in details if key in FIELD_LABELS]
+        if not legacy:
+            return ""
+        return "；".join(f"{FIELD_LABELS[key]}：已更新（旧记录未记改前值）" for key in legacy)
+    parts: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or FIELD_LABELS.get(str(item.get("field")), "字段"))
+        before = _readable(item.get("from"))
+        after = _readable(item.get("to"))
+        parts.append(f"{label}：{before} → {after}")
+    return "；".join(parts)
+
+
+def _readable(value: object) -> str:
+    if value is None or value == "":
+        return "空"
+    return str(value)
+
 
 def action_label(code: str | None) -> str:
     """动作码 → 中文短语；状态迁移这类动态码统一归到「项目状态变更」。"""
