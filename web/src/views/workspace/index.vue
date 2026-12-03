@@ -50,6 +50,12 @@
           {{ profileSummary }}<template v-if="coverageSummary"> · {{ coverageSummary }}</template>
         </p>
 
+        <!-- 「集数」这一列是两个数字并排，不写清哪边是哪个，容易被读成「已完成 / 待完成」。 -->
+        <p class="table-note" role="note">
+          集数按「已成片集数 / 计划集数」显示：草稿项目只填了计划集数、还没建分集时会显示 0 / 3，
+          这不是缺数据，是这一部还没开始做。点进项目看分集进度更直接。
+        </p>
+
         <DataTable
         :columns="columns"
         :rows="visible"
