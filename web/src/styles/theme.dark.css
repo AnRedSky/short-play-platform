@@ -230,6 +230,33 @@ body {
   background: var(--ds-danger-soft);
 }
 
+/*
+ * 主按钮与危险按钮的禁用态要单独写一条：.btn:disabled 与 .btn.primary 同权重，
+ * 靠后出现的 .primary 会把禁用底色重新涂回那颗橙色，界面上就成了「看着能点、点了没反应」。
+ * 放在悬停规则之后，并连悬停一起压住。
+ */
+.btn.primary:disabled,
+.btn.primary[disabled],
+.btn.primary.is-disabled,
+.btn.danger:disabled,
+.btn.danger[disabled],
+.btn.danger.is-disabled {
+  background: var(--ds-surface-2);
+  border-color: var(--ds-border);
+  color: var(--ds-text-disabled);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.btn.primary:disabled:hover,
+.btn.primary.is-disabled:hover,
+.btn.danger:disabled:hover,
+.btn.danger.is-disabled:hover {
+  background: var(--ds-surface-2);
+  border-color: var(--ds-border);
+  color: var(--ds-text-disabled);
+}
+
 .btn-group {
   background: var(--ds-surface-2);
   border-color: var(--ds-border);

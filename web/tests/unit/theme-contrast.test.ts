@@ -84,3 +84,28 @@ describe('间距与层级规范', () => {
     expect(css).toContain('--motion-nav: 300ms')
   })
 })
+
+/**
+ * 禁用态必须看得出来。.btn:disabled 与 .btn.primary 权重相同，
+ * 一旦 .primary 写在后面，禁用按钮会被重新涂回可点的橙色——
+ * 用户读到的是「能点」，点下去却没有反应。
+ */
+describe('禁用态可辨', () => {
+  it('主按钮与危险按钮的禁用规则写在可点配色之后，并压住悬停', () => {
+    const primary = css.indexOf('.btn.primary {')
+    const primaryHover = css.indexOf('.btn.primary:hover {')
+    const override = css.indexOf('.btn.primary:disabled,')
+    expect(primary).toBeGreaterThan(-1)
+    expect(override).toBeGreaterThan(primaryHover)
+    const block = css.slice(override, override + 420)
+    expect(block).toContain('background: var(--ds-surface-2)')
+    expect(block).toContain('color: var(--ds-text-disabled)')
+    expect(block).toContain('cursor: not-allowed')
+    expect(block).toContain('.btn.danger:disabled,')
+    expect(css).toContain('.btn.primary:disabled:hover,')
+  })
+
+  it('禁用文字在禁用底色上仍然可辨（≥3:1）', () => {
+    expect(contrast(token('ds-text-disabled'), token('ds-surface-2'))).toBeGreaterThanOrEqual(3)
+  })
+})
