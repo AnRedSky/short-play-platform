@@ -29,7 +29,7 @@
             </div>
           </div>
           <p v-if="checklistReady && !showAllChecklist" class="checklist-note">
-            {{ checklist.length }} 项交付物均已就绪；展开明细可核对交付物与必需标记。
+            {{ pendingNote }}
           </p>
           <DataTable
             v-if="showAllChecklist || !checklistReady"
@@ -184,6 +184,7 @@ import { consistencyBlockReason, deliveryBlockReason } from '../../../composable
 import { traceHeadline, traceStepText, traceSummaryText } from '../../../composables/deliveryTrace'
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
+import { checklistNote } from '../../../composables/deliveryChecklist'
 import { useUiStore } from '../../../stores/ui'
 import type { Row } from '../../../services/types.ts'
 import PageHeader from '../../../components/ui/PageHeader.vue'
@@ -225,6 +226,11 @@ const deliveryColumns: Column[] = [
 
 const readyCount = computed(() => checklist.value.filter((item) => item.status === '已就绪').length)
 const checklistReady = computed(() => checklist.value.every((item) => item.status === '已就绪' || !item.required))
+/**
+ * 折叠态的一句话说明：必需项齐备不等于每一项都齐备。
+ * 一律说「全部就绪」会在只剩封面、说明这类非必需项时自我矛盾（表头明明写着 7 / 10）。
+ */
+const pendingNote = computed(() => checklistNote(checklist.value).text)
 /** 交付前一致性差异：后端逐集比对成片、时间线与终审快照，页面直接给第一条差异。 */
 const consistencyReason = computed(() => consistencyBlockReason(consistency.value))
 
