@@ -57,6 +57,8 @@ class ProjectUpdate(BaseModel):
     style: str | None = Field(default=None, max_length=300)
     constraints: str | None = Field(default=None, max_length=2000)
     budget: float | None = Field(default=None, ge=0)
+    # 部门可改可清空：清空要显式传 null，缺省表示不动这一项。
+    department_id: UUID | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -75,6 +77,8 @@ class ProjectUpdate(BaseModel):
         data = self.model_dump(exclude_none=True)
         if "name" in data:
             data["title"] = data.pop("name")
+        if "department_id" in self.model_fields_set:
+            data["department_id"] = self.department_id
         return data
 
 

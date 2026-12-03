@@ -110,6 +110,12 @@ describe('project contract mapping', () => {
     expect(draft.department_id).toBeUndefined()
   })
 
+  it('改归属部门时区分「不动」与「清空」', () => {
+    expect(toUpdateDto({ name: '只改名字' })).toEqual({ name: '只改名字' })
+    expect(toUpdateDto({ departmentId: 'dept-1' }).department_id).toBe('dept-1')
+    expect(toUpdateDto({ departmentId: '' }).department_id).toBeNull()
+  })
+
   it('normalizes nested project objects in summary and transition responses', () => {
     const summary = toProjectSummary({
       project: { code: 'SP-1', title: '项目一', status: 'draft' },

@@ -146,6 +146,11 @@ export function toUpdateDto(patch: Record<string, unknown>): Record<string, unkn
   }
   if (dto.name === undefined && dto.title !== undefined) dto.name = dto.title
   delete dto.title
+  if ('departmentId' in patch || 'department_id' in patch) {
+    const departmentId = String(patch.department_id ?? patch.departmentId ?? '').trim()
+    // 传空串代表清空部门：后端用显式 null 区分「不动」与「清空」。
+    dto.department_id = departmentId || null
+  }
   return dto
 }
 

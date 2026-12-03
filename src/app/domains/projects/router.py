@@ -238,7 +238,10 @@ def update_project(
         resource_type="project",
         resource_id=str(project.id),
         request_id=getattr(request.state, "request_id", None),
-        details=changes,
+        details={
+            key: (str(value) if isinstance(value, UUID) else value)
+            for key, value in changes.items()
+        },
     )
     db.commit()
     db.refresh(project)

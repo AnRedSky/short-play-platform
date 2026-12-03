@@ -155,6 +155,17 @@ def get_accessible_project(
     return project
 
 
+def assert_department(db: Session, organization_id: UUID, department_id: UUID) -> None:
+    """部门必须真实存在且属于本项目所在组织：跨组织部门会把项目挂到别的树下。"""
+    department = organizations_repo.get_department(db, department_id)
+    if department is None or department.organization_id != organization_id:
+        raise AppError(
+            "Department not found in this organization",
+            code=ErrorCode.PROJECT_DEPARTMENT_UNAVAILABLE,
+            status_code=409,
+        )
+
+
 def create_project(
     db: Session,
     *,
@@ -178,13 +189,7 @@ def create_project(
             status_code=409,
         )
     if department_id is not None:
-        department = organizations_repo.get_department(db, department_id)
-        if department is None or department.organization_id != organization_id:
-            raise AppError(
-                "Department not found in this organization",
-                code=ErrorCode.PROJECT_DEPARTMENT_UNAVAILABLE,
-                status_code=409,
-            )
+        assert_department(db, organization_id, department_id)
     project = projects_repo.create_project_row(
         db,
         organization_id=organization_id,
@@ -209,6 +214,9 @@ def create_project(
 
 
 def update_project(db: Session, project: Project, changes: dict) -> Project:
+    department_id = changes.get("department_id")
+    if "department_id" in changes and department_id is not None:
+        assert_department(db, project.organization_id, department_id)
     for field, value in changes.items():
         setattr(project, field, value)
     db.flush()

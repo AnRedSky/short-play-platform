@@ -192,3 +192,61 @@ def test_create_project_rejects_department_from_another_organization(client, adm
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "PROJECT_DEPARTMENT_UNAVAILABLE"
+
+
+def test_project_department_can_be_changed_and_cleared(client, admin):
+    project = _create_project(client, admin, f"dept-{uuid.uuid4().hex[:6]}")
+    assert project["dept"] == ""
+    first = client.post(
+        "/api/v1/organizations/departments",
+        headers=admin["headers"],
+        json={"name": f"Content {uuid.uuid4().hex[:6]}"},
+    ).json()["data"]
+    second = client.post(
+        "/api/v1/organizations/departments",
+        headers=admin["headers"],
+        json={"name": f"Production {uuid.uuid4().hex[:6]}"},
+    ).json()["data"]
+
+    moved = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"department_id": first["id"]},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["data"]["deptId"] == first["id"]
+    assert moved.json()["data"]["dept"] == first["name"]
+
+    replaced = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"department_id": second["id"]},
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["data"]["dept"] == second["name"]
+
+    # 不传 department_id 表示不动；显式传 null 才是清空。
+    untouched = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"summary": "只改简介"},
+    )
+    assert untouched.status_code == 200, untouched.text
+    assert untouched.json()["data"]["dept"] == second["name"]
+
+    cleared = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"department_id": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["deptId"] == ""
+    assert cleared.json()["data"]["dept"] == ""
+
+    rejected = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"department_id": str(uuid.uuid4())},
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "PROJECT_DEPARTMENT_UNAVAILABLE"

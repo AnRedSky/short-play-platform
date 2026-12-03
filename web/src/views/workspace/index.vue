@@ -137,7 +137,7 @@
       :open="isOpen"
       :title="selected?.name || '项目详情'"
       :subtitle="selected ? `${selected.id} · ${selected.status}` : '正在读取项目…'"
-      @close="closePanel"
+      @close="closeDetail"
     >
       <div v-if="selected">
         <div class="act-bar">
@@ -150,7 +150,32 @@
           <dt>受众</dt><dd>{{ selected.audience }}</dd>
           <dt>集数与时长</dt><dd>{{ selected.episodes }} 集 · {{ selected.duration }}</dd>
           <dt>画幅</dt><dd>{{ selected.ratio }}</dd>
-          <dt>负责人</dt><dd>{{ selected.owner }} / {{ selected.dept }}</dd>
+          <dt>负责人</dt><dd>{{ selected.owner || '未指定' }} / {{ selected.dept || '未归属部门' }}</dd>
+          <dt>归属部门</dt>
+          <dd class="dept-cell">
+            <template v-if="deptEditing">
+              <select v-model="deptDraft" class="filter" aria-label="选择新的归属部门">
+                <option value="">不归属部门</option>
+                <option v-for="dept in departments" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
+              </select>
+              <button class="btn primary" :disabled="deptSaving" @click="saveDept">
+                {{ deptSaving ? '保存中…' : '保存归属部门' }}
+              </button>
+              <button class="btn" :disabled="deptSaving" @click="deptEditing = false">取消</button>
+            </template>
+            <template v-else>
+              <span>{{ selected.dept || '未归属部门' }}</span>
+              <button
+                class="btn ghost"
+                :disabled="!session.can('project.manage')"
+                :title="session.can('project.manage') ? '改归属部门' : permissionHint('project.manage')"
+                @click="startDeptEdit"
+              >
+                改归属部门
+              </button>
+            </template>
+            <small v-if="deptError" class="field-error">{{ deptError }}</small>
+          </dd>
           <dt>脚本基准</dt><dd>{{ selected.scriptVersion || '—' }}</dd>
           <dt>时间线</dt><dd>{{ selected.timelineVersion || '—' }}</dd>
           <dt>预算</dt><dd>¥{{ money(selected.actual) }} / ¥{{ money(selected.budget) }}（{{ selected.budgetState }}）</dd>
@@ -284,6 +309,64 @@ const {
 })
 const statuses = computed(() => [...new Set(projects.value.map((row) => String(row.status)))].filter(Boolean))
 const depts = computed(() => [...new Set(projects.value.map((row) => String(row.dept)))].filter(Boolean))
+
+/** 归属部门可在详情抽屉里改；候选取在职部门，保存后整页重读，列表筛选与概览同口径。 */
+const departments = ref<{ id: string; name: string }[]>([])
+const deptEditing = ref(false)
+const deptSaving = ref(false)
+const deptDraft = ref('')
+const deptError = ref('')
+let deptsLoaded = false
+
+async function loadDepartments() {
+  if (deptsLoaded) return
+  deptError.value = ''
+  try {
+    const result = await projectApi.departments()
+    departments.value = result.rows
+      .filter((row) => row.is_active !== false)
+      .map((row) => ({ id: String(row.id), name: String(row.name ?? '') }))
+      .filter((row) => row.name)
+    deptsLoaded = true
+  } catch (cause) {
+    deptError.value = `部门候选读取失败：${describeError(cause)}`
+  }
+}
+
+async function startDeptEdit() {
+  deptError.value = ''
+  await loadDepartments()
+  deptDraft.value = String(selected.value?.deptId ?? '')
+  deptEditing.value = true
+}
+
+async function saveDept() {
+  const row = selected.value
+  if (!row || deptSaving.value) return
+  if (String(deptDraft.value) === String(row.deptId ?? '')) {
+    deptError.value = '归属部门没有变化，改选后再保存'
+    return
+  }
+  deptSaving.value = true
+  deptError.value = ''
+  try {
+    await projectApi.update(String(row.id), { departmentId: deptDraft.value })
+    deptEditing.value = false
+    await load()
+  } catch (cause) {
+    deptError.value = `保存失败：${describeError(cause)}`
+  } finally {
+    deptSaving.value = false
+  }
+}
+
+function closeDetail() {
+  deptEditing.value = false
+  deptDraft.value = ''
+  deptError.value = ''
+  closePanel()
+}
+
 const genres = computed(() => profileOptions(projects.value, 'genre'))
 const profileGenre = ref<Row[]>([])
 const profileCoverage = ref<Row>({})
@@ -361,6 +444,9 @@ onMounted(load)
 .module-item:hover { border-color: var(--line-strong); background: var(--surface-3); color: var(--ink); }
 .module-item b { font-size: 12.5px; font-weight: 640; color: var(--ink); }
 .module-item small { font-size: 11px; color: var(--muted); }
+.dept-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dept-cell .filter { min-width: 160px; }
+.dept-cell .field-error { flex-basis: 100%; color: var(--danger, #ff6b6b); font-size: 12px; }
 @media (max-width: 1280px) {
   .ws-grid { grid-template-columns: minmax(0, 1fr); }
 }
