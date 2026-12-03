@@ -91,6 +91,8 @@ export interface SpecContext {
   reload: () => Promise<void>
   /** 把列表收敛到指定行，用于阻断项定位；由规格页实现，未实现时安全跳过。 */
   locate?: (rowId: string) => void
+  /** 把某一项筛选设成给定值（其余清掉），侧栏汇总行点击用；未实现时安全跳过。 */
+  filter?: (key: string, value: string) => void
   ui: { toast: (text: string, tone?: 'ok' | 'bad' | 'info') => void; openDialog: (config: DialogConfig) => void; confirm: (title: string, message: string, danger?: boolean) => Promise<boolean> }
   session: { can: (permission?: string | null) => boolean }
 }
@@ -109,7 +111,16 @@ export interface PageSpec {
     rowKey?: string
     search?: boolean
     limit?: number
-    filters?: Array<{ key: string; label: string; options: string[]; values?: Record<string, string> }>
+    filters?: Array<{
+      key: string
+      label: string
+      /** 固定选项，或按当前已有数据现算（台账月份只列实际有记录的月）。 */
+      options: string[] | ((rows: Row[]) => string[])
+      /** 中文选项到后端参数值的映射，也可按数据现算。 */
+      values?: Record<string, string> | ((rows: Row[]) => Record<string, string>)
+      /** 选项的展示文案，值仍是给后端的原样。 */
+      format?: (value: string) => string
+    }>
     params?: Record<string, string>
   }
   side?: (rows: Row[], ctx: SpecContext) => SpecPanel[]
@@ -695,10 +706,28 @@ export function handoverLedgerCsv(rows: Row[]) {
 }
 
 /**
- * 按月汇总：月度复盘要的是「这个月走了几个人、转出几部作品、收回几个角色」，
- * 逐条翻记录看不出来。时间没写的记录单独归到「时间未写」，不塞进任何一个月。
+ * 台账里实际出现过的月份，倒序：月份筛选只列真有记录的月，不给一串点进去为空的选项。
  */
-export function handoverMonthSummary(rows: Row[]) {
+export function handoverMonths(rows: Row[]) {
+  const months = new Set<string>()
+  for (const row of rows) {
+    const moment = toLocalMoment(row.at)
+    if (/^\d{4}-\d{2}/.test(moment)) months.add(moment.slice(0, 7))
+  }
+  return [...months].sort((left, right) => right.localeCompare(left))
+}
+
+/** 月份选项的展示文案：值仍是给后端的「年-月」，界面按中文习惯读。 */
+export function handoverMonthLabel(month: string) {
+  return `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`
+}
+
+/**
+ * 按月汇总：月度复盘要的是「这个月走了几个人、转出几部作品、收回几个角色」，
+ * 逐条翻记录看不出来。时间没写的记录单独归到「未写时间」，不塞进任何一个月。
+ * 传了上下文时每个月这一行可点，点了就把台账收敛到该月，界面上看得见也能撤回。
+ */
+export function handoverMonthSummary(rows: Row[], ctx?: SpecContext) {
   const buckets = new Map<string, { people: number; moved: number; roles: number }>()
   for (const row of rows) {
     const moment = toLocalMoment(row.at)
@@ -709,21 +738,25 @@ export function handoverMonthSummary(rows: Row[]) {
     bucket.roles += Number(String(row.roles ?? '0') || 0)
     buckets.set(month, bucket)
   }
-  const label = (month: string) =>
-    month === '未写时间' ? month : `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`
   return [...buckets.entries()]
     .sort((left, right) => {
       if (left[0] === '未写时间') return 1
       if (right[0] === '未写时间') return -1
       return right[0].localeCompare(left[0])
     })
-    .map(([month, bucket]) => ({
-      label: label(month),
-      value: `${bucket.people} 人 · 转出 ${bucket.moved} 个项目 · 回收角色 ${bucket.roles}`,
-    }))
+    .map(([month, bucket]) => {
+      const item = {
+        label: month === '未写时间' ? month : handoverMonthLabel(month),
+        value: `${bucket.people} 人 · 转出 ${bucket.moved} 个项目 · 回收角色 ${bucket.roles}`,
+      }
+      // 「未写时间」不是真实月份，不给点，避免点了筛出后端不认的值。
+      if (month === '未写时间' || !ctx?.filter) return item
+      return { ...item, run: () => ctx.filter?.('month', month) }
+    })
 }
 
-function todayStamp() {  const now = new Date()
+function todayStamp() {
+  const now = new Date()
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
@@ -3305,6 +3338,12 @@ export const SPECS: Record<string, PageSpec> = {
         label: '时间范围',
         options: ['近 7 天', '近 30 天', '近 90 天'],
         values: { '近 7 天': '7', '近 30 天': '30', '近 90 天': '90' },
+      }, {
+        // 月份只列真有记录的月；点侧栏汇总行也会落到这里，选「月份 · 全部」即可撤回。
+        key: 'month',
+        label: '月份',
+        options: (rows) => handoverMonths(rows),
+        format: (value) => handoverMonthLabel(value),
       }],
       columns: [
         col('user', '离职员工'),
@@ -3326,7 +3365,7 @@ export const SPECS: Record<string, PageSpec> = {
       permission: 'enterprise.read',
       run: (ctx) => exportHandoverLedger(ctx),
     }],
-    side: (rows) => {
+    side: (rows, ctx) => {
       const moved = rows.reduce((sum, row) => sum + Number(String(row.projects ?? '0/0').split('/')[0] || 0), 0)
       const owned = rows.reduce((sum, row) => sum + Number(String(row.projects ?? '0/0').split('/')[1] || 0), 0)
       const latest = rows.map((row) => String(row.at ?? '')).filter((at) => at && at !== '—').sort().at(-1)
@@ -3342,7 +3381,7 @@ export const SPECS: Record<string, PageSpec> = {
       }, {
         title: '按月汇总',
         type: 'list' as const,
-        items: handoverMonthSummary(rows),
+        items: handoverMonthSummary(rows, ctx),
       }]
     },
     rowActions: (row) => [

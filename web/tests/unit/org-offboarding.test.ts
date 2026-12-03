@@ -9,6 +9,8 @@ import {
   handoverArchiveText,
   handoverFileName,
   handoverLedgerCsv,
+  handoverMonthLabel,
+  handoverMonths,
   handoverMonthSummary,
   safeFileName,
 } from '../../src/views/specs'
@@ -202,7 +204,9 @@ describe('部门与组织单元：编号换成人名，新建只提交后端认�
     expect(filters.map((filter) => filter.key)).toEqual(['include_inactive'])
     expect(filters[0].values).toEqual({ 仅启用: 'false', 含停用: 'true' })
     const page = read('src/views/SpecPage.vue')
-    expect(page).toContain('filter?.values?.[value] ?? value')
+    // 固定映射与按数据现算的映射都要能生效：这里只要求页面统一走一份映射解析。
+    expect(page).toContain('const map = typeof filter?.values === ')
+    expect(page).toContain('params[key] = map?.[value] ?? value')
   })
 
   it('调整部门只提交名称、上级与负责人，并预填当前值', () => {
@@ -669,6 +673,62 @@ describe('台账按月汇总', () => {
     const panel = rendered.find((item) => item.title === '按月汇总')
     expect(panel?.items.length).toBe(1)
     expect(panel?.items.every((item) => item.run === undefined)).toBe(true)
+  })
+})
+
+
+describe('台账月份筛选与可点汇总', () => {
+  it('月份选项只列真有记录的月，倒序且去重', () => {
+    expect(
+      handoverMonths([
+        { at: '2026-12-03T05:00:00Z' },
+        { at: '2026-10-09T05:00:00Z' },
+        { at: '2026-12-01T05:00:00Z' },
+        { at: '—' },
+      ]),
+    ).toEqual(['2026-12', '2026-10'])
+  })
+
+  it('月份按中文习惯显示，值仍给后端「年-月」', () => {
+    expect(handoverMonthLabel('2026-12')).toBe('2026年12月')
+    expect(handoverMonthLabel('2026-01')).toBe('2026年1月')
+  })
+
+  it('点一个月这一行，就把台账收敛到该月；后端参数是年-月', () => {
+    const calls: Array<[string, string]> = []
+    const ctx = { filter: (key: string, value: string) => calls.push([key, value]) } as never
+    const items = handoverMonthSummary(
+      [
+        { at: '2026-12-03T05:00:00Z', projects: '1/1', roles: '1' },
+        { at: '2026-11-20T05:00:00Z', projects: '0/0', roles: '0' },
+      ],
+      ctx,
+    )
+    const december = items[0] as { run?: () => void }
+    december.run?.()
+    expect(calls).toEqual([['month', '2026-12']])
+  })
+
+  it('「未写时间」不是真实月份，不给点', () => {
+    const ctx = { filter: () => undefined } as never
+    const items = handoverMonthSummary([{ at: '', projects: '0/0', roles: '0' }], ctx)
+    expect((items[0] as { run?: () => void }).run).toBeUndefined()
+  })
+
+  it('台账页的月份筛选选项按数据现算，展示走中文格式', () => {
+    const spec = SPECS['/orgs/handover']
+    const month = (spec.table.filters ?? []).find((item) => item.key === 'month')
+    expect(typeof month?.options).toBe('function')
+    expect(typeof month?.format).toBe('function')
+    const options = (month!.options as (rows: unknown[]) => string[])([{ at: '2026-12-03T05:00:00Z' }])
+    expect(options).toEqual(['2026-12'])
+  })
+
+  it('规格页支持按数据现算的筛选项，并把筛选态交给表格', () => {
+    const page = read('src/views/SpecPage.vue')
+    expect(page).toContain('function filterOptions(filter')
+    expect(page).toContain('typeof filter?.values === ')
+    expect(page).toContain("filter: (key: string, value: string) => {")
   })
 })
 

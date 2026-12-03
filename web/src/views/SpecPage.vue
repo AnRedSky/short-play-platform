@@ -36,7 +36,9 @@
       <input v-if="spec.table.search" v-model="search" class="search" placeholder="搜索…" />
       <select v-for="filter in spec.table.filters || []" :key="filter.key" v-model="filterValues[filter.key]" class="filter">
         <option value="">{{ filter.label }} · 全部</option>
-        <option v-for="option in filter.options" :key="option" :value="option">{{ option }}</option>
+        <option v-for="option in filterOptions(filter)" :key="option" :value="option">
+          {{ filter.format ? filter.format(option) : option }}
+        </option>
       </select>
       <span class="filter-count">{{ rows.length }} / {{ total }} 条</span>
       <span class="grow"></span>
@@ -224,6 +226,16 @@ const ctx = {
     for (const key of Object.keys(filterValues)) delete filterValues[key]
     search.value = rowId
   },
+  /** 侧栏汇总行点击用：把某一项筛选设成给定值，其余筛选清掉，界面上能看见也能撤回。 */
+  filter: (key: string, value: string) => {
+    for (const other of Object.keys(filterValues)) if (other !== key) delete filterValues[other]
+    filterValues[key] = value
+  },
+}
+
+/** 筛选项可以随已有数据变化（例如台账的月份只列实际有记录的月份）。 */
+function filterOptions(filter: { options: string[] | ((rows: Row[]) => string[]) }) {
+  return typeof filter.options === 'function' ? filter.options(rows.value) : filter.options
 }
 
 /** 头部动作也全部保留：缺权限的禁用并写明缺什么、找谁要。 */
@@ -256,7 +268,8 @@ async function reload() {
       // 界面上的中文选项与后端参数值不是一回事（例如「含停用」要传 include_inactive=true），
       // 由规格里的 values 映射，不在页面里拼条件。
       const filter = (spec.value.table.filters ?? []).find((item) => item.key === key)
-      params[key] = filter?.values?.[value] ?? value
+      const map = typeof filter?.values === 'function' ? filter.values(rows.value) : filter?.values
+      params[key] = map?.[value] ?? value
     }
     const result = await specApi.list(spec.value.table.endpoint, params)
     rows.value = result.rows
