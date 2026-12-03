@@ -144,8 +144,8 @@ describe('离职台账：真实接口与数据推导', () => {
 describe('部门与组织单元：编号换成人名，新建只提交后端认的字段', () => {
   const spec = SPECS['/orgs/departments']
 
-  it('列只保留后端真实字段', () => {
-    expect(spec.table.columns.map((column) => column.key)).toEqual(['name', 'manager', 'parent', 'status', 'id'])
+  it('列只保留后端真实字段，且不把内部主键铺进列表', () => {
+    expect(spec.table.columns.map((column) => column.key)).toEqual(['name', 'manager', 'parent', 'status'])
   })
 
   it('负责人与上级部门由编号解析成名称', () => {

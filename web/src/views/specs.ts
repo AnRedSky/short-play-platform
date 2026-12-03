@@ -3030,7 +3030,7 @@ export const SPECS: Record<string, PageSpec> = {
     table: {
       endpoint: '/audit-logs',
       search: true,
-      columns: [col('time', '时间', { mono: true }), col('actor', '操作人'), col('action', '动作'), col('result', '结果', { pill: true }), col('src', '来源')],
+      columns: [col('time', '时间', { mono: true, format: (row) => formatDateTime(row.time) }), col('actor', '操作人'), col('action', '动作', { format: (row) => row.action_label || row.action }), col('result', '结果', { pill: true }), col('src', '来源')],
     },
     side: () => [{ title: '日志级别', type: 'kv', items: [{ label: 'ERROR', value: '立即告警' }, { label: 'WARN', value: '聚合观察' }, { label: 'INFO', value: '保留 30 天' }] }],
   },
@@ -3050,7 +3050,6 @@ export const SPECS: Record<string, PageSpec> = {
         col('manager', '负责人'),
         col('parent', '上级部门'),
         col('status', '状态', { pill: true }),
-        col('id', '编号', { mono: true }),
       ],
     },
     actions: [
