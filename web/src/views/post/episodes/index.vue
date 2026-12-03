@@ -22,6 +22,12 @@
       { label: '成片时长合计', value: durationText, hint: durationHint },
     ]" />
 
+    <!-- 三列数字各有来源与版本口径，破折号表示「还没有这项内容」而不是零，写在表前免得让人猜。 -->
+    <p class="table-note" role="note">
+      场次按该集最新剧本版本统计，镜头按最新分镜版本统计，时长按时间线里最靠后的片段终点统计；
+      还没有对应内容的集显示「—」，那不是零，是这一项还没做。
+    </p>
+
     <div style="margin-top: 18px">
       <DataTable
         :columns="columns"

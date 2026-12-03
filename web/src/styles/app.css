@@ -186,6 +186,14 @@
   color: var(--ds-text-muted);
 }
 
+/* 表格里几列数字的取数口径：放在表前，破折号的含义必须写在明面上。 */
+.table-note {
+  margin: var(--space-2) 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ds-text-muted);
+}
+
 /* 说明后面跟一个可点的去处：把“下一步去哪儿”做成按钮，而不是只写在句子里。 */
 .perm-note-action {
   display: flex;

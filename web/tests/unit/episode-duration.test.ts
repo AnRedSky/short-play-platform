@@ -106,3 +106,16 @@ describe('场次与镜头取接口值', () => {
     expect(toEpisodeRow({ id: 'e2', episode_number: 2, title: '第二集', scenes: null, shots: 2 }).shots).toBe(2)
   })
 })
+
+describe('分集表口径说明', () => {
+  it('表前写明三列来源与破折号含义，不让人猜', () => {
+    const page = readFileSync(resolve(__dirname, '../../src/views/post/episodes/index.vue'), 'utf8')
+    expect(page).toContain('class="table-note"')
+    expect(page).toContain('最新剧本版本')
+    expect(page).toContain('最新分镜版本')
+    expect(page).toContain('最靠后的片段终点')
+    expect(page).toContain('那不是零')
+    const css = readFileSync(resolve(__dirname, '../../src/styles/app.css'), 'utf8')
+    expect(css).toContain('.table-note')
+  })
+})
