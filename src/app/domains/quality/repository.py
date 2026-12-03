@@ -173,6 +173,17 @@ def list_reports(
     return list(db.scalars(query.offset(offset).limit(limit)).all()), total
 
 
+def latest_report(db: Session, project_id: UUID) -> QualityReport | None:
+    """项目最近一份质检报告：概览里的质量指标只认这一份，不看从没写过的静态字段。"""
+    query = (
+        select(QualityReport)
+        .where(QualityReport.project_id == project_id)
+        .order_by(QualityReport.created_at.desc(), QualityReport.code.desc())
+        .limit(1)
+    )
+    return db.scalars(query).first()
+
+
 def list_project_reports(db: Session, project_id: UUID) -> list[QualityReport]:
     """整剧聚合用：项目内全部报告按时间正序，后面的同对象记录覆盖前面的结论。"""
     query = (

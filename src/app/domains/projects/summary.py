@@ -181,15 +181,29 @@ def _progress(project: Project, counts: dict[str, int]) -> dict[str, Any]:
     return {"done": done, "total": total, "percent": percent}
 
 
+def _quality_text(db: Session, project: Project) -> str:
+    """概览里的质量指标取项目最近一份质检报告，没有报告才是「未开始」。
+
+    项目实体上的质量字段从未被任何流程写入，直接读它会让跑过质检的项目也显示未开始。
+    """
+    from app.domains.quality import repository as quality_repo
+
+    labels = {"PASS": "通过", "REVIEW_REQUIRED": "待复核", "FAIL": "未通过"}
+    report = quality_repo.latest_report(db, project.id)
+    if report is None:
+        return "未开始"
+    return labels.get(report.result or "", report.result or "未开始")
+
+
 def _kpis(
-    project: Project, counts: dict[str, int], progress: dict[str, Any]
+    project: Project, counts: dict[str, int], progress: dict[str, Any], quality: str
 ) -> list[dict[str, str]]:
     return [
         {"label": "集数", "value": f"{progress['done']} / {progress['total']}"},
         {"label": "预算占用", "value": f"¥{float(project.actual or 0):,.0f}"},
         {"label": "预算总额", "value": f"¥{float(project.budget or 0):,.0f}"},
         {"label": "成片素材", "value": str(counts["assets"])},
-        {"label": "质量", "value": project.quality or "未开始"},
+        {"label": "质量", "value": quality},
     ]
 
 
@@ -463,7 +477,7 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "counts": counts,
         "progress": progress,
         "stages": view["stages"],
-        "kpis": _kpis(project, counts, progress),
+        "kpis": _kpis(project, counts, progress, _quality_text(db, project)),
         "characters": _characters(db, project),
         "creativePlans": _creative_plans(db, project),
         "episodes": episodes,
@@ -497,6 +511,6 @@ def build_workflow(
         "states": _status_catalog(),
         "allowed_actions": allowed_actions(status, permissions),
         "progress": progress,
-        "kpis": _kpis(project, counts, progress),
+        "kpis": _kpis(project, counts, progress, _quality_text(db, project)),
     }
 

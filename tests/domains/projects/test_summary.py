@@ -174,3 +174,55 @@ def test_summary_and_workflow_hide_projects_from_non_members(client, admin):
         )
         assert denied.status_code == 403, denied.text
         assert denied.json()["error"]["code"] == "PERMISSION_DENIED"
+
+def _kpi_quality(payload: dict) -> str:
+    return next(item["value"] for item in payload["kpis"] if item["label"] == "质量")
+
+
+def _run_quality(client, admin, db_session, project_id: str, checks: list | None = None) -> dict:
+    from app.domains.projects.models import Project
+
+    row = db_session.get(Project, uuid.UUID(project_id))
+    row.status = "质量检测中"
+    db_session.commit()
+    response = client.post(
+        f"/api/v1/projects/{project_id}/quality/runs",
+        headers=admin["headers"],
+        json={
+            "level": "单集级",
+            "object": "第 1 集成片",
+            "version": "EP1 v1",
+            "checks": checks or [],
+            "note": "概览质量指标用例",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
+def test_summary_quality_kpi_reads_latest_report(client, admin, db_session):
+    project = _create_project(client, admin, f"kpi-{uuid.uuid4().hex[:6]}")
+    project_id = project["record_id"]
+    _create_episode(client, admin, project_id, 1)
+
+    def read() -> dict:
+        response = client.get(f"/api/v1/projects/{project_id}/summary", headers=admin["headers"])
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    # 没跑过质检说未开始；跑过之后跟着报告的结论走，而不是读一个从没被写过的字段。
+    assert _kpi_quality(read()) == "未开始"
+    _run_quality(client, admin, db_session, project_id)
+    assert _kpi_quality(read()) == "通过"
+    _run_quality(
+        client,
+        admin,
+        db_session,
+        project_id,
+        checks=[{"rule_code": "Q-E01", "status": "FAIL", "location": "第 1 集 00:08"}],
+    )
+    assert _kpi_quality(read()) == "未通过"
+
+    workflow = client.get(f"/api/v1/projects/{project_id}/workflow", headers=admin["headers"])
+    assert workflow.status_code == 200, workflow.text
+    assert _kpi_quality(workflow.json()["data"]) == "未通过"

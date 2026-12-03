@@ -22,6 +22,8 @@ from app.public.exceptions import AppError, ValidationError, not_found, validati
 from app.utils.datetime import utcnow
 
 OPEN_ISSUE_STATUSES = ("待处理", "处理中")
+# 报告结论的中文口径与界面一致：项目详情、审核页、项目列表都直接展示这个值。
+QUALITY_RESULT_LABELS = {"PASS": "通过", "REVIEW_REQUIRED": "待复核", "FAIL": "未通过"}
 
 
 def _severity_label(rule: QualityRule, status: str) -> str:
@@ -140,6 +142,9 @@ def run_quality(
             permissions=permissions,
             actor_user_id=actor_user_id,
         )
+    # 项目上的质量结论跟着最新一份报告走：此前这个字段没有任何流程写入，
+    # 跑过质检的项目在项目详情、审核页与项目列表里仍显示为空。
+    project.quality = QUALITY_RESULT_LABELS.get(result, result)
     db.flush()
     return report
 

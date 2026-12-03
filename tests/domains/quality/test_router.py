@@ -294,3 +294,31 @@ def test_rework_round_accumulates_and_escalates(client, admin, db_session):
     assert len(listed.json()["data"]) == 3
     assert listed.json()["meta"]["limit"] == 10
 
+
+def test_project_quality_follows_latest_report(client, admin, db_session):
+    """项目上的质量结论要跟着报告走：此前没有流程写这个字段，详情页与审核页都是空。"""
+    project = _project_in_quality(client, admin, db_session)
+    project_id = project["record_id"]
+    assert _read_quality(client, admin, project_id) == ""
+
+    first = _run(client, admin, project_id)
+    assert first.status_code == 201, first.text
+    assert _read_quality(client, admin, project_id) == "通过"
+
+    row = db_session.get(Project, uuid.UUID(project_id))
+    row.status = "质量检测中"
+    db_session.commit()
+    second = _run(
+        client,
+        admin,
+        project_id,
+        checks=[{"rule_code": "Q-E01", "status": "FAIL", "location": "E17 00:05"}],
+    )
+    assert second.status_code == 201, second.text
+    assert _read_quality(client, admin, project_id) == "未通过"
+
+
+def _read_quality(client, admin, project_id: str) -> str:
+    response = client.get(f"/api/v1/projects/{project_id}", headers=admin["headers"])
+    assert response.status_code == 200, response.text
+    return response.json()["data"]["quality"]
