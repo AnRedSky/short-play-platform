@@ -129,6 +129,13 @@ export function consistencyBlockReason(rows: Row[] = []): string | null {
   return broken.length > 1 ? `${head}，另有 ${broken.length - 1} 集同类差异` : head
 }
 
+/** 已过终审环节的状态：交付与归档都在终审之后，不能因为状态变了就说终审没通过。 */
+const FINAL_REVIEWED_STATUSES = ['已完成', '已交付', '已归档']
+
+export function finalReviewed(project: Row | undefined): boolean {
+  return FINAL_REVIEWED_STATUSES.includes(String(project?.status ?? ''))
+}
+
 export function deliveryBlockReason(
   project: Row | undefined,
   checklist: Row[],

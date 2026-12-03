@@ -27,4 +27,19 @@ describe('交付清单折叠说明', () => {
   it('清单为空时不承诺全部就绪', () => {
     expect(checklistNote([]).text).toBe('交付清单还没有生成')
   })
+
+  it('已交付的项目不再说可以放行，说法落在冻结事实上', () => {
+    const note = checklistNote(
+      [ready('完整短剧成片'), ready('终审通过'), pending('封面与宣传素材')],
+      { delivered: true },
+    )
+    expect(note.text).toContain('这一版交付包已冻结')
+    expect(note.text).toContain('封面与宣传素材')
+    expect(note.text).not.toContain('可以放行交付')
+  })
+
+  it('已交付且每项都齐备时说明已随包冻结', () => {
+    const note = checklistNote([ready('完整短剧成片'), ready('终审通过')], { delivered: true })
+    expect(note.text).toBe('2 项交付物全部就绪，已随交付包冻结。展开明细可核对。')
+  })
 })

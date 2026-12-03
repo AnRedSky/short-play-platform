@@ -96,13 +96,13 @@
         <div class="card">
           <div class="card-head"><h3 class="card-title">交付前置</h3></div>
           <div class="checklist">
-            <div class="ck"><i :class="{ on: projectStore.current?.status === '已完成' }">{{ projectStore.current?.status === '已完成' ? '✓' : '' }}</i><span>终审通过</span></div>
+            <div class="ck"><i :class="{ on: finalReviewed }">{{ finalReviewed ? '✓' : '' }}</i><span>终审通过</span></div>
             <div class="ck"><i :class="{ on: checklistReady }">{{ checklistReady ? '✓' : '' }}</i><span>必需清单齐备</span></div>
             <div class="ck"><i :class="{ on: !consistencyReason }">{{ consistencyReason ? '' : '✓' }}</i><span>成片与时间线、终审一致</span></div>
             <div class="ck"><i class="on">✓</i><span>校验和计算并留存</span></div>
             <div class="ck"><i class="on">✓</i><span>交付后冻结，不覆盖历史</span></div>
           </div>
-          <div v-if="projectStore.current?.status !== '已完成'" class="notice warn" style="margin-top: 10px">当前状态为「{{ projectStore.current?.status }}」，需终审通过后才能交付。</div>
+          <div v-if="!finalReviewed" class="notice warn" style="margin-top: 10px">当前状态为「{{ projectStore.current?.status }}」，需终审通过后才能交付。</div>
           <div v-if="consistencyReason" class="notice warn" style="margin-top: 10px">
             {{ consistencyReason }}，处理后才能生成交付包。
           </div>
@@ -143,7 +143,7 @@
           <dt>状态</dt><dd>{{ activeDelivery.status }}</dd>
           <dt>冻结</dt><dd>{{ activeDelivery.frozen ? '已冻结，不可覆盖' : '未冻结' }}</dd>
         </dl>
-        <div class="notice info">交付包生成后冻结，历史版本保留；重新交付会创建新版本号，不覆盖当前包。</div>
+        <div class="notice info">交付包生成后冻结，包内文件与校验和不再改动；同一项目只冻结一个交付包，重复交付会被拦下，需要新的对外版本请另立项重走审核与交付。</div>
         <div class="card">
           <div class="card-head">
             <h3 class="card-title">包内追溯链</h3>
@@ -180,7 +180,7 @@ import { permissionHint } from '../../../config/permissions'
 import { describeError } from '../../../api/errors'
 import { postApi } from '../../../services/post'
 import { useRoutePanel } from '../../../composables/useRoutePanel'
-import { consistencyBlockReason, deliveryBlockReason } from '../../../composables/postGate'
+import { consistencyBlockReason, deliveryBlockReason, finalReviewed as reviewPassed } from '../../../composables/postGate'
 import { traceHeadline, traceStepText, traceSummaryText } from '../../../composables/deliveryTrace'
 import { useSessionStore } from '../../../stores/session'
 import { useProjectStore } from '../../../stores/project'
@@ -227,10 +227,17 @@ const deliveryColumns: Column[] = [
 const readyCount = computed(() => checklist.value.filter((item) => item.status === '已就绪').length)
 const checklistReady = computed(() => checklist.value.every((item) => item.status === '已就绪' || !item.required))
 /**
+ * 终审通过只看项目是否已经过终审环节：交付之后状态会变成「已交付」，
+ * 若仍按「已完成」判断，交付页会在交付成功那一刻改口说「需终审通过后才能交付」。
+ */
+const finalReviewed = computed(() => reviewPassed(projectStore.current))
+/**
  * 折叠态的一句话说明：必需项齐备不等于每一项都齐备。
  * 一律说「全部就绪」会在只剩封面、说明这类非必需项时自我矛盾（表头明明写着 7 / 10）。
  */
-const pendingNote = computed(() => checklistNote(checklist.value).text)
+const pendingNote = computed(() =>
+  checklistNote(checklist.value, { delivered: deliveries.value.length > 0 }).text,
+)
 /** 交付前一致性差异：后端逐集比对成片、时间线与终审快照，页面直接给第一条差异。 */
 const consistencyReason = computed(() => consistencyBlockReason(consistency.value))
 
@@ -296,6 +303,9 @@ async function exportAudit() {
   ui.toast('差异清单已开始下载')
 }
 
+/** 交付接收方目前固定为企业内容库：确认框里要点名，别让人不知道这一包交给谁。 */
+const DELIVERY_RECEIVER = '企业内容库'
+
 async function deliver() {
   const blocked = deliveryBlockReason(projectStore.current, checklist.value, consistency.value)
   if (blocked) {
@@ -304,11 +314,11 @@ async function deliver() {
   }
   const yes = await ui.confirm(
     '生成并交付',
-    `将为《${projectStore.current?.name}》生成 ${projectStore.current?.episodes} 集交付包并冻结版本 V1。交付后不可回退。`,
+    `将为《${projectStore.current?.name}》生成 ${projectStore.current?.episodes} 集交付包，交给「${DELIVERY_RECEIVER}」并冻结版本 V1。交付后不可回退。`,
     true,
   )
   if (!yes) return
-  await postApi.createDelivery({ project: projectStore.currentId, episodes: projectStore.current?.episodes, receiver: '企业内容库' })
+  await postApi.createDelivery({ project: projectStore.currentId, episodes: projectStore.current?.episodes, receiver: DELIVERY_RECEIVER })
   ui.toast('交付包已生成并冻结')
   await projectStore.load()
   await load()
