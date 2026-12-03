@@ -126,7 +126,7 @@
           <div v-else>
             <div v-for="audit in home.audits || []" :key="audit.time + audit.action" class="list-row">
               <span class="k">{{ audit.time }}</span>
-              <span class="v">{{ audit.action }}</span>
+              <span class="v" :title="`动作编号：${audit.action}`">{{ audit.action_label || '未收录的操作' }}</span>
             </div>
           </div>
         </div>

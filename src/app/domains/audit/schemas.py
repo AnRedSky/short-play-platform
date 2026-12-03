@@ -18,6 +18,7 @@ class AuditLogRead(BaseModel):
     id: UUID
     actor_user_id: UUID | None
     action: str
+    action_label: str = ""
     resource_type: str
     resource_id: str | None
     result: str

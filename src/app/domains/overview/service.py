@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.dependencies.pagination import PaginationParams
+from app.domains.audit.labels import action_label
 from app.domains.audit.models import AuditLog
 from app.domains.generation.constants import ACTIVE_TASK_STATUSES
 from app.domains.generation.models import GenerationTask
@@ -127,6 +128,7 @@ def _audits(db: Session, organization_id: UUID, limit: int = AUDIT_LIMIT) -> lis
         {
             "id": str(row.id),
             "action": row.action,
+            "action_label": action_label(row.action),
             "resource_type": row.resource_type,
             "resource_id": row.resource_id,
             "result": row.result,

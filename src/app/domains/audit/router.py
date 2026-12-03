@@ -7,6 +7,7 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
+from app.domains.audit.labels import action_label
 from app.domains.audit.models import AuditLog
 from app.domains.audit.schemas import AuditLogRead
 from app.public.schemas import envelope
@@ -41,6 +42,7 @@ def _serialize(log: AuditLog) -> dict:
         id=log.id,
         actor_user_id=log.actor_user_id,
         action=log.action,
+        action_label=action_label(log.action),
         resource_type=log.resource_type,
         resource_id=log.resource_id,
         result=_RESULT_LABELS.get(log.result, log.result),

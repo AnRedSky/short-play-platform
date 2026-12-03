@@ -2598,7 +2598,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('time', '时间', { mono: true }),
         col('actor', '操作人'),
         col('object', '对象'),
-        col('action', '动作'),
+        col('action_label', '动作'),
         col('result', '结果', { pill: true }),
         col('src', '来源'),
       ],
