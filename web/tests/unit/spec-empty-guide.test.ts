@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { SPEC_GROUPS } from '../../src/views/spec-groups'
 import { SPECS } from '../../src/views/specs'
 import { primaryNav, settingsNav } from '../../src/layouts/navigation'
@@ -80,6 +80,34 @@ describe('筛选后为空不说成「还没有数据」', () => {
     const filter = (spec.table.filters ?? []).find((item) => item.key === 'days')
     expect(filter?.options).toEqual(['近 7 天', '近 30 天', '近 90 天'])
     expect(filter?.values).toEqual({ '近 7 天': '7', '近 30 天': '30', '近 90 天': '90' })
+  })
+})
+
+
+describe('自有页面的筛选空态一致', () => {
+  const viewsRoot = resolve(__dirname, '../../src/views')
+  const files = readdirSync(viewsRoot, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.vue'))
+    .map((name) => ({ name, path: join(viewsRoot, name) }))
+  const withTable = files.filter((file) => readFileSync(file.path, 'utf8').includes('<DataTable'))
+
+  it('用表格且带本地收窄的页面，都说明「筛选后为空」与「本来就没有」', () => {
+    const offenders = withTable
+      .filter((file) => {
+        const text = readFileSync(file.path, 'utf8')
+        const narrowed = ['class="search"', 'v-model="level"'].some((token) => text.includes(token)) ||
+          /visible = computed/.test(text)
+        if (!narrowed) return false
+        // 要么把筛选态交给表格，要么自己算出会变的空态文案，两种都算说清了。
+        return !text.includes(':filtered=') && !text.includes('onlyNarrowed')
+      })
+      .map((file) => file.name)
+    expect(offenders).toEqual([])
+  })
+
+  it('质检页的级别筛选交给表格判断空态', () => {
+    const text = readFileSync(join(viewsRoot, 'quality/index.vue'), 'utf8')
+    expect(text).toContain(':filtered="Boolean(level)"')
   })
 })
 
