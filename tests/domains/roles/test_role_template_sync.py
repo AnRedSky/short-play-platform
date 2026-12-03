@@ -11,7 +11,7 @@ from app.domains.organizations.models import Organization
 from app.domains.roles import repository as roles_repo
 from app.domains.roles import service as roles_service
 from app.domains.roles.constants import ROLE_TEMPLATES
-from app.domains.roles.models import RolePermission
+from app.domains.roles.models import Permission, RolePermission
 
 
 def _organization(db_session) -> Organization:
@@ -47,3 +47,18 @@ def test_sync_creates_then_tops_up_missing_permissions(db_session) -> None:
     # 幂等：再同步一次没有缺口，也不会重复发放。
     _, again = roles_service.sync_role_template(db_session, organization.id, "administrator")
     assert again == []
+
+
+def test_role_grants_hold_only_dotted_codes_after_catalog_sync(db_session) -> None:
+    """早期冒号式权限码已从字典里清掉，角色授权不能再挂着永不被校验的码。"""
+    organization = _organization(db_session)
+    roles_service.sync_permission_catalog(db_session)
+    role, _ = roles_service.sync_role_template(db_session, organization.id, "administrator")
+    db_session.flush()
+
+    legacy_rows = db_session.query(Permission).filter(Permission.code.like("%:%")).count()
+    assert legacy_rows == 0
+
+    codes = set(roles_repo.permission_codes_of_role(db_session, role.id))
+    assert len(codes) == 36
+    assert all(":" not in code for code in codes)

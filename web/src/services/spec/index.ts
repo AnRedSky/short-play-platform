@@ -46,6 +46,22 @@ const ROW_ENRICHERS: Record<string, (rows: Row[]) => Promise<Row[]>> = {
     }
     return toDepartmentRows(rows, users)
   },
+  /**
+   * 角色列表只回编号、编码与名称，权限项在角色详情里。
+   * 角色页要显示数量与清单，就逐个回读一次；读不到的行保留原样，页面退到前端映射。
+   */
+  '/roles': async (rows) => {
+    const detailed = await Promise.all(rows.map(async (row) => {
+      try {
+        const detail = await http.get<Row>(`/roles/${String(row.id)}`)
+        const permissions = Array.isArray(detail.permissions) ? detail.permissions.map((item) => String(item)) : []
+        return { ...row, permissions, permCount: permissions.length }
+      } catch {
+        return row
+      }
+    }))
+    return detailed
+  },
 }
 
 function shape<T extends { rows: Row[] }>(endpoint: string, result: T): T {

@@ -278,9 +278,11 @@ describe('角色与权限：只列后端有的字段，权限数按真实模板�
     expect(columns.map((item) => item.key)).toEqual(['code', 'name', 'permCount', 'desc'])
   })
 
-  it('平台管理员按全部权限码计 36 项，企业管理员按 20 项', () => {
-    expect(cell('permCount', { code: 'administrator' })).toBe(36)
-    expect(cell('permCount', { code: 'admin' })).toBe(20)
+  it('权限数优先取角色详情，读不到才标为映射值', () => {
+    expect(cell('permCount', { code: 'administrator', permCount: 36 })).toBe('36 项')
+    expect(cell('permCount', { code: 'administrator' })).toBe('36 项（映射值）')
+    expect(cell('permCount', { code: 'admin', permCount: 20 })).toBe('20 项')
+    expect(cell('permCount', { code: 'admin' })).toBe('20 项（映射值）')
   })
 
   it('两个管理员角色中文名不重名', () => {
@@ -324,12 +326,16 @@ describe('离职动作的实现约束', () => {
     expect(keys).not.toContain('delivered')
   })
 
-  it('员工档案的权限清单区分生效权限与历史权限码', () => {
+  it('员工档案的权限清单区分生效权限与历史权限码，并标出权限来源角色', () => {
     const specs = read('src/views/specs.ts')
-    const block = specs.slice(specs.indexOf('async function openAccountPermissions'), specs.indexOf('function openUnfreezeDialog'))
+    const block = specs.slice(specs.indexOf('async function openAccountPermissions'), specs.indexOf('/** 组织内账号表读一次'))
     expect(block).toContain('历史权限码')
     expect(block).toContain('服务端已不校验')
-    expect(block).toContain('/users/${String(row.id)}')
+    expect(block).toContain('/users/${userId}')
+    expect(block).toContain('/organizations/members/${userId}')
+    expect(block).toContain('/roles/${String(role.id)}')
+    expect(block).toContain('未归入任何角色（直接授予）')
+    expect(block).toContain('只生效一次')
   })
 
   it('离职走组织成员离职接口，台账走组织离职记录', () => {

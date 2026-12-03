@@ -446,32 +446,94 @@ async function openUserDepartment(row: Row, ctx: SpecContext): Promise<void> {
  * 档案页只读：权限按账号实际持有的权限码列出。
  * 库里还留着早期的冒号式权限码，服务端已不校验，单独归到「历史权限码」并说明，不混进生效清单。
  */
+/**
+ * 账号权限：生效清单以账号接口为准，来源按角色逐个回读角色权限。
+ * 多角色叠加时同一条权限只算一次，但要标出它来自哪几个角色；
+ * 对不上任何角色的权限码单独归组，不硬塞进某个角色里。
+ */
 async function openAccountPermissions(row: Row, ctx: SpecContext) {
-  const detail = await http.get<Row>(`/users/${String(row.id)}`)
-  const permissions = Array.isArray(detail.permissions) ? detail.permissions.map((item) => String(item)) : []
+  const userId = String(row.user_id ?? row.id)
+  const name = String(row.name ?? '未填姓名')
+  let permissions: string[] = []
+  try {
+    const detail = await http.get<Row>(`/users/${userId}`)
+    permissions = Array.isArray(detail.permissions) ? detail.permissions.map((item) => String(item)) : []
+  } catch {
+    ctx.ui.toast('读取账号权限失败，请稍后重试', 'bad')
+    return
+  }
+
+  const roleLabels: string[] = []
+  const sources = new Map<string, string[]>()
+  let roleRead = true
+  try {
+    const member = await http.get<Row>(`/organizations/members/${userId}`)
+    const codes = Array.isArray(member.role_codes) ? member.role_codes.map((code) => String(code)) : []
+    const roles = (await http.list<Row>('/roles')).rows
+    for (const code of codes) {
+      const role = roles.find((item) => String(item.code) === code)
+      if (!role) continue
+      const label = ROLE_LABELS[code] ?? String(role.name ?? code)
+      const detail = await http.get<Row>(`/roles/${String(role.id)}`)
+      const owned = Array.isArray(detail.permissions) ? detail.permissions.map((item) => String(item)) : []
+      roleLabels.push(`${label}（${owned.length} 项）`)
+      for (const permission of owned) {
+        sources.set(permission, [...(sources.get(permission) ?? []), label])
+      }
+    }
+  } catch {
+    roleRead = false
+  }
+
   const active = permissions.filter((permission) => permissionLabel(permission) !== permission)
   const legacy = permissions.filter((permission) => permissionLabel(permission) === permission)
-  const fields: DialogField[] = [{
+  const orphan = active.filter((permission) => !sources.has(permission))
+  const fields: DialogField[] = []
+  if (roleLabels.length) {
+    fields.push({
+      key: 'roles',
+      label: `角色来源（${roleLabels.length} 个）`,
+      type: 'textarea',
+      rows: Math.min(6, roleLabels.length + 1),
+      value: roleLabels.join('\n'),
+      full: true,
+      hint: '同一权限被多个角色覆盖时只生效一次',
+    })
+  }
+  fields.push({
     key: 'active',
-    label: `生效权限（${active.length} 项）`,
+    label: `生效权限（${active.length} 项，按来源标注）`,
     type: 'textarea',
-    rows: 8,
-    value: active.length ? active.map((permission) => permissionLabel(permission)).join('\n') : '未授予任何权限',
+    rows: Math.min(14, Math.max(8, active.length)),
+    value: active.length
+      ? active
+        .map((permission) => {
+          const from = sources.get(permission)
+          return `${permissionLabel(permission)} ← ${from ? from.join('、') : '未归入任何角色（直接授予）'}`
+        })
+        .join('\n')
+      : '未授予任何权限',
     full: true,
-  }]
+  })
   if (legacy.length) {
     fields.push({
       key: 'legacy',
       label: `历史权限码（${legacy.length} 项，服务端已不校验）`,
       type: 'textarea',
-      rows: 4,
+      rows: Math.min(6, legacy.length + 1),
       value: legacy.join('\n'),
       full: true,
     })
   }
+
+  const notes: string[] = [`生效 ${active.length} 项`]
+  if (roleLabels.length) notes.push(`来自 ${roleLabels.length} 个角色`)
+  if (orphan.length) notes.push(`${orphan.length} 项直接授予`)
+  if (!roleRead) notes.push('角色来源读取失败，只显示权限清单')
+  if (!permissions.length) notes.push('该账号没有任何权限，登录后只能看到无权页面')
   ctx.ui.openDialog({
-    title: `账号权限 · ${String(row.name ?? '未填姓名')}`,
-    subtitle: `生效 ${active.length} 项，按权限码逐个生效；调整走「组织与成员 · 角色与权限」。`,
+    title: `账号权限 · ${name}`,
+    subtitle: `${notes.join('；')}。调整走「组织与成员 · 角色与权限」。`,
     wide: true,
     fields,
     submitLabel: '关闭',
@@ -2713,15 +2775,22 @@ export const SPECS: Record<string, PageSpec> = {
       columns: [
         col('code', '角色', { mono: true }),
         col('name', '名称', { format: (row: Row) => ROLE_LABELS[String(row.code)] ?? String(row.name ?? '—') }),
-        col('permCount', '权限数', { format: (row: Row) => (ROLE_PERMISSIONS[String(row.code)] ?? []).length }),
+        col('permCount', '权限数', {
+          format: (row: Row) => (row.permCount !== undefined
+            ? `${row.permCount} 项`
+            : `${(ROLE_PERMISSIONS[String(row.code)] ?? []).length} 项（映射值）`),
+        }),
         col('desc', '说明', { format: (row: Row) => (String(row.description ?? '').trim() || '未写职责说明') }),
       ],
     },
     rowClick: (row, ctx) => {
-      const permissions = ROLE_PERMISSIONS[String(row.code)] ?? []
+      const code = String(row.code)
+      // 优先用角色详情回读的真实权限；读不到才退到前端映射，并在弹窗里写明来源。
+      const live = Array.isArray(row.permissions) ? row.permissions.map((item) => String(item)) : null
+      const permissions = live ?? ROLE_PERMISSIONS[code] ?? []
       ctx.ui.openDialog({
-        title: `角色权限 · ${ROLE_LABELS[String(row.code)] ?? String(row.code)}`,
-        subtitle: `${permissions.length} 项权限；调整角色与权限码的映射须走配置变更，不能只改前端。`,
+        title: `角色权限 · ${ROLE_LABELS[code] ?? String(row.name ?? code)}`,
+        subtitle: `${permissions.length} 项权限；${live ? '取自角色详情' : '角色详情读取失败，以下为前端映射值'}。调整映射须走配置变更。`,
         wide: true,
         fields: [{
           key: 'perms',
