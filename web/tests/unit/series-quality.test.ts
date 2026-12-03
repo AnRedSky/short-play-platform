@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   characterLine,
@@ -154,5 +156,16 @@ describe('整剧结论里的待终审口径', () => {
         report({ missingEpisodes: [], totals: { ...base, covered: 2, pass: 2, missing: 0, consistencyBlocking: 1, consistencyPending: 1 } }),
       ),
     ).toBe('交付一致性有阻断差异，先处理再出包')
+  })
+})
+
+describe('质量报告页的待终审去处', () => {
+  it('待终审时给出能真的走到的入口，并按终审权限置灰', () => {
+    const page = readFileSync(resolve(__dirname, '../../src/views/quality/index.vue'), 'utf8')
+    expect(page).toContain('consistencyPending')
+    expect(page).toContain("$router.push('/post/review')")
+    expect(page).toContain("permissionHint('final.review')")
+    expect(page).toContain(':disabled="!canReview"')
+    expect(page).toContain('打开最终成片审核')
   })
 })

@@ -56,6 +56,15 @@
             </div>
           </div>
         </div>
+        <div v-if="pendingReviewNote" class="perm-note perm-note-action" role="note" style="margin-top: 10px">
+          <span>{{ pendingReviewNote }}</span>
+          <button
+            class="btn small"
+            :disabled="!canReview"
+            :title="canReview ? undefined : permissionHint('final.review')"
+            @click="$router.push('/post/review')"
+          >打开最终成片审核</button>
+        </div>
       </template>
       <EmptyState v-else title="尚未生成整剧报告" desc="在左侧选择项目并按集跑过质检后，这里会汇总逐集结论与跨集问题。" compact />
     </div>
@@ -345,6 +354,17 @@ const seriesConsistency = computed(() => {
   const rows = Array.isArray(series.value?.consistency) ? (series.value?.consistency as Row[]) : []
   return rows.slice(0, 4)
 })
+/** 待终审不是质量问题，但整剧结论得等它：给一个能真的走到的去处，而不是只留一句话。 */
+const pendingReviewCount = computed(() => {
+  const totals = (series.value?.totals ?? {}) as Record<string, number>
+  return totals.consistencyPending ?? 0
+})
+const pendingReviewNote = computed(() =>
+  pendingReviewCount.value
+    ? `有 ${pendingReviewCount.value} 集还没有通过终审，整剧结论要等终审通过后才成立；终审在「最终成片审核」里逐集做。`
+    : '',
+)
+const canReview = computed(() => session.can('final.review'))
 
 async function loadSeries() {
   const project = projectStore.currentId
