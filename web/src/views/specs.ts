@@ -3189,6 +3189,14 @@ export const SPECS: Record<string, PageSpec> = {
     emptyHint: '到「员工账号」选中要离职的人，执行「离职移交」并指定接手人，完成后这里会出现回收结果。',
     table: {
       endpoint: '/orgs/handovers',
+      // 记录会一直累积：按人找（离职人或接手人）、按时间段收窄，都交给后端过滤，不在前端截断。
+      search: true,
+      filters: [{
+        key: 'days',
+        label: '时间范围',
+        options: ['近 7 天', '近 30 天', '近 90 天'],
+        values: { '近 7 天': '7', '近 30 天': '30', '近 90 天': '90' },
+      }],
       columns: [
         col('user', '离职员工'),
         col('email', '账号'),

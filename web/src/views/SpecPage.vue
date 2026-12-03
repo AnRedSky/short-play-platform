@@ -56,6 +56,7 @@
           wide
           :empty-title="spec.emptyTitle"
           :empty-hint="spec.emptyHint"
+          :filtered="hasActiveFilter"
           :error="error"
           @retry="reload"
           @row-click="openRow"
@@ -237,6 +238,10 @@ const deniedHint = computed(() => {
   return missing.size ? permissionHint([...missing]) : ''
 })
 const stats = computed(() => spec.value.stats?.(rows.value, ctx) ?? [])
+/** 搜索框或任一筛选有值时，空表要说「当前条件下没有」，不能叫人去新建。 */
+const hasActiveFilter = computed(
+  () => Boolean(search.value) || Object.values(filterValues).some((value) => Boolean(value)),
+)
 const panels = computed(() => spec.value.side?.(rows.value, ctx) ?? [])
 
 async function reload() {

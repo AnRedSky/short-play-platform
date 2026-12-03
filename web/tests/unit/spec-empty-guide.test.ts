@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { SPEC_GROUPS } from '../../src/views/spec-groups'
 import { SPECS } from '../../src/views/specs'
 import { primaryNav, settingsNav } from '../../src/layouts/navigation'
@@ -55,3 +57,29 @@ describe('规格页空态说明', () => {
     expect(offenders).toEqual([])
   })
 })
+
+describe('筛选后为空不说成「还没有数据」', () => {
+  const page = readFileSync(resolve(__dirname, '../../src/views/SpecPage.vue'), 'utf8')
+  const table = readFileSync(resolve(__dirname, '../../src/components/ui/DataTable.vue'), 'utf8')
+
+  it('规格页把「搜索或筛选是否生效」传给表格', () => {
+    expect(page).toContain(':filtered="hasActiveFilter"')
+    expect(page).toContain('Object.values(filterValues).some((value) => Boolean(value))')
+    expect(table).toContain('filtered?: boolean')
+  })
+
+  it('生效时改为教人清条件，而不是教人新建', () => {
+    expect(table).toContain("'当前条件下没有记录'")
+    expect(table).toContain('清空搜索框、把筛选切回「全部」就能看到')
+    expect(table).toContain('props.filtered ? ')
+  })
+
+  it('离职台账可按人找、按时间段收窄', () => {
+    const spec = SPECS['/orgs/handover']
+    expect(spec.table.search).toBe(true)
+    const filter = (spec.table.filters ?? []).find((item) => item.key === 'days')
+    expect(filter?.options).toEqual(['近 7 天', '近 30 天', '近 90 天'])
+    expect(filter?.values).toEqual({ '近 7 天': '7', '近 30 天': '30', '近 90 天': '90' })
+  })
+})
+

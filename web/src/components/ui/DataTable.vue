@@ -21,7 +21,8 @@
         </tr>
         <tr v-else-if="!rows.length">
           <td :colspan="columns.length + 1">
-            <EmptyState :title="emptyTitle" :desc="emptyHint" icon="∅" />
+            <!-- 筛选后为空与本就没有数据是两件事：前者要教人清条件，后者才教人建数据。 -->
+            <EmptyState :title="shownEmptyTitle" :desc="shownEmptyHint" icon="∅" />
           </td>
         </tr>
         <template v-else>
@@ -48,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import StatusPill from './StatusPill.vue'
 import EmptyState from './EmptyState.vue'
 import type { Row } from '../../services/types.ts'
@@ -73,6 +75,8 @@ const props = withDefaults(defineProps<{
   emptyHint?: string
   /** 读取失败的说明；有值时优先于空态展示，并给出重新读取入口。 */
   error?: string
+  /** 当前搜索或筛选是否生效：生效时为空要说「清条件」，不能说「去新建」。 */
+  filtered?: boolean
 }>(), {
   loading: false,
   clickable: false,
@@ -81,8 +85,16 @@ const props = withDefaults(defineProps<{
   // 默认文案不能只教人调筛选：新项目首次进来时没有任何条件可调，得先说清怎么建第一条。
   emptyHint: '按本页说明创建第一条记录；如果是筛选后为空，清空搜索与筛选再看。',
   error: '',
+  filtered: false,
 })
 void props
+
+const shownEmptyTitle = computed(() => (props.filtered ? '当前条件下没有记录' : props.emptyTitle))
+const shownEmptyHint = computed(() =>
+  props.filtered
+    ? '这一页的数据还在，只是不在当前搜索或时间范围里；清空搜索框、把筛选切回「全部」就能看到。'
+    : props.emptyHint,
+)
 
 const emit = defineEmits<{ (event: 'row-click', row: Row): void; (event: 'retry'): void }>()
 
