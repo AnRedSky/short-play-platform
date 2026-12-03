@@ -243,6 +243,12 @@
         },
         {
           "domain": "creation",
+          "handler": "update_episode",
+          "method": "PATCH",
+          "path": "/episodes/{episode_id}"
+        },
+        {
+          "domain": "creation",
           "handler": "create_story",
           "method": "POST",
           "path": "/projects/{project_id}/stories"
@@ -1221,6 +1227,12 @@
         },
         {
           "domain": "projects",
+          "handler": "transfer_project_owner",
+          "method": "POST",
+          "path": "/{project_id}/owner"
+        },
+        {
+          "domain": "projects",
           "handler": "remove_project_member",
           "method": "DELETE",
           "path": "/{project_id}/members/{user_id}"
@@ -1843,6 +1855,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 271,
+  "route_count": 273,
   "unguarded": []
 }
