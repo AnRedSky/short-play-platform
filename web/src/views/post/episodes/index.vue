@@ -9,6 +9,11 @@
 
     <!-- 缺权限时按钮留着但灰着，这里说明缺什么、谁能给、去哪儿给。 -->
     <p v-if="deniedHint" class="perm-note" role="note">{{ deniedHint }}</p>
+    <!-- 质检要项目在「质量检测中」才收报告，页内每个质检入口都受这一条约束，先说在前面。 -->
+    <div v-if="stageBlock" class="perm-note perm-note-action" role="note">
+      <span>{{ stageBlock }}</span>
+      <button class="btn small" @click="$router.push('/projects/lifecycle')">打开生命周期与状态机</button>
+    </div>
 
     <StatCards :items="[
       { label: '分集数', value: episodes.length },
@@ -34,7 +39,7 @@
             <button class="link-btn" @click="render(row)" :disabled="!session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')">渲染成片</button>
           <button class="link-btn" @click="makeCovers(row)" :disabled="!session.can('post.write')" :title="session.can('post.write') ? undefined : permissionHint('post.write')">生成封面</button>
           <button class="link-btn" @click="output(row)">输出</button>
-          <button class="link-btn" @click="qc(row)">质检</button>
+          <button class="link-btn" @click="qc(row)" :disabled="Boolean(stageBlock)" :title="stageBlock || undefined">质检</button>
           <button class="link-btn" @click="openTimeline(row)">时间线</button>
           <button class="link-btn" @click="open(row)">详情</button>
         </template>
@@ -51,7 +56,7 @@
         <div class="act-bar">
           <button class="btn primary" @click="render(activeEpisode)">渲染成片</button>
           <button class="btn primary" @click="output(activeEpisode)">输出成片</button>
-          <button class="btn" @click="qc(activeEpisode)">提交质检</button>
+          <button class="btn" @click="qc(activeEpisode)" :disabled="Boolean(stageBlock)" :title="stageBlock || undefined">提交质检</button>
           <button class="btn" @click="makeCovers(activeEpisode)">生成封面</button>
           <button class="btn" @click="makeProjectCovers">生成整剧封面</button>
           <button class="btn" @click="openTimeline(activeEpisode)">查看时间线</button>
@@ -115,6 +120,7 @@ import {
   missingCoverText,
 } from '../../../composables/coverAssets'
 import { permissionHint } from '../../../config/permissions'
+import { qualityStageBlockReason } from '../../../composables/qualityGate'
 import { describeError } from '../../../api/errors'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
@@ -131,6 +137,8 @@ const projectStore = useProjectStore()
 const { projectId } = useProjectScope(load)
 const ui = useUiStore()
 const router = useRouter()
+/** 质检阶段门禁：报告只收「质量检测中」的项目，行内与抽屉里的质检入口一起灰掉。 */
+const stageBlock = computed(() => qualityStageBlockReason(projectStore.current))
 
 const episodes = ref<Row[]>([])
 /** 分集清单读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
@@ -353,6 +361,12 @@ function formatDuration(milliseconds: number) {
 }
 
 async function qc(row: Row) {  const timeline = timelineFor(row)
+  // 阶段不对时连确认框都不弹：填了、点了确定才被服务端退回来，等于白做一遍。
+  const stageStopped = qualityStageBlockReason(projectStore.current)
+  if (stageStopped) {
+    ui.toast(stageStopped, 'bad')
+    return
+  }
   const blocked = timelineQcBlockReason(timeline)
   if (blocked) {
     ui.toast(`第 ${row.no} 集${blocked}`, 'bad')

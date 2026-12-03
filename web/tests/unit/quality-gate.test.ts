@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { Row } from '../../src/services/types.ts'
 import {
   highRiskIssues,
@@ -6,6 +8,7 @@ import {
   nextReworkRound,
   parseRuleParams,
   qualityRunBlockReason,
+  qualityStageBlockReason,
   reportPassBlockReason,
   reworkCreateBlockReason,
   ruleParamsText,
@@ -136,5 +139,38 @@ describe('qualityGate', () => {
     expect(ruleUpdateBlockReason({ code: 'Q-E02' }, '')).toContain('调整原因')
     expect(ruleUpdateBlockReason({}, '字幕闪屏')).toContain('未选中规则')
     expect(ruleUpdateBlockReason({ code: 'Q-E02' }, '字幕闪屏投诉')).toBe('')
+  })
+})
+
+/**
+ * 服务端只收「质量检测中」项目写来的报告。界面上若不先说，人会先把检测层级、
+ * 对象、版本填完，点确定才撞一个冲突错误，也不知道该去哪儿改阶段。
+ */
+describe('质检阶段门禁', () => {
+  it('阶段不对时点名当前阶段、要求的阶段与去处', () => {
+    const blocked = qualityStageBlockReason({ id: 'CUT12CHECK', status: '后期制作中' })
+    expect(blocked).toContain('「后期制作中」')
+    expect(blocked).toContain('「质量检测中」')
+    expect(blocked).toContain('「生命周期与状态机」')
+  })
+
+  it('项目正处于质量检测中时放行', () => {
+    expect(qualityStageBlockReason({ id: 'SP-26031', status: '质量检测中' })).toBe('')
+  })
+
+  it('阶段没读到时不冒充通过也不硬拦，交给服务端判定', () => {
+    expect(qualityStageBlockReason({ id: 'SP-26031' })).toBe('')
+    expect(qualityStageBlockReason(null)).toBe('')
+  })
+
+  it('两个质检入口都接这条门禁，并有去改阶段的真实按钮', () => {
+    const quality = readFileSync(resolve(__dirname, '../../src/views/quality/index.vue'), 'utf8')
+    const episodes = readFileSync(resolve(__dirname, '../../src/views/post/episodes/index.vue'), 'utf8')
+    for (const page of [quality, episodes]) {
+      expect(page).toContain('qualityStageBlockReason(projectStore.current)')
+      expect(page).toContain("'/projects/lifecycle'")
+    }
+    // 分集成片页的质检按钮在阶段不对时就灰掉，而不是弹完确认框再报错。
+    expect(episodes).toContain(':disabled="Boolean(stageBlock)"')
   })
 })

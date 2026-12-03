@@ -3,12 +3,17 @@
     <PageHeader kicker="QUALITY / REPORTS" title="质量报告" desc="质检是独立检测能力，不由生成模型自评；阻断项未清零不得进入终审。">
       <HeadActions>
         <button class="btn" @click="$router.push('/quality/rework')">返工台账</button>
-        <button class="btn primary" :disabled="!session.can('quality.operate')" :title="session.can('quality.operate') ? undefined : permissionHint('quality.operate')" @click="runCheck">执行质检</button>
+        <button class="btn primary" :disabled="!canOperate || Boolean(stageBlock)" :title="runTitle" @click="runCheck">执行质检</button>
       </HeadActions>
     </PageHeader>
 
     <!-- 缺权限时按钮留着但灰着，这里说明缺什么、谁能给、去哪儿给。 -->
     <p v-if="deniedHint" class="perm-note" role="note">{{ deniedHint }}</p>
+    <!-- 阶段不对时同样先说清楚，并给出唯一能改阶段的那个页面。 -->
+    <div v-if="stageBlock" class="perm-note perm-note-action" role="note">
+      <span>{{ stageBlock }}</span>
+      <button class="btn small" @click="$router.push('/projects/lifecycle')">打开生命周期与状态机</button>
+    </div>
 
     <StatCards :items="[
       { label: '报告', value: reports.length },
@@ -213,6 +218,7 @@ import {
   issueStatus,
   parseRuleParams,
   qualityRunBlockReason,
+  qualityStageBlockReason,
   reportPassBlockReason,
   ruleParamsText,
   ruleScopeText,
@@ -248,8 +254,13 @@ import AppDrawer from '../../components/ui/AppDrawer.vue'
 const session = useSessionStore()
 /** 本页操作都归质检权限：缺了就把话说在前面，而不是让人逐个悬停去猜。 */
 const deniedHint = computed(() => (session.can('quality.operate') ? '' : permissionHint('quality.operate')))
+const canOperate = computed(() => session.can('quality.operate'))
 const projectStore = useProjectStore()
 const ui = useUiStore()
+
+/** 阶段门禁：报告只能写进「质量检测中」的项目，按钮灰掉的同时说明原因与去处。 */
+const stageBlock = computed(() => qualityStageBlockReason(projectStore.current))
+const runTitle = computed(() => stageBlock.value || (canOperate.value ? undefined : permissionHint('quality.operate')))
 
 const reports = ref<Row[]>([])
 /** 报告列表读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
@@ -495,7 +506,7 @@ function accept(report: Row) {
 
 function runCheck() {
   const project = projectStore.current
-  const blocked = qualityRunBlockReason(project)
+  const blocked = qualityStageBlockReason(project) || qualityRunBlockReason(project)
   if (blocked) {
     ui.toast(blocked, 'bad')
     return
@@ -513,7 +524,7 @@ function runCheck() {
     ],
     submitLabel: '执行质检',
     onSubmit: async (values) => {
-      const reason = qualityRunBlockReason(projectStore.current)
+      const reason = qualityStageBlockReason(projectStore.current) || qualityRunBlockReason(projectStore.current)
       if (reason) throw new Error(reason)
       await qualityApi.run({
         project: projectStore.currentId,

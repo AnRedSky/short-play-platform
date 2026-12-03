@@ -40,6 +40,21 @@ export function qualityRunBlockReason(project?: Row | null): string {
   return ''
 }
 
+/** 质检报告只写进处于该阶段的项目，口径与服务端一致。 */
+export const QUALITY_RUN_STAGE = '质量检测中'
+
+/**
+ * 质检的阶段门禁。服务端要求项目在「质量检测中」才收报告，界面上不先说的话，
+ * 人会先把检测层级、对象、版本填完再撞一个冲突错误，还不知道该去哪儿改。
+ * 阶段没读到时不冒充通过、也不硬性拦下，交给服务端判定。
+ */
+export function qualityStageBlockReason(project?: Row | null): string {
+  if (!project) return ''
+  const status = String(project.status ?? '').trim()
+  if (!status || status === QUALITY_RUN_STAGE) return ''
+  return `项目当前在「${status}」，质检报告只能写进「${QUALITY_RUN_STAGE}」的项目；先在「生命周期与状态机」把项目推进到该阶段`
+}
+
 /** 同一对象只允许一个进行中返工；3 轮封顶后必须转人工，不再继续自动创建。 */
 export function reworkCreateBlockReason(
   target: string,

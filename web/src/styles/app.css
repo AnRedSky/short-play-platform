@@ -176,7 +176,18 @@
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--ds-text-secondary);
-}/* 侧栏可点的汇总行：看上去仍是列表，但要有按钮的可点范围与可见焦点，键盘也能触发。 */
+}
+
+/* 说明后面跟一个可点的去处：把“下一步去哪儿”做成按钮，而不是只写在句子里。 */
+.perm-note-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* 侧栏可点的汇总行：看上去仍是列表，但要有按钮的可点范围与可见焦点，键盘也能触发。 */
 .list-row-action {
   width: 100%;
   min-height: 28px;
