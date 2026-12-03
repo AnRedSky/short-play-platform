@@ -169,9 +169,17 @@ def src_label(details: dict, request_id: str | None) -> str:
 
 
 def change_summary(details: dict) -> str:
-    """把一条留痕的字段改动拼成一句可读的话；没有字段改动就留空。"""
+    """把一条留痕的字段改动拼成一句可读的话；失败留痕给原因，没有内容就留空。"""
     items = details.get("changes")
     if not isinstance(items, list):
+        reason = str(details.get("reason") or "").strip()
+        if reason:
+            return f"原因：{reason}"
+        failed = details.get("failed")
+        if isinstance(failed, list) and failed:
+            names = "、".join(str(name) for name in failed[:5])
+            more = "" if len(failed) <= 5 else f" 等 {len(failed)} 项"
+            return f"未通过：{names}{more}"
         # 早期留痕只记了字段键与编号：至少说清改了哪个字段，并注明没有改前值。
         legacy = [key for key in details if key in FIELD_LABELS]
         if not legacy:

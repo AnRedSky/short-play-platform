@@ -27,6 +27,9 @@ def _serialize(log: AuditLog, display_name: str | None = None) -> dict:
     business_id = (
         details.get("code") or details.get("project_code") or display_name or log.resource_id or ""
     )
+    if not business_id and log.resource_type == "user":
+        # 登录失败时没有匹配到账号，对象不能空着，也不能把猜的账号铺出来。
+        business_id = "未匹配账号"
     object_label = f"{resource_label} {business_id}".strip()
     actor_name = log.actor.full_name if log.actor is not None else "系统"
     return AuditLogRead(

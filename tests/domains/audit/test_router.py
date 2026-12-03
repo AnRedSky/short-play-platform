@@ -142,6 +142,24 @@ def test_audit_object_and_source_stay_readable(client, admin):
     assert row["request_id"], "请求编号仍应留在回执里供排查"
 
 
+def test_failed_login_leaves_a_readable_reason_for_its_organization(client, admin):
+    bad = client.post(
+        "/api/v1/auth/login",
+        json={"email": admin["email"], "password": "wrong-password-1"},
+    )
+    assert bad.status_code == 401, bad.text
+
+    rows = client.get(
+        "/api/v1/audit-logs?action=identity.login&result=failure", headers=admin["headers"]
+    ).json()["data"]
+    assert rows, "失败登录应落在被尝试账号所属组织，组织管理员要看得到"
+    row = rows[0]
+    assert row["result"] == "失败"
+    # 失败原因和对象都要能读，不能只剩一个「失败」。
+    assert row["change"] == "原因：账号或口令不正确"
+    assert row["object"] == "员工 未匹配账号"
+
+
 def test_workspace_home_audits_use_the_same_chinese_label(client, admin):
     created = client.post(
         "/api/v1/projects",

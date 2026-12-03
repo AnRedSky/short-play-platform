@@ -23,6 +23,20 @@ from app.public.schemas import envelope
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _attempted_organization_id(db: Session, email: str):
+    """登录失败也要落到被尝试账号所属的组织，组织管理员才看得到这条留痕。
+
+    只用于写库，不改变对外回执：账号不存在或不属于任何组织时返回空，避免借登录接口试探账号。
+    """
+    from app.domains.organizations import service as organizations_service
+    from app.domains.users import repository as users_repo
+
+    user = users_repo.get_user_by_email(db, email.strip().lower())
+    if user is None:
+        return None
+    return organizations_service.primary_organization_id(db, user.id)
+
+
 def _token_payload(tokens: dict) -> dict:
     return {
         "access_token": tokens["access_token"],
@@ -80,8 +94,9 @@ def login(
             action="identity.login",
             resource_type="user",
             result="failure",
+            organization_id=_attempted_organization_id(db, payload.email),
             request_id=request_id,
-            details={"email": payload.email.strip().lower()},
+            details={"email": payload.email.strip().lower(), "reason": "账号或口令不正确"},
         )
         db.commit()
         raise
