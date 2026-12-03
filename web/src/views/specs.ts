@@ -1888,6 +1888,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'AUDIO / DIALOGUE',
     title: '对白配音',
     desc: '按镜头台词生成对白；单镜头详情走 L1，配音走 L2；提交前校验音色授权、预算与进行中任务。',
+    emptyTitle: '还没有配音任务',
+    emptyHint: '对白配音按镜头提交；先在「工作台」确认分集台词与镜头，再选中镜头发起配音。',
     scoped: true,
     stats: (rows) => [
       { label: '台词镜头', value: rows.length },
@@ -1960,6 +1962,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'AUDIO / VOICE',
     title: '声音档案',
     desc: '角色音色、语速、情绪区间与授权条款；详情走 L1，授权变更走 L2，到期或待复核的音色不能用于生成。',
+    emptyTitle: '还没有音色档案',
+    emptyHint: '点右上角「新建音色档案」登记音色与授权期限；授权到期或待复核的音色不能用于生成。',
     scoped: true,
     table: {
       endpoint: '/voice-profiles',
@@ -2038,6 +2042,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'AUDIO / MUSIC',
     title: '配乐与音效',
     desc: '配乐、音效与底噪的来源、授权到期与混音口径；详情走 L1，补授权走 L2，授权不完整的资产不能进入混音。',
+    emptyTitle: '还没有配乐与音效',
+    emptyHint: '先到「素材库」上传音频并登记授权；授权齐全后才会进入混音。',
     scoped: true,
     table: {
       endpoint: '/audio-assets',
@@ -2116,6 +2122,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'AUDIO / SUBTITLE',
     title: '字幕与口型',
     desc: '字幕时基、错字校对、样式与口型对齐校验；详情走 L1，口型校验走 L2；字幕缺失、需重做或同集已有进行中的校验单时阻断提交，结论未通过会阻断该集成片。',
+    emptyTitle: '还没有字幕轨',
+    emptyHint: '字幕随成片生成；先完成一次成片保存，再回到本页做口型校验。',
     scoped: true,
     stats: (rows) => [
       { label: '字幕版本', value: rows.length },
@@ -2195,6 +2203,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'COMPLIANCE / RIGHTS',
     title: '权利与授权台账',
     desc: '生成内容、素材、音色与改编权的授权依据；缺失授权的项目不得进入交付。',
+    emptyTitle: '还没有授权记录',
+    emptyHint: '点右上角「登记授权」补业务授权；授权依据或权利人缺失时项目不能进入交付。',
     table: {
       endpoint: '/rights',
       search: true,
@@ -2245,6 +2255,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'COMPLIANCE / RISK',
     title: '风险与异常',
     desc: '内容合规、授权、预算与资源风险统一登记；高风险必须阻断下游并升级。',
+    emptyTitle: '还没有风险项',
+    emptyHint: '风险由授权过期、预算超限与质检阻断自动派生；先在「权利与授权台账」补授权，或到「预算与阈值」设阈值。',
     stats: (rows) => [
       { label: '风险总数', value: rows.length },
       { label: '高风险', value: countOf(rows, 'level', '高') },
@@ -2269,6 +2281,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'COMPLIANCE / AUDIT',
     title: '审计日志',
     desc: '所有关卡动作、授权变更与交付执行均留痕；日志不可编辑、不可删除。',
+    emptyTitle: '还没有审计记录',
+    emptyHint: '审计只追加，由角色变更、授权回收、离职移交与任务操作等真实动作写入；先做一次组织或授权变更再看。',
     table: {
       endpoint: '/audit-logs',
       search: true,
@@ -2288,6 +2302,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'COST / LEDGER',
     title: '成本台账',
     desc: '按镜头与任务记账；重试与失败成本单独列示，禁止合并掩盖。',
+    emptyTitle: '还没有成本流水',
+    emptyHint: '成本流水由生成任务按实际用量自动记账；先在工作台跑一次生成，或到「预算与阈值」看阈值配置。',
     scoped: false,
     stats: (rows) => [
       { label: '记录数', value: rows.length },
@@ -2322,6 +2338,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'COST / BUDGET',
     title: '预算与阈值',
     desc: '企业、部门与项目的预算与告警阈值；超限策略必须显式声明。',
+    emptyTitle: '还没有预算设置',
+    emptyHint: '点右上角「调整预算」设定总额与原因；预算按企业、部门与项目分层生效。',
     stats: (rows) => [
       { label: '预算总额', value: `¥${rows.reduce((sum, row) => sum + Number(row.total ?? 0), 0).toLocaleString('zh-CN')}` },
       { label: '已使用', value: `¥${rows.reduce((sum, row) => sum + Number(row.used ?? 0), 0).toLocaleString('zh-CN')}` },
@@ -2370,6 +2388,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'DIRECTOR / PLAN',
     title: '镜头生产计划',
     desc: '按集与并行组编排生产顺序；固化后下游任务才可派发。',
+    emptyTitle: '还没有分镜计划',
+    emptyHint: '分镜计划从剧本拆解结果生成；先到「工作台」把分集剧本拆成分镜。',
     scoped: true,
     table: {
       endpoint: '/storyboard-plans',
@@ -2406,6 +2426,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'DIRECTOR / CAST',
     title: '人物视觉档案',
     desc: '角色外观与禁区；版本化引用，跨集一致性由引用链保证。',
+    emptyTitle: '还没有人物档案',
+    emptyHint: '人物档案按剧本角色建立；先完成剧本解析，或在创作页新建角色形象。',
     scoped: true,
     table: {
       endpoint: '/characters',
@@ -2451,6 +2473,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'DIRECTOR / WORLD',
     title: '场景与道具',
     desc: '场景光线、色彩与道具连续性；道具状态变化必须逐集记录。',
+    emptyTitle: '还没有场景与道具',
+    emptyHint: '场景条目按项目维护；先在创作页补时代、地点与关键道具，连续性检查才会有依据。',
     scoped: true,
     table: {
       endpoint: '/locations',
@@ -2489,6 +2513,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'MODELS / CONFIG',
     title: '资源配置',
     desc: '模型档案：能力、输入输出、限制与商用条款；详情走 L1，新增档案走 L2，配置变更写入审计。',
+    emptyTitle: '还没有模型档案',
+    emptyHint: '模型档案从供应商接入后登记；先到「供应商与模型」一键接入或获取模型。',
     stats: (rows) => [
       { label: '模型档案', value: rows.length },
       { label: '启用', value: rows.filter((row) => row.status === '启用').length },
@@ -2534,6 +2560,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'MODELS / PROVIDERS',
     title: '供应商与模型',
     desc: '接入只要连接信息与模型名：先验证连通、再登记模型、最后按需补路由；说明与限额留空即按能力族填默认值。',
+    emptyTitle: '还没有供应商',
+    emptyHint: '点右上角「一键接入」填地址、密钥与模型名即可登记；登记后再补路由。',
     stats: (rows) => [
       { label: '供应商', value: rows.length },
       { label: '已验证', value: rows.filter((row) => String(row.test ?? '').startsWith('已验证')).length },
@@ -2591,6 +2619,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'MODELS / ROUTING',
     title: '能力与路由',
     desc: '能力族到模型的映射、优先级与降级链；路由变更不影响执行中任务。',
+    emptyTitle: '还没有能力路由',
+    emptyHint: '能力路由按能力族配置主模型与备选；先在「供应商与模型」接入模型，再用「补齐路由」生成。',
     stats: (rows) => [
       { label: '能力族', value: rows.length },
       { label: '已配主模型', value: rows.filter((row) => Boolean(row.routePrimaryId)).length },
@@ -2647,6 +2677,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'OPS / CAPABILITY',
     title: '能力字典与适配器',
     desc: '能力族接入状态与适配器覆盖；未接入能力不得出现在项目可选配置中。',
+    emptyTitle: '还没有能力登记',
+    emptyHint: '能力由服务启动时自检登记；确认后端已启动并刷新本页，仍未出现时到「供应商与模型」核对适配器。',
     table: {
       endpoint: '/video-capabilities',
       rowKey: 'item',
@@ -2659,6 +2691,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'OPS / QUEUE',
     title: '队列、存储与备份',
     desc: '队列深度、并发、失败与存储用量；备份失败必须告警。',
+    emptyTitle: '队列为空',
+    emptyHint: '队列只反映真实任务积压；先发起一次生成，深度与并发才会有数据。',
     table: {
       endpoint: '/generation-tasks',
       limit: 80,
@@ -2681,6 +2715,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'OPS / LOGS',
     title: '系统日志',
     desc: '错误、告警与供应商回执；日志用于排障，不承载业务事实。',
+    emptyTitle: '还没有运行日志',
+    emptyHint: '日志来自真实调用与任务执行；先触发一次模型测试或生成任务。',
     table: {
       endpoint: '/audit-logs',
       search: true,
@@ -2752,6 +2788,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'ORGS / MEMBERS',
     title: '员工账号',
     desc: '账号、姓名、部门与在职状态；角色可随时调整，部门可改归属，离职走「离职移交」。',
+    emptyTitle: '还没有账号',
+    emptyHint: '点右上角「新增账号」建第一个；建号时即可分配角色与部门。',
     actions: [
       {
         label: '新增账号',
@@ -2807,6 +2845,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'ORGS / MEMBER',
     title: '员工档案',
     desc: '账号档案只读：姓名、邮箱、在职状态与实际权限；产出与成本按项目在分析页看。',
+    emptyTitle: '还没有账号',
+    emptyHint: '账号由组织管理员在「员工账号」新增，或随组织开通时创建；这里只读档案与权限。',
     table: {
       endpoint: '/users',
       search: true,
@@ -2840,6 +2880,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'ORGS / ROLES',
     title: '角色与权限',
     desc: '角色到权限码的映射；权限码是唯一鉴权单位，服务端按码鉴权，前端只按码显隐。',
+    emptyTitle: '还没有角色',
+    emptyHint: '角色按组织模板开通，新建组织会自带平台管理员等基础角色；租户隔离下不会出现空组织。',
     table: {
       endpoint: '/roles',
       rowKey: 'code',
@@ -2890,6 +2932,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'ORGS / GRANTS',
     title: '项目成员授权',
     desc: '按项目看成员与项目角色；回收即时生效，跨部门授权同样留审计。',
+    emptyTitle: '还没有项目授权',
+    emptyHint: '项目成员即项目授权；先到项目里邀请成员，授权记录会在这里按项目列出。',
     table: {
       endpoint: '/orgs/grants',
       rowKey: 'id',
@@ -2983,6 +3027,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'POST / VERSIONS',
     title: '版本链',
     desc: '交付版本冻结，不允许覆盖历史；新建版本必须基于已冻结版本。',
+    emptyTitle: '还没有版本记录',
+    emptyHint: '版本在提交成片或保存精剪时生成；先完成一次后期保存再回来看。',
     scoped: true,
     stats: (rows) => [
       { label: '交付版本', value: rows.length },
@@ -3028,6 +3074,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'QUALITY / REWORK',
     title: '返工与返工台账',
     desc: '返工必须记录原因、轮次与成本；超轮次升级人工决策。',
+    emptyTitle: '还没有返工记录',
+    emptyHint: '返工由质检不合格触发；先在质检环节处理一条不合格项，返工单才会生成。',
     scoped: true,
     stats: (rows) => [
       { label: '返工单', value: rows.length },
@@ -3127,6 +3175,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'TASKS / QUEUE',
     title: '资源池与队列',
     desc: '按能力族查看积压、并发与失败；调度只认队列，不认页面。',
+    emptyTitle: '队列里没有任务',
+    emptyHint: '任务由创作、配音、生成与质检动作排入；先在工作台发起一次生成。',
     table: {
       endpoint: '/generation-tasks',
       limit: 80,
@@ -3159,6 +3209,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'TASKS / LIST',
     title: '生产任务',
     desc: '任务队列与依赖；同一镜头并发重试必须受 maxAttempts 约束。',
+    emptyTitle: '还没有任务',
+    emptyHint: '任务来自工作台的实际执行；先发起一次生成或配音，依赖关系会显示在这里。',
     scoped: false,
     stats: (rows) => [
       { label: '任务数', value: rows.length },
@@ -3191,6 +3243,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'TASKS / ATTEMPT',
     title: '尝试与调用记录',
     desc: '每次调用都记账；失败原因与供应商回执必须可追溯。',
+    emptyTitle: '还没有执行记录',
+    emptyHint: '每次任务执行都会留一条尝试记录；先跑一个任务。',
     table: {
       endpoint: '/invocations',
       columns: [
@@ -3212,6 +3266,8 @@ export const SPECS: Record<string, PageSpec> = {
     kicker: 'VIDEO / PREVIEW',
     title: '预览与校验',
     desc: '镜头预览、版本切换与抽检；抽检不合格退回重生成。',
+    emptyTitle: '还没有镜头预览',
+    emptyHint: '预览来自已完成渲染的镜头；先在视频制作页完成一次渲染。',
     scoped: true,
     table: {
       endpoint: '/shots',
