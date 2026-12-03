@@ -7,35 +7,20 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
-from app.domains.audit.labels import action_label
+from app.domains.audit.labels import RESOURCE_LABELS, RESULT_LABELS, action_label
 from app.domains.audit.models import AuditLog
 from app.domains.audit.schemas import AuditLogRead
 from app.public.schemas import envelope
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
-_RESOURCE_LABELS = {
-    "project": "项目",
-    "user": "员工",
-    "role": "角色",
-    "notification": "通知",
-    "department": "部门",
-    "generation_task": "任务",
-    "asset": "资产",
-    "delivery": "交付",
-}
 
-
-_RESULT_LABELS = {
-    "success": "成功",
-    "failure": "失败",
-}
-
-
-def _serialize(log: AuditLog) -> dict:
+def _serialize(log: AuditLog, business_code: str | None = None) -> dict:
     details = log.details or {}
-    resource_label = _RESOURCE_LABELS.get(log.resource_type, log.resource_type)
-    business_id = details.get("code") or details.get("project_code") or log.resource_id or ""
+    resource_label = RESOURCE_LABELS.get(log.resource_type, log.resource_type)
+    business_id = (
+        details.get("code") or details.get("project_code") or business_code or log.resource_id or ""
+    )
     object_label = f"{resource_label} {business_id}".strip()
     actor_name = log.actor.full_name if log.actor is not None else "系统"
     return AuditLogRead(
@@ -45,7 +30,7 @@ def _serialize(log: AuditLog) -> dict:
         action_label=action_label(log.action),
         resource_type=log.resource_type,
         resource_id=log.resource_id,
-        result=_RESULT_LABELS.get(log.result, log.result),
+        result=RESULT_LABELS.get(log.result, log.result),
         result_code=log.result,
         request_id=log.request_id,
         details=details,
@@ -77,4 +62,8 @@ def list_audit_logs(
         query_text=q,
         pagination=pagination,
     )
-    return envelope([_serialize(log) for log in rows], pagination.meta(total))
+    codes = audit_service.project_codes(db, rows)
+    return envelope(
+        [_serialize(log, codes.get(str(log.resource_id))) for log in rows],
+        pagination.meta(total),
+    )

@@ -111,6 +111,23 @@ ACTION_LABELS: dict[str, str] = {
 
 UNKNOWN_ACTION_LABEL = "未收录的操作"
 
+# 对象与结果同样只把中文交给界面，原码留在回执里。
+RESOURCE_LABELS: dict[str, str] = {
+    "project": "项目",
+    "user": "员工",
+    "role": "角色",
+    "notification": "通知",
+    "department": "部门",
+    "generation_task": "任务",
+    "asset": "资产",
+    "delivery": "交付",
+}
+
+RESULT_LABELS: dict[str, str] = {
+    "success": "成功",
+    "failure": "失败",
+}
+
 
 def action_label(code: str | None) -> str:
     """动作码 → 中文短语；状态迁移这类动态码统一归到「项目状态变更」。"""

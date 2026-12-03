@@ -62,6 +62,7 @@ def list_logs(
     query_text: str | None,
     pagination: PaginationParams,
 ) -> tuple[list[AuditLog], int]:
+    extra_ids = _project_ids_matching_code(db, organization_id, query_text)
     return audit_repo.list_logs(
         db,
         organization_id=organization_id,
@@ -70,4 +71,45 @@ def list_logs(
         result=result,
         query_text=query_text,
         pagination=pagination,
+        extra_resource_ids=extra_ids,
     )
+
+
+def _project_ids_matching_code(
+    db: Session, organization_id: UUID, query_text: str | None
+) -> list[str]:
+    """对象列显示项目编号，按编号搜索时先把编号换成内部主键再进过滤。"""
+    from sqlalchemy import select
+
+    from app.domains.projects.models import Project
+
+    keyword = (query_text or "").strip()
+    if not keyword:
+        return []
+    rows = db.execute(
+        select(Project.id).where(
+            Project.organization_id == organization_id,
+            Project.code.ilike(f"%{keyword}%"),
+        )
+    ).all()
+    return [str(project_id) for (project_id,) in rows]
+
+
+def project_codes(db: Session, rows: list[AuditLog]) -> dict[str, str]:
+    """项目类留痕的对象列要给项目编号，不能把内部主键直接铺到列表上。"""
+    from sqlalchemy import select
+
+    from app.domains.projects.models import Project
+
+    wanted: set[UUID] = set()
+    for row in rows:
+        if row.resource_type != "project" or not row.resource_id:
+            continue
+        try:
+            wanted.add(UUID(str(row.resource_id)))
+        except (TypeError, ValueError):
+            continue
+    if not wanted:
+        return {}
+    found = db.execute(select(Project.id, Project.code).where(Project.id.in_(wanted))).all()
+    return {str(project_id): code for project_id, code in found}

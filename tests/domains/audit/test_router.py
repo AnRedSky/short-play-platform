@@ -57,6 +57,66 @@ def test_audit_rows_carry_a_chinese_action_label(client, admin):
     assert action_label("") == "未收录的操作"
 
 
+def test_audit_search_accepts_the_chinese_label(client, admin):
+    # 界面显示中文动作与中文对象，搜索框必须也认中文，不能只认英文码。
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={"code": f"label-{uuid.uuid4().hex[:6]}", "title": "中文搜索"},
+    )
+    assert created.status_code == 201, created.text
+
+    by_action = client.get(
+        "/api/v1/audit-logs?q=项目创建", headers=admin["headers"]
+    ).json()["data"]
+    assert any(row["action"] == "project.created" for row in by_action)
+
+    by_resource = client.get("/api/v1/audit-logs?q=项目", headers=admin["headers"]).json()["data"]
+    assert any(row["resource_type"] == "project" for row in by_resource)
+    assert all(
+        row["resource_type"] == "project" or "项目" in str(row["action_label"])
+        for row in by_resource
+    )
+
+
+def test_audit_object_column_shows_the_project_code_not_the_primary_key(client, admin, db_session):
+    from app.domains.audit import repository as audit_repository
+    from app.domains.projects.models import Project
+
+    code = f"obj-{uuid.uuid4().hex[:6]}"
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={"code": code, "title": "对象列口径"},
+    )
+    assert created.status_code == 201, created.text
+
+    rows = client.get(
+        "/api/v1/audit-logs?action=project.created", headers=admin["headers"]
+    ).json()["data"]
+    row = next(item for item in rows if item["details"].get("code") == code)
+    assert row["object"] == f"项目 {code}"
+
+    # 老留痕的明细里没有业务编号，对象列也得解析成项目编号而不是主键。
+    project = db_session.query(Project).filter(Project.code == code).one()
+    audit_repository.add_log(
+        db_session,
+        actor_user_id=None,
+        action="project.updated",
+        resource_type="project",
+        resource_id=str(project.id),
+        organization_id=project.organization_id,
+    )
+    db_session.commit()
+
+    rows = client.get(
+        "/api/v1/audit-logs?action=project.updated&q=" + code, headers=admin["headers"]
+    ).json()["data"]
+    assert rows
+    assert rows[0]["object"] == f"项目 {code}"
+    assert str(project.id) not in rows[0]["object"]
+
+
 def test_workspace_home_audits_use_the_same_chinese_label(client, admin):
     created = client.post(
         "/api/v1/projects",

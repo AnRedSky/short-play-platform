@@ -7,7 +7,23 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.dependencies.pagination import PaginationParams
+from app.domains.audit.labels import ACTION_LABELS, RESOURCE_LABELS
 from app.domains.audit.models import AuditLog
+
+
+def _codes_matching_label(text: str) -> list[str]:
+    """界面显示的是中文动作，搜索也得认中文；这里把中文反查成动作码。"""
+    keyword = text.strip()
+    if not keyword:
+        return []
+    return [code for code, label in ACTION_LABELS.items() if keyword in label]
+
+
+def _resources_matching_label(text: str) -> list[str]:
+    keyword = text.strip()
+    if not keyword:
+        return []
+    return [code for code, label in RESOURCE_LABELS.items() if keyword in label]
 
 
 def add_log(
@@ -58,6 +74,7 @@ def list_logs(
     result: str | None,
     query_text: str | None,
     pagination: PaginationParams,
+    extra_resource_ids: list[str] | None = None,
 ) -> tuple[list[AuditLog], int]:
     filters = [AuditLog.organization_id == organization_id]
     if action:
@@ -68,11 +85,21 @@ def list_logs(
         filters.append(AuditLog.result == result)
     if query_text:
         pattern = f"%{query_text.strip()}%"
-        filters.append(
+        condition = (
             AuditLog.action.ilike(pattern)
             | AuditLog.resource_type.ilike(pattern)
             | AuditLog.resource_id.ilike(pattern)
         )
+        label_codes = _codes_matching_label(query_text)
+        if label_codes:
+            condition = condition | AuditLog.action.in_(label_codes)
+        resource_codes = _resources_matching_label(query_text)
+        if resource_codes:
+            condition = condition | AuditLog.resource_type.in_(resource_codes)
+        if extra_resource_ids:
+            # 对象列显示的是项目编号，按编号搜也得命中。
+            condition = condition | AuditLog.resource_id.in_(extra_resource_ids)
+        filters.append(condition)
     query = select(AuditLog).where(*filters)
     count_query = select(func.count(AuditLog.id)).where(*filters)
     rows = db.scalars(
