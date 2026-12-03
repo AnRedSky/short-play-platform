@@ -168,17 +168,33 @@ describe('部门与组织单元：编号换成人名，新建只提交后端认�
     expect(block).not.toContain('members:')
   })
 
-  it('部门行内可调整与停用，停用必须点名部门并说明不可恢复', () => {
+  it('部门行内可调整、停用与恢复，停用点名部门并指出去哪里恢复', () => {
     const actions = spec.rowActions!
-    const row = { id: 'd1', name: '后期组', status: '启用', parent_id: null, manager_user_id: null }
-    const labels = actions(row).map((action) => action.label)
-    expect(labels).toEqual(['调整', '停用'])
-    expect(actions(row)[1].danger).toBe(true)
+    const active = { id: 'd1', name: '后期组', status: '启用', parent_id: null, manager_user_id: null }
+    expect(actions(active).map((action) => action.label)).toEqual(['调整', '停用', '恢复'])
+    expect(actions(active)[1].danger).toBe(true)
+    expect(String(actions(active)[2].disabled)).toContain('已是启用')
+
+    const stopped = { id: 'd2', name: '旧组', status: '停用', parent_id: null, manager_user_id: null }
+    expect(actions(stopped)[0].disabled).toContain('先恢复')
+    expect(actions(stopped)[1].disabled).toContain('已停用')
+    expect(actions(stopped)[2].disabled).toBeUndefined()
+
     const source = read('src/views/specs.ts')
-    const block = source.slice(source.indexOf('async function deactivateDepartment'), source.indexOf('async function openCreateUser'))
+    const block = source.slice(source.indexOf('async function deactivateDepartment'), source.indexOf('/**\n * 新增账号'))
     expect(block).toContain('停用部门 · ${name}')
-    expect(block).toContain('没有恢复入口')
+    expect(block).toContain('含停用')
     expect(block).toContain('http.del')
+    expect(block).toContain('/organizations/departments/${String(row.id)}`, { is_active: true }')
+    expect(block).toContain('先恢复上级部门')
+  })
+
+  it('部门页可按范围取含停用记录，中文选项映射成后端参数', () => {
+    const filters = spec.table.filters ?? []
+    expect(filters.map((filter) => filter.key)).toEqual(['include_inactive'])
+    expect(filters[0].values).toEqual({ 仅启用: 'false', 含停用: 'true' })
+    const page = read('src/views/SpecPage.vue')
+    expect(page).toContain('filter?.values?.[value] ?? value')
   })
 
   it('调整部门只提交名称、上级与负责人，并预填当前值', () => {

@@ -238,7 +238,13 @@ async function reload() {
     const params: Record<string, unknown> = { ...(spec.value.table.params ?? {}), limit: spec.value.table.limit ?? 200 }
     if (spec.value.scoped && project.currentId) params.project = project.currentId
     if (search.value) params.q = search.value
-    for (const [key, value] of Object.entries(filterValues)) if (value) params[key] = value
+    for (const [key, value] of Object.entries(filterValues)) {
+      if (!value) continue
+      // 界面上的中文选项与后端参数值不是一回事（例如「含停用」要传 include_inactive=true），
+      // 由规格里的 values 映射，不在页面里拼条件。
+      const filter = (spec.value.table.filters ?? []).find((item) => item.key === key)
+      params[key] = filter?.values?.[value] ?? value
+    }
     const result = await specApi.list(spec.value.table.endpoint, params)
     rows.value = result.rows
     total.value = result.total

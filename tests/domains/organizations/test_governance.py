@@ -135,6 +135,47 @@ def test_department_lifecycle_cycle_and_member_blocking(client, admin):
     )
     assert inactive_rows.status_code == 200
     assert {row["id"] for row in inactive_rows.json()["data"]} >= {root["id"], child["id"]}
+    assert not [
+        row
+        for row in client.get(
+            "/api/v1/organizations/departments", headers=admin["headers"]
+        ).json()["data"]
+        if row["id"] in {root["id"], child["id"]}
+    ]
+
+    # 恢复启用：下级不能在上级仍停用时单独恢复，否则层级里会出现启用挂在停用下。
+    blocked_restore = client.patch(
+        f"/api/v1/organizations/departments/{child['id']}",
+        headers=admin["headers"],
+        json={"is_active": True},
+    )
+    assert blocked_restore.status_code == 409
+    assert blocked_restore.json()["error"]["code"] == "DEPARTMENT_INACTIVE"
+
+    restored_root = client.patch(
+        f"/api/v1/organizations/departments/{root['id']}",
+        headers=admin["headers"],
+        json={"is_active": True},
+    )
+    assert restored_root.status_code == 200, restored_root.text
+    assert restored_root.json()["data"]["is_active"] is True
+
+    restored_child = client.patch(
+        f"/api/v1/organizations/departments/{child['id']}",
+        headers=admin["headers"],
+        json={"is_active": True},
+    )
+    assert restored_child.status_code == 200, restored_child.text
+    assert restored_child.json()["data"]["is_active"] is True
+    assert restored_child.json()["data"]["parent_id"] == root["id"]
+
+    active_ids = {
+        row["id"]
+        for row in client.get(
+            "/api/v1/organizations/departments", headers=admin["headers"]
+        ).json()["data"]
+    }
+    assert {root["id"], child["id"]} <= active_ids
 
 
 def test_role_revocation_takes_effect_on_the_existing_access_token(client, admin):

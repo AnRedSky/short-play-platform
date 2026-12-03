@@ -108,7 +108,7 @@ export interface PageSpec {
     rowKey?: string
     search?: boolean
     limit?: number
-    filters?: Array<{ key: string; label: string; options: string[] }>
+    filters?: Array<{ key: string; label: string; options: string[]; values?: Record<string, string> }>
     params?: Record<string, string>
   }
   side?: (rows: Row[], ctx: SpecContext) => SpecPanel[]
@@ -579,12 +579,32 @@ async function deactivateDepartment(row: Row, ctx: SpecContext) {
   const name = String(row.name)
   const yes = await ctx.ui.confirm(
     `停用部门 · ${name}`,
-    `停用后「${name}」不再出现在部门列表，成员与项目归属保持不变；当前版本没有恢复入口，要恢复只能重新创建。`,
+    `停用后「${name}」默认不在部门列表显示，成员与项目归属保持不变；需要时把「范围」切到「含停用」即可找回并恢复。`,
     true,
   )
   if (!yes) return
   await http.del(`/organizations/departments/${String(row.id)}`)
-  ctx.ui.toast(`部门「${name}」已停用`)
+  ctx.ui.toast(`部门「${name}」已停用，可在「范围 · 含停用」里恢复`)
+  await ctx.reload()
+}
+
+/** 恢复启用：只提交 is_active，名称与隶属关系不动；上级仍停用会被后端拒绝。 */
+async function restoreDepartment(row: Row, ctx: SpecContext) {
+  const name = String(row.name)
+  try {
+    await http.patch(`/organizations/departments/${String(row.id)}`, { is_active: true })
+  } catch (err) {
+    const reason = String((err as Error).message ?? '')
+    // 后端拒绝恢复只有一种原因：上级部门还停着，层级会脏。其余原因原样给出。
+    ctx.ui.toast(
+      /inactive/i.test(reason)
+        ? `「${name}」的上级部门仍是停用状态，请先恢复上级部门`
+        : `恢复「${name}」失败：${reason}`,
+      'bad',
+    )
+    return
+  }
+  ctx.ui.toast(`部门「${name}」已恢复启用`)
   await ctx.reload()
 }
 
@@ -2540,11 +2560,12 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/departments': {
     kicker: 'ORGS / DEPARTMENTS',
     title: '部门与组织单元',
-    desc: '部门名称、负责人、上级部门与启停状态；负责人须是本组织在职账号。',
+    desc: '部门名称、负责人、上级部门与启停状态；负责人须是本组织在职账号，停用的部门可在「范围」里找回并恢复。',
     emptyTitle: '还没有部门',
     emptyHint: '点右上角「新建部门」建第一个；成员与预算按项目归属在项目与分析页看。',
     table: {
       endpoint: '/departments',
+      filters: [{ key: 'include_inactive', label: '范围', options: ['仅启用', '含停用'], values: { 仅启用: 'false', 含停用: 'true' } }],
       columns: [
         col('name', '部门'),
         col('manager', '负责人'),
@@ -2562,13 +2583,24 @@ export const SPECS: Record<string, PageSpec> = {
       },
     ],
     rowActions: (row) => [
-      { label: '调整', permission: 'org.manage', run: (ctx) => openEditDepartment(row, ctx) },
+      {
+        label: '调整',
+        permission: 'org.manage',
+        disabled: String(row.status) === '停用' ? '已停用的部门不能改名称与隶属，先恢复再调整' : undefined,
+        run: (ctx) => openEditDepartment(row, ctx),
+      },
       {
         label: '停用',
         permission: 'org.manage',
         danger: true,
         disabled: String(row.status) === '停用' ? '该部门已停用' : undefined,
         run: (ctx) => deactivateDepartment(row, ctx),
+      },
+      {
+        label: '恢复',
+        permission: 'org.manage',
+        disabled: String(row.status) === '启用' ? '该部门已是启用状态' : undefined,
+        run: (ctx) => restoreDepartment(row, ctx),
       },
     ],
     side: (rows) => [{

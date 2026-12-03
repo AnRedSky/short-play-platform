@@ -165,6 +165,20 @@ def update_department(
     if "manager_user_id" in changes:
         _validate_manager(db, department.organization_id, changes["manager_user_id"])
 
+    # 恢复启用时，上级若仍停用会留下「启用部门挂在停用部门下」的脏层级，直接拦住。
+    if changes.get("is_active") is True and department.parent_id is not None:
+        parent = get_department_or_404(
+            db,
+            organization_id=department.organization_id,
+            department_id=department.parent_id,
+        )
+        if not parent.is_active:
+            raise AppError(
+                "Parent department is inactive",
+                code=ErrorCode.DEPARTMENT_INACTIVE,
+                status_code=409,
+            )
+
     for field, value in changes.items():
         setattr(department, field, value)
     db.flush()

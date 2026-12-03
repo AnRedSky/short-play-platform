@@ -28,10 +28,15 @@ class DepartmentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     parent_id: UUID | None = None
     manager_user_id: UUID | None = None
+    is_active: bool | None = None
 
     def changes(self) -> dict:
         fields = self.model_fields_set
-        return {field: getattr(self, field) for field in fields}
+        return {
+            field: getattr(self, field)
+            for field in fields
+            if not (field == "is_active" and getattr(self, field) is None)
+        }
 
 
 class DepartmentRead(BaseModel):

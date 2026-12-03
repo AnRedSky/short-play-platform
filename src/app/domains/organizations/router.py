@@ -116,10 +116,14 @@ def update_department(
     )
     changes = payload.changes()
     organizations_service.update_department(db, department=department, changes=changes)
+    # 只改启停时动作名按实际后果记，审计里能直接看出是停用还是恢复。
+    action = "department.updated"
+    if set(changes) == {"is_active"}:
+        action = "department.reactivated" if changes["is_active"] else "department.deactivated"
     audit_service.record(
         db,
         actor_user_id=principal.user.id,
-        action="department.updated",
+        action=action,
         resource_type="department",
         resource_id=str(department.id),
         request_id=getattr(request.state, "request_id", None),
