@@ -80,8 +80,12 @@ export const http = {
     })
     return envelope.data
   },
-  async del<T>(path: string): Promise<T> {
-    const envelope = await apiRequest<ApiEnvelope<T>>(path, { method: 'DELETE' })
-    return envelope.data
+  /**
+   * 删除类请求：后端成功时回 204 空体，这时没有信封可解。
+   * 之前这里直接读 envelope.data，删除其实已经成功，界面却报「读取 data 失败」并把行留在表里。
+   */
+  async del<T>(path: string): Promise<T | undefined> {
+    const envelope = await apiRequest<ApiEnvelope<T> | undefined>(path, { method: 'DELETE' })
+    return envelope ? envelope.data : undefined
   },
 }
