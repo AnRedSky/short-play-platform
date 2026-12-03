@@ -29,8 +29,8 @@
         row-key="id"
         wide
         clickable
-        empty-title="这个项目还没有分集"
-        empty-hint="分集在项目工作台「剧本」阶段的分集规划里设定集数后生成；建集后这里会出现逐集的渲染、质检与输出入口。"
+        :empty-title="emptyCopy.title"
+        :empty-hint="emptyCopy.hint"
         :error="loadError"
         @retry="load"
         @row-click="open"
@@ -122,6 +122,7 @@ import {
 import { permissionHint } from '../../../config/permissions'
 import { qualityStageBlockReason } from '../../../composables/qualityGate'
 import { durationTotals, formatDurationText, timelineDurationMs } from '../../../composables/episodeDuration'
+import { episodesEmptyCopy } from '../../../composables/episodeEmpty'
 import { describeError } from '../../../api/errors'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
@@ -201,6 +202,9 @@ const durationHint = computed(() => {
     ? `${durationSum.value.covered} 集有真实时长，${durationSum.value.missing} 集未出片`
     : `${durationSum.value.covered} 集全部有真实时长`
 })
+
+/** 空表分两种：一集没建，还是建了时间线却没建集——后者要如实说，不能让人以为还没开工。 */
+const emptyCopy = computed(() => episodesEmptyCopy(episodes.value.length, timelines.value))
 
 /** 封面清单：项目级封面与按集封面同在后端台账里，页面只按用途铺开。 */
 const coverRows = computed(() => groupCoverRows(covers.value))

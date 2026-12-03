@@ -7,6 +7,7 @@ import {
   parseDurationText,
   timelineDurationMs,
 } from '../../src/composables/episodeDuration'
+import { episodesEmptyCopy } from '../../src/composables/episodeEmpty'
 
 function timeline(items: Array<{ start: number; end: number }>, duration = '') {
   return {
@@ -64,5 +65,25 @@ describe('分集时长只认真实数据', () => {
     expect(page).toContain('成片时长合计')
     expect(page).not.toMatch(/episodes\.length\s*\*\s*1\.5/)
     expect(page).not.toContain("label: '时长合计'")
+  })
+})
+
+describe('分集表空态说准话', () => {
+  it('一集没建且没有时间线时，给建集的下一步', () => {
+    const copy = episodesEmptyCopy(0, [])
+    expect(copy.title).toBe('这个项目还没有分集')
+    expect(copy.hint).toContain('剧本')
+  })
+
+  it('已有时间线但没建集时，如实说明时间线存在、分集要补', () => {
+    const copy = episodesEmptyCopy(0, [{ ep: 1, version: 'TL-1' }, { ep: 2, version: 'TL-2' }])
+    expect(copy.title).toBe('还没有建集，但已有时间线')
+    expect(copy.hint).toContain('第 1、2 集')
+    expect(copy.hint).toContain('共 2 条')
+    expect(copy.hint).toContain('不会在这里自动成行')
+  })
+
+  it('有集时不再展示空态文案', () => {
+    expect(episodesEmptyCopy(2, [{ ep: 1 }]).title).toBe('这个项目还没有分集')
   })
 })

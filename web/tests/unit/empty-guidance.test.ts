@@ -51,7 +51,6 @@ describe('有筛选的页面按条件收窄切换文案', () => {
 
 describe('生产链页面说清第一条从哪来', () => {
   it.each([
-    ['分集成片', episodes],
     ['时间线', timeline],
     ['交付包', delivery],
     ['质量报告', quality],
@@ -61,7 +60,12 @@ describe('生产链页面说清第一条从哪来', () => {
   })
 
   it('分集空态指向分集规划，而不是让人调筛选', () => {
-    expect(episodes).toMatch(/empty-hint="[^"]*分集规划[^"]*"/)
+    // 分集空态按「有没有时间线」分两种说法，文案收在口径模块里，页面只传算出来的那句。
+    expect(episodes).toContain(':empty-hint="emptyCopy.hint"')
+    const emptyCopy = read('composables/episodeEmpty.ts')
+    expect(emptyCopy).toContain('剧本')
+    expect(emptyCopy).toContain('分集规划')
+    expect(emptyCopy).not.toContain('筛选')
   })
 
   it('交付空态说明放行条件', () => {
