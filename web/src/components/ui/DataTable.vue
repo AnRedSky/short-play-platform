@@ -92,7 +92,7 @@ void props
 const shownEmptyTitle = computed(() => (props.filtered ? '当前条件下没有记录' : props.emptyTitle))
 const shownEmptyHint = computed(() =>
   props.filtered
-    ? '这一页的数据还在，只是不在当前搜索或时间范围里；清空搜索框、把筛选切回「全部」就能看到。'
+    ? '这一页的数据还在，只是不在当前搜索或筛选条件里；清空搜索框、把筛选切回「全部」就能看到。'
     : props.emptyHint,
 )
 

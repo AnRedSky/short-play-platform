@@ -111,3 +111,13 @@ describe('自有页面的筛选空态一致', () => {
   })
 })
 
+
+
+describe('质检页级别筛选', () => {
+  it('级别选项取业务定义的四级，不只列已有报告的级别', () => {
+    const text = readFileSync(resolve(__dirname, '../../src/views/quality/index.vue'), 'utf8')
+    expect(text).toContain('levelRows.value.map((row) => String(row.level))')
+    // 级别接口失败时退回按已有报告归集，不让筛选整块消失。
+    expect(text).toContain('return [...new Set(reports.value.map((row) => String(row.level)))]')
+  })
+})

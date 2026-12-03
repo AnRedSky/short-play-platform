@@ -298,7 +298,16 @@ const columns: Column[] = [
   },
 ]
 
-const levels = computed(() => [...new Set(reports.value.map((row) => String(row.level)))])
+/**
+ * 级别选项用业务定义的四级（来自级别接口），而不是只列已有报告的级别。
+ * 只列已有级别时，「这一级到底跑没跑质检」在界面上问不出来；列全四级才选得到空结果。
+ * 级别接口失败时退回按已有报告归集，至少不把筛选变空。
+ */
+const levels = computed(() => {
+  const defined = levelRows.value.map((row) => String(row.level)).filter(Boolean)
+  if (defined.length) return defined
+  return [...new Set(reports.value.map((row) => String(row.level)))]
+})
 const visible = computed(() => reports.value.filter((row) => !level.value || row.level === level.value))
 const activeReport = computed(() => reports.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
 const activeIssues = computed(() => allIssues.value.filter((row) => row.report === panel.activeId.value))
