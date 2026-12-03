@@ -336,19 +336,24 @@ describe('项目成员授权：按项目看成员与角色', () => {
   it('负责人不能直接降级，改角色与回收都走真实接口', () => {
     const actions = spec.rowActions!
     const owner = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'owner', userActive: true })
-    expect(owner.map((action) => action.label)).toEqual(['改角色', '回收授权'])
-    expect(String(owner[0].disabled)).toContain('转移负责人')
-    expect(owner[1].danger).toBe(true)
+    expect(owner.map((action) => action.label)).toEqual(['改角色', '设为本项目负责人', '回收授权'])
+    expect(String(owner[0].disabled)).toContain('设为本项目负责人')
+    expect(String(owner[1].disabled)).toContain('已经是项目负责人')
+    expect(String(owner[2].disabled)).toContain('先转移负责人')
+    expect(owner[2].danger).toBe(true)
 
     const editor = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'editor', userActive: true })
     expect(editor[0].disabled).toBeUndefined()
+    expect(editor[1].disabled).toBeUndefined()
 
     const stoppedUser = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'writer', userActive: false })
     expect(String(stoppedUser[0].disabled)).toContain('账号已停用')
+    expect(String(stoppedUser[1].disabled)).toContain('账号已停用')
 
     const source = read('src/views/specs.ts')
     expect(source).toContain('/projects/${projectId}/members/${userUuid}`, { project_role: next }')
     expect(source).toContain('/projects/${projectId}/members/${userUuid}`)')
+    expect(source).toContain('/projects/${projectId}/owner`, { user_id: userUuid }')
     expect(source).toContain('要恢复只能重新授权')
   })
 })

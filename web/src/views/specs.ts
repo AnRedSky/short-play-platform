@@ -518,6 +518,50 @@ async function revokeGrant(row: Row, ctx: SpecContext) {
 }
 
 /**
+ * 转移项目负责人：负责人不能直接降级或移除，只能把负责人转给另一名在册成员。
+ * 确认框同时点名新负责人、现负责人和原负责人的去向，避免看成「加个角色」。
+ */
+async function transferOwner(row: Row, ctx: SpecContext) {
+  const projectId = String(row.projectId ?? '')
+  const userUuid = String(row.userUuid ?? '')
+  const name = String(row.userName ?? '未填姓名')
+  const projectName = String(row.projectName ?? row.project ?? '未命名项目')
+  if (!projectId || !userUuid) {
+    ctx.ui.toast('这条授权缺少项目或成员编号，无法转移负责人', 'bad')
+    return
+  }
+  if (String(row.roleCode ?? '') === 'owner') {
+    ctx.ui.toast('这位成员已经是项目负责人', 'info')
+    return
+  }
+  const current = ctx.rows.find(
+    (item) => String(item.projectId ?? '') === projectId && String(item.roleCode ?? '') === 'owner',
+  )
+  const currentName = String(current?.userName ?? '现负责人')
+  const yes = await ctx.ui.confirm(
+    `转移项目负责人 · ${projectName}`,
+    `提交后「${projectName}」的负责人由 ${currentName} 改为 ${name}：${name} 升为项目负责人，`
+      + `${currentName} 转为制片并保留项目成员身份。操作会留审计记录，只能再转给其他成员，不能把负责人直接降级。`,
+    true,
+  )
+  if (!yes) return
+  try {
+    await http.post(`/projects/${projectId}/owner`, { user_id: userUuid })
+  } catch (err) {
+    const reason = String((err as Error).message ?? '')
+    ctx.ui.toast(
+      /owner|member|not found/i.test(reason)
+        ? `转移失败：${reason.includes('owner') ? '该成员已不是可接手的在册成员' : reason}`
+        : `转移失败：${reason}`,
+      'bad',
+    )
+    return
+  }
+  ctx.ui.toast(`${name} 已成为「${projectName}」的项目负责人，${currentName} 转为制片`)
+  await ctx.reload()
+}
+
+/**
  * 账号权限：生效清单以账号接口为准，来源按角色逐个回读角色权限。
  * 多角色叠加时同一条权限只算一次，但要标出它来自哪几个角色；
  * 对不上任何角色的权限码单独归组，不硬塞进某个角色里。
@@ -2931,7 +2975,7 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/grants': {
     kicker: 'ORGS / GRANTS',
     title: '项目成员授权',
-    desc: '按项目看成员与项目角色；回收即时生效，跨部门授权同样留审计。',
+    desc: '按项目看成员与项目角色；负责人只能转移不能降级，回收即时生效，跨部门授权同样留审计。',
     emptyTitle: '还没有项目授权',
     emptyHint: '项目成员即项目授权；先到项目里邀请成员，授权记录会在这里按项目列出。',
     table: {
@@ -2959,14 +3003,26 @@ export const SPECS: Record<string, PageSpec> = {
         disabled: row.userActive === false
           ? '账号已停用，改角色不会生效'
           : String(row.roleCode ?? '') === 'owner'
-            ? '项目负责人不能直接降级，需先在项目里转移负责人'
+            ? '负责人不能直接降级，用「设为本项目负责人」把负责人转给别人'
             : undefined,
         run: (ctx) => openGrantRole(row, ctx),
+      },
+      {
+        // 负责人是项目的归属人，只能转移不能降级；入口放在成员行上，避免再去项目页另找一遍。
+        label: '设为本项目负责人',
+        permission: 'project.manage',
+        disabled: row.userActive === false
+          ? '账号已停用，不能接手项目'
+          : String(row.roleCode ?? '') === 'owner'
+            ? '这位成员已经是项目负责人'
+            : undefined,
+        run: (ctx) => transferOwner(row, ctx),
       },
       {
         label: '回收授权',
         permission: 'project.manage',
         danger: true,
+        disabled: String(row.roleCode ?? '') === 'owner' ? '负责人不能直接回收，先转移负责人' : undefined,
         run: (ctx) => revokeGrant(row, ctx),
       },
     ],
