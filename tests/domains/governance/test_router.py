@@ -111,6 +111,14 @@ def test_project_owner_appears_in_grants(client, admin) -> None:
     assert row["project"] == project["id"]
     assert row["role"] == "项目负责人"
     assert "@" in row["userId"]
+    # 界面要直接拿这两个编号去改角色与回收授权，不能只给项目编码与邮箱。
+    assert uuid.UUID(row["projectId"])
+    assert row["projectId"] != row["project"]
+    assert uuid.UUID(row["userUuid"])
+    assert row["roleCode"] == "owner"
+    assert row["grantedAt"] and row["grantedAt"] != "—"
+    assert row["userActive"] is True
+    assert row["memberActive"] is True
 
 
 def test_unknown_project_scope_is_reported_as_missing(client, admin) -> None:

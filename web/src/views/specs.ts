@@ -27,6 +27,7 @@ import {
 } from '../composables/modelGate'
 import { reworkCreateBlockReason } from '../composables/qualityGate'
 import { ROLE_LABELS, ROLE_PERMISSIONS, permissionLabel } from '../config/permissions'
+import { PROJECT_ROLES, projectRoleLabel } from '../config/project-roles'
 import { qualityApi } from '../services/quality'
 import { orgApi } from '../services/orgs'
 import { toLocalMoment, toUserRow } from '../services/orgs/contract'
@@ -446,6 +447,76 @@ async function openUserDepartment(row: Row, ctx: SpecContext): Promise<void> {
  * 档案页只读：权限按账号实际持有的权限码列出。
  * 库里还留着早期的冒号式权限码，服务端已不校验，单独归到「历史权限码」并说明，不混进生效清单。
  */
+/** 改项目角色：只提交角色码，后端按项目成员记录更新；角色码与中文名一一对应，不由用户手填。 */
+async function openGrantRole(row: Row, ctx: SpecContext) {
+  const projectId = String(row.projectId ?? '')
+  const userUuid = String(row.userUuid ?? '')
+  if (!projectId || !userUuid) {
+    ctx.ui.toast('这条授权缺少项目或成员编号，无法改角色', 'bad')
+    return
+  }
+  const name = String(row.userName ?? '未填姓名')
+  const projectName = String(row.projectName ?? row.project ?? '未命名项目')
+  if (String(row.roleCode ?? '') === 'owner') {
+    ctx.ui.toast('项目负责人不能直接降级，请先在项目里转移负责人', 'bad')
+    return
+  }
+  ctx.ui.openDialog({
+    title: `改项目角色 · ${name} · ${projectName}`,
+    subtitle: '只改该成员在这个项目里的角色，不影响组织角色与其他项目。',
+    submitLabel: '保存角色',
+    fields: [{
+      key: 'project_role',
+      label: '项目角色',
+      type: 'select',
+      required: true,
+      value: String(row.roleCode ?? 'writer'),
+      options: PROJECT_ROLES.map((code) => ({ value: code, label: projectRoleLabel(code) })),
+      hint: '项目角色决定该成员在本项目内能做什么',
+    }],
+    onSubmit: async (values) => {
+      const next = String(values.project_role ?? '')
+      if (next === String(row.roleCode ?? '')) {
+        ctx.ui.toast('项目角色没有变化')
+        return
+      }
+      try {
+        await http.patch(`/projects/${projectId}/members/${userUuid}`, { project_role: next })
+      } catch (err) {
+        const reason = String((err as Error).message ?? '')
+        ctx.ui.toast(
+          /owner/i.test(reason) ? '项目负责人不能直接降级，请先在项目里转移负责人' : `改角色失败：${reason}`,
+          'bad',
+        )
+        return
+      }
+      ctx.ui.toast(`${name} 在「${projectName}」的角色已改为 ${projectRoleLabel(next)}`)
+      await ctx.reload()
+    },
+  })
+}
+
+/** 回收项目授权：不可逆，确认框点名人与项目，说明即时生效并留审计。 */
+async function revokeGrant(row: Row, ctx: SpecContext) {
+  const projectId = String(row.projectId ?? '')
+  const userUuid = String(row.userUuid ?? '')
+  const name = String(row.userName ?? '未填姓名')
+  const projectName = String(row.projectName ?? row.project ?? '未命名项目')
+  if (!projectId || !userUuid) {
+    ctx.ui.toast('这条授权缺少项目或成员编号，无法回收', 'bad')
+    return
+  }
+  const yes = await ctx.ui.confirm(
+    `回收授权 · ${name} · ${projectName}`,
+    `提交后 ${name} 立即失去「${projectName}」的项目权限，操作会留审计记录；要恢复只能重新授权。`,
+    true,
+  )
+  if (!yes) return
+  await http.del(`/projects/${projectId}/members/${userUuid}`)
+  ctx.ui.toast(`${name} 在「${projectName}」的授权已回收`)
+  await ctx.reload()
+}
+
 /**
  * 账号权限：生效清单以账号接口为准，来源按角色逐个回读角色权限。
  * 多角色叠加时同一条权限只算一次，但要标出它来自哪几个角色；
@@ -2822,8 +2893,39 @@ export const SPECS: Record<string, PageSpec> = {
     table: {
       endpoint: '/orgs/grants',
       rowKey: 'id',
-      columns: [col('project', '项目', { mono: true }), col('projectName', '项目名'), col('userName', '成员姓名'), col('userId', '成员账号', { mono: true }), col('role', '项目角色')],
+      search: true,
+      columns: [
+        col('projectName', '项目'),
+        col('project', '项目编号', { mono: true }),
+        col('userName', '成员姓名'),
+        col('userId', '成员账号', { mono: true }),
+        col('role', '项目角色', { format: (row: Row) => projectRoleLabel(row.roleCode ?? row.role) }),
+        col('grantedAt', '授权时间', { format: (row: Row) => toLocalMoment(row.grantedAt) }),
+        col('userActive', '成员状态', {
+          pill: true,
+          format: (row: Row) => (row.userActive === false ? '账号已停用' : '在职'),
+        }),
+      ],
     },
+    rowActions: (row) => [
+      {
+        label: '改角色',
+        permission: 'project.manage',
+        // 后端不允许直接把项目负责人降级（会丢归属），必须先转移负责人；这里提前说明，不发必被拒的请求。
+        disabled: row.userActive === false
+          ? '账号已停用，改角色不会生效'
+          : String(row.roleCode ?? '') === 'owner'
+            ? '项目负责人不能直接降级，需先在项目里转移负责人'
+            : undefined,
+        run: (ctx) => openGrantRole(row, ctx),
+      },
+      {
+        label: '回收授权',
+        permission: 'project.manage',
+        danger: true,
+        run: (ctx) => revokeGrant(row, ctx),
+      },
+    ],
     side: (rows) => [{
       title: '授权概况',
       type: 'kv',
@@ -2831,7 +2933,8 @@ export const SPECS: Record<string, PageSpec> = {
         { label: '授权条数', value: rows.length },
         { label: '涉及项目', value: new Set(rows.map((row) => String(row.project))).size },
         { label: '涉及成员', value: new Set(rows.map((row) => String(row.userId))).size },
-        { label: '回收口径', value: '即时生效' },
+        { label: '账号已停用', value: rows.filter((row) => row.userActive === false).length },
+        { label: '回收口径', value: '即时生效，留审计' },
       ],
     }],
   },

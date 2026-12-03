@@ -297,18 +297,59 @@ describe('角色与权限：只列后端有的字段，权限数按真实模板�
   })
 })
 
-describe('项目成员授权：按项目看成员与角色', () => {  it('列出成员姓名与账号，概况按数据统计', () => {
-    const keys = SPECS['/orgs/grants'].table.columns.map((column) => column.key)
-    expect(keys).toContain('userName')
-    expect(keys).toContain('userId')
-    const panel = SPECS['/orgs/grants'].side!([
-      { project: 'A', userId: 'a@x' },
-      { project: 'A', userId: 'b@x' },
-      { project: 'B', userId: 'a@x' },
+describe('项目成员授权：按项目看成员与角色', () => {
+  const spec = SPECS['/orgs/grants']
+  const columns = spec.table.columns
+  const cell = (key: string, row: Record<string, unknown>) => {
+    const column = columns.find((item) => item.key === key)!
+    return column.format ? column.format(row as never) : row[key]
+  }
+
+  it('列出成员、账号、角色、授权时间与成员状态', () => {
+    expect(columns.map((column) => column.key)).toEqual([
+      'projectName',
+      'project',
+      'userName',
+      'userId',
+      'role',
+      'grantedAt',
+      'userActive',
+    ])
+    expect(cell('role', { roleCode: 'editor' })).toBe('剪辑')
+    expect(cell('role', { roleCode: 'unknown-code' })).toBe('unknown-code')
+    expect(cell('userActive', { userActive: false })).toBe('账号已停用')
+    expect(cell('grantedAt', { grantedAt: '2026-12-03T04:12:27.155704Z' })).toMatch(/^2026-12-03 \d{2}:\d{2}$/)
+  })
+
+  it('概况按数据统计，含账号已停用的授权', () => {
+    const panel = spec.side!([
+      { project: 'A', userId: 'a@x', userActive: true },
+      { project: 'A', userId: 'b@x', userActive: false },
+      { project: 'B', userId: 'a@x', userActive: true },
     ], {} as never)[0]
     expect(panel.items[0]).toEqual({ label: '授权条数', value: 3 })
     expect(panel.items[1]).toEqual({ label: '涉及项目', value: 2 })
     expect(panel.items[2]).toEqual({ label: '涉及成员', value: 2 })
+    expect(panel.items[3]).toEqual({ label: '账号已停用', value: 1 })
+  })
+
+  it('负责人不能直接降级，改角色与回收都走真实接口', () => {
+    const actions = spec.rowActions!
+    const owner = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'owner', userActive: true })
+    expect(owner.map((action) => action.label)).toEqual(['改角色', '回收授权'])
+    expect(String(owner[0].disabled)).toContain('转移负责人')
+    expect(owner[1].danger).toBe(true)
+
+    const editor = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'editor', userActive: true })
+    expect(editor[0].disabled).toBeUndefined()
+
+    const stoppedUser = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'writer', userActive: false })
+    expect(String(stoppedUser[0].disabled)).toContain('账号已停用')
+
+    const source = read('src/views/specs.ts')
+    expect(source).toContain('/projects/${projectId}/members/${userUuid}`, { project_role: next }')
+    expect(source).toContain('/projects/${projectId}/members/${userUuid}`)')
+    expect(source).toContain('要恢复只能重新授权')
   })
 })
 

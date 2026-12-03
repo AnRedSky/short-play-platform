@@ -119,13 +119,22 @@ def serialize_capability(
 
 
 def serialize_grant(member: ProjectMember, project: Project, user: User) -> dict:
+    """项目授权按行读：要知道是谁、在哪个项目、什么角色、什么时候给的、人还在不在职。
+    编号同时给出，是因为改角色与回收都要用它拼项目成员接口，界面不该再回查一遍。
+    """
     return {
         "id": f"{project.code}:{user.email}",
+        "projectId": str(project.id),
         "project": project.code,
         "projectName": project.title,
         "userId": user.email,
+        "userUuid": str(user.id),
         "userName": user.full_name,
+        "roleCode": member.project_role,
         "role": PROJECT_ROLE_LABELS.get(member.project_role, member.project_role),
+        "grantedAt": member.created_at.isoformat() if member.created_at else "—",
+        "memberActive": bool(member.is_active),
+        "userActive": bool(user.is_active),
     }
 
 
