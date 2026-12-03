@@ -33,6 +33,7 @@
           {{ row.baseline?.versionText ?? '未定基线' }} · {{ row.baseline?.coverageText ?? '未挂到任何集' }}
           <span v-if="row.baseline?.alert">｜{{ row.baseline?.alert }}</span>
         </p>
+        <p v-if="row.baselineAction" class="baseline-action">下一步：{{ row.baselineAction }}</p>
         <footer>
           <span class="tag">{{ row.version }}</span>
           <span class="tag">{{ row.refs }} 张参考</span>
@@ -107,6 +108,7 @@
 /** 素材设定画布：角色档案、场景与道具、参考素材三个步骤。 */
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
+import { baselineActionHint } from '../../../../composables/visualBaseline'
 import { statusTone } from '../helpers'
 
 const props = defineProps<{
@@ -142,10 +144,20 @@ const baselineOf = computed(() => {
 
 /** 角色卡合并基线：模板里只读一份合并结果，避免逐处查表与空判。 */
 const castRows = computed<Row[]>(() =>
-  props.characters.map((row) => ({
-    ...row,
-    baseline: baselineOf.value.get(String(row.id)) ?? null,
-  })),
+  props.characters.map((row) => {
+    const baseline = baselineOf.value.get(String(row.id)) ?? null
+    // 还没有基线记录的角色也要给出下一步：「定基线再挂集」和「挂到全剧」是两种动作。
+    const hintRow = baseline ?? {
+      characterId: String(row.id),
+      name: String(row.name ?? ''),
+      versionText: '未定基线',
+      coverageText: '未挂到任何集',
+      alert: '',
+      tone: 'idle' as const,
+      hasBaseline: false,
+    }
+    return { ...row, baseline, baselineAction: baselineActionHint(hintRow) }
+  }),
 )
 
 const confirmed = computed(() => props.characters.filter((row) => /已确认/.test(String(row.status))).length)
@@ -194,6 +206,7 @@ const metaText = computed(() => ({
 .baseline-line.tone-ok { color: var(--ds-success); }
 .baseline-line.tone-warn { color: var(--ds-warn); }
 .baseline-line.tone-bad { color: var(--ds-danger); }
+.baseline-action { margin: 0; padding: 0 8px 2px; font-size: 11px; line-height: 1.5; color: var(--ds-text-muted); }
 .scene-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); overflow: auto; align-content: start; padding-right: 4px; }
 .board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }
