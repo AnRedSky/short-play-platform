@@ -111,9 +111,10 @@ const terminalState = computed(() => {
 
 const columns: Column[] = [
   { key: 'name', label: '状态' },
-  { key: 'mean', label: '含义' },
-  { key: 'enter', label: '进入条件' },
-  { key: 'end', label: '出口' },
+  // 含义、进入条件与出口都是整句话，这一页让它们折行；不折会拉成三条极长的横条。
+  { key: 'mean', label: '含义', wrap: true },
+  { key: 'enter', label: '进入条件', wrap: true },
+  { key: 'end', label: '出口', wrap: true },
 ]
 
 function actionsOf(name?: string) {

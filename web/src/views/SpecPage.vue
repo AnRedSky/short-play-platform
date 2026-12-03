@@ -45,6 +45,9 @@
       <span v-if="error" class="pill bad">加载失败 · {{ error }}</span>
     </div>
 
+    <!-- 多个筛选之间的取舍（并存还是互斥）写在这里，别让人靠试出来。 -->
+    <p v-if="spec.filterNote" class="filter-note" role="note">{{ spec.filterNote }}</p>
+
     <StatCards v-if="stats.length" :items="stats" />
 
     <div class="spec-grid split-wide" :style="{ marginTop: stats.length ? '18px' : '0' }">

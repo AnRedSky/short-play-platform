@@ -329,6 +329,21 @@ body {
   border-color: var(--ds-border);
 }
 
+/*
+ * 单元格不折行：列一多，允许折行会把「离职员工」「回收角色」这类表头压成一列一个字，
+ * 数字与账号也会断成两行。宽表交给容器横滚，首末列由 .has-x 吸附。
+ */
+.table {
+  white-space: nowrap;
+}
+
+/* 整句话的列单独放开折行：不折会把一句话拉成一条极长的横条，反而难读。 */
+.table .wrap-cell {
+  white-space: normal;
+  min-width: 160px;
+  line-height: 1.55;
+}
+
 .table thead th {
   background: var(--ds-surface-2);
   color: var(--ds-text-muted);

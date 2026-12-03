@@ -104,6 +104,8 @@ export interface PageSpec {
   scoped?: boolean
   emptyTitle?: string
   emptyHint?: string
+  /** 多个筛选之间的取舍关系（例如月份与时间范围并存时怎么算），写在工具条下面。 */
+  filterNote?: string
   stats?: (rows: Row[], ctx: SpecContext) => SpecStat[]
   table: {
     endpoint: string
@@ -3189,7 +3191,11 @@ export const SPECS: Record<string, PageSpec> = {
             ? `${row.permCount} 项`
             : `${(ROLE_PERMISSIONS[String(row.code)] ?? []).length} 项（映射值）`),
         }),
-        col('desc', '说明', { format: (row: Row) => (String(row.description ?? '').trim() || '未写职责说明') }),
+        // 职责说明是整句边界描述，这一列折行读起来才顺。
+        col('desc', '说明', {
+          wrap: true,
+          format: (row: Row) => (String(row.description ?? '').trim() || '未写职责说明'),
+        }),
       ],
     },
     rowClick: (row, ctx) => {
@@ -3329,6 +3335,8 @@ export const SPECS: Record<string, PageSpec> = {
     desc: '每次离职停用账号时，项目归属、角色、项目授权与会话在同一笔事务里回收，结果留在这里。',
     emptyTitle: '还没有离职记录',
     emptyHint: '到「员工账号」选中要离职的人，执行「离职移交」并指定接手人，完成后这里会出现回收结果。',
+    // 三个条件能同时给，界面上不写清就会有人把「按整月看」和「近 30 天」混着理解。
+    filterNote: '搜索、时间范围、月份可以同时给，取同时满足的部分；点右侧「按月汇总」里的某个月只留该月，其余筛选会清空，把月份切回「全部」即恢复。',
     table: {
       endpoint: '/orgs/handovers',
       // 记录会一直累积：按人找（离职人或接手人）、按时间段收窄，都交给后端过滤，不在前端截断。

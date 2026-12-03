@@ -730,5 +730,27 @@ describe('台账月份筛选与可点汇总', () => {
     expect(page).toContain('typeof filter?.values === ')
     expect(page).toContain("filter: (key: string, value: string) => {")
   })
+
+  /**
+   * 台账上「时间范围」与「月份」能同时给，取同时满足的部分；
+   * 而点侧栏月份会清掉其余筛选。这层关系不在界面上写，只能靠反复试出来。
+   */
+  it('台账写明筛选之间是可以并存还是要互相顶掉', () => {
+    const spec = SPECS['/orgs/handover']
+    expect(spec.filterNote).toContain('可以同时给')
+    expect(spec.filterNote).toContain('取同时满足的部分')
+    expect(spec.filterNote).toContain('「按月汇总」')
+    // 说明里点名的位置必须真存在：侧栏卡片与月份下拉都在这一页。
+    expect((spec.side?.([], {} as never) ?? []).some((item) => item.title === '按月汇总')).toBe(true)
+    expect((spec.table.filters ?? []).some((item) => item.key === 'month')).toBe(true)
+    expect(read('src/views/SpecPage.vue')).toContain('v-if="spec.filterNote"')
+  })
+
+  it('两个以上筛选的页面必须交代条件关系，不能让人靠试', () => {
+    for (const [path, spec] of Object.entries(SPECS)) {
+      if ((spec.table.filters?.length ?? 0) < 2) continue
+      expect(spec.filterNote, `${path} 有两个以上筛选，却没有说明它们怎么一起生效`).toBeTruthy()
+    }
+  })
 })
 

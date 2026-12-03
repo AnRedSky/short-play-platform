@@ -34,7 +34,7 @@
             @click="clickable && $emit('row-click', row)"
             @keydown="onRowKeydown($event, row)"
           >
-            <td v-for="col in columns" :key="col.key" :class="{ 'mono-cell': col.mono, 'nowrap-cell': col.nowrap }">
+            <td v-for="col in columns" :key="col.key" :class="{ 'mono-cell': col.mono, 'nowrap-cell': col.nowrap, 'wrap-cell': col.wrap }">
               <StatusPill v-if="col.pill" :status="value(row, col)" />
               <span v-else>{{ value(row, col) }}</span>
             </td>
@@ -61,6 +61,8 @@ export interface Column {
   mono?: boolean
   pill?: boolean
   nowrap?: boolean
+  /** 整句话的列（含义、进入条件、说明）才折行；标识、数字、时间一律不折。 */
+  wrap?: boolean
   format?: (row: Row) => string | number
 }
 

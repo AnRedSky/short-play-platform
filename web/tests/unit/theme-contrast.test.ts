@@ -109,3 +109,24 @@ describe('禁用态可辨', () => {
     expect(contrast(token('ds-text-disabled'), token('ds-surface-2'))).toBeGreaterThanOrEqual(3)
   })
 })
+
+/**
+ * 表格默认不折行：暗色主题是最后一份样式表，它不显式给回不折行，
+ * 就会被浅色主题里的 `.table { white-space: normal }` 带着走，
+ * 列一多就把「离职员工」「回收角色」压成一列一个字。
+ */
+describe('表格列宽口径', () => {
+  it('暗色主题显式声明表格不折行，并给整句列留出折行口', () => {
+    expect(css).toMatch(/\.table\s*\{\s*white-space:\s*nowrap;/)
+    expect(css).toContain('.table .wrap-cell')
+    const block = css.slice(css.indexOf('.table .wrap-cell'))
+    expect(block).toContain('white-space: normal')
+    expect(block).toContain('min-width: 160px')
+  })
+
+  it('表格组件把整句列交给折行类，不留到页面上各写各的', () => {
+    const table = readFileSync(resolve(__dirname, '../../src/components/ui/DataTable.vue'), 'utf8')
+    expect(table).toContain("'wrap-cell': col.wrap")
+    expect(table).toContain('wrap?: boolean')
+  })
+})

@@ -178,6 +178,14 @@
   color: var(--ds-text-secondary);
 }
 
+/* 筛选条件之间的关系说明：跟着工具条走，语气是补充而不是警告。 */
+.filter-note {
+  margin: -6px 0 var(--space-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ds-text-muted);
+}
+
 /* 说明后面跟一个可点的去处：把“下一步去哪儿”做成按钮，而不是只写在句子里。 */
 .perm-note-action {
   display: flex;
