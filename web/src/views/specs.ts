@@ -371,18 +371,23 @@ async function openAccountPermissions(row: Row, ctx: SpecContext) {
   })
 }
 
+/** 组织内账号表读一次，统一投影成姓名与在职状态；读不到就明说，不拿编号顶替。 */
+async function loadOrgUsers(ctx: SpecContext): Promise<Row[] | null> {
+  try {
+    return (await orgApi.users()).rows.map(toUserRow)
+  } catch {
+    ctx.ui.toast('读取账号失败，请稍后重试', 'bad')
+    return null
+  }
+}
+
 /**
  * 新建部门：后端只认名称、上级部门与负责人编号，其余字段会被拒。
  * 负责人只能是在职账号，上级部门从当前列表里选，避免手填编号。
  */
 async function openCreateDepartment(ctx: SpecContext) {
-  let users: Row[] = []
-  try {
-    users = (await orgApi.users()).rows.map(toUserRow)
-  } catch {
-    ctx.ui.toast('读取账号失败，暂时无法指定负责人；可以稍后重试', 'bad')
-    return
-  }
+  const users = await loadOrgUsers(ctx)
+  if (!users) return
   const active = users.filter((user) => String(user.status) === '在职')
   const parents = ctx.rows.filter((row) => String(row.status) === '启用')
   ctx.ui.openDialog({
@@ -415,6 +420,119 @@ async function openCreateDepartment(ctx: SpecContext) {
         manager_user_id: managerId || null,
       })
       ctx.ui.toast(`部门「${String(values.name ?? '').trim()}」已创建`)
+      await ctx.reload()
+    },
+  })
+}
+
+/** 调整部门：改名、换上级、换负责人；不改成员归属，也不动项目可见范围的历史判定。 */
+async function openEditDepartment(row: Row, ctx: SpecContext) {
+  const users = await loadOrgUsers(ctx)
+  if (!users) return
+  const active = users.filter((user) => String(user.status) === '在职')
+  const parents = ctx.rows.filter((item) => String(item.id) !== String(row.id) && String(item.status) === '启用')
+  ctx.ui.openDialog({
+    title: `调整部门 · ${String(row.name)}`,
+    subtitle: '只改部门自身信息；成员与项目归属不随改名变化。',
+    submitLabel: '保存调整',
+    fields: [
+      { key: 'name', label: '部门名称', required: true, value: String(row.name ?? ''), full: true },
+      {
+        key: 'parent_id',
+        label: '上级部门',
+        type: 'select',
+        value: row.parent_id ? String(row.parent_id) : '',
+        options: [{ value: '', label: '无（顶层部门）' }, ...parents.map((item) => ({ value: String(item.id), label: String(item.name) }))],
+      },
+      {
+        key: 'manager_user_id',
+        label: '负责人',
+        type: 'select',
+        value: row.manager_user_id ? String(row.manager_user_id) : '',
+        options: [{ value: '', label: '暂不指定' }, ...active.map((user) => ({ value: String(user.id), label: `${String(user.name)} · ${String(user.email)}` }))],
+      },
+    ],
+    onSubmit: async (values) => {
+      const name = String(values.name ?? '').trim()
+      const parentId = String(values.parent_id ?? '').trim()
+      const managerId = String(values.manager_user_id ?? '').trim()
+      await http.patch(`/organizations/departments/${String(row.id)}`, {
+        name,
+        parent_id: parentId || null,
+        manager_user_id: managerId || null,
+      })
+      ctx.ui.toast(`部门已改为「${name}」`)
+      await ctx.reload()
+    },
+  })
+}
+
+/** 停用部门：后端是停用而非物理删除，停用后不再出现在列表，当前版本没有恢复入口。 */
+async function deactivateDepartment(row: Row, ctx: SpecContext) {
+  const name = String(row.name)
+  const yes = await ctx.ui.confirm(
+    `停用部门 · ${name}`,
+    `停用后「${name}」不再出现在部门列表，成员与项目归属保持不变；当前版本没有恢复入口，要恢复只能重新创建。`,
+    true,
+  )
+  if (!yes) return
+  await http.del(`/organizations/departments/${String(row.id)}`)
+  ctx.ui.toast(`部门「${name}」已停用`)
+  await ctx.reload()
+}
+
+/**
+ * 新增账号：后端只认邮箱、姓名、初始口令、部门与角色编号。
+ * 角色可多选；一个都不选时账号能登录但没有任何功能，这一点写在弹窗说明里。
+ */
+async function openCreateUser(ctx: SpecContext) {
+  let roles: Row[] = []
+  let departments: Row[] = []
+  try {
+    roles = (await http.list<Row>('/roles')).rows
+    departments = (await orgApi.departments()).rows.filter((row) => row.is_active !== false)
+  } catch {
+    ctx.ui.toast('读取角色或部门失败，请稍后重试', 'bad')
+    return
+  }
+  const roleFields: DialogField[] = roles.map((role) => ({
+    key: `role_${String(role.code)}`,
+    label: `${ROLE_LABELS[String(role.code)] ?? String(role.name)}（${(ROLE_PERMISSIONS[String(role.code)] ?? []).length} 项权限）`,
+    type: 'checkbox',
+    value: false,
+  }))
+  ctx.ui.openDialog({
+    title: '新增账号',
+    subtitle: '创建后账号立即可登录；角色决定它能做什么，不选角色则只能看到无权页面。',
+    submitLabel: '创建账号',
+    wide: true,
+    fields: [
+      { key: 'email', label: '登录账号', required: true, placeholder: '例如：zhangsan@studio.local' },
+      { key: 'full_name', label: '姓名', required: true, placeholder: '用于任务与审计署名' },
+      { key: 'password', label: '初始口令', type: 'text', required: true, placeholder: '至少 8 位', hint: '创建后请当面告知本人并尽快修改' },
+      {
+        key: 'department_id',
+        label: '所属部门',
+        type: 'select',
+        value: '',
+        options: [{ value: '', label: '暂不分配' }, ...departments.map((row) => ({ value: String(row.id), label: String(row.name) }))],
+      },
+      ...roleFields,
+    ],
+    onSubmit: async (values) => {
+      const email = String(values.email ?? '').trim()
+      const roleIds = roles
+        .filter((role) => Boolean(values[`role_${String(role.code)}`]))
+        .map((role) => String(role.id))
+      const departmentId = String(values.department_id ?? '').trim()
+      await http.post('/users', {
+        email,
+        full_name: String(values.full_name ?? '').trim(),
+        password: String(values.password ?? ''),
+        department_id: departmentId || null,
+        role_ids: roleIds,
+      })
+      ctx.ui.toast(`账号 ${email} 已创建${roleIds.length ? `，初始角色 ${roleIds.length} 个` : '，暂未分配角色'}`)
       await ctx.reload()
     },
   })
@@ -2336,6 +2454,16 @@ export const SPECS: Record<string, PageSpec> = {
         run: (ctx) => openCreateDepartment(ctx),
       },
     ],
+    rowActions: (row) => [
+      { label: '调整', permission: 'org.manage', run: (ctx) => openEditDepartment(row, ctx) },
+      {
+        label: '停用',
+        permission: 'org.manage',
+        danger: true,
+        disabled: String(row.status) === '停用' ? '该部门已停用' : undefined,
+        run: (ctx) => deactivateDepartment(row, ctx),
+      },
+    ],
     side: (rows) => [{
       title: '部门概况',
       type: 'kv',
@@ -2351,7 +2479,15 @@ export const SPECS: Record<string, PageSpec> = {
   '/orgs/members': {
     kicker: 'ORGS / MEMBERS',
     title: '员工账号',
-    desc: '账号、姓名与在职状态；离职走「离职移交」，停用与权责回收一次完成。',
+    desc: '账号、姓名与在职状态；新增账号即分配角色，离职走「离职移交」。',
+    actions: [
+      {
+        label: '新增账号',
+        tone: 'primary',
+        permission: 'org.manage',
+        run: (ctx) => openCreateUser(ctx),
+      },
+    ],
     table: {
       endpoint: '/users',
       search: true,

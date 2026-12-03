@@ -134,6 +134,29 @@ describe('部门与组织单元：编号换成人名，新建只提交后端认�
     expect(block).not.toContain('members:')
   })
 
+  it('部门行内可调整与停用，停用必须点名部门并说明不可恢复', () => {
+    const actions = spec.rowActions!
+    const row = { id: 'd1', name: '后期组', status: '启用', parent_id: null, manager_user_id: null }
+    const labels = actions(row).map((action) => action.label)
+    expect(labels).toEqual(['调整', '停用'])
+    expect(actions(row)[1].danger).toBe(true)
+    const source = read('src/views/specs.ts')
+    const block = source.slice(source.indexOf('async function deactivateDepartment'), source.indexOf('async function openCreateUser'))
+    expect(block).toContain('停用部门 · ${name}')
+    expect(block).toContain('没有恢复入口')
+    expect(block).toContain('http.del')
+  })
+
+  it('调整部门只提交名称、上级与负责人，并预填当前值', () => {
+    const source = read('src/views/specs.ts')
+    const block = source.slice(source.indexOf('async function openEditDepartment'), source.indexOf('async function deactivateDepartment'))
+    expect(block).toContain('http.patch(`/organizations/departments/${String(row.id)}`')
+    expect(block).toContain('parent_id: parentId || null')
+    expect(block).toContain('manager_user_id: managerId || null')
+    expect(block).toContain('value: row.parent_id ? String(row.parent_id)')
+    expect(block).not.toContain('members:')
+  })
+
   it('部门页取数时补一次账号表换人名', () => {
     expect(read('src/services/spec/index.ts')).toContain("'/departments': async (rows)")
   })
@@ -141,6 +164,36 @@ describe('部门与组织单元：编号换成人名，新建只提交后端认�
   it('空态指明第一条从哪来', () => {
     expect(String(spec.emptyHint)).toContain('新建部门')
     expect(String(spec.side)).not.toContain('on: true')
+  })
+})
+
+describe('新增账号：一次建号并分配角色', () => {
+  const spec = SPECS['/orgs/members']
+  const source = read('src/views/specs.ts')
+  const block = source.slice(source.indexOf('async function openCreateUser'), source.indexOf('function openUnfreezeDialog'))
+
+  it('员工账号页给出新增入口，缺权限时置灰有提示', () => {
+    const action = spec.actions![0]
+    expect(action.label).toBe('新增账号')
+    expect(action.permission).toBe('org.manage')
+  })
+
+  it('提交只带后端认的字段，角色按勾选换算成编号', () => {
+    expect(block).toContain("http.post('/users'")
+    expect(block).toContain('role_ids: roleIds')
+    expect(block).toContain('department_id: departmentId || null')
+    expect(block).not.toContain('permissions:')
+  })
+
+  it('角色以多选列出，并标明每个角色多少项权限', () => {
+    expect(block).toContain('type: \'checkbox\'')
+    expect(block).toContain('ROLE_PERMISSIONS')
+    expect(block).toContain('ROLE_LABELS')
+  })
+
+  it('说明不选角色的后果，口令给出最少八位', () => {
+    expect(block).toContain('不选角色则只能看到无权页面')
+    expect(block).toContain('至少 8 位')
   })
 })
 
