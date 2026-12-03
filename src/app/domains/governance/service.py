@@ -139,11 +139,44 @@ def serialize_grant(member: ProjectMember, project: Project, user: User) -> dict
 
 
 def serialize_handover(
-    record: OffboardingRecord, user: User | None, handover: User | None = None
+    record: OffboardingRecord,
+    user: User | None,
+    handover: User | None = None,
+    *,
+    project_codes: dict[str, str] | None = None,
+    role_names: dict[str, str] | None = None,
 ) -> dict:
-    """离职台账只回真实发生过的事：项目、角色、授权、会话各自回收了多少。"""
+    """离职台账只回真实发生过的事：项目、角色、授权、会话各自回收了多少。
+
+    计数之外还要能说清「回收了哪几部作品、哪几个角色」，否则台账只能看数字，回溯不了具体范围。
+    旧记录当时只写了项目编号，这里按编号还原成项目编码；角色编码缺失时如实留空，不猜。
+    """
     details = record.details or {}
     owned = details.get("owned_projects") or []
+    code_map = project_codes or {}
+    if details.get("revoked_project_codes"):
+        # 新记录直接存了项目编码，原样展示。
+        revoked_projects = [str(item) for item in details["revoked_project_codes"]]
+    else:
+        revoked_projects = []
+        for raw in details.get("revoked_projects") or []:
+            key = str(raw)
+            # 旧记录只存了编号：还原不出来就写「未登记编号」，不把一串编号当项目名展示。
+            revoked_projects.append(code_map.get(key, "未登记编号"))
+    revoked_roles = details.get("revoked_role_codes") or []
+    name_map = role_names or {}
+    role_labels = [name_map.get(code, code) for code in revoked_roles]
+    # 旧记录只记了数量，没存编码：明说没留档，不能拿一个破折号冒充「什么都没收」。
+    revoked_projects_text = (
+        "、".join(revoked_projects)
+        if revoked_projects
+        else ("未留档项目编号" if record.project_authorizations_revoked else "—")
+    )
+    revoked_roles_text = (
+        "、".join(role_labels)
+        if role_labels
+        else ("未留档角色编码" if record.roles_revoked else "—")
+    )
     return {
         "id": str(record.id),
         "user": user.full_name if user is not None else "—",
@@ -151,6 +184,9 @@ def serialize_handover(
         "handoverTo": handover.full_name if handover is not None else "—",
         "handoverEmail": handover.email if handover is not None else "—",
         "projects": f"{record.transferred_project_count}/{record.project_count}",
+        "transferredProjects": "、".join(owned) if owned else "—",
+        "revokedProjects": revoked_projects_text,
+        "revokedRoles": revoked_roles_text,
         "roles": record.roles_revoked,
         "grants": record.permission_grants_revoked,
         "projectGrants": record.project_authorizations_revoked,

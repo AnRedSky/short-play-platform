@@ -12,6 +12,7 @@ from app.domains.models.models import CapabilityRoute, ModelProfile
 from app.domains.organizations.models import OffboardingRecord
 from app.domains.projects.models import Project, ProjectMember
 from app.domains.quality.models import QualityIssue, QualityReport
+from app.domains.roles.models import Role
 from app.domains.users.models import User
 
 
@@ -148,3 +149,29 @@ def list_offboarding(
         .order_by(desc(OffboardingRecord.completed_at))
     ).all()
     return [(record, user, handover_user) for record, user, handover_user in rows]
+
+
+def project_codes(db: Session, ids: list[str]) -> dict[str, str]:
+    """把离职记录里的项目编号还原成项目编码：详情要能说清回收的是哪几部作品。"""
+    wanted: list[UUID] = []
+    for raw in ids:
+        try:
+            wanted.append(UUID(str(raw)))
+        except (TypeError, ValueError):
+            continue
+    if not wanted:
+        return {}
+    rows = db.execute(select(Project.id, Project.code).where(Project.id.in_(wanted))).all()
+    return {str(project_id): code for project_id, code in rows}
+
+
+def role_names(db: Session, *, organization_id: UUID, codes: list[str]) -> dict[str, str]:
+    """角色编码还原成组织里的角色名；组织改过名字时按当时的名字展示。"""
+    if not codes:
+        return {}
+    rows = db.execute(
+        select(Role.code, Role.name).where(
+            Role.organization_id == organization_id, Role.code.in_(codes)
+        )
+    ).all()
+    return {code: name for code, name in rows}

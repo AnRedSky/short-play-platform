@@ -381,6 +381,14 @@ def test_offboarding_transfers_ownership_revokes_and_is_idempotent(client, admin
     assert history.status_code == 200
     assert [row["id"] for row in history.json()["data"]] == [record["id"]]
 
+    # 台账要能回溯到具体项目与角色，不能只给「回收 1 个」这样的数字。
+    ledger = client.get("/api/v1/orgs/handovers", headers=admin["headers"])
+    assert ledger.status_code == 200
+    entry = ledger.json()["data"][0]
+    assert entry["transferredProjects"] == project["id"]
+    assert entry["revokedProjects"] == project["id"]
+    assert entry["revokedRoles"] == role["name"]
+
     expired = client.get("/api/v1/projects", headers=_headers(victim_session))
     assert expired.status_code == 401
     assert expired.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"

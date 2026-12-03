@@ -152,8 +152,21 @@ def list_handovers(
     db: Session = Depends(get_db),
 ) -> dict:
     rows = governance_repo.list_offboarding(db, organization_id=principal.organization_id)
+    # 台账要能回溯到具体项目与角色：编号在这里一次性还原，避免每行回查一遍。
+    revoked_ids: list[str] = []
+    role_codes: list[str] = []
+    for record, _user, _handover in rows:
+        details = record.details or {}
+        revoked_ids.extend(str(item) for item in (details.get("revoked_project_codes") or details.get("revoked_projects") or []))
+        role_codes.extend(str(item) for item in (details.get("revoked_role_codes") or []))
+    project_codes = governance_repo.project_codes(db, revoked_ids)
+    role_names = governance_repo.role_names(
+        db, organization_id=principal.organization_id, codes=role_codes
+    )
     data = [
-        governance_service.serialize_handover(record, user, handover_user)
+        governance_service.serialize_handover(
+            record, user, handover_user, project_codes=project_codes, role_names=role_names
+        )
         for record, user, handover_user in rows
     ]
     return envelope(data, {"total": len(data)})

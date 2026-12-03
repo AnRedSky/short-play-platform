@@ -539,12 +539,20 @@ def offboard_member(
             target_member.revoked_at = None
 
     revoked_project_ids: list[str] = []
+    revoked_project_codes: list[str] = []
     for authorization in active_authorizations:
         authorization.is_active = False
         authorization.revoked_by = actor_user_id
         authorization.revoked_at = now
         revoked_project_ids.append(str(authorization.project_id))
+        revoked_project = projects_repo.get_project(db, authorization.project_id)
+        if revoked_project is not None:
+            revoked_project_codes.append(revoked_project.code)
 
+    # 角色相关记录会被删掉，编码要在删之前留档，否则台账只剩一个数字，回溯不出收回了哪些角色。
+    revoked_role_codes = roles_repo.list_user_role_codes(
+        db, user_id=user_id, organization_id=organization_id
+    )
     roles_revoked = roles_repo.delete_user_roles_in_organization(
         db, user_id=user_id, organization_id=organization_id
     )
@@ -579,6 +587,8 @@ def offboard_member(
         details={
             "owned_projects": [project.code for project in owned_projects],
             "revoked_projects": revoked_project_ids,
+            "revoked_project_codes": revoked_project_codes,
+            "revoked_role_codes": revoked_role_codes,
         },
         completed_at=now,
         created_by=actor_user_id,
