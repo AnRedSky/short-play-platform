@@ -67,7 +67,7 @@ from app.infrastructure.providers.registry import ProviderRegistry, build_regist
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, conflict, not_found, validation_error
 from app.utils.crypto import decrypt_secret, encrypt_secret, mask_secret
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 logger = get_logger(__name__)
 
@@ -87,7 +87,8 @@ BUILTIN_PROVIDER_CODE = "mock"
 
 
 def _fmt(value) -> str:
-    return value.strftime("%Y-%m-%d %H:%M") if value else "—"
+    """供应商与模型的时间统一按展示时区输出。"""
+    return format_display(value)
 
 
 def _capability_names(codes: list[str]) -> list[str]:

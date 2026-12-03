@@ -24,7 +24,7 @@ from app.domains.generation.models import GenerationTask, TaskAttempt, UsageReco
 from app.domains.projects.models import Project
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, conflict
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 
 def _money(value: Any) -> Decimal:
@@ -209,7 +209,7 @@ def serialize_usage(row: UsageRecord) -> dict:
         "status": row.billing_status,
         "bill": row.code or "—",
         "attempt": row.attempt.attempt_number if row.attempt is not None else "—",
-        "at": row.created_at.strftime("%Y-%m-%d %H:%M") if row.created_at else "—",
+        "at": format_display(row.created_at),
         "currency": row.currency,
     }
 

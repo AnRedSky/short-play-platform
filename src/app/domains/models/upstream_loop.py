@@ -20,7 +20,7 @@ from app.domains.models import service as models_service
 from app.domains.organizations import repository as organizations_repo
 from app.infrastructure import redis as redis_infra
 from app.infrastructure.db import SessionFactory
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 logger = get_logger(__name__)
 
@@ -186,7 +186,10 @@ def status() -> dict:
 
 
 def _fmt(value: datetime | None) -> str:
-    return value.strftime("%Y-%m-%d %H:%M") if value else ""
+    """巡检时间同样按展示时区给，空值保持空串（前端卡片自己决定占位）。"""
+    if value is None:
+        return ""
+    return format_display(value)
 
 
 async def run_forever() -> None:

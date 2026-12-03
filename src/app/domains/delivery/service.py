@@ -4,7 +4,7 @@ import hashlib
 import io
 import json
 import zipfile
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -59,7 +59,7 @@ from app.domains.users.models import User
 from app.infrastructure import media, storage
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, not_found, validation_error
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 
 def _canonical(value: Any) -> bytes:
@@ -71,11 +71,8 @@ def _checksum(value: Any) -> str:
 
 
 def _stamp(value: datetime | None) -> str:
-    if value is None:
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M")
+    """交付相关时间统一按展示时区输出，库里的协调世界时不再直接铺到界面。"""
+    return format_display(value)
 
 
 def _duration_label(duration_ms: int) -> str:

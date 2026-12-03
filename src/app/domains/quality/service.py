@@ -19,7 +19,7 @@ from app.domains.quality.models import (
 )
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, ValidationError, not_found, validation_error
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 OPEN_ISSUE_STATUSES = ("待处理", "处理中")
 # 报告结论的中文口径与界面一致：项目详情、审核页、项目列表都直接展示这个值。
@@ -170,11 +170,11 @@ def serialize_report(report: QualityReport) -> dict:
         "ruleCount": len(snapshot),
         "rules": snapshot,
         "note": report.note,
-        "at": report.created_at.strftime("%Y-%m-%d %H:%M") if report.created_at else "—",
+        "at": format_display(report.created_at),
         "accepted": report.accepted_at is not None,
         "acceptNote": report.accept_note,
         "decidedAt": (
-            report.accepted_at.strftime("%Y-%m-%d %H:%M") if report.accepted_at else ""
+            format_display(report.accepted_at) if report.accepted_at else ""
         ),
     }
 
@@ -294,7 +294,7 @@ def serialize_rework(rework: QualityRework) -> dict:
         "cost": float(rework.cost),
         "status": rework.status,
         "note": rework.note,
-        "at": rework.created_at.strftime("%Y-%m-%d %H:%M") if rework.created_at else "—",
+        "at": format_display(rework.created_at),
     }
 
 

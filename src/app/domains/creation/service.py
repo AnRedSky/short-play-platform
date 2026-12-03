@@ -47,6 +47,7 @@ from app.public.exceptions import (
     permission_denied,
     validation_error,
 )
+from app.utils.datetime import format_display
 
 # kind -> (row model, version model, version owner column, "not found" label)
 _ASSET_SPEC: dict[str, tuple[type, type, Any, str]] = {
@@ -717,7 +718,7 @@ def serialize_storyboard_plan(
         "cost": cost,
         "unfreeze": unfreeze,
         "unfreeze_id": unfreeze_id,
-        "frozen": locked.strftime("%Y-%m-%d %H:%M") if locked else "—",
+        "frozen": format_display(locked),
         "status": "已固化" if locked else STORYBOARD_STATUS_LABELS.get(
             storyboard.status, storyboard.status
         ),

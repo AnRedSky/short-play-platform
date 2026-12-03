@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.quality import repository as quality_repo
 from app.domains.quality.episode_ref import episode_of
+from app.utils.datetime import format_display
 
 
 def latest_episode_results(db: Session, project_id: UUID) -> dict[int, dict]:
@@ -24,6 +25,6 @@ def latest_episode_results(db: Session, project_id: UUID) -> dict[int, dict]:
         results[number] = {
             "qc": report.result,
             "report": report.code,
-            "at": report.created_at.strftime("%Y-%m-%d %H:%M") if report.created_at else "",
+            "at": format_display(report.created_at) if report.created_at else "",
         }
     return results

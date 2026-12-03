@@ -22,7 +22,7 @@ from app.domains.delivery import consistency as consistency_service
 from app.domains.quality import repository as quality_repo
 from app.domains.quality.episode_ref import episode_of
 from app.domains.quality.models import QualityReport
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 RESULT_LABELS = {"PASS": "通过", "REVIEW_REQUIRED": "待复核", "FAIL": "未通过"}
 # 交付一致性巡检里属于「还没做」的差异码：在整剧结论里降为待复核，不算未通过。
@@ -241,7 +241,7 @@ def build_series_report(db: Session, *, project: Any) -> dict:
                 "resultLabel": RESULT_LABELS.get(report.result, report.result),
                 "issues": report.issue_count,
                 "fail": report.fail_count,
-                "at": report.created_at.strftime("%Y-%m-%d %H:%M") if report.created_at else None,
+                "at": format_display(report.created_at) if report.created_at else None,
                 "note": report.note,
             }
         )
@@ -340,5 +340,5 @@ def build_series_report(db: Session, *, project: Any) -> dict:
         "coverage": coverage,
         "conclusion": text,
         "hints": hints,
-        "at": utcnow().strftime("%Y-%m-%d %H:%M"),
+        "at": format_display(utcnow()),
     }

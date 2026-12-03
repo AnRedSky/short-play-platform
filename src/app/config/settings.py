@@ -81,6 +81,8 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = "short-play-platform"
+    # 界面上的时间按这个时区展示；库里一律存协调世界时，只在出接口时换算。
+    display_timezone: str = Field(default="Asia/Shanghai", validation_alias="DISPLAY_TIMEZONE")
     app_env: Environment = Field(default_factory=_active_environment)
     debug: bool = Field(default=False, validation_alias="APP_DEBUG")
     api_host: str = Field(default="0.0.0.0", validation_alias="API_HOST")

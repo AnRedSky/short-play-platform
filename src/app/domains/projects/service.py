@@ -29,7 +29,7 @@ from app.domains.projects.state_machine import (
 )
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, conflict, not_found, permission_denied
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 
 def _iso_moment(moment: Any) -> str:
@@ -87,7 +87,7 @@ def serialize_project(project: Project) -> dict[str, Any]:
         deptId=str(project.department_id) if project.department_id else "",
         dept=project.department.name if project.department is not None else "",
         budgetState=_budget_state(project),
-        created=project.created_at.strftime("%Y-%m-%d"),
+        created=format_display(project.created_at, "%Y-%m-%d"),
         # 时间交给界面按本地时区渲染：这里只给带时区的标准值，不在这里截成另一个时区的墙上时间。
         updated=_iso_moment(project.updated_at),
         scriptVersion=project.script_version or "",

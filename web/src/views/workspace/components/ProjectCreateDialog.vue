@@ -186,6 +186,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { projectApi } from '../../../services/projects'
+import { formatDateTime } from '../../../composables/formatDateTime'
 import { useProjectStore } from '../../../stores/project'
 import { useSessionStore } from '../../../stores/session'
 import { useUiStore } from '../../../stores/ui'
@@ -380,8 +381,8 @@ async function submit() {
       departmentId: form.deptId,
       startMode: form.startMode,
       budgetState: '正常',
-      created: new Date().toISOString().slice(0, 10),
-      updated: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      created: formatDateTime(new Date()).slice(0, 10),
+      updated: formatDateTime(new Date()),
       members: [{ userId: form.ownerId, role: '管理' }],
     })
     projectStore.select(String(created.id))
