@@ -36,6 +36,21 @@
         @migrate="migrateLocalScripts"
       />
 
+      <div v-if="!loading && !error && isDraftProject" class="draft-banner" role="status">
+        <span>
+          <b>项目仍在草稿</b>
+          现在写的内容会照常保存，但项目状态要点「启动创意策划」才会进入创意策划；不启动时，剧本审核与后续生产都走不下去。
+        </span>
+        <button
+          class="btn primary"
+          :disabled="!session.can('project.manage')"
+          :title="session.can('project.manage') ? '打开生命周期与状态机' : permissionHint('project.manage')"
+          @click="openLifecycle"
+        >
+          去生命周期启动
+        </button>
+      </div>
+
       <ScriptFlowNav
         v-if="stage === 'script'"
         class="work-nav is-script-nav"
@@ -357,12 +372,13 @@ import type { Row } from '../../../services/types.ts'
 import { describeWorkbenchError, gateFailureReasons, workbenchApi } from '../../../services/workbench'
 import { creationApi } from '../../../services/creation'
 import {
-  baselineActionHint,
   baselineResultText,
   baselineSummary,
   toBaselineRows,
 } from '../../../composables/visualBaseline'
 import { useProjectStore } from '../../../stores/project'
+import { useSessionStore } from '../../../stores/session'
+import { permissionHint } from '../../../config/permissions'
 import { useUiStore } from '../../../stores/ui'
 import EmptyState from '../../../components/ui/EmptyState.vue'
 import ProjectBar from './components/ProjectBar.vue'
@@ -425,6 +441,7 @@ import { createVersion, loadVersions, type ScriptVersionRecord } from './version
 const route = useRoute()
 const router = useRouter()
 const projectStore = useProjectStore()
+const session = useSessionStore()
 const ui = useUiStore()
 
 const EDIT_KEY = 'sp_create_edits_v1'
@@ -482,6 +499,12 @@ const ai = ref<AiParams>({
 })
 
 const project = computed<Row | undefined>(() => workflow.value?.project)
+/** 草稿项目能写内容但状态不前进：在这一层说明白，并给一条去启动的路。 */
+const isDraftProject = computed(() => String(project.value?.status ?? '') === '草稿')
+
+function openLifecycle() {
+  router.push('/projects/lifecycle')
+}
 const episodeRows = computed<Row[]>(() => (workflow.value?.episodes ?? []) as Row[])
 const plannedEpisodes = computed(() => readEpisodeBoard(content.value, episodeRows.value, Number(project.value?.episodes ?? 0)))
 const episodes = computed<number[]>(() => plannedEpisodes.value.map((row) => row.no))
@@ -2363,6 +2386,24 @@ onBeforeUnmount(() => {
   border-radius: 5px;
 }
 .impact-banner-actions button.is-primary { color: #fff; background: var(--ds-interactive); border-color: transparent; }
+.draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: var(--space-2);
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ds-text-secondary);
+  background: var(--ds-surface-2);
+  border: 1px solid var(--ds-border);
+  border-left: 3px solid var(--ds-interactive);
+  border-radius: var(--radius-m);
+}
+.draft-banner b { margin-right: 6px; color: var(--ds-text-primary); }
+.draft-banner .btn.primary:disabled { cursor: not-allowed; }
 .canvas-area :deep(.edit-timeline) { height: 176px; border-top: 1px solid var(--ds-border); }
 .canvas-area :deep(.edit-timeline.is-collapsed) { height: 44px; }
 .panel-backdrop { display: none; }
