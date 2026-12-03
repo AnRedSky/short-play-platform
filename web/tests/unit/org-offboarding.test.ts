@@ -334,18 +334,21 @@ describe('项目成员授权：按项目看成员与角色', () => {
     expect(panel.items[3]).toEqual({ label: '账号已停用', value: 1 })
   })
 
-  it('侧栏按项目汇总人数与负责人，平铺列表也能看出归属', () => {
+  it('侧栏按项目汇总人数与负责人，点一行就收敛到该项目', () => {
+    const located: string[] = []
     const panels = spec.side!([
-      { projectName: '甲项目', userId: 'a@x', userName: '张三', roleCode: 'owner', userActive: true },
-      { projectName: '甲项目', userId: 'b@x', userName: '李四', roleCode: 'writer', userActive: true },
-      { projectName: '乙项目', userId: 'c@x', userName: '王五', roleCode: 'owner', userActive: false },
-    ], {} as never)
+      { project: 'WSP03CHECK', projectName: '甲项目', userId: 'a@x', userName: '张三', roleCode: 'owner', userActive: true },
+      { project: 'WSP03CHECK', projectName: '甲项目', userId: 'b@x', userName: '李四', roleCode: 'writer', userActive: true },
+      { project: 'VID12CHECK', projectName: '乙项目', userId: 'c@x', userName: '王五', roleCode: 'owner', userActive: false },
+    ], { locate: (id: string) => located.push(id) } as never)
     const byProject = panels.find((panel) => panel.title === '按项目看成员')!
     expect(byProject.type).toBe('list')
     expect(byProject.items).toEqual([
-      { label: '甲项目', value: '2 人 · 负责人 张三' },
-      { label: '乙项目', value: '1 人 · 负责人 王五 · 停用 1' },
+      expect.objectContaining({ label: '甲项目', value: '2 人 · 负责人 张三' }),
+      expect.objectContaining({ label: '乙项目', value: '1 人 · 负责人 王五 · 停用 1' }),
     ])
+    byProject.items[0].run!()
+    expect(located).toEqual(['WSP03CHECK'])
   })
 
   it('平铺列表可一键收敛到某个项目', () => {

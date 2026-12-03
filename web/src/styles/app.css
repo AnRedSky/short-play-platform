@@ -176,4 +176,20 @@
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--ds-text-secondary);
+}/* 侧栏可点的汇总行：看上去仍是列表，但要有按钮的可点范围与可见焦点，键盘也能触发。 */
+.list-row-action {
+  width: 100%;
+  min-height: 28px;
+  padding: 7px 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
+.list-row-action:hover { background: var(--surface-2); }
+.list-row-action:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: -2px; }
+.list-row-action:last-child { border-bottom: 0; }

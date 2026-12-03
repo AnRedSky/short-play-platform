@@ -76,7 +76,7 @@ export interface PageAction {
 export interface SpecPanel {
   title: string
   type?: 'kv' | 'list' | 'checklist'
-  items: Array<{ label: string; value?: string | number; on?: boolean }>
+  items: Array<{ label: string; value?: string | number; on?: boolean; run?: () => void }>
 }
 
 export interface SpecRowPanel {
@@ -3110,7 +3110,7 @@ export const SPECS: Record<string, PageSpec> = {
         run: (ctx) => revokeGrant(row, ctx),
       },
     ],
-    side: (rows) => {
+    side: (rows, ctx) => {
       const byProject = new Map<string, Row[]>()
       for (const row of rows) {
         const key = String(row.projectName ?? row.project ?? '未命名项目')
@@ -3121,9 +3121,12 @@ export const SPECS: Record<string, PageSpec> = {
         .map(([name, members]) => {
           const owner = members.find((item) => String(item.roleCode ?? '') === 'owner')
           const stopped = members.filter((item) => item.userActive === false).length
+          const code = String(members[0]?.project ?? '')
           return {
             label: name,
             value: `${members.length} 人 · 负责人 ${String(owner?.userName ?? '未指定')}${stopped ? ` · 停用 ${stopped}` : ''}`,
+            // 点汇总行就把列表收敛到该项目，不用再去表格里找是哪几行。
+            run: code ? () => { ctx.locate?.(code) } : undefined,
           }
         })
       return [

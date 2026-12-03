@@ -51,3 +51,18 @@ describe('动效偏好兜底', () => {
     expect(themeCss).not.toMatch(/prefers-reduced-motion[\s\S]{0,600}animation-name:\s*none/)
   })
 })
+
+describe('侧栏可点的汇总行', () => {
+  const page = readFileSync(resolve(__dirname, '../../src/views/SpecPage.vue'), 'utf8')
+
+  it('可点行渲染成真正的按钮，键盘能 Tab 到并回车触发', () => {
+    expect(page).toContain(':is="item.run ? \'button\' : \'div\'"')
+    expect(page).toContain(':type="item.run ? \'button\' : undefined"')
+    expect(page).toContain('@click="item.run ? item.run() : undefined"')
+  })
+
+  it('按钮化后仍有可见焦点与足够的点击高度', () => {
+    expect(appCss).toContain('.list-row-action:focus-visible { outline: 2px solid var(--ds-interactive)')
+    expect(appCss).toMatch(/\.list-row-action\s*\{[^}]*min-height:\s*28px/)
+  })
+})

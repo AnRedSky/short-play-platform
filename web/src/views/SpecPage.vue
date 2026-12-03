@@ -99,10 +99,18 @@
             </div>
           </div>
           <div v-else class="ctx-list">
-            <div v-for="item in panel.items" :key="item.label" class="list-row">
+            <component
+              :is="item.run ? 'button' : 'div'"
+              v-for="item in panel.items"
+              :key="item.label"
+              class="list-row"
+              :class="{ 'list-row-action': item.run }"
+              :type="item.run ? 'button' : undefined"
+              @click="item.run ? item.run() : undefined"
+            >
               <span class="k">{{ item.label }}</span>
               <span class="v">{{ item.value }}</span>
-            </div>
+            </component>
           </div>
         </div>
       </aside>
