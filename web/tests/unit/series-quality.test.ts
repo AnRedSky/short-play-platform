@@ -119,3 +119,40 @@ describe('整剧质检口径', () => {
     ).toBe('')
   })
 })
+
+describe('整剧结论里的待终审口径', () => {
+  it('尚未通过终审的集按待复核给提示，而不是混进未通过', () => {
+    expect(
+      seriesActionHint(
+        report({
+          missingEpisodes: [],
+          totals: {
+            episodes: 1,
+            covered: 0,
+            pass: 0,
+            review: 0,
+            fail: 0,
+            missing: 0,
+            consistencyBlocking: 0,
+            consistencyPending: 1,
+            characters: 0,
+          },
+        }),
+      ),
+    ).toBe('有集尚未通过终审，终审通过后整剧结论才成立')
+  })
+
+  it('缺集优先提示补质检，真阻断优先提示处理交付包', () => {
+    const base = { episodes: 2, covered: 1, pass: 1, review: 0, fail: 0, characters: 0 }
+    expect(
+      seriesActionHint(
+        report({ missingEpisodes: [2], totals: { ...base, missing: 1, consistencyBlocking: 0, consistencyPending: 1 } }),
+      ),
+    ).toBe('还有集没跑质检，补齐后整剧结论才成立')
+    expect(
+      seriesActionHint(
+        report({ missingEpisodes: [], totals: { ...base, covered: 2, pass: 2, missing: 0, consistencyBlocking: 1, consistencyPending: 1 } }),
+      ),
+    ).toBe('交付一致性有阻断差异，先处理再出包')
+  })
+})

@@ -73,6 +73,8 @@ export function seriesActionHint(report: Row | null): string {
   if ((totals.missing ?? 0) > 0) return '还有集没跑质检，补齐后整剧结论才成立'
   if ((totals.fail ?? 0) > 0) return '存在未通过集，返工后需重新质检才能闭环'
   if ((totals.consistencyBlocking ?? 0) > 0) return '交付一致性有阻断差异，先处理再出包'
+  // 「还没终审」不是质量问题，但整剧结论同样不能算成立。
+  if ((totals.consistencyPending ?? 0) > 0) return '有集尚未通过终审，终审通过后整剧结论才成立'
   if ((totals.characters ?? 0) > 0) return '角色跨集问题需人工复核，确认是否统一返工'
   return ''
 }

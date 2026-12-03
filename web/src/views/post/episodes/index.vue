@@ -19,7 +19,7 @@
       { label: '分集数', value: episodes.length },
       { label: '已通过质检', value: episodes.filter(e => e.qc === 'PASS').length },
       { label: '待输出', value: episodes.filter(e => e.status !== '已输出').length },
-      { label: '时长合计', value: Math.round(episodes.length * 1.5) + ' 分钟' },
+      { label: '成片时长合计', value: durationText, hint: durationHint },
     ]" />
 
     <div style="margin-top: 18px">
@@ -121,6 +121,7 @@ import {
 } from '../../../composables/coverAssets'
 import { permissionHint } from '../../../config/permissions'
 import { qualityStageBlockReason } from '../../../composables/qualityGate'
+import { durationTotals, formatDurationText, timelineDurationMs } from '../../../composables/episodeDuration'
 import { describeError } from '../../../api/errors'
 import { useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
@@ -166,7 +167,13 @@ async function load() {
       postApi.episodes(projectId.value),
       postApi.timelines(projectId.value),
     ])
-    episodes.value = episodeRows.rows.map((row, index) => ({ ...row, no: row.no ?? index + 1 }))
+    // 分集接口不回传时长，但时间线里有真实片段终点：能算出来的就写进这一行，
+    // 列与统计卡同源，算不出来的继续留「—」。
+    episodes.value = episodeRows.rows.map((row, index) => {
+      const merged = { ...row, no: row.no ?? index + 1 }
+      const ms = timelineDurationMs(findEpisodeTimeline(merged, timelineRows.rows))
+      return ms === null ? merged : { ...merged, duration: formatDurationText(ms) }
+    })
     timelines.value = timelineRows.rows
   } catch (cause) {
     // 读取失败要说出来：空分集表会被读成「这个项目还没有建集」。
@@ -183,6 +190,17 @@ function open(row: Row) {
 function timelineFor(row: Row) {
   return findEpisodeTimeline(row, timelines.value)
 }
+
+/** 时长合计只累加时间线里真实的片段终点：没有数据就给「—」，不按集数估一个数。 */
+const durationSum = computed(() => durationTotals(episodes.value, (row) => timelineFor(row)))
+const durationText = computed(() => (durationSum.value.covered ? formatDurationText(durationSum.value.totalMs) : '—'))
+const durationHint = computed(() => {
+  if (!episodes.value.length) return '建集后按时间线统计'
+  if (!durationSum.value.covered) return `${episodes.value.length} 集都还没有可计时的时间线`
+  return durationSum.value.missing
+    ? `${durationSum.value.covered} 集有真实时长，${durationSum.value.missing} 集未出片`
+    : `${durationSum.value.covered} 集全部有真实时长`
+})
 
 /** 封面清单：项目级封面与按集封面同在后端台账里，页面只按用途铺开。 */
 const coverRows = computed(() => groupCoverRows(covers.value))
@@ -356,8 +374,7 @@ async function render(row: Row) {
 }
 
 function formatDuration(milliseconds: number) {
-  const seconds = Math.max(Math.round(milliseconds / 1000), 0)
-  return `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`
+  return formatDurationText(milliseconds)
 }
 
 async function qc(row: Row) {  const timeline = timelineFor(row)

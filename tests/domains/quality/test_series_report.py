@@ -201,3 +201,55 @@ def test_unknown_project_returns_not_found(client, admin):
         f"/api/v1/projects/{uuid.uuid4()}/quality/series-report", headers=admin["headers"]
     )
     assert response.status_code == 404
+
+def test_pending_final_review_is_review_required_not_fail(client, admin, monkeypatch):
+    """「该集还没有通过的终审结论」是还没做终审，整剧结论应为待复核，与提示口径一致。"""
+    from app.domains.quality import series as series_module
+
+    project_id = _project(client, admin, episodes=1)
+    monkeypatch.setattr(
+        series_module.consistency_service,
+        "audit_project",
+        lambda db, project: [
+            {
+                "code": "CONSISTENCY_REVIEW",
+                "level": "阻断",
+                "episode": 1,
+                "text": "该集还没有通过的终审结论",
+            }
+        ],
+    )
+
+    report = _report(client, admin, project_id)
+    assert report["result"] == "REVIEW_REQUIRED"
+    assert report["resultLabel"] == "待复核"
+    assert report["totals"]["consistencyPending"] == 1
+    assert report["totals"]["consistencyBlocking"] == 0
+    assert report["consistency"][0]["level"] == "待复核"
+    assert any("尚未通过终审" in hint for hint in report["hints"])
+    assert "待终审 1" in report["conclusion"]
+
+
+def test_real_consistency_blocker_still_fails_the_series(client, admin, monkeypatch):
+    """交付包内容对不上属于真阻断，整剧结论仍是未通过。"""
+    from app.domains.quality import series as series_module
+
+    project_id = _project(client, admin, episodes=1)
+    monkeypatch.setattr(
+        series_module.consistency_service,
+        "audit_project",
+        lambda db, project: [
+            {
+                "code": "CONSISTENCY_CHECKSUM",
+                "level": "阻断",
+                "episode": 1,
+                "text": "交付包与当前成片校验和不一致",
+            }
+        ],
+    )
+
+    report = _report(client, admin, project_id)
+    assert report["result"] == "FAIL"
+    assert report["totals"]["consistencyBlocking"] == 1
+    assert report["totals"]["consistencyPending"] == 0
+    assert report["consistency"][0]["level"] == "阻断"

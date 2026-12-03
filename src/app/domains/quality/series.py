@@ -25,6 +25,8 @@ from app.domains.quality.models import QualityReport
 from app.utils.datetime import utcnow
 
 RESULT_LABELS = {"PASS": "通过", "REVIEW_REQUIRED": "待复核", "FAIL": "未通过"}
+# 交付一致性巡检里属于「还没做」的差异码：在整剧结论里降为待复核，不算未通过。
+PENDING_CONSISTENCY_CODES = {"CONSISTENCY_REVIEW"}
 CHARACTER_DIMENSIONS = ("人物一致性", "角色一致性")
 
 _EPISODE_PATTERNS = (
@@ -264,7 +266,13 @@ def build_series_report(db: Session, *, project: Any) -> dict:
     rules = _rule_rows(considered)
     characters, unmatched = _character_rows(db, project_id=project.id, reports=reports)
     findings = _consistency_findings(db, project)
+    # 「这一集还没有通过终审」是还没做，不是做坏了：在整剧结论里按待复核计，
+    # 否则同一份回执一边提示「按待复核处理」，一边把总结论写成未通过。
+    for row in findings:
+        if row["code"] in PENDING_CONSISTENCY_CODES and row["level"] == "阻断":
+            row["level"] = "待复核"
     blockers = [row for row in findings if row["level"] == "阻断"]
+    pending = [row for row in findings if row["level"] == "待复核"]
 
     issue_total = sum(report.issue_count for report in considered)
     fail_total = sum(report.fail_count for report in considered)
@@ -273,7 +281,7 @@ def build_series_report(db: Session, *, project: Any) -> dict:
     character_blockers = [row for row in characters if row["level"] == "阻断"]
     if counts["FAIL"] or blockers or character_blockers:
         result = "FAIL"
-    elif counts["REVIEW_REQUIRED"] or missing or characters:
+    elif counts["REVIEW_REQUIRED"] or missing or characters or pending:
         result = "REVIEW_REQUIRED"
     else:
         result = "PASS"
@@ -282,6 +290,13 @@ def build_series_report(db: Session, *, project: Any) -> dict:
     if missing:
         numbers = "、".join(f"第 {number} 集" for number in missing)
         hints.append(f"尚未出结论的集：{numbers}，整剧结论按待复核处理")
+    if pending:
+        episodes_text = "、".join(
+            f"第 {row['episode']} 集" for row in pending if row.get("episode")
+        )
+        hints.append(
+            f"{episodes_text or '有集'}尚未通过终审，终审通过后整剧结论才成立"
+        )
     if counts["FAIL"]:
         hints.append(f"{counts['FAIL']} 集存在阻断项，需返工后重新质检才算闭环")
     if character_blockers:
@@ -306,7 +321,8 @@ def build_series_report(db: Session, *, project: Any) -> dict:
     text = (
         f"整剧结论「{RESULT_LABELS.get(result, result)}」：{coverage}；"
         f"命中问题 {issue_total} 项（阻断 {fail_total}），涉及 {len(rules)} 条规则、"
-        f"{len(characters)} 个角色；交付一致性差异 {len(findings)} 条（阻断 {len(blockers)}）"
+        f"{len(characters)} 个角色；交付一致性差异 {len(findings)} 条"
+        f"（阻断 {len(blockers)}、待终审 {len(pending)}）"
     )
 
     return {
@@ -331,6 +347,7 @@ def build_series_report(db: Session, *, project: Any) -> dict:
             "characters": len(characters),
             "consistency": len(findings),
             "consistencyBlocking": len(blockers),
+            "consistencyPending": len(pending),
         },
         "episodes": episodes,
         "rules": rules,
