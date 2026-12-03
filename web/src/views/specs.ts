@@ -561,6 +561,85 @@ async function transferOwner(row: Row, ctx: SpecContext) {
   await ctx.reload()
 }
 
+/** 离职留档导出：把这条记录已经留档的字段按人可读的段落拼成文本，不含任何推算值。 */
+export function handoverArchiveText(row: Row) {
+  const lines = [
+    '离职移交留档',
+    '',
+    `离职员工：${row.user ?? '—'}`,
+    `账号：${row.email ?? '—'}`,
+    `接手人：${row.handoverTo ?? '—'}（${row.handoverEmail ?? '—'}）`,
+    `状态：${row.status ?? '—'}`,
+    `完成时间：${toLocalMoment(row.at)}`,
+    `项目转移（已转/名下）：${row.projects ?? '—'}`,
+    `转出的项目：${row.transferredProjects ?? '—'}`,
+    `回收授权的项目：${row.revokedProjects ?? '—'}`,
+    `回收角色数：${row.roles ?? '—'}`,
+    `回收的角色：${row.revokedRoles ?? '—'}`,
+    `回收权限授权：${row.grants ?? '—'}`,
+    `回收项目授权：${row.projectGrants ?? '—'}`,
+    `失效会话：${row.sessions ?? '—'}`,
+    `说明：${row.note ?? '—'}`,
+    '',
+    '说明：以上为记录写入时留档的内容；未留档的字段按原样写「未留档」，不做补算。',
+  ]
+  return lines.join('\n')
+}
+
+function downloadTextFile(filename: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+function exportHandover(row: Row, ctx: SpecContext) {
+  const name = String(row.user ?? '未填姓名')
+  const day = toLocalMoment(row.at).slice(0, 10).replace(/[^\d-]/g, '') || '未写时间'
+  downloadTextFile(`离职移交-${name}-${day}.txt`, handoverArchiveText(row))
+  ctx.ui.toast(`${name} 的离职留档已开始下载`)
+}
+
+/**
+ * 只看某个项目：授权列表是平铺的，项目一多就要能一键收敛。
+ * 选项来自当前列表里的真实项目，选中后走搜索（后端按项目编码、项目名与成员账号匹配）。
+ */
+async function focusGrantProject(ctx: SpecContext) {
+  const projects = new Map<string, string>()
+  for (const row of ctx.rows) {
+    const code = String(row.project ?? '')
+    if (!code) continue
+    projects.set(code, String(row.projectName ?? code))
+  }
+  if (!projects.size) {
+    ctx.ui.toast('当前没有可筛选的项目', 'info')
+    return
+  }
+  ctx.ui.openDialog({
+    title: '只看某个项目',
+    subtitle: '选中后列表只保留该项目的成员；清空搜索框可恢复全部。',
+    submitLabel: '只看这个项目',
+    fields: [{
+      key: 'project',
+      label: '项目',
+      type: 'select',
+      required: true,
+      options: [...projects.entries()].map(([code, name]) => ({ value: code, label: `${code} · ${name}` })),
+      hint: '只列当前可见范围内的项目',
+    }],
+    onSubmit: (values) => {
+      const code = String(values.project ?? '')
+      if (!code) return
+      ctx.locate?.(code)
+      ctx.ui.toast(`已只看项目 ${code}`)
+    },
+  })
+}
+
 /**
  * 账号权限：生效清单以账号接口为准，来源按角色逐个回读角色权限。
  * 多角色叠加时同一条权限只算一次，但要标出它来自哪几个角色；
@@ -2995,6 +3074,11 @@ export const SPECS: Record<string, PageSpec> = {
         }),
       ],
     },
+    actions: [{
+      label: '只看某个项目',
+      permission: 'project.manage',
+      run: (ctx) => { void focusGrantProject(ctx) },
+    }],
     rowActions: (row) => [
       {
         label: '改角色',
@@ -3100,6 +3184,14 @@ export const SPECS: Record<string, PageSpec> = {
         ],
       }]
     },
+    rowActions: (row) => [
+      {
+        // 导出的是这条记录已留档的内容，不补算、不改写；便于人事归档时不依赖系统在线。
+        label: '导出留档',
+        permission: 'enterprise.read',
+        run: (ctx) => exportHandover(row, ctx),
+      },
+    ],
     rowPanel: {
       title: '离职移交详情',
       hint: '只读：本次离职实际转出的项目、回收的角色与授权都在记录写入时留档，事后不再变化。',

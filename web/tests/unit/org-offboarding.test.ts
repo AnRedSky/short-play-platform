@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { toDepartmentRows, toUserRow } from '../../src/services/orgs/contract'
 import { ROLE_LABELS } from '../../src/config/permissions'
 import { SPECS } from '../../src/views/specs'
+import { handoverArchiveText } from '../../src/views/specs'
 
 function read(path: string) {
   return readFileSync(resolve(__dirname, '../..', path), 'utf8')
@@ -347,8 +348,17 @@ describe('项目成员授权：按项目看成员与角色', () => {
     ])
   })
 
-  it('负责人不能直接降级，改角色与回收都走真实接口', () => {
-    const actions = spec.rowActions!
+  it('平铺列表可一键收敛到某个项目', () => {
+    expect(spec.table.search).toBe(true)
+    const actions = spec.actions ?? []
+    expect(actions.map((action) => action.label)).toContain('只看某个项目')
+    const source = read('src/views/specs.ts')
+    // 选项来自当前列表里的真实项目，不改接口、不写死项目清单。
+    expect(source).toContain('const projects = new Map<string, string>()')
+    expect(source).toContain('ctx.locate?.(code)')
+  })
+
+  it('负责人不能直接降级，改角色与回收都走真实接口', () => {    const actions = spec.rowActions!
     const owner = actions({ projectId: 'p1', userUuid: 'u1', roleCode: 'owner', userActive: true })
     expect(owner.map((action) => action.label)).toEqual(['改角色', '设为本项目负责人', '回收授权'])
     expect(String(owner[0].disabled)).toContain('设为本项目负责人')
@@ -456,8 +466,42 @@ describe('离职台账：能看到回收了哪几个项目与角色', () => {
     expect(at.format!({ at: '2026-12-03T04:12:27.155704Z' } as never)).toMatch(/^2026-12-03 \d{2}:\d{2}$/)
   })
 
-  it('详情是只读的，不提供任何提交入口', () => {
+  it('导出的留档文本逐项对应已留档字段，缺档如实写', () => {
+    const text = handoverArchiveText({
+      user: '离职核对账号',
+      email: 'offboard-check@local',
+      handoverTo: '测试账号',
+      handoverEmail: 'test',
+      status: '已闭环',
+      at: '2026-12-03T00:12:27.155704Z',
+      projects: '0/0',
+      transferredProjects: '—',
+      revokedProjects: '未留档项目编号',
+      roles: 1,
+      revokedRoles: '未留档角色编码',
+      grants: 1,
+      projectGrants: 0,
+      sessions: 1,
+      note: '核对离职闭环',
+    } as never)
+    expect(text).toContain('离职员工：离职核对账号')
+    expect(text).toContain('回收角色数：1')
+    expect(text).toContain('回收的角色：未留档角色编码')
+    expect(text).toContain('回收授权的项目：未留档项目编号')
+    expect(text).toContain('说明：核对离职闭环')
+    expect(text).toContain('不做补算')
+  })
+
+  it('只有导出留档，没有会改数据的动作', () => {
     expect(panel.hint).toContain('记录写入时留档')
-    expect(spec.rowActions).toBeUndefined()
+    const actions = spec.rowActions!({ user: '张三', email: 'a@x', at: '2026-12-03T04:12:27Z' } as never)
+    expect(actions.map((action) => action.label)).toEqual(['导出留档'])
+    expect(actions[0].danger).toBeUndefined()
+    const source = read('src/views/specs.ts')
+    // 导出的文本必须覆盖已留档的字段，且写明未留档不补算。
+    for (const key of ['transferredProjects', 'revokedProjects', 'revokedRoles', 'projectGrants', 'sessions']) {
+      expect(source).toContain(`\${row.${key} ?? '—'}`)
+    }
+    expect(source).toContain('不做补算')
   })
 })
