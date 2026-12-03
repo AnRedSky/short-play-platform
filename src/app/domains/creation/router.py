@@ -58,6 +58,7 @@ from app.domains.creation.schemas import (
 )
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
+from app.domains.quality import queries as quality_queries
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, ValidationError, not_found, validation_error
 from app.public.schemas import envelope
@@ -81,11 +82,18 @@ def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
-def _episode_payload(episode, counts: dict | None = None) -> dict:
-    """分集回执：基础字段加场次、镜头两项统计，没统计到就留空。"""
+def _episode_payload(
+    episode, counts: dict | None = None, quality: dict | None = None
+) -> dict:
+    """分集回执：基础字段加场次、镜头两项统计与最近一次单集质检结论。
+
+    统计与质检都可能没有（还没排场次、还没跑过质检），一律回空值，由页面显示为未开始。
+    """
     payload = EpisodeRead.model_validate(episode).model_dump(mode="json")
     payload["scenes"] = (counts or {}).get("scenes")
     payload["shots"] = (counts or {}).get("shots")
+    payload["qc"] = (quality or {}).get("qc")
+    payload["qcAt"] = (quality or {}).get("at")
     return payload
 
 
@@ -148,8 +156,12 @@ def list_episodes(
         db, project_id, offset=(page - 1) * page_size, limit=page_size
     )
     counts = creation_service.episode_content_counts(db, project_id)
+    quality = quality_queries.latest_episode_results(db, project_id)
     return envelope(
-        [_episode_payload(row, counts.get(row.episode_number)) for row in rows],
+        [
+            _episode_payload(row, counts.get(row.episode_number), quality.get(row.episode_number))
+            for row in rows
+        ],
         {"page": page, "page_size": page_size},
     )
 
@@ -192,7 +204,12 @@ def read_episode(
     episode = creation_service.get_episode_or_404(db, episode_id)
     _access(db, principal, episode.project_id)
     counts = creation_service.episode_content_counts(db, episode.project_id)
-    return envelope(_episode_payload(episode, counts.get(episode.episode_number)))
+    quality = quality_queries.latest_episode_results(db, episode.project_id)
+    return envelope(
+        _episode_payload(
+            episode, counts.get(episode.episode_number), quality.get(episode.episode_number)
+        )
+    )
 
 
 @router.patch("/episodes/{episode_id}")
@@ -222,7 +239,12 @@ def update_episode(
     db.commit()
     db.refresh(episode)
     counts = creation_service.episode_content_counts(db, episode.project_id)
-    return envelope(_episode_payload(episode, counts.get(episode.episode_number)))
+    quality = quality_queries.latest_episode_results(db, episode.project_id)
+    return envelope(
+        _episode_payload(
+            episode, counts.get(episode.episode_number), quality.get(episode.episode_number)
+        )
+    )
 
 
 # --- stories and story bible --------------------------------------------------

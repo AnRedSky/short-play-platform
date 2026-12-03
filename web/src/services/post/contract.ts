@@ -18,8 +18,9 @@ export function toEpisodeRow(raw: Row): Row {
     shots: raw.shots ?? '—',
     duration: raw.duration ?? '—',
     timeline: String(raw.timeline ?? ''),
-    // 分集本身不带质检结论，未取到报告时按“未开始”处理，避免误放行输出。
+    // 质检结论由接口回该集最新一份单集级报告；从没跑过质检时才落到“未开始”，不是拿缺省值充数。
     qc: String(raw.qc ?? '未开始'),
+    qcAt: String(raw.qcAt ?? ''),
     status: status === 'draft' ? '筹备中' : status,
   }
 }

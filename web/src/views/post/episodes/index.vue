@@ -25,7 +25,8 @@
     <!-- 三列数字各有来源与版本口径，破折号表示「还没有这项内容」而不是零，写在表前免得让人猜。 -->
     <p class="table-note" role="note">
       场次按该集最新剧本版本统计，镜头按最新分镜版本统计，时长按时间线里最靠后的片段终点统计；
-      还没有对应内容的集显示「—」，那不是零，是这一项还没做。
+      还没有对应内容的集显示「—」，那不是零，是这一项还没做。质检取该集最新一份单集级报告，
+      一集都没跑过才显示「未开始」。
     </p>
 
     <div style="margin-top: 18px">
@@ -79,7 +80,7 @@
           <dt>场次 / 镜头</dt><dd>{{ activeEpisode.scenes }} 场 / {{ activeEpisode.shots }} 镜</dd>
           <dt>时长</dt><dd>{{ activeEpisode.duration }}</dd>
           <dt>时间线</dt><dd>{{ timelineFor(activeEpisode)?.version || activeEpisode.timeline || '未关联' }}</dd>
-          <dt>质检</dt><dd>{{ activeEpisode.qc }}</dd>
+          <dt>质检</dt><dd>{{ qualityResultLabel(activeEpisode.qc) }}<span v-if="activeEpisode.qcAt" class="muted"> · {{ activeEpisode.qcAt }} 的报告</span></dd>
           <dt>状态</dt><dd>{{ activeEpisode.status }}</dd>
           <dt>封面</dt><dd>{{ coverStatusText }}</dd>
         </dl>
@@ -133,6 +134,7 @@ import {
 } from '../../../composables/coverAssets'
 import { permissionHint } from '../../../config/permissions'
 import { qualityStageBlockReason } from '../../../composables/qualityGate'
+import { qualityResultLabel } from '../../../composables/qualityResult'
 import { durationTotals, formatDurationText, timelineDurationMs } from '../../../composables/episodeDuration'
 import { episodesEmptyCopy } from '../../../composables/episodeEmpty'
 import { describeError } from '../../../api/errors'

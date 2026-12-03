@@ -1,4 +1,5 @@
 import type { Row } from '../services/types.ts'
+import { qualityResultLabel } from './qualityResult'
 import { budgetText, budgetUsedUp } from './videoGate'
 
 /** 单集时间线优先按版本匹配；找不到时退回同集最新记录，避免把缺版本误判为已合成。 */
@@ -27,7 +28,7 @@ export function episodeOutputBlockReason(episode: Row, timeline: Row | null, pro
   const no = Number(episode.no ?? 0)
   if (String(episode.status ?? '') === '已输出') return `第 ${no} 集已经输出，如需新版本请在时间线重新合成`
   if (String(episode.qc ?? '') !== 'PASS') {
-    return `第 ${no} 集质检状态为「${episode.qc || '未开始'}」，需通过质检后才能输出`
+    return `第 ${no} 集质检状态为「${qualityResultLabel(episode.qc || '未开始')}」，需通过质检后才能输出`
   }
   if (!timeline) return `第 ${no} 集缺少时间线版本，需先完成合成`
   if (Number(timeline.stale ?? 0) > 0) {

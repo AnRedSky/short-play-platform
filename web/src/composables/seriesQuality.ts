@@ -1,14 +1,8 @@
 import type { Row } from '../services/types.ts'
-
-const RESULT_LABELS: Record<string, string> = {
-  PASS: '通过',
-  REVIEW_REQUIRED: '待复核',
-  FAIL: '未通过',
-}
+import { qualityResultLabel } from './qualityResult'
 
 export function seriesResultLabel(result: unknown): string {
-  const key = String(result ?? '')
-  return RESULT_LABELS[key] ?? (key || '待复核')
+  return qualityResultLabel(result)
 }
 
 export function seriesResultTone(result: unknown): 'ok' | 'warn' | 'bad' {

@@ -10,7 +10,6 @@
   不把「像不像」写进结论，也不替人判断某集是否该重拍。
 """
 
-import re
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +20,7 @@ from app.domains.creation import visual_baseline as baseline_service
 from app.domains.creation.models import Character
 from app.domains.delivery import consistency as consistency_service
 from app.domains.quality import repository as quality_repo
+from app.domains.quality.episode_ref import episode_of
 from app.domains.quality.models import QualityReport
 from app.utils.datetime import utcnow
 
@@ -29,23 +29,7 @@ RESULT_LABELS = {"PASS": "通过", "REVIEW_REQUIRED": "待复核", "FAIL": "未�
 PENDING_CONSISTENCY_CODES = {"CONSISTENCY_REVIEW"}
 CHARACTER_DIMENSIONS = ("人物一致性", "角色一致性")
 
-_EPISODE_PATTERNS = (
-    re.compile(r"第\s*(\d+)\s*集"),
-    re.compile(r"\bEP\s*0*(\d+)\b", re.IGNORECASE),
-    re.compile(r"\bE\s*0*(\d+)\b", re.IGNORECASE),
-)
-
-
-def episode_of(report: QualityReport) -> int | None:
-    """从检测对象或版本里解析集号；两处都取不到时返回空，交给调用方归入未标集。"""
-    for text in (report.object_label or "", report.version or ""):
-        for pattern in _EPISODE_PATTERNS:
-            match = pattern.search(text)
-            if match:
-                number = int(match.group(1))
-                if number > 0:
-                    return number
-    return None
+__all__ = ["build_series_report", "episode_of"]
 
 
 def _latest_episode_reports(reports: list[QualityReport]) -> tuple[dict[int, QualityReport], int]:

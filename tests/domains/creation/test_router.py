@@ -722,3 +722,108 @@ def test_episode_list_counts_scenes_and_shots_from_latest_versions(client, admin
     single = client.get(f"/api/v1/episodes/{episode_id}", headers=_headers(admin))
     assert single.json()["data"]["scenes"] == 2
     assert single.json()["data"]["shots"] == 3
+
+
+def _qc_project(client: TestClient, admin: dict, *, episodes: int = 2) -> str:
+    response = client.post(
+        "/api/v1/projects",
+        headers=_headers(admin),
+        json={
+            "code": f"qc-{uuid.uuid4().hex[:6]}",
+            "name": "质检结论回填项目",
+            "episodes": episodes,
+            "ratio": "9:16",
+        },
+    )
+    assert response.status_code == 201, response.text
+    project_id = response.json()["data"]["record_id"]
+    # 项目上的集数是规划值，分集行要一集一集建出来，清单里才有可回填的行。
+    for number in range(1, episodes + 1):
+        made = client.post(
+            f"/api/v1/projects/{project_id}/episodes",
+            headers=_headers(admin),
+            json={"episode_number": number, "title": f"第 {number} 集"},
+        )
+        assert made.status_code == 201, made.text
+    return project_id
+
+
+def _qc_run(client: TestClient, admin: dict, db_session, project_id: str, payload: dict) -> dict:
+    from app.domains.projects.models import Project
+
+    row = db_session.get(Project, uuid.UUID(project_id))
+    row.status = "质量检测中"
+    db_session.commit()
+    response = client.post(
+        f"/api/v1/projects/{project_id}/quality/runs",
+        headers=_headers(admin),
+        json={"checks": [], "note": "分集清单回填用例", **payload},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
+def _qc_rows(client: TestClient, admin: dict, project_id: str) -> dict[int, dict]:
+    listed = client.get(f"/api/v1/projects/{project_id}/episodes", headers=_headers(admin))
+    assert listed.status_code == 200, listed.text
+    return {row["episode_number"]: row for row in listed.json()["data"]}
+
+
+def test_episode_rows_carry_latest_single_episode_quality(client, admin, db_session):
+    project_id = _qc_project(client, admin)
+    rows = _qc_rows(client, admin, project_id)
+    # 没跑过质检时回空值，页面才有依据显示「未开始」。
+    assert rows[1]["qc"] is None
+    assert rows[1]["qcAt"] is None
+
+    _qc_run(
+        client,
+        admin,
+        db_session,
+        project_id,
+        {"level": "单集级", "object": "第 1 集成片", "version": "EP1 v1"},
+    )
+    assert _qc_rows(client, admin, project_id)[1]["qc"] == "PASS"
+
+    _qc_run(
+        client,
+        admin,
+        db_session,
+        project_id,
+        {
+            "level": "单集级",
+            "object": "第 1 集成片",
+            "version": "EP1 v2",
+            "checks": [{"rule_code": "Q-E01", "status": "FAIL", "location": "第 1 集 00:12"}],
+        },
+    )
+    rows = _qc_rows(client, admin, project_id)
+    # 同一集跑第二遍，列上要跟着换成最新那份结论。
+    assert rows[1]["qc"] == "FAIL"
+    assert rows[1]["qcAt"]
+    # 第 2 集还没跑过，仍为空；整剧级报告不参与逐集回填。
+    assert rows[2]["qc"] is None
+    _qc_run(
+        client,
+        admin,
+        db_session,
+        project_id,
+        {"level": "整剧级", "object": "整剧 整剧级", "version": "全剧 v1"},
+    )
+    assert _qc_rows(client, admin, project_id)[2]["qc"] is None
+
+
+def test_episode_single_read_matches_list_quality(client, admin, db_session):
+    project_id = _qc_project(client, admin, episodes=1)
+    rows = _qc_rows(client, admin, project_id)
+    episode_id = rows[1]["id"]
+    _qc_run(
+        client,
+        admin,
+        db_session,
+        project_id,
+        {"level": "单集级", "object": "第 1 集成片", "version": "EP1 v1"},
+    )
+    single = client.get(f"/api/v1/episodes/{episode_id}", headers=_headers(admin))
+    assert single.status_code == 200, single.text
+    assert single.json()["data"]["qc"] == "PASS"
