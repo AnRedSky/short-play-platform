@@ -156,6 +156,9 @@
             <template v-if="deptEditing">
               <select v-model="deptDraft" class="filter" aria-label="选择新的归属部门">
                 <option value="">不归属部门</option>
+                <option v-if="deptCurrentInactive" :value="selected.deptId" disabled>
+                  {{ selected.dept || '当前部门' }}（已停用）
+                </option>
                 <option v-for="dept in departments" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
               </select>
               <button class="btn primary" :disabled="deptSaving" @click="saveDept">
@@ -174,6 +177,9 @@
                 改归属部门
               </button>
             </template>
+            <small v-if="deptEditing && deptCurrentInactive" class="field-hint">
+              当前部门已停用，请改到在职部门或先不归属部门。
+            </small>
             <small v-if="deptError" class="field-error">{{ deptError }}</small>
           </dd>
           <dt>脚本基准</dt><dd>{{ selected.scriptVersion || '—' }}</dd>
@@ -317,6 +323,13 @@ const deptSaving = ref(false)
 const deptDraft = ref('')
 const deptError = ref('')
 let deptsLoaded = false
+
+/** 项目挂着一个已停用的部门时，下拉要能显示它，否则会读成「未归属」并被误改。 */
+const deptCurrentInactive = computed(() => {
+  const row = selected.value
+  if (!row?.deptId) return false
+  return !departments.value.some((dept) => dept.id === String(row.deptId))
+})
 
 async function loadDepartments() {
   if (deptsLoaded) return

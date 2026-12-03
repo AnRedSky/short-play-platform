@@ -250,3 +250,36 @@ def test_project_department_can_be_changed_and_cleared(client, admin):
     )
     assert rejected.status_code == 409
     assert rejected.json()["error"]["code"] == "PROJECT_DEPARTMENT_UNAVAILABLE"
+
+
+def test_project_cannot_join_a_disabled_department(client, admin):
+    project = _create_project(client, admin, f"retired-{uuid.uuid4().hex[:6]}")
+    department = client.post(
+        "/api/v1/organizations/departments",
+        headers=admin["headers"],
+        json={"name": f"Retired {uuid.uuid4().hex[:6]}"},
+    ).json()["data"]
+    disabled = client.delete(
+        f"/api/v1/organizations/departments/{department['id']}", headers=admin["headers"]
+    )
+    assert disabled.status_code in (200, 204), disabled.text
+
+    patched = client.patch(
+        f"/api/v1/projects/{project['record_id']}",
+        headers=admin["headers"],
+        json={"department_id": department["id"]},
+    )
+    assert patched.status_code == 409
+    assert patched.json()["error"]["code"] == "PROJECT_DEPARTMENT_UNAVAILABLE"
+
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin["headers"],
+        json={
+            "code": f"retired-new-{uuid.uuid4().hex[:6]}",
+            "title": "Disabled department",
+            "department_id": department["id"],
+        },
+    )
+    assert created.status_code == 409
+    assert created.json()["error"]["code"] == "PROJECT_DEPARTMENT_UNAVAILABLE"

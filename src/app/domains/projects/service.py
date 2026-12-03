@@ -156,11 +156,19 @@ def get_accessible_project(
 
 
 def assert_department(db: Session, organization_id: UUID, department_id: UUID) -> None:
-    """部门必须真实存在且属于本项目所在组织：跨组织部门会把项目挂到别的树下。"""
+    """部门必须真实存在、属于本项目所在组织且未停用。
+
+    停用部门不再接新挂载：跨组织会把项目挂到别的树下，停用部门则会让项目落进一个
+    组织上已经不再使用的分组，后续按部门统计与交接都会失真。
+    """
     department = organizations_repo.get_department(db, department_id)
-    if department is None or department.organization_id != organization_id:
+    if (
+        department is None
+        or department.organization_id != organization_id
+        or not department.is_active
+    ):
         raise AppError(
-            "Department not found in this organization",
+            "Department not found or inactive in this organization",
             code=ErrorCode.PROJECT_DEPARTMENT_UNAVAILABLE,
             status_code=409,
         )
