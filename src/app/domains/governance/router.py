@@ -131,6 +131,7 @@ def list_video_capabilities(
 @router.get("/orgs/grants")
 def list_grants(
     project: str | None = None,
+    q: str | None = None,
     principal: Principal = Depends(require_permission("enterprise.read")),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -138,6 +139,7 @@ def list_grants(
         db,
         project_ids=_accessible_ids(db, principal),
         project_id=_project_filter(db, principal, project),
+        query=q,
     )
     data = [
         governance_service.serialize_grant(member, project_row, user)

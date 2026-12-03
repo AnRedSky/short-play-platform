@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import Select, desc, func, select
+from sqlalchemy import Select, desc, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.domains.compliance.models import RightRecord
@@ -121,19 +121,35 @@ def profiles_by_id(db: Session, ids: list[UUID]) -> dict[UUID, ModelProfile]:
 
 
 def list_project_members(
-    db: Session, *, project_ids: list[UUID], project_id: UUID | None = None
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    query: str | None = None,
 ) -> list[tuple[ProjectMember, Project, User]]:
-    query = (
+    statement = (
         select(ProjectMember, Project, User)
         .join(Project, Project.id == ProjectMember.project_id)
         .join(User, User.id == ProjectMember.user_id)
         .where(ProjectMember.is_active.is_(True))
     )
     if project_id is not None:
-        query = query.where(ProjectMember.project_id == project_id)
+        statement = statement.where(ProjectMember.project_id == project_id)
     else:
-        query = query.where(ProjectMember.project_id.in_(project_ids))
-    return [(member, project, user) for member, project, user in db.execute(query).all()]
+        statement = statement.where(ProjectMember.project_id.in_(project_ids))
+    # 页面有搜索框，就得真的能搜：项目编码、项目名、成员姓名与账号都参与匹配。
+    keyword = (query or "").strip()
+    if keyword:
+        pattern = f"%{keyword}%"
+        statement = statement.where(
+            or_(
+                Project.code.ilike(pattern),
+                Project.title.ilike(pattern),
+                User.email.ilike(pattern),
+                User.full_name.ilike(pattern),
+            )
+        )
+    return [(member, project, user) for member, project, user in db.execute(statement).all()]
 
 
 def list_offboarding(

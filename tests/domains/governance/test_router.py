@@ -121,6 +121,31 @@ def test_project_owner_appears_in_grants(client, admin) -> None:
     assert row["memberActive"] is True
 
 
+def test_grants_search_matches_project_and_member(client, admin) -> None:
+    """授权页有搜索框，就得真的按项目编码、项目名与成员账号筛得出来。"""
+    project = _project(client, admin)
+    other = _project(client, admin)
+    assert other["id"] != project["id"]
+
+    by_code = client.get(
+        f"/api/v1/orgs/grants?q={project['id']}", headers=admin["headers"]
+    ).json()
+    assert by_code["meta"]["total"] == 1
+    assert by_code["data"][0]["project"] == project["id"]
+
+    by_account = client.get(
+        f"/api/v1/orgs/grants?q={admin['email']}", headers=admin["headers"]
+    ).json()
+    assert by_account["meta"]["total"] >= 1
+    assert all("@" in row["userId"] for row in by_account["data"])
+
+    nothing = client.get(
+        "/api/v1/orgs/grants?q=no-such-project-or-member", headers=admin["headers"]
+    ).json()
+    assert nothing["data"] == []
+    assert nothing["meta"]["total"] == 0
+
+
 def test_unknown_project_scope_is_reported_as_missing(client, admin) -> None:
     response = client.get("/api/v1/risks?project=SP-404404", headers=admin["headers"])
     assert response.status_code == 404
