@@ -236,14 +236,12 @@ async function freezePlan(row: Row, ctx: SpecContext) {
 
 async function exportPlanReadiness(row: Row, ctx: SpecContext) {
   const blob = await directorApi.exportReadiness(String(row.record_id))
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `齐备度-${row.id}.csv`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  try {
+    saveBlob(blob, `齐备度-${row.id}.csv`)
+  } catch {
+    ctx.ui.toast(`计划 ${row.id} 的齐备度清单没能导出，请重试`, 'bad')
+    return
+  }
   ctx.ui.toast(`计划 ${row.id} 的齐备度清单已开始下载`)
 }
 
@@ -586,21 +584,54 @@ export function handoverArchiveText(row: Row) {
   return lines.join('\n')
 }
 
-function downloadTextFile(filename: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+/** Windows 与 macOS 都不接受的文件名字符，另外首尾的点、空格与不可见控制字符也会让下载失败。 */
+const ILLEGAL_FILE_CHARS = /[\\/:*?"<>|]/g
+
+/** 姓名里带「/」或「*」时直接拼进文件名，浏览器会把整次下载判为非法而静默失败。 */
+export function safeFileName(name: string, fallback = '未命名') {
+  const printable = Array.from(name)
+    .filter((char) => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127)
+    .join('')
+  const cleaned = printable
+    .replace(ILLEGAL_FILE_CHARS, '_')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s]+/, '')
+    .replace(/[.\s]+$/, '')
+  return cleaned.slice(0, 120) || fallback
+}
+
+/** 留档文件名要能被归档系统直接接受：人去哪儿、哪天离的职，都得留在名字里。 */
+export function handoverFileName(row: Row) {
+  const name = safeFileName(String(row.user ?? '').trim(), '未填姓名')
+  const day = toLocalMoment(row.at).replace(/[^\d-]/g, '').slice(0, 10)
+  return `离职移交-${name}-${day || '未写时间'}.txt`
+}
+
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = filename
+  link.download = safeFileName(filename)
+  link.rel = 'noopener'
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  // 点完立刻释放，部分浏览器会把还没落盘的下载掐断；等一拍再释放。
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function downloadTextFile(filename: string, content: string) {
+  saveBlob(new Blob([content], { type: 'text/plain;charset=utf-8' }), filename)
 }
 
 function exportHandover(row: Row, ctx: SpecContext) {
   const name = String(row.user ?? '未填姓名')
-  const day = toLocalMoment(row.at).slice(0, 10).replace(/[^\d-]/g, '') || '未写时间'
-  downloadTextFile(`离职移交-${name}-${day}.txt`, handoverArchiveText(row))
+  try {
+    downloadTextFile(handoverFileName(row), handoverArchiveText(row))
+  } catch {
+    ctx.ui.toast(`${name} 的留档没能导出，请重试；内容仍可在本行详情里逐项核对`, 'bad')
+    return
+  }
   ctx.ui.toast(`${name} 的离职留档已开始下载`)
 }
 

@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { toDepartmentRows, toUserRow } from '../../src/services/orgs/contract'
 import { ROLE_LABELS } from '../../src/config/permissions'
 import { SPECS } from '../../src/views/specs'
-import { handoverArchiveText } from '../../src/views/specs'
+import { handoverArchiveText, handoverFileName, safeFileName } from '../../src/views/specs'
 
 function read(path: string) {
   return readFileSync(resolve(__dirname, '../..', path), 'utf8')
@@ -508,3 +508,42 @@ describe('离职台账：能看到回收了哪几个项目与角色', () => {
     expect(source).toContain('不做补算')
   })
 })
+
+describe('离开时导出的留档文件', () => {
+  const source = readFileSync(resolve(__dirname, '../..', 'src/views/specs.ts'), 'utf8')
+
+  it('文件名带上人与离职日，归档时不用再点开看', () => {
+    expect(handoverFileName({ user: '张三', at: '2026-12-03T05:00:00Z' })).toBe('离职移交-张三-2026-12-03.txt')
+  })
+
+  it('姓名里有斜杠、星号这类非法字符时换掉，不让整次下载被判非法', () => {
+    expect(handoverFileName({ user: '张三/李四*', at: '2026-12-03T05:00:00Z' })).toBe(
+      '离职移交-张三_李四_-2026-12-03.txt',
+    )
+    expect(safeFileName('a\\b:c?"d<e>f|g')).toBe('a_b_c__d_e_f_g')
+  })
+
+  it('姓名为空或时间缺失时写明「未填姓名」「未写时间」，不出现空名文件', () => {
+    expect(handoverFileName({ user: '', at: '' })).toBe('离职移交-未填姓名-未写时间.txt')
+    expect(handoverFileName({ user: '..', at: '—' })).toBe('离职移交-未填姓名-未写时间.txt')
+  })
+
+  it('超长姓名截到 120 个字符以内，不撑爆文件系统上限', () => {
+    expect(safeFileName('王'.repeat(200)).length).toBe(120)
+  })
+
+  it('下载对象地址等一拍再释放，避免部分浏览器把未落盘的下载掐断', () => {
+    const save = source.slice(source.indexOf('function saveBlob'), source.indexOf('function downloadTextFile'))
+    expect(save).toContain('setTimeout(() => URL.revokeObjectURL(url), 1000)')
+    expect(save).not.toMatch(/link\.remove\(\)\s*\n\s*URL\.revokeObjectURL/)
+    expect(save).toContain('link.download = safeFileName(filename)')
+  })
+
+  it('两处下载走同一个实现，失败时给出可重试的提示而不是静默无反应', () => {
+    expect(source).toContain('saveBlob(new Blob([content]')
+    expect(source).toContain('saveBlob(blob, `齐备度-${row.id}.csv`)')
+    expect(source).toContain('没能导出，请重试')
+    expect(source).toContain('的齐备度清单没能导出，请重试')
+  })
+})
+
