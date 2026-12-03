@@ -17,6 +17,7 @@ from app.domains.projects import service as projects_service
 from app.domains.projects.models import Project
 from app.domains.projects.state_machine import normalize_status
 from app.domains.projects.summary import stage_chain
+from app.utils.datetime import format_display
 
 # 与前端一致的「在制」口径：草稿与终态不计入。
 ACTIVE_PROJECT_STATUSES = frozenset(
@@ -111,7 +112,7 @@ def _notices(db: Session, organization_id: UUID, user_id: UUID) -> list[dict[str
             "unread": bool(row.unread),
             "state": row.state,
             "link": row.link,
-            "at": row.last_at.isoformat(),
+            "at": format_display(row.last_at),
         }
         for row in rows
     ]

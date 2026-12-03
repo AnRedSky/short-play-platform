@@ -31,7 +31,7 @@ from app.domains.ops.models import BackupRun
 from app.domains.projects.models import Project
 from app.infrastructure import redis as redis_infra
 from app.infrastructure.providers.registry import get_registry
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 _CAPABILITY_LABELS = {
     "video.generate": "视频生成",
@@ -254,9 +254,9 @@ def _incidents_payload(
                 "id": f"TASK-{str(task.id)[:8]}",
                 "project": project_code,
                 "type": "生成任务失败",
-                "first": (task.created_at or task.finished_at or utcnow()).isoformat(),
+                "first": format_display(task.created_at or task.finished_at or utcnow()),
                 "handled": task.attempt_count,
-                "last": (task.finished_at or task.created_at or utcnow()).isoformat(),
+                "last": format_display(task.finished_at or task.created_at or utcnow()),
                 "action": f"{task.capability} 任务失败：{task.error_code or 'UNKNOWN'}",
                 "decision": "待人工处理",
                 "result": "未闭环",
@@ -271,9 +271,9 @@ def _incidents_payload(
                 "id": f"BACKUP-{str(run.id)[:8]}",
                 "project": None,
                 "type": "备份失败",
-                "first": run.created_at.isoformat(),
+                "first": format_display(run.created_at),
                 "handled": 1,
-                "last": (run.finished_at or run.created_at).isoformat(),
+                "last": format_display(run.finished_at or run.created_at),
                 "action": f"{run.target} 备份失败：{run.error_code or 'UNKNOWN'}",
                 "decision": "运维处理",
                 "result": "未闭环",
@@ -291,9 +291,9 @@ def _incidents_payload(
                 "id": f"SERVICE-{service['name']}",
                 "project": None,
                 "type": "服务降级",
-                "first": utcnow().isoformat(),
+                "first": format_display(utcnow()),
                 "handled": 1,
-                "last": utcnow().isoformat(),
+                "last": format_display(utcnow()),
                 "action": f"{service['name']}：{service['note']}",
                 "decision": "运维排查",
                 "result": "未闭环",
@@ -360,7 +360,7 @@ def logs(
     ):
         entries.append(
             {
-                "at": (task.finished_at or task.created_at or utcnow()).isoformat(),
+                "at": format_display(task.finished_at or task.created_at or utcnow()),
                 "level": "ERROR",
                 "source": "任务调度",
                 "message": (
@@ -378,7 +378,7 @@ def logs(
     ).all():
         entries.append(
             {
-                "at": (run.finished_at or run.created_at or utcnow()).isoformat(),
+                "at": format_display(run.finished_at or run.created_at or utcnow()),
                 "level": "INFO" if run.status == "succeeded" else "ERROR",
                 "source": "备份任务",
                 "message": (
@@ -400,7 +400,7 @@ def logs(
     for log in recent_audits:
         entries.append(
             {
-                "at": log.created_at.isoformat(),
+                "at": format_display(log.created_at),
                 "level": "INFO" if log.result == "success" else "WARN",
                 "source": "审计",
                 "message": f"{log.action} · {log.resource_type} {log.resource_id or ''}".strip(),
@@ -538,7 +538,7 @@ def serialize_backup(run: BackupRun) -> dict[str, Any]:
             "running": "执行中",
             "queued": "排队中",
         }.get(run.status, run.status),
-        "at": (run.finished_at or run.created_at).isoformat(),
+        "at": format_display(run.finished_at or run.created_at),
         "size": _human_bytes(run.size_bytes),
         "size_bytes": run.size_bytes,
         "checksum": run.checksum,
@@ -648,5 +648,6 @@ __all__ = [
     "queues",
     "serialize_backup",
 ]
+
 
 

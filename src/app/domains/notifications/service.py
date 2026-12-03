@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.domains.notifications import repository as notifications_repo
 from app.domains.notifications.models import Notification
 from app.domains.projects.models import Project
-from app.utils.datetime import utcnow
+from app.utils.datetime import format_display, utcnow
 
 PENDING_STATE = "待处理"
 
@@ -97,8 +97,8 @@ def serialize(notification: Notification) -> dict[str, Any]:
         "link": notification.link,
         "state": notification.state,
         "unread": notification.unread,
-        "read_at": notification.read_at.isoformat() if notification.read_at else None,
-        "at": notification.last_at.isoformat(),
+        "read_at": format_display(notification.read_at) if notification.read_at else None,
+        "at": format_display(notification.last_at),
         "merge_count": notification.merge_count,
         "object_type": notification.object_type,
         "object_key": notification.object_key,
