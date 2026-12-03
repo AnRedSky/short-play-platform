@@ -1,3 +1,4 @@
+import re
 import uuid
 
 
@@ -118,6 +119,27 @@ def test_audit_object_column_shows_the_project_code_not_the_primary_key(client, 
     assert str(project.id) not in rows[0]["object"]
     # 旧留痕没有改前改后，也要说清改了哪个字段，而不是留一片空白。
     assert rows[0]["change"] == "归属部门：已更新（旧记录未记改前值）"
+
+
+def test_audit_object_and_source_stay_readable(client, admin):
+    # 再登一次，产生一条员工类的登录留痕。
+    relogin = client.post(
+        "/api/v1/auth/login",
+        json={"email": admin["email"], "password": admin["password"]},
+    )
+    assert relogin.status_code == 200, relogin.text
+
+    rows = client.get("/api/v1/audit-logs?action=identity.login", headers=admin["headers"]).json()[
+        "data"
+    ]
+    assert rows
+    row = rows[0]
+    uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+    # 员工留痕的对象要给姓名，来源要说清从哪来，两列都不铺内部编号。
+    assert row["object"].startswith("员工 ")
+    assert not uuid_re.search(row["object"]), row["object"]
+    assert row["src"] in {"接口调用", "系统"}
+    assert row["request_id"], "请求编号仍应留在回执里供排查"
 
 
 def test_workspace_home_audits_use_the_same_chinese_label(client, admin):

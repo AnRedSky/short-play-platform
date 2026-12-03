@@ -95,21 +95,48 @@ def _project_ids_matching_code(
     return [str(project_id) for (project_id,) in rows]
 
 
-def project_codes(db: Session, rows: list[AuditLog]) -> dict[str, str]:
-    """项目类留痕的对象列要给项目编号，不能把内部主键直接铺到列表上。"""
+def resource_display_names(db: Session, rows: list[AuditLog]) -> dict[str, str]:
+    """对象列的统一口径：项目出编号、员工出姓名、部门出部门名，其余保留原样。
+
+    键带上资源类型，避免不同表的主键撞在一起。
+    """
     from sqlalchemy import select
 
+    from app.domains.organizations.models import Department
     from app.domains.projects.models import Project
+    from app.domains.users.models import User
 
-    wanted: set[UUID] = set()
+    project_ids: set[UUID] = set()
+    user_ids: set[UUID] = set()
+    department_ids: set[UUID] = set()
     for row in rows:
-        if row.resource_type != "project" or not row.resource_id:
+        if not row.resource_id:
             continue
         try:
-            wanted.add(UUID(str(row.resource_id)))
+            resource_id = UUID(str(row.resource_id))
         except (TypeError, ValueError):
             continue
-    if not wanted:
-        return {}
-    found = db.execute(select(Project.id, Project.code).where(Project.id.in_(wanted))).all()
-    return {str(project_id): code for project_id, code in found}
+        if row.resource_type == "project":
+            project_ids.add(resource_id)
+        elif row.resource_type == "user":
+            user_ids.add(resource_id)
+        elif row.resource_type == "department":
+            department_ids.add(resource_id)
+
+    names: dict[str, str] = {}
+    if project_ids:
+        for project_id, code in db.execute(
+            select(Project.id, Project.code).where(Project.id.in_(project_ids))
+        ):
+            names[f"project:{project_id}"] = code
+    if user_ids:
+        for user_id, full_name in db.execute(
+            select(User.id, User.full_name).where(User.id.in_(user_ids))
+        ):
+            names[f"user:{user_id}"] = full_name
+    if department_ids:
+        for department_id, name in db.execute(
+            select(Department.id, Department.name).where(Department.id.in_(department_ids))
+        ):
+            names[f"department:{department_id}"] = name
+    return names

@@ -150,6 +150,23 @@ FIELD_LABELS: dict[str, str] = {
 NO_DEPARTMENT = "未归属部门"
 NO_OWNER = "未指定"
 
+# 来源列说清「这条留痕从哪来」，请求编号留在回执里供排查，不上界面。
+SRC_LABELS: dict[str, str] = {
+    "api": "接口调用",
+    "web": "页面操作",
+    "system": "系统任务",
+    "scheduler": "定时任务",
+    "worker": "后台任务",
+    "cli": "命令行",
+}
+
+
+def src_label(details: dict, request_id: str | None) -> str:
+    raw = str(details.get("src") or "").strip()
+    if raw:
+        return SRC_LABELS.get(raw, raw)
+    return "接口调用" if request_id else "系统"
+
 
 def change_summary(details: dict) -> str:
     """把一条留痕的字段改动拼成一句可读的话；没有字段改动就留空。"""
