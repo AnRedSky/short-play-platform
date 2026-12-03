@@ -162,6 +162,14 @@ class ProjectMemberUpdate(BaseModel):
         return value
 
 
+class ProjectOwnerTransfer(BaseModel):
+    """转移项目负责人：只认新负责人，旧负责人降为制片，避免项目失去归属。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: UUID
+
+
 class ProjectMemberRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

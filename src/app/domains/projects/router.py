@@ -19,6 +19,7 @@ from app.domains.projects.schemas import (
     ProjectMemberAdd,
     ProjectMemberRead,
     ProjectMemberUpdate,
+    ProjectOwnerTransfer,
     ProjectUpdate,
     TransitionRequest,
 )
@@ -351,6 +352,45 @@ def update_project_member(
         resource_id=str(project.id),
         request_id=getattr(request.state, "request_id", None),
         details={"user_id": str(user_id), "project_role": payload.project_role},
+    )
+    db.commit()
+    return envelope(ProjectMemberRead.model_validate(member).model_dump(mode="json"))
+
+
+@router.post("/{project_id}/owner")
+def transfer_project_owner(
+    project_id: UUID,
+    payload: ProjectOwnerTransfer,
+    request: Request,
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """转移负责人：原负责人转制片，新负责人接手；只提供转移，不提供直接降级。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.manage",
+    )
+    previous_owner_id = project.owner_user_id
+    member = projects_service.transfer_owner(
+        db,
+        project=project,
+        user_id=payload.user_id,
+        actor_user_id=principal.user.id,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="project.owner_transferred",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=getattr(request.state, "request_id", None),
+        details={
+            "from_user_id": str(previous_owner_id) if previous_owner_id else "",
+            "to_user_id": str(payload.user_id),
+        },
     )
     db.commit()
     return envelope(ProjectMemberRead.model_validate(member).model_dump(mode="json"))

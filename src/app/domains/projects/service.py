@@ -356,6 +356,48 @@ def update_member_role(
     return member
 
 
+def transfer_owner(
+    db: Session,
+    *,
+    project: Project,
+    user_id: UUID,
+    actor_user_id: UUID,
+) -> ProjectMember:
+    """把负责人转给另一名在册成员：中标人升为负责人，原负责人降为制片，两者都留成员记录。
+
+    负责人不是普通角色，直接降级会让项目失去归属，所以只提供「转移」这一条路径。
+    """
+    if project.owner_user_id == user_id:
+        raise AppError(
+            "Member already owns this project",
+            code=ErrorCode.PROJECT_OWNER_IMMUTABLE,
+            status_code=409,
+        )
+    member = projects_repo.find_member(db, project.id, user_id)
+    if member is None or not member.is_active:
+        raise not_found("Project member not found")
+    if not organizations_repo.is_active_member(db, project.organization_id, user_id):
+        raise not_found("User not found in this organization")
+
+    previous_owner_id = project.owner_user_id
+    now = utcnow()
+    project.owner_user_id = user_id
+    previous = (
+        projects_repo.find_member(db, project.id, previous_owner_id)
+        if previous_owner_id is not None
+        else None
+    )
+    if previous is not None and previous.user_id != user_id:
+        previous.project_role = "producer"
+        previous.granted_by = actor_user_id
+        previous.granted_at = now
+    member.project_role = "owner"
+    member.granted_by = actor_user_id
+    member.granted_at = now
+    db.flush()
+    return member
+
+
 def remove_member(
     db: Session, *, project_id: UUID, user_id: UUID, actor_user_id: UUID
 ) -> ProjectMember:
