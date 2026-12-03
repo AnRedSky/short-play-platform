@@ -1926,7 +1926,8 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
     review = delivery_repo.latest_review(db, project.id)
     review_ok = review is not None and review.decision == FINAL_APPROVED
     review_current = review_matches_outputs(review, latest_outputs)
-    completed = normalize_status(project.status) == "已完成"
+    # 终审通过这件事只看有没有一份与当前成片绑定的通过记录；
+    # 交付之后项目会走到「已交付」「已归档」，那时清单不能说终审未通过。
     manual_blocked = manual_output_blockers(latest_outputs)
 
     return [
@@ -1955,9 +1956,9 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
             "required": True,
             "status": (
                 "已就绪"
-                if review_ok and completed and review_current
+                if review_ok and review_current
                 else "终审已过期（成片已换版）"
-                if review_ok and not review_current
+                if review_ok
                 else "未通过"
             ),
         },

@@ -212,3 +212,34 @@ def test_new_output_makes_the_old_approval_stale(client, admin, db_session, ffmp
     )
     assert delivered.status_code == 409, delivered.text
     assert delivered.json()["error"]["code"] == "REVIEW_OUTDATED"
+
+
+def test_delivered_project_keeps_final_review_item_ready(client, admin, db_session, ffmpeg_binary):
+    """交付之后状态变「已交付」，清单里的「终审通过」不能跟着翻成未通过。"""
+    project = _project_in_post(client, admin, db_session)
+    code = _clip(ffmpeg_binary, project, "REV-C.mp4", "交付后清单", db_session)
+    _frozen_render(client, admin, project, code)
+    _through_qc(client, admin, project["record_id"])
+    assert (
+        client.post(
+            f"/api/v1/projects/{project['record_id']}/reviews",
+            headers=admin["headers"],
+            json={"result": "通过", "note": "交付后清单用例"},
+        ).status_code
+        == 201
+    )
+    delivered = client.post(
+        f"/api/v1/projects/{project['record_id']}/deliveries",
+        headers=admin["headers"],
+        json={"receiver": "企业内容库"},
+    )
+    assert delivered.status_code == 201, delivered.text
+
+    row = db_session.get(Project, uuid.UUID(project["record_id"]))
+    assert row.status == "已交付"
+
+    checklist = client.get(
+        f"/api/v1/projects/{project['record_id']}/delivery-checklist", headers=admin["headers"]
+    )
+    items = {item["item"]: item["status"] for item in checklist.json()["data"]}
+    assert items["终审通过"] == "已就绪"
