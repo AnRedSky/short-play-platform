@@ -9,6 +9,7 @@ import {
   handoverArchiveText,
   handoverFileName,
   handoverLedgerCsv,
+  handoverMonthSummary,
   safeFileName,
 } from '../../src/views/specs'
 
@@ -636,6 +637,38 @@ describe('整本台账导出为逗号分隔表', () => {
     expect(specsSource).toContain("type: 'text/csv;charset=utf-8'")
     expect(specsSource).toContain('`离职移交台账-${todayStamp()}.csv`')
     expect(specsSource).toContain('当前没有可导出的离职记录')
+  })
+})
+
+
+describe('台账按月汇总', () => {
+  it('同一个月合并计数，转出项目与回收角色各自累加', () => {
+    const summary = handoverMonthSummary([
+      { at: '2026-12-03T05:00:00Z', projects: '1/1', roles: '2' },
+      { at: '2026-12-01T05:00:00Z', projects: '0/2', roles: '1' },
+      { at: '2026-11-20T05:00:00Z', projects: '2/2', roles: '0' },
+    ])
+    expect(summary).toEqual([
+      { label: '2026年12月', value: '2 人 · 转出 1 个项目 · 回收角色 3' },
+      { label: '2026年11月', value: '1 人 · 转出 2 个项目 · 回收角色 0' },
+    ])
+  })
+
+  it('时间没写的记录单独归到「未写时间」，不塞进任何一个月', () => {
+    const summary = handoverMonthSummary([{ at: '', projects: '0/0', roles: '0' }])
+    expect(summary).toEqual([{ label: '未写时间', value: '1 人 · 转出 0 个项目 · 回收角色 0' }])
+  })
+
+  it('台账页侧栏给出按月汇总，条目不做成可点的假入口', () => {
+    const spec = SPECS['/orgs/handover']
+    const panels = String(spec.side)
+    expect(panels).toContain('handoverMonthSummary')
+    const rendered = (spec.side as (rows: unknown[]) => Array<{ title: string; items: Array<{ run?: unknown }> }>)(
+      [{ at: '2026-12-03T05:00:00Z', projects: '1/1', roles: '1' }],
+    )
+    const panel = rendered.find((item) => item.title === '按月汇总')
+    expect(panel?.items.length).toBe(1)
+    expect(panel?.items.every((item) => item.run === undefined)).toBe(true)
   })
 })
 

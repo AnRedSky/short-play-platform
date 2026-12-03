@@ -694,8 +694,36 @@ export function handoverLedgerCsv(rows: Row[]) {
   return `\ufeff${lines.join('\r\n')}`
 }
 
-function todayStamp() {
-  const now = new Date()
+/**
+ * 按月汇总：月度复盘要的是「这个月走了几个人、转出几部作品、收回几个角色」，
+ * 逐条翻记录看不出来。时间没写的记录单独归到「时间未写」，不塞进任何一个月。
+ */
+export function handoverMonthSummary(rows: Row[]) {
+  const buckets = new Map<string, { people: number; moved: number; roles: number }>()
+  for (const row of rows) {
+    const moment = toLocalMoment(row.at)
+    const month = /^\d{4}-\d{2}/.test(moment) ? moment.slice(0, 7) : '未写时间'
+    const bucket = buckets.get(month) ?? { people: 0, moved: 0, roles: 0 }
+    bucket.people += 1
+    bucket.moved += Number(String(row.projects ?? '0/0').split('/')[0] || 0)
+    bucket.roles += Number(String(row.roles ?? '0') || 0)
+    buckets.set(month, bucket)
+  }
+  const label = (month: string) =>
+    month === '未写时间' ? month : `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`
+  return [...buckets.entries()]
+    .sort((left, right) => {
+      if (left[0] === '未写时间') return 1
+      if (right[0] === '未写时间') return -1
+      return right[0].localeCompare(left[0])
+    })
+    .map(([month, bucket]) => ({
+      label: label(month),
+      value: `${bucket.people} 人 · 转出 ${bucket.moved} 个项目 · 回收角色 ${bucket.roles}`,
+    }))
+}
+
+function todayStamp() {  const now = new Date()
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
@@ -3311,6 +3339,10 @@ export const SPECS: Record<string, PageSpec> = {
           { label: '已闭环', value: `${rows.filter((row) => String(row.status) === '已闭环').length} 条` },
           { label: '最近一次', value: toLocalMoment(latest) },
         ],
+      }, {
+        title: '按月汇总',
+        type: 'list' as const,
+        items: handoverMonthSummary(rows),
       }]
     },
     rowActions: (row) => [
