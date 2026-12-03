@@ -42,6 +42,14 @@ def test_identity_templates_only_reference_catalog_codes():
     assert set(ROLE_TEMPLATES["administrator"]["permissions"]) == ALL_PERMISSIONS  # type: ignore[arg-type]
 
 
+def test_every_role_template_carries_a_description():
+    """角色页有一列职责说明；模板不写，界面就是一整列「未写职责说明」。"""
+    for code in (*IDENTITIES, "administrator"):
+        description = str(ROLE_TEMPLATES[code].get("description", ""))
+        assert description.strip(), f"{code} 缺少职责说明"
+        assert len(description) >= 12, f"{code} 的说明太短，读者看不出职责边界"
+
+
 def test_every_route_permission_is_in_the_catalog():
     referenced: set[str] = set()
     for route in _routes():

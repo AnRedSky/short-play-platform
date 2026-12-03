@@ -60,6 +60,7 @@ def provision_role_template(db: Session, organization_id: UUID, template_code: s
         organization_id=organization_id,
         code=template_code,
         name=str(template["name"]),
+        description=str(template.get("description", "")),
         permission_codes=list(template["permissions"]),  # type: ignore[arg-type]
     )
 
@@ -85,9 +86,16 @@ def sync_role_template(
             organization_id=organization_id,
             code=template_code,
             name=str(template["name"]),
+            description=str(template.get("description", "")),
             permission_codes=sorted(wanted),
         )
         return role, sorted(wanted)
+    # 存量角色在模板补了职责说明后也要跟上，否则角色页整列空白；只补空值，不覆盖组织自己写的说明。
+    if not role.description.strip():
+        description = str(template.get("description", "")).strip()
+        if description:
+            role.description = description
+            db.flush()
     missing = sorted(wanted - set(roles_repo.permission_codes_of_role(db, role.id)))
     if missing:
         roles_repo.add_role_permissions(
