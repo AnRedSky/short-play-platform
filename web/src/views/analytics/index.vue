@@ -1,6 +1,6 @@
 <template>
   <section class="page">
-    <PageHeader :kicker="scope === 'me' ? 'ANALYTICS / ME' : 'ANALYTICS / ENTERPRISE'" :title="scope === 'me' ? '我的产能' : '企业产能与成本'" desc="只展示聚合指标与来源说明；明细表默认脱敏。">
+    <PageHeader :kicker="scope === 'me' ? 'ANALYTICS / ME' : 'ANALYTICS / ENTERPRISE'" :title="scope === 'me' ? '我的产能' : '企业产能与成本'" :desc="scopeDesc">
       <HeadActions>
         <button class="btn" :class="{ primary: scope === 'enterprise' }" @click="go('enterprise')">企业视角</button>
         <button class="btn" :class="{ primary: scope === 'me' }" @click="go('me')">个人视角</button>
@@ -112,6 +112,12 @@ const session = useSessionStore()
 const ui = useUiStore()
 
 const scope = computed(() => (String(route.path).endsWith('/me') ? 'me' : 'enterprise'))
+/** 两个视角的数字本来就该不一样；不写清差别，切过来会以为项目少了。 */
+const scopeDesc = computed(() =>
+  scope.value === 'me'
+    ? '只统计归你负责的项目与产出；比企业视角少，是因为别人负责的项目不在这个口径里。'
+    : '全部项目的聚合口径；成本按实际产生的计费流水汇总，没有流水就是零。',
+)
 const payload = ref<Row>({})
 /** 产能与账单两张表各记各的失败：一个接口断了不该让另一张表也显示成没有数据。 */
 const loadError = ref('')
