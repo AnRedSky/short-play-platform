@@ -27,7 +27,8 @@
     <p class="table-note" role="note">
       场次按该集最新剧本版本统计，镜头按最新分镜版本统计，时长按时间线里最靠后的片段终点统计；
       还没有对应内容的集显示「—」，那不是零，是这一项还没做。质检取该集最新一份单集级报告，
-      一集都没跑过才显示「未开始」。
+      一集都没跑过才显示「未开始」。「已完成」指本集已经出了成片；上游步骤是不是齐备看七步进度，
+      不足 7 / 7 说明这条成片不是沿当前步骤链走出来的，补齐或缺哪几步见行内详情。
     </p>
 
     <div style="margin-top: 18px">
@@ -83,8 +84,16 @@
           <dt>时间线</dt><dd>{{ timelineFor(activeEpisode)?.version || activeEpisode.timeline || '未关联' }}</dd>
           <dt>质检</dt><dd>{{ qualityResultLabel(activeEpisode.qc) }}<span v-if="activeEpisode.qcAt" class="muted"> · {{ activeEpisode.qcAt }} 的报告</span></dd>
           <dt>制作状态</dt><dd>{{ activeEpisode.state }}<span v-if="activeEpisode.progress" class="muted"> · 七步中 {{ activeEpisode.progress }} 步有据</span></dd>
+          <dt v-if="gapText">未齐步骤</dt><dd v-if="gapText">{{ gapText }}</dd>
           <dt>内容状态</dt><dd>{{ activeEpisode.contentStatus }}</dd>
           <dt>封面</dt><dd>{{ coverStatusText }}</dd>
+          <template v-if="activeOutput">
+            <dt>成片记录</dt><dd>{{ activeOutput.id }} · {{ activeOutput.status }}</dd>
+            <dt>成片体积</dt><dd>{{ outputSizeText }}</dd>
+            <dt>成片校验和</dt><dd class="mono">{{ activeOutput.checksum || '未留存' }}</dd>
+            <dt>时间线校验和</dt><dd class="mono">{{ activeOutput.timelineChecksum || '未留存' }}</dd>
+            <dt>成片生成</dt><dd>{{ activeOutput.at || '时间未记录' }} · {{ activeOutput.source_text || activeOutput.source || '来源未记录' }}</dd>
+          </template>
         </dl>
         <div
           v-if="coverRows.length"
@@ -98,10 +107,13 @@
             style="display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--ds-border); border-radius: 8px"
           >
             <strong>{{ item.label }}</strong>
-            <span class="muted">{{ item.resolution }}{{ item.size ? ` · ${item.size}` : '' }}</span>
+            <span class="muted">{{ item.resolution }}{{ item.size ? ` · ${sizeText(item.size)}` : '' }}</span>
             <span class="mono">{{ item.asset }}</span>
           </article>
         </div>
+        <p v-if="activeOutput" class="muted">
+          成片校验和按这一集的成片文件计算；交付包校验和按整个压缩包计算，要核包请在交付包详情里比对，两者不相等是正常的。
+        </p>
         <div class="notice">
           输出前要求质检通过、时间线无过期片段且项目预算未用尽；已输出分集不会被重复覆盖。
         </div>
@@ -164,9 +176,41 @@ const episodes = ref<Row[]>([])
 /** 分集清单读取失败的说明：空白表与读取失败在界面上必须能分辨。 */
 const loadError = ref('')
 const timelines = ref<Row[]>([])
+/** 成片台账：详情里的成片编号、体积与校验和都取自这里。 */
+const outputs = ref<Row[]>([])
 const covers = ref<Row[]>([])
 const panel = useRoutePanel('post-episode')
 const activeEpisode = computed(() => episodes.value.find((row) => String(row.id) === panel.activeId.value) ?? null)
+/** 当前集最新一条成片：同一集重复输出时后端把新记录排在前面。 */
+const activeOutput = computed<Row | null>(() => {
+  const episode = Number(activeEpisode.value?.no ?? 0)
+  if (!episode) return null
+  return outputs.value.find((row) => Number(row.no) === episode) ?? null
+})
+/** 成片体积：不足一兆按千字节说，避免十几兆以下的片子显示成 0.0 兆。 */
+const outputSizeText = computed(() => {
+  const bytes = Number(activeOutput.value?.size_bytes ?? 0)
+  if (!(bytes > 0)) return '未记录'
+  const size = bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} 兆` : `${(bytes / 1024).toFixed(1)} 千字节`
+  return `${size}（${bytes} 字节）`
+})
+/** 封面上报的体积单位是英文字母缩写，与成片体积统一说成中文单位，同页才不打架。 */
+function sizeText(size: unknown): string {
+  return String(size ?? '')
+    .replace(/\bGB\b/g, '吉字节')
+    .replace(/\bMB\b/g, '兆')
+    .replace(/\bKB\b/g, '千字节')
+}
+
+/** 七步里还没齐的步骤：状态写着「已完成」时用它解释「为什么进度不足 7 / 7」。 */
+const gapText = computed(() => {
+  const steps = (activeEpisode.value?.steps ?? []) as Row[]
+  return steps
+    .filter((step) => !step.done)
+    .map((step) => String(step.name ?? ''))
+    .filter(Boolean)
+    .join('、')
+})
 
 const columns: Column[] = [
   { key: 'no', label: '集' },
@@ -183,12 +227,15 @@ const columns: Column[] = [
 async function load() {
   loadError.value = ''
   try {
-    const [episodeRows, timelineRows, stateRows] = await Promise.all([
+    const [episodeRows, timelineRows, stateRows, outputRows] = await Promise.all([
       postApi.episodes(projectId.value),
       postApi.timelines(projectId.value),
       // 制作状态要按七步进度派生，不能拿内容审核状态顶替：已交付项目的分集此前显示「筹备中」。
       postApi.episodeStates(projectId.value),
+      // 成片台账：详情里要能核对这一集成片的编号、体积与校验和，不能只给一句「已输出」。
+      postApi.outputs(projectId.value),
     ])
+    outputs.value = outputRows.rows
     const stateByNo = new Map(stateRows.rows.map((row) => [Number(row.no ?? 0), row]))
     // 分集接口不回传时长，但时间线里有真实片段终点：能算出来的就写进这一行，
     // 列与统计卡同源，算不出来的继续留「—」。
@@ -196,8 +243,17 @@ async function load() {
       const merged = { ...row, no: row.no ?? index + 1 }
       const state = stateByNo.get(Number(merged.no))
       const withState = state
-        ? { ...merged, state: String(state.status ?? ''), progress: String(state.progress ?? ''), outputId: String(state.output ?? '') }
-        : { ...merged, state: '—', progress: '', outputId: '' }
+        ? {
+            ...merged,
+            state: String(state.status ?? ''),
+            progress: String(state.progress ?? ''),
+            outputId: String(state.output ?? ''),
+            // 七步明细要留着：状态写着「已完成」而进度不足时，详情里得点名缺哪几步。
+            steps: (state.steps ?? []) as Row[],
+            doneSteps: Number(state.doneSteps ?? 0),
+            totalSteps: Number(state.totalSteps ?? 0),
+          }
+        : { ...merged, state: '—', progress: '', outputId: '', steps: [] as Row[], doneSteps: 0, totalSteps: 0 }
       const ms = timelineDurationMs(findEpisodeTimeline(withState, timelineRows.rows))
       return ms === null ? withState : { ...withState, duration: formatDurationText(ms) }
     })
