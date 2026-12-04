@@ -55,7 +55,7 @@ export function synthStatusText(row: Row): string {
 
 /** 字幕轨提示：过期如实标出，并且给出「以哪一版为准」的当前口径。 */
 export function subtitleNotice(subtitle: Row | null | undefined): string {
-  if (!subtitle) return '本集还没有字幕版本，可先按台词生成一版'
+  if (!subtitle) return '本集还没有字幕版本：对白配音完成后会按台词自动落一版草稿，再回到这里逐句校对'
   if (subtitle.stale === true) {
     const reason = subtitle.stale_reason ?? subtitle.staleReason
     return String(reason || '台词已更新，当前字幕需要重新生成')

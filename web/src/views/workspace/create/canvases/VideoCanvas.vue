@@ -100,7 +100,13 @@
             >重试</button>
           </footer>
         </article>
-        <p v-if="!tasks.length" class="empty">本集暂无生成任务，先在分镜阶段固化镜头计划。</p>
+        <p v-if="!tasks.length" class="empty">
+          {{
+            shots.length
+              ? `本集 ${shots.length} 个镜头还没有提交过生成任务，可在下方候选版本逐镜提交，或用顶部一键提交本集。`
+              : '本集暂无生成任务，先在分镜阶段固化镜头计划。'
+          }}
+        </p>
       </div>
 
       <aside class="video-side">

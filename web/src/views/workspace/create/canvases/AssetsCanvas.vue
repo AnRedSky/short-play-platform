@@ -42,7 +42,9 @@
           <button type="button" class="open-btn" @click="emit('select', String(row.id))">设为当前角色</button>
         </footer>
       </article>
-      <p v-if="!castRows.length" class="empty">尚未建立角色档案，先在剧本里确定出场人物。</p>
+      <p v-if="!castRows.length" class="empty">
+        尚未建立角色档案：先到「故事创作 · 人物体系」新增人物，角色卡与外观基线在这里维护。
+      </p>
     </div>
 
     <!-- 场景与道具 -->

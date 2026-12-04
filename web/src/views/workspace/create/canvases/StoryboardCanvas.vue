@@ -66,11 +66,11 @@
       </div>
       <article v-for="shot in shots" :key="shot.id" class="param-row" @click="emit('select', String(shot.id))">
         <span class="mono">{{ shotLabel(shot) }}</span>
-        <span>{{ shot.model }}</span>
-        <span>{{ shot.duration }}</span>
+        <span>{{ shot.model || '未指定' }}</span>
+        <span>{{ shot.duration || '—' }}</span>
         <span class="param-refs">{{ shot.refs || '—' }}</span>
-        <span class="pill" :class="statusTone(shot.quality)">{{ shot.quality }}</span>
-        <span class="pill" :class="statusTone(shot.status)">{{ shot.status }}</span>
+        <span class="pill" :class="statusTone(shot.quality)">{{ shot.quality || '未质检' }}</span>
+        <span class="pill" :class="statusTone(shot.status)">{{ shot.status || '未开始' }}</span>
       </article>
       <p v-if="!shots.length" class="empty">本集还没有镜头参数。</p>
     </div>

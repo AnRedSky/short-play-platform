@@ -125,7 +125,7 @@
           字幕校对
           <small v-if="subtitleTrack">{{ subtitleTrack.version }} · {{ subtitleTrack.line_count }} 句</small>
         </h3>
-        <p class="mix-line">{{ subtitleNotice(subtitleTrack) }}</p>
+        <p v-if="subtitleTrack" class="mix-line">{{ subtitleNotice(subtitleTrack) }}</p>
         <div v-if="subtitleTrack?.stale" class="diff-bar">
           <button type="button" class="voice-btn" :disabled="busy" @click="emit('diff', subtitleTrack.track_id)">
             查看与台词的差异
@@ -194,7 +194,9 @@
             另存新版本
           </button>
         </footer>
-        <p v-if="!subtitleTrack" class="empty">本集还没有字幕版本，先按台词生成一版。</p>
+        <p v-if="!subtitleTrack" class="empty">
+          逐句字幕在这里校对：先补齐对白并完成配音，系统会按台词落一版字幕草稿。
+        </p>
       </section>
     </div>
   </section>
