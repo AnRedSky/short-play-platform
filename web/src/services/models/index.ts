@@ -80,6 +80,36 @@ export interface AutoRouteResult {
   skipped?: Array<{ capability?: string; reason?: string }>
 }
 
+/** 上游清单比对：只预览，不写库；保存时才把选中的模型登记成档案。 */
+export interface ProviderModelPreview {
+  provider: string
+  endpoint: string
+  upstream: string[]
+  known: string[]
+  new: string[]
+  missing: string[]
+}
+
+export interface ProviderModelSyncResult {
+  created: ModelProfileRow[]
+  skipped: string[]
+  routes: string[]
+}
+
+/** 能力路由变更前的任务影响：只统计执行中的任务，避免误判切换风险。 */
+export interface CapabilityImpact {
+  capability: string
+  count: number
+  tasks: Array<{ id: string; status: string }>
+}
+
+export interface CapabilityRouteUpdate {
+  primary_id: string
+  backup_id?: string
+  fallback: string
+  reason: string
+}
+
 /** 模型域：供应商、能力路由与模型档案，口径与后端模型注册表一致。 */
 export const modelApi = {
   providers: () => http.get<ProviderRow[]>('/providers'),
@@ -90,5 +120,15 @@ export const modelApi = {
   testProvider: (code: string) =>
     http.post<ProviderTestResult>(`/providers/${encodeURIComponent(code)}/test`, {}),
   createProfile: (payload: ProfileCreate) => http.post<ModelProfileRow>('/model-profiles', payload),
+  updateProfile: (id: string, patch: { status?: '启用' | '待验证' | '停用' }) =>
+    http.patch<ModelProfileRow>(`/model-profiles/${encodeURIComponent(id)}`, patch),
+  previewProviderModels: (code: string) =>
+    http.get<ProviderModelPreview>(`/providers/${encodeURIComponent(code)}/model-preview`),
+  syncProviderModels: (code: string, payload: { models: string[]; cap: string; auto_route: boolean }) =>
+    http.post<ProviderModelSyncResult>(`/providers/${encodeURIComponent(code)}/sync-models`, payload),
+  capabilityImpact: (capability: string) =>
+    http.get<CapabilityImpact>(`/capabilities/${encodeURIComponent(capability)}/impact`),
+  updateRoute: (capability: string, payload: CapabilityRouteUpdate) =>
+    http.post<CapabilityRow>(`/capabilities/${encodeURIComponent(capability)}/route`, payload),
   autoRoute: () => http.post<AutoRouteResult>('/capabilities/auto-route', {}),
 }

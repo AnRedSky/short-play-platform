@@ -283,7 +283,7 @@ async function submit() {
 </script>
 
 <style scoped>
-.modal-body { overflow-y: auto; min-height: 0; }
+.modal-body { overflow-y: auto; overflow-x: hidden; min-height: 0; }
 
 .modal-heading {
   min-width: 0;

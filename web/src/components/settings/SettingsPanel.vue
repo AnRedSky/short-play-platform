@@ -263,47 +263,75 @@
             </section>
 
             <section v-show="active === 'models'" class="setting-section" aria-label="模型配置">
-              <div class="model-summary">
-                <div class="ms-cell">
-                  <span>供应商</span>
-                  <b>{{ providers.length }}</b>
-                  <small>{{ activeProviders }} 个启用</small>
-                </div>
-                <div class="ms-cell">
-                  <span>已验证</span>
-                  <b>{{ verifiedProviders }}</b>
-                  <small>最近一次连通性测试</small>
-                </div>
-                <div class="ms-cell">
-                  <span>模型档案</span>
-                  <b>{{ profiles.length }}</b>
-                  <small>可被路由引用</small>
-                </div>
-                <div class="ms-cell">
-                  <span>默认模型</span>
-                  <b>{{ routedCapabilities }}/{{ keyCapabilities.length }}</b>
-                  <small>关键能力已配置</small>
-                </div>
-              </div>
-
               <div v-if="!canReadModels" class="model-note">
                 <AppIcon name="lock" :size="16" />
                 <p>当前身份没有模型配置的查看权限，请联系管理员分配「模型管理」或「自有模型」权限。</p>
               </div>
 
-              <template v-else>
-                <div class="group-head">
-                  <p class="group-title">默认模型路由</p>
-                  <div class="group-tools">
+              <div v-else class="model-workbench">
+                <div class="model-topbar">
+                  <div class="model-tabs" role="tablist" aria-label="模型配置步骤">
                     <button
-                      v-if="canManageModels && profiles.length && routedCapabilities < keyCapabilities.length"
+                      id="model-tab-providers"
                       type="button"
-                      class="text-btn"
-                      @click="autoRoute"
+                      class="model-tab"
+                      :class="{ 'is-active': modelTab === 'providers' }"
+                      role="tab"
+                      :tabindex="modelTab === 'providers' ? 0 : -1"
+                      :aria-selected="modelTab === 'providers'"
+                      aria-controls="model-pane-providers"
+                      @click="modelTab = 'providers'"
+                      @keydown="onModelTabKey"
                     >
-                      自动补齐
+                      <span class="model-tab-ico"><AppIcon name="resource" :size="16" /></span>
+                      <span class="model-tab-copy">
+                        <b>供应商连接</b>
+                        <small>{{ activeProviders }} 个启用 · {{ verifiedProviders }} 已验证</small>
+                      </span>
                     </button>
-                    <button type="button" class="text-btn" @click="reloadModels">刷新</button>
+                    <button
+                      id="model-tab-profiles"
+                      type="button"
+                      class="model-tab"
+                      :class="{ 'is-active': modelTab === 'profiles' }"
+                      role="tab"
+                      :tabindex="modelTab === 'profiles' ? 0 : -1"
+                      :aria-selected="modelTab === 'profiles'"
+                      aria-controls="model-pane-profiles"
+                      @click="modelTab = 'profiles'"
+                      @keydown="onModelTabKey"
+                    >
+                      <span class="model-tab-ico"><AppIcon name="layers" :size="16" /></span>
+                      <span class="model-tab-copy">
+                        <b>模型档案</b>
+                        <small>{{ profiles.length }} 个 · {{ enabledProfiles }} 个启用</small>
+                      </span>
+                    </button>
+                    <button
+                      id="model-tab-routes"
+                      type="button"
+                      class="model-tab"
+                      :class="{ 'is-active': modelTab === 'routes' }"
+                      role="tab"
+                      :tabindex="modelTab === 'routes' ? 0 : -1"
+                      :aria-selected="modelTab === 'routes'"
+                      aria-controls="model-pane-routes"
+                      @click="modelTab = 'routes'"
+                      @keydown="onModelTabKey"
+                    >
+                      <span class="model-tab-ico"><AppIcon name="target" :size="16" /></span>
+                      <span class="model-tab-copy">
+                        <b>默认路由</b>
+                        <small>{{ routedCapabilities }}/{{ keyCapabilities.length }} 已指定</small>
+                      </span>
+                    </button>
+                  </div>
+
+                  <div class="model-top-actions">
+                    <button type="button" class="icon-btn" title="刷新模型配置" aria-label="刷新模型配置" :disabled="modelsLoading" @click="reloadModels">
+                      <AppIcon name="state" :size="16" />
+                    </button>
+                    <button type="button" class="text-btn" @click="openAdvancedModels">完整管理</button>
                   </div>
                 </div>
 
@@ -316,89 +344,237 @@
                   <p>{{ modelError }}</p>
                   <AppButton size="sm" variant="secondary" @click="reloadModels">重试</AppButton>
                 </div>
-                <div v-else>
-                  <div v-if="routedCapabilities === 0" class="model-note model-lead">
-                    <AppIcon name="warning" :size="16" />
-                    <p>六类关键能力都还没有主模型：先在下方确认供应商连通，再登记模型档案。</p>
-                  </div>
-                  <div class="cap-grid">
-                    <div v-for="cap in keyCapabilities" :key="cap.code" class="cap-cell">
-                      <div class="cap-top">
-                        <span class="cap-name">{{ cap.name }}</span>
-                        <span class="pill" :class="cap.primary ? 'is-ok' : 'is-idle'">{{ cap.primary ? '已配置' : '未配置' }}</span>
-                      </div>
-                      <p class="cap-primary" :title="cap.primary || cap.hint">{{ cap.primary || '尚未指定主模型' }}</p>
-                      <small>{{ cap.models ? `${cap.models} 个档案` : cap.hint }}</small>
-                    </div>
-                  </div>
-                </div>
-                <p class="group-hint">主模型可在模型管理中指定；设置面板只展示当前路由，避免误改生产链路。</p>
 
-                <div class="group-head">
-                  <p class="group-title">供应商连接</p>
-                  <span class="group-note">密钥仅以掩码回显</span>
-                </div>
-                <div class="rows">
-                  <div v-for="provider in providers" :key="provider.code" class="row">
-                    <div class="row-main">
-                      <div class="row-label">
-                        {{ provider.name }}
-                        <span class="model-tag">{{ provider.code }}</span>
-                      </div>
-                      <p class="row-desc"><span class="mono">{{ provider.endpoint }}</span> · {{ provider.kind }}</p>
-                      <p class="row-desc is-sub">
-                        密钥 {{ provider.masked === '—' ? '未设置' : provider.masked }} · {{ provider.test }} · 超时 {{ provider.timeoutSeconds }} 秒
-                        <template v-if="provider.pendingAdd"> · 上游待新增 {{ provider.pendingAdd }}</template>
+                <div v-else class="model-pane-wrap">
+                  <div v-if="modelTab === 'providers'" id="model-pane-providers" class="model-pane" role="tabpanel" aria-labelledby="model-tab-providers">
+                    <article v-for="provider in providers" :key="provider.code" class="provider-card">
+                      <header class="provider-head">
+                        <span class="provider-logo" aria-hidden="true">{{ (provider.name || 'M').slice(0, 1) }}</span>
+                        <div class="provider-title">
+                          <div class="provider-name-line">
+                            <b>{{ provider.name }}</b>
+                            <span class="pill" :class="provider.status === '启用' && provider.verifyStatus === '已验证' ? 'is-ok' : 'is-idle'">
+                              <span class="health-dot" aria-hidden="true" />{{ provider.status === '启用' ? provider.verifyStatus : '已停用' }}
+                            </span>
+                          </div>
+                          <p><span class="mono">{{ provider.code }}</span> · {{ provider.adapter }} · {{ provider.kind }}</p>
+                        </div>
+                        <label class="provider-switch" :title="provider.status === '启用' ? '停用供应商' : '启用供应商'">
+                          <span>{{ provider.status }}</span>
+                          <button
+                            type="button"
+                            class="switch"
+                            :class="{ 'is-on': provider.status === '启用' }"
+                            role="switch"
+                            :aria-checked="provider.status === '启用'"
+                            :aria-label="`${provider.status === '启用' ? '停用' : '启用'}供应商 ${provider.name}`"
+                            :disabled="!canManageModels || providerBusy === provider.code"
+                            @click="toggleProvider(provider)"
+                          >
+                            <span class="switch-knob" />
+                          </button>
+                        </label>
+                      </header>
+
+                      <dl class="provider-meta">
+                        <div class="is-wide">
+                          <dt>端点</dt>
+                          <dd class="mono">
+                            {{ provider.endpoint }}
+                            <button type="button" class="inline-link" @click="copyEndpoint(provider)">复制</button>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>密钥</dt>
+                          <dd class="mono">{{ provider.masked === '—' ? '未设置' : provider.masked }}</dd>
+                        </div>
+                        <div>
+                          <dt>超时</dt>
+                          <dd>{{ provider.timeoutSeconds }} 秒</dd>
+                        </div>
+                        <div class="is-wide">
+                          <dt>最近测试</dt>
+                          <dd>{{ provider.test }}</dd>
+                        </div>
+                      </dl>
+
+                      <p v-if="provider.lastError && provider.lastError !== '—'" class="provider-alert">
+                        <AppIcon name="warning" :size="14" />
+                        <span>{{ provider.lastError }}</span>
                       </p>
-                    </div>
-                    <div class="row-value provider-actions">
-                      <span class="pill" :class="provider.status === '启用' && provider.verifyStatus === '已验证' ? 'is-ok' : 'is-idle'">
-                        {{ provider.status }}
-                      </span>
-                      <button v-if="canManageModels" type="button" class="text-btn" @click="editProvider(provider)">配置</button>
-                      <button
-                        v-if="canManageModels"
-                        type="button"
-                        class="text-btn"
-                        :disabled="testingProvider === provider.code"
-                        @click="testProvider(provider)"
-                      >
-                        {{ testingProvider === provider.code ? '测试中' : '测试' }}
-                      </button>
-                    </div>
-                  </div>
-                  <div v-if="!providers.length" class="model-empty">
-                    <b>尚未登记供应商</b>
-                    <p>先在模型管理中完成一键接入，设置面板会自动读出连接状态。</p>
-                  </div>
-                </div>
+                      <p v-if="providerFeedback[provider.code]" class="provider-feedback" :class="`is-${providerFeedback[provider.code].tone}`">
+                        <AppIcon :name="providerFeedback[provider.code].tone === 'ok' ? 'check' : 'warning'" :size="14" />
+                        <span>{{ providerFeedback[provider.code].text }}</span>
+                      </p>
 
-                <div class="group-head">
-                  <p class="group-title">模型档案</p>
-                  <button v-if="canManageModels" type="button" class="text-btn" @click="createProfile">新增模型</button>
+                      <footer class="provider-foot">
+                        <div class="provider-actions">
+                          <AppButton
+                            size="sm"
+                            variant="secondary"
+                            icon="state"
+                            :loading="testingProvider === provider.code"
+                            :disabled="!canManageModels"
+                            @click="testProvider(provider)"
+                          >
+                            {{ testingProvider === provider.code ? '测试中' : '测试连接' }}
+                          </AppButton>
+                          <AppButton
+                            size="sm"
+                            variant="secondary"
+                            icon="download"
+                            :loading="fetchingModels === provider.code"
+                            :disabled="!canManageModels || provider.status !== '启用'"
+                            @click="fetchProviderModels(provider)"
+                          >
+                            获取模型
+                          </AppButton>
+                          <AppButton size="sm" variant="ghost" icon="settings" :disabled="!canManageModels" @click="editProvider(provider)">
+                            连接配置
+                          </AppButton>
+                        </div>
+                        <span v-if="provider.pendingAdd" class="provider-pending">上游待登记 {{ provider.pendingAdd }} 个</span>
+                      </footer>
+                    </article>
+
+                    <div v-if="!providers.length" class="model-empty">
+                      <span class="empty-ico"><AppIcon name="resource" :size="20" /></span>
+                      <b>还没有接入供应商</b>
+                      <p>先登记端点与密钥，通过连通性验证后，才能获取模型并参与能力路由。</p>
+                      <AppButton v-if="canManageModels" size="sm" icon="arrow" @click="openAdvancedModels">去接入供应商</AppButton>
+                    </div>
+
+                    <p class="model-footnote">
+                      密钥只以掩码回显；修改端点或密钥后供应商会回到未验证，需重新测试。停用供应商不会自动改写已配置的主模型。
+                    </p>
+                  </div>
+
+                  <div v-else-if="modelTab === 'profiles'" id="model-pane-profiles" class="model-pane" role="tabpanel" aria-labelledby="model-tab-profiles">
+                    <div class="pane-toolbar">
+                      <div class="pane-title">
+                        <b>已登记模型</b>
+                        <span>{{ profiles.length }} 个档案 · {{ enabledProfiles }} 个启用</span>
+                      </div>
+                      <div class="pane-actions">
+                        <AppButton
+                          v-if="canManageModels && providers.length"
+                          size="sm"
+                          variant="secondary"
+                          icon="download"
+                          :loading="Boolean(fetchingModels)"
+                          @click="fetchProviderModels(providers[0])"
+                        >
+                          获取模型
+                        </AppButton>
+                        <AppButton v-if="canManageModels" size="sm" variant="primary" icon="plus" @click="createProfile">新增模型</AppButton>
+                      </div>
+                    </div>
+
+                    <div v-if="profiles.length" class="model-list">
+                      <div v-for="profile in profiles" :key="profile.id" class="model-row">
+                        <span class="model-row-ico" aria-hidden="true"><AppIcon name="layers" :size="17" /></span>
+                        <div class="model-row-main">
+                          <div class="model-row-title">
+                            <b class="mono">{{ profile.model }}</b>
+                            <span class="model-cap">{{ profile.cap || capabilityLabel(profile.capability) }}</span>
+                            <span v-if="keyCapabilities.some((cap) => cap.primaryId === profile.id)" class="model-default">默认</span>
+                          </div>
+                          <p>{{ profile.providerName }} · 更新于 {{ profile.updatedAt }}</p>
+                        </div>
+                        <div class="model-row-side">
+                          <span class="pill" :class="profile.status === '启用' ? 'is-ok' : 'is-idle'">{{ profile.status }}</span>
+                          <button
+                            type="button"
+                            class="switch"
+                            :class="{ 'is-on': profile.status === '启用' }"
+                            role="switch"
+                            :aria-checked="profile.status === '启用'"
+                            :aria-label="`${profile.status === '停用' ? '启用' : '停用'}模型 ${profile.model}`"
+                            :disabled="!canManageModels || profileBusy === profile.id"
+                            @click="toggleProfile(profile)"
+                          >
+                            <span class="switch-knob" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div v-else class="model-empty">
+                      <span class="empty-ico"><AppIcon name="layers" :size="20" /></span>
+                      <b>还没有模型档案</b>
+                      <p>从供应商拉取上游清单，勾选后一次登记；也可以手动补一个模型标识。档案启用且供应商验证通过后，才能被指定为默认模型。</p>
+                      <div class="empty-actions">
+                        <AppButton
+                          v-if="canManageModels && providers.length"
+                          size="sm"
+                          variant="primary"
+                          icon="download"
+                          :loading="Boolean(fetchingModels)"
+                          @click="fetchProviderModels(providers[0])"
+                        >
+                          从上游获取
+                        </AppButton>
+                        <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProfile">手动新增</AppButton>
+                      </div>
+                    </div>
+
+                    <p class="model-footnote">停用模型会立即退出路由候选；如果它正是某项能力的主模型，系统会先提示影响范围再执行。</p>
+                  </div>
+
+                  <div v-else id="model-pane-routes" class="model-pane" role="tabpanel" aria-labelledby="model-tab-routes">
+                    <div class="pane-toolbar">
+                      <div class="pane-title">
+                        <b>关键能力默认路由</b>
+                        <span>{{ routedCapabilities }}/{{ keyCapabilities.length }} 已指定主模型</span>
+                      </div>
+                      <div class="pane-actions">
+                        <button
+                          v-if="canManageModels && profiles.length && routedCapabilities < keyCapabilities.length"
+                          type="button"
+                          class="text-btn"
+                          @click="autoRoute"
+                        >
+                          自动补齐
+                        </button>
+                        <button type="button" class="text-btn" @click="openAdvancedModels">完整路由</button>
+                      </div>
+                    </div>
+
+                    <div v-if="routedCapabilities === 0" class="model-note model-lead">
+                      <AppIcon name="warning" :size="16" />
+                      <p>六类能力都还没有主模型：先在模型档案中登记并启用，再逐项指定。</p>
+                    </div>
+
+                    <div class="route-grid">
+                      <article v-for="cap in keyCapabilities" :key="cap.code" class="route-card" :class="{ 'is-set': Boolean(cap.primary) }">
+                        <header class="route-head">
+                          <span class="route-ico" aria-hidden="true"><AppIcon :name="capIcon(cap.code)" :size="16" /></span>
+                          <div class="route-title">
+                            <b>{{ cap.name }}</b>
+                            <small>{{ cap.hint }}</small>
+                          </div>
+                          <span class="pill" :class="cap.primary ? 'is-ok' : 'is-idle'">{{ cap.primary ? '已指定' : '未指定' }}</span>
+                        </header>
+                        <div class="route-model">
+                          <span>主模型</span>
+                          <strong class="mono" :title="cap.primary || '尚未指定主模型'">{{ cap.primary || '尚未指定' }}</strong>
+                        </div>
+                        <footer class="route-foot">
+                          <span>{{ cap.models }} 个档案 · {{ cap.routeFallback }}</span>
+                          <button v-if="canManageModels" type="button" class="text-btn" @click="assignRoute(cap)">
+                            {{ cap.primary ? '调整' : cap.models ? '指定' : '先登记' }}
+                          </button>
+                          <span v-else class="route-readonly">只读</span>
+                        </footer>
+                      </article>
+                    </div>
+
+                    <p class="model-footnote">
+                      路由变更写入审计，保存后只影响新建任务；执行中的任务按原模型快照完成。设置面板只处理创作链路最关键的六类能力。
+                    </p>
+                  </div>
                 </div>
-                <div class="rows">
-                  <div v-for="profile in profiles.slice(0, 6)" :key="profile.id" class="row">
-                    <div class="row-main">
-                      <div class="row-label mono">{{ profile.model }}</div>
-                      <p class="row-desc">{{ profile.providerName }} · {{ profile.cap }} · 更新于 {{ profile.updatedAt }}</p>
-                    </div>
-                    <div class="row-value">
-                      <span class="pill" :class="profile.status === '启用' ? 'is-ok' : 'is-idle'">{{ profile.status }}</span>
-                    </div>
-                  </div>
-                  <div v-if="profiles.length > 6" class="row">
-                    <div class="row-main">
-                      <p class="row-desc">另有 {{ profiles.length - 6 }} 个模型档案，在模型管理中查看完整清单。</p>
-                    </div>
-                  </div>
-                  <div v-if="!profiles.length && !modelsLoading" class="model-empty">
-                    <b>尚未登记模型档案</b>
-                    <p>先确认供应商连通，再登记模型标识与能力；登记后默认模型才有可选项。</p>
-                    <AppButton v-if="canManageModels" size="sm" icon="plus" @click="createProfile">新增第一个模型</AppButton>
-                  </div>
-                </div>
-              </template>
+              </div>
             </section>
 
             <section v-show="active === 'about'" class="setting-section" aria-label="关于平台">
@@ -453,6 +629,7 @@ import AppIcon from '../ds/AppIcon.vue'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
+import type { DialogField } from '../../stores/ui'
 import { modelApi, type CapabilityRow, type ModelProfileRow, type ProviderPatch, type ProviderRow } from '../../services/models'
 import type { SettingsSection } from './sections'
 import type { IconName } from '../ds/icons'
@@ -499,6 +676,11 @@ const modelsLoading = ref(false)
 const modelsLoaded = ref(false)
 const modelError = ref('')
 const testingProvider = ref('')
+const fetchingModels = ref('')
+const providerBusy = ref('')
+const profileBusy = ref('')
+const modelTab = ref<'providers' | 'profiles' | 'routes'>('providers')
+const providerFeedback = ref<Record<string, { tone: 'ok' | 'bad'; text: string }>>({})
 const canReadModels = computed(() => session.can(['models.manage', 'models.own']))
 const canManageModels = computed(() => session.can('models.manage'))
 
@@ -506,7 +688,7 @@ const sections: Section[] = [
   { key: 'profile', label: '个人资料', icon: 'cast', desc: '当前登录身份的展示信息，由管理员在组织与权限中维护。', tone: 'blue' },
   { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。', tone: 'green' },
   { key: 'appearance', label: '外观与动效', icon: 'spark', desc: '界面主题与动效偏好，修改后立即生效。', tone: 'amber' },
-  { key: 'models', label: '模型配置', icon: 'layers', desc: '供应商连接、默认模型与档案。密钥只显示掩码，改动即时写入后端。', tone: 'violet' },
+  { key: 'models', label: '模型配置', icon: 'layers', desc: '按供应商、模型、默认路由三步维护；密钥只显示掩码，所有改动写入后端。', tone: 'violet' },
   { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。', tone: 'cyan' },
   { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。', tone: 'rose' },
   { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。', tone: 'neutral' },
@@ -560,14 +742,59 @@ const keyCapabilities = computed(() =>
       ...item,
       models: row?.models ?? 0,
       primary: row?.routePrimary || '',
+      primaryId: row?.routePrimaryId || '',
       routeFallback: row?.routeFallback || '未配置',
+      implemented: row?.implemented ?? false,
     }
   }),
 )
 
 const activeProviders = computed(() => providers.value.filter((item) => item.status === '启用').length)
-const verifiedProviders = computed(() => providers.value.filter((item) => item.verifyStatus === '已验证').length)
+const verifiedProviders = computed(() => providers.value.filter((item) => item.status === '启用' && item.verifyStatus === '已验证').length)
 const routedCapabilities = computed(() => keyCapabilities.value.filter((item) => item.primary).length)
+const enabledProfiles = computed(() => profiles.value.filter((item) => item.status === '启用').length)
+
+/** 路由候选只认「档案启用 + 供应商启用且已验证」，与后端可路由校验保持同一口径。 */
+function providerOf(profile: ModelProfileRow) {
+  return providers.value.find((provider) => provider.code === profile.provider)
+}
+
+function isProfileRoutable(profile: ModelProfileRow) {
+  if (profile.status !== '启用') return false
+  const provider = providerOf(profile)
+  return Boolean(provider && provider.status === '启用' && provider.verifyStatus === '已验证')
+}
+
+function capabilityLabel(code: string) {
+  return KEY_CAPABILITIES.find((item) => item.code === code)?.name ?? code
+}
+
+function capIcon(code: string): IconName {
+  const icons: Record<string, IconName> = {
+    text_generation: 'script',
+    reasoning: 'idea',
+    image_generation: 'assets',
+    image_edit: 'cut',
+    video_generation: 'video',
+    tts: 'voice',
+  }
+  return icons[code] ?? 'layers'
+}
+
+/** 三步标签按标准页签的键盘行为移动：左右键换页，Home/End 到首尾。 */
+function onModelTabKey(event: KeyboardEvent) {
+  const order = ['providers', 'profiles', 'routes'] as const
+  const index = order.indexOf(modelTab.value)
+  let next = index
+  if (event.key === 'ArrowRight') next = (index + 1) % order.length
+  else if (event.key === 'ArrowLeft') next = (index - 1 + order.length) % order.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = order.length - 1
+  else return
+  event.preventDefault()
+  modelTab.value = order[next]
+  nextTick(() => document.getElementById(`model-tab-${order[next]}`)?.focus())
+}
 
 function errorText(cause: unknown) {
   return cause instanceof Error && cause.message ? cause.message : '请求失败，请稍后重试'
@@ -687,13 +914,276 @@ async function testProvider(provider: ProviderRow) {
   testingProvider.value = provider.code
   try {
     const result = await modelApi.testProvider(provider.code)
-    ui.toast(result.healthy ? `${provider.name} 连接正常` : `${provider.name} 连接失败：${result.detail || '无返回详情'}`, result.healthy ? 'ok' : 'bad')
+    providerFeedback.value = {
+      ...providerFeedback.value,
+      [provider.code]: {
+        tone: result.healthy ? 'ok' : 'bad',
+        text: result.healthy ? '连接正常，已刷新验证时间' : `连接失败：${result.detail || '上游没有返回详情'}`,
+      },
+    }
     await reloadModels()
   } catch (cause) {
-    ui.toast(`测试失败：${errorText(cause)}`, 'bad')
+    providerFeedback.value = {
+      ...providerFeedback.value,
+      [provider.code]: { tone: 'bad', text: `测试失败：${errorText(cause)}` },
+    }
   } finally {
     testingProvider.value = ''
   }
+}
+
+async function copyEndpoint(provider: ProviderRow) {
+  if (!provider.endpoint || provider.endpoint === '—') return
+  try {
+    await navigator.clipboard.writeText(provider.endpoint)
+    ui.toast('端点地址已复制', 'ok')
+  } catch {
+    ui.toast('浏览器没有授予剪贴板权限，请手动选择地址', 'bad')
+  }
+}
+
+/** 停用会影响新任务的路由候选，先给一次明确确认；重新启用则直接生效。 */
+async function toggleProvider(provider: ProviderRow) {
+  if (!canManageModels.value || providerBusy.value) return
+  const next = provider.status === '启用' ? '停用' : '启用'
+  if (next === '停用') {
+    const affected = profiles.value.filter((profile) => profile.provider === provider.code).length
+    if (affected) {
+      const ok = await ui.confirm(
+        '停用供应商',
+        `停用后「${provider.name}」下的 ${affected} 个模型不再参与新任务路由，已配置的主模型不会自动改写。需要恢复时再启用并重新测试连接。`,
+        true,
+      )
+      if (!ok) return
+    }
+  }
+  providerBusy.value = provider.code
+  try {
+    await modelApi.updateProvider(provider.code, { status: next })
+    ui.toast(`${provider.name} 已${next}`, 'ok')
+    await reloadModels()
+  } catch (cause) {
+    ui.toast(`${next}失败：${errorText(cause)}`, 'bad')
+  } finally {
+    providerBusy.value = ''
+  }
+}
+
+/** 获取模型沿用成熟网关的做法：先预览上游与已登记的差异，用户勾选后才写库。 */
+async function fetchProviderModels(provider: ProviderRow) {
+  if (!canManageModels.value || fetchingModels.value) return
+  if (provider.status !== '启用') {
+    ui.toast('供应商已停用，请先启用后再拉取模型', 'bad')
+    return
+  }
+  fetchingModels.value = provider.code
+  try {
+    const preview = await modelApi.previewProviderModels(provider.code)
+    const added = preview.new ?? []
+    const known = preview.known ?? []
+    if (!preview.upstream?.length) {
+      ui.toast('上游没有返回任何模型，请确认端点与密钥是否可用', 'bad')
+      return
+    }
+    if (!added.length) {
+      ui.toast(`上游没有新模型：${known.length} 个模型都已登记，无需保存`, 'info')
+      return
+    }
+    const allowed = new Set(provider.capabilityCodes ?? [])
+    const capOptions = capabilities.value
+      .filter((cap) => cap.implemented && (!allowed.size || allowed.has(cap.code)))
+      .map((cap) => ({ value: cap.code, label: cap.cap }))
+    const capPool = capOptions.length ? capOptions : KEY_CAPABILITIES.map((item) => ({ value: item.code, label: item.name }))
+    const guessed = (model: string) => {
+      const name = model.toLowerCase()
+      const pick = (code: string) => (capPool.some((option) => option.value === code) ? code : '')
+      if (/embed|rerank/.test(name)) return ''
+      if (/tts|voice|speech|cosyvoice/.test(name)) return pick('tts')
+      if (/whisper|asr|transcri/.test(name)) return pick('asr')
+      if (/sd[-_]|stable|diffusion|flux|kolors|image/.test(name)) return pick('image_generation')
+      if (/video|wan2|kling|hunyuan/.test(name)) return pick('video_generation')
+      return pick('text_generation')
+    }
+    const importable = added.slice(0, 12)
+    const importFields: DialogField[] = [
+      ...importable.map((model, index) => ({
+        key: `import_${index}`,
+        label: model,
+        type: 'select' as const,
+        full: true,
+        value: guessed(model),
+        options: [{ value: '', label: '不登记这个模型' }, ...capPool],
+      })),
+      {
+        key: 'auto_route',
+        label: '未配置主模型的能力自动补上',
+        type: 'select',
+        full: true,
+        value: 'yes',
+        options: [
+          { value: 'yes', label: '是，登记后补齐' },
+          { value: 'no', label: '否，只登记模型' },
+        ],
+      },
+    ]
+    ui.openDialog({
+      title: `获取模型 · ${provider.name}`,
+      subtitle: `上游返回 ${preview.upstream.length} 个模型，可新增 ${added.length} 个；已登记 ${known.length} 个不会重复创建。为每个模型确认能力族，无法归类的可设为不登记。${added.length > importable.length ? ` 本次先展示前 ${importable.length} 个。` : ''}`,
+      wide: true,
+      submitLabel: '登记选中模型',
+      fields: importFields,
+      onSubmit: async (values) => {
+        const groups = new Map<string, string[]>()
+        importable.forEach((model, index) => {
+          const cap = String(values[`import_${index}`] ?? '')
+          if (!cap) return
+          groups.set(cap, [...(groups.get(cap) ?? []), model])
+        })
+        if (!groups.size) throw new Error('请至少为一个模型选择能力族')
+        let created = 0
+        let routeCount = 0
+        for (const [cap, models] of groups) {
+          const result = await modelApi.syncProviderModels(provider.code, {
+            models,
+            cap,
+            auto_route: values.auto_route === 'yes',
+          })
+          created += result.created?.length ?? 0
+          routeCount += result.routes?.length ?? 0
+        }
+        ui.toast(`已登记 ${created} 个模型${routeCount ? '，并补齐能力路由' : ''}`, 'ok')
+        await reloadModels()
+        modelTab.value = 'profiles'
+        return true
+      },
+    })
+  } catch (cause) {
+    ui.toast(`获取模型失败：${errorText(cause)}`, 'bad')
+  } finally {
+    fetchingModels.value = ''
+  }
+}
+
+function routeCandidates(code: string) {
+  return profiles.value.filter((profile) => profile.capability === code && isProfileRoutable(profile))
+}
+
+async function toggleProfile(profile: ModelProfileRow) {
+  if (!canManageModels.value || profileBusy.value) return
+  const next = profile.status === '停用' ? '启用' : '停用'
+  if (next === '停用') {
+    const usedBy = keyCapabilities.value.find((cap) => cap.primaryId === profile.id)
+    if (usedBy) {
+      const ok = await ui.confirm(
+        '停用主模型',
+        `「${profile.model}」当前是「${usedBy.name}」的主模型，停用后该能力的路由会失效，后续任务可能直接失败。确定停用？`,
+        true,
+      )
+      if (!ok) return
+    }
+  }
+  profileBusy.value = profile.id
+  try {
+    await modelApi.updateProfile(profile.id, { status: next })
+    ui.toast(`模型 ${profile.model} 已${next}`, 'ok')
+    await reloadModels()
+  } catch (cause) {
+    ui.toast(`${next}失败：${errorText(cause)}`, 'bad')
+  } finally {
+    profileBusy.value = ''
+  }
+}
+
+function openAdvancedModels() {
+  emit('navigate', '/models/providers')
+}
+
+/** 指定默认模型前先读执行中任务数，明确「新任务生效、旧任务不受影响」。 */
+async function assignRoute(cap: (typeof keyCapabilities.value)[number]) {
+  if (!canManageModels.value) return
+  const candidates = routeCandidates(cap.code)
+  if (!candidates.length) {
+    ui.toast(`「${cap.name}」还没有可用主模型：先登记同能力的模型并启用，且供应商要通过连通性验证`, 'bad')
+    modelTab.value = 'profiles'
+    return
+  }
+  let activeTasks = 0
+  try {
+    const impact = await modelApi.capabilityImpact(cap.code)
+    activeTasks = impact.count ?? 0
+  } catch {
+    // 影响统计失败不阻断配置，路由写入仍由后端校验。
+  }
+  const fallbacks = [
+    '自动降级 → 通知并保留任务',
+    'L1 主 → L2 备 → 降档 720p → 挂起',
+    '单模型 → 失败即挂起',
+    '自动降级 → 挂起并通知',
+  ]
+  if (cap.routeFallback && cap.routeFallback !== '未配置' && !fallbacks.includes(cap.routeFallback)) {
+    fallbacks.unshift(cap.routeFallback)
+  }
+  const current = candidates.find((profile) => profile.id === cap.primaryId) ?? candidates[0]
+  ui.openDialog({
+    title: `${cap.primary ? '调整' : '指定'}默认模型 · ${cap.name}`,
+    subtitle: `当前${cap.primary ? `主模型为 ${cap.primary}` : '未指定主模型'}；保存后对新建任务生效${activeTasks ? `，执行中 ${activeTasks} 个任务按原快照完成，不受影响` : '，当前没有执行中任务'}。`,
+    wide: true,
+    submitLabel: '保存路由',
+    fields: [
+      {
+        key: 'primary_id',
+        label: '主模型',
+        type: 'select',
+        required: true,
+        value: current.id,
+        options: candidates.map((profile) => ({
+          value: profile.id,
+          label: `${profile.model} · ${profile.providerName}`,
+        })),
+      },
+      {
+        key: 'backup_id',
+        label: '备选模型',
+        type: 'select',
+        value: '',
+        options: [
+          { value: '', label: '无备选（失败按降级策略处理）' },
+          ...candidates.map((profile) => ({
+            value: profile.id,
+            label: `${profile.model} · ${profile.providerName}`,
+          })),
+        ],
+        hint: '需要与主模型不同；没有合适备选可留空。',
+      },
+      {
+        key: 'fallback',
+        label: '降级策略',
+        type: 'select',
+        required: true,
+        value: cap.routeFallback !== '未配置' ? cap.routeFallback : fallbacks[0],
+        options: fallbacks.map((value) => ({ value, label: value })),
+      },
+      {
+        key: 'reason',
+        label: '变更原因',
+        type: 'textarea',
+        required: true,
+        rows: 3,
+        placeholder: '例如：新模型画质更稳，按验收样片切换；说明影响范围与回滚条件',
+      },
+    ],
+    onSubmit: async (values) => {
+      await modelApi.updateRoute(cap.code, {
+        primary_id: String(values.primary_id ?? ''),
+        backup_id: String(values.backup_id ?? ''),
+        fallback: String(values.fallback ?? ''),
+        reason: String(values.reason ?? '').trim(),
+      })
+      ui.toast(`「${cap.name}」默认模型已更新`, 'ok')
+      await reloadModels()
+      return true
+    },
+  })
 }
 
 function createProfile() {
@@ -1183,43 +1673,190 @@ async function signOut() {
   box-shadow: 0 0 0 3px var(--ds-focus-ring);
 }
 
-/* 模型配置：四格概览 + 行内操作，沿用右侧设置行的密度。 */
-.model-summary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  margin-bottom: 16px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-m);
-  background: var(--ds-border);
-  overflow: hidden;
-}
-
-.ms-cell {
+/* 模型配置：按「供应商 → 模型 → 默认路由」三步组织，避免把三类信息堆在同一屏。 */
+.model-workbench {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.model-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-tabs {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-l);
+  background: var(--ds-surface-1);
+}
+
+.model-tab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.model-tab:hover {
   background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
 }
 
-.ms-cell > span {
-  font-size: 11px;
-  color: var(--ds-text-muted);
-}
-
-.ms-cell > b {
-  font-size: 18px;
-  line-height: 1.2;
-  font-weight: 650;
+.model-tab.is-active {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-surface-3);
   color: var(--ds-text-primary);
-  font-variant-numeric: tabular-nums;
 }
 
-.ms-cell > small {
-  font-size: 11px;
-  line-height: 1.4;
+.model-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--ds-interactive);
+}
+
+.model-tab-ico {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--radius-s);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+}
+
+.model-tab.is-active .model-tab-ico {
+  background: var(--ds-interactive-soft);
+  color: var(--accent-ink);
+}
+
+.model-tab-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.model-tab-copy b {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-tab-copy small {
+  overflow: hidden;
+  font-size: 10.5px;
   color: var(--ds-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-tab.is-active .model-tab-copy small {
+  color: var(--ds-text-secondary);
+}
+
+.model-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--radius-m);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.icon-btn:hover:not(:disabled) {
+  border-color: var(--ds-interactive-line);
+  background: var(--ds-surface-3);
+  color: var(--ds-text-primary);
+}
+
+.icon-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.icon-btn:focus-visible {
+  outline: none;
+  border-color: var(--ds-interactive);
+  box-shadow: 0 0 0 3px var(--ds-focus-ring);
+}
+
+.model-pane-wrap {
+  min-width: 0;
+}
+
+.model-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pane-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pane-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pane-title b {
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--ds-text-primary);
+}
+
+.pane-title span {
+  font-size: 11px;
+  color: var(--ds-text-muted);
+}
+
+.pane-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .model-note {
@@ -1245,7 +1882,7 @@ async function signOut() {
 }
 
 .model-lead {
-  margin-bottom: 8px;
+  margin-bottom: 0;
 }
 
 .model-spinner {
@@ -1270,114 +1907,404 @@ async function signOut() {
   }
 }
 
-.group-head {
+/* 供应商卡片：身份、健康状态、端点与动作都在一张卡内闭环。 */
+.provider-card {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 4px 0 8px;
+  flex-direction: column;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-l);
+  background: var(--ds-surface-2);
+  overflow: hidden;
 }
 
-.group-head .group-title {
-  margin: 0;
-}
-
-.group-tools {
+.provider-head {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 14px 16px 12px;
 }
 
-.group-note {
-  font-size: 11px;
-  color: var(--ds-text-muted);
-}
-
-.group-hint {
-  margin: 8px 0 18px;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--ds-text-muted);
-}
-
-/* 六类关键能力压成三列小卡：一眼看清覆盖情况，也不把供应商区推到首屏之外。 */
-.cap-grid {
+.provider-logo {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1px solid var(--ds-interactive-line);
+  border-radius: var(--radius-m);
+  background: var(--ds-interactive-soft);
+  color: var(--accent-ink);
+  font-size: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
-.cap-cell {
+.provider-title {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-m);
-  background: var(--ds-surface-2);
+  flex: 1;
 }
 
-.cap-top {
+.provider-name-line {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
 
-.cap-name {
-  min-width: 0;
+.provider-name-line b {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 620;
+  font-size: 14px;
+  font-weight: 650;
   color: var(--ds-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cap-primary {
+.provider-title p {
+  overflow: hidden;
   margin: 0;
-  overflow: hidden;
+  font-size: 11px;
+  color: var(--ds-text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--ds-text-secondary);
 }
 
-.cap-cell > small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.health-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.provider-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
   font-size: 11px;
   color: var(--ds-text-muted);
 }
 
-.model-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 16px;
-  margin-left: 6px;
-  padding: 0 5px;
+.provider-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 16px;
   border: 1px solid var(--ds-border);
-  border-radius: var(--radius-s);
-  color: var(--ds-text-muted);
+  border-radius: var(--radius-m);
+  background: var(--ds-border);
+  overflow: hidden;
+}
+
+.provider-meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--ds-surface-1);
+}
+
+.provider-meta > div.is-wide {
+  grid-column: span 2;
+}
+
+.provider-meta dt {
   font-size: 10px;
-  font-weight: 500;
-  vertical-align: 1px;
+  color: var(--ds-text-muted);
+}
+
+.provider-meta dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--ds-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ds-interactive);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.inline-link:hover {
+  color: var(--ds-interactive-hover);
+  text-decoration: underline;
+}
+
+.provider-alert,
+.provider-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 16px 0;
+  padding: 7px 9px;
+  border-radius: var(--radius-s);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.provider-alert {
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+}
+
+.provider-feedback.is-ok {
+  background: var(--ds-ok-soft);
+  color: var(--ds-ok);
+}
+
+.provider-feedback.is-bad {
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+}
+
+.provider-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px 12px;
 }
 
 .provider-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-.provider-actions .text-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-  text-decoration: none;
+.provider-pending {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--ds-warn);
+}
+
+.model-footnote {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--ds-text-muted);
+}
+
+/* 模型档案：一行一个模型，状态开关与路由候选保持同一份数据。 */
+.model-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-l);
+  background: var(--ds-surface-2);
+  overflow: hidden;
+}
+
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.model-row:first-child {
+  border-top: 0;
+}
+
+.model-row-ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius-s);
+  background: var(--ds-surface-3);
+  color: var(--ds-text-secondary);
+}
+
+.model-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.model-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.model-row-title b {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ds-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-cap {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-pill);
+  color: var(--ds-text-muted);
+  font-size: 10px;
+}
+
+.model-default {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--ds-interactive-soft);
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.model-row-main p {
+  margin: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--ds-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-row-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* 关键能力路由：两列卡片，主模型与降级策略一眼可见。 */
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-m);
+  background: var(--ds-surface-2);
+}
+
+.route-card.is-set {
+  border-color: var(--ds-border-strong);
+}
+
+.route-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.route-ico {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--radius-s);
+  background: var(--ds-surface-3);
+  color: var(--ds-text-secondary);
+}
+
+.route-card.is-set .route-ico {
+  background: var(--ds-interactive-soft);
+  color: var(--accent-ink);
+}
+
+.route-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.route-title b {
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--ds-text-primary);
+}
+
+.route-title small {
+  overflow: hidden;
+  font-size: 10px;
+  color: var(--ds-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-model {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: var(--radius-s);
+  background: var(--ds-surface-1);
+}
+
+.route-model > span {
+  flex: none;
+  font-size: 10px;
+  color: var(--ds-text-muted);
+}
+
+.route-model strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ds-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ds-text-muted);
+  font-size: 10px;
+}
+
+.route-foot > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-readonly {
+  flex: none;
 }
 
 .model-empty {
@@ -1385,10 +2312,21 @@ async function signOut() {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  padding: 16px 14px;
+  padding: 18px 16px;
   border: 1px dashed var(--ds-border-strong);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--ds-surface-1);
+}
+
+.empty-ico {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 2px;
+  border-radius: var(--radius-m);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-muted);
 }
 
 .model-empty b {
@@ -1401,6 +2339,13 @@ async function signOut() {
   font-size: 12px;
   line-height: 1.65;
   color: var(--ds-text-muted);
+}
+
+.empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .settings-scroll {
@@ -1802,17 +2747,59 @@ async function signOut() {
     overflow-y: auto;
   }
 
-  .model-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .model-tab {
+    padding: 7px 8px;
   }
 
-  .cap-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .model-tab-copy small {
+    display: none;
   }
 }
 
 @media (max-width: 640px) {
-  .cap-grid {
+  .model-top-actions .text-btn {
+    display: none;
+  }
+
+  /* 三栏在手机上先保留标签文字，图标让位，避免标题被截成「供应…」。 */
+  .model-tab {
+    justify-content: center;
+    padding: 9px 6px;
+  }
+
+  .model-tab-ico {
+    display: none;
+  }
+
+  .model-tab-copy {
+    align-items: center;
+    text-align: center;
+  }
+
+  .provider-head {
+    padding: 12px 12px 10px;
+  }
+
+  .provider-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 12px;
+  }
+
+  .provider-meta > div.is-wide {
+    grid-column: span 2;
+  }
+
+  .provider-foot {
+    flex-wrap: wrap;
+    padding: 10px 12px 12px;
+  }
+
+  .pane-toolbar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .route-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
