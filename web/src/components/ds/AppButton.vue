@@ -104,14 +104,15 @@ withDefaults(
 }
 
 .ds-btn.is-danger {
-  border-color: #5a2a2e;
+  border-color: color-mix(in srgb, var(--ds-danger) 42%, transparent);
   background: var(--ds-danger-soft);
   color: var(--ds-danger);
 }
 
 .ds-btn.is-danger:hover:not(:disabled) {
   border-color: var(--ds-danger);
-  background: #35191c;
+  background: var(--ds-danger);
+  color: var(--ds-on-interactive);
 }
 
 .ds-btn:disabled {
