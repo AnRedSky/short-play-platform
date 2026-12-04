@@ -425,7 +425,7 @@
                       :profiles="profiles"
                       :primary-ids="primaryProfileIds"
                       empty-title="还没有模型档案"
-                      empty-hint="从供应商拉取上游清单，勾选后一次登记；也可以手动补一个模型标识。档案启用且供应商验证通过后，才能被指定为默认模型。"
+                      empty-hint="从供应商拉取上游清单后，会按模型能力与名称自动识别并全部登记；也可以手动补一个模型标识。档案启用且供应商验证通过后，才能被指定为默认模型。"
                     >
                       <template #group-actions="{ provider }">
                         <AppButton
@@ -1073,7 +1073,7 @@ async function toggleProvider(provider: ProviderRow) {
   }
 }
 
-/** 获取模型沿用成熟网关的做法：先预览上游与已登记的差异，用户勾选后才写库。 */
+/** 获取模型：上游新增项按名称自动识别能力族并直接登记，不再要求逐项勾选。 */
 async function fetchProviderModels(provider: ProviderRow) {
   if (!canManageModels.value || fetchingModels.value) return
   if (provider.status !== '启用') {
@@ -1098,69 +1098,54 @@ async function fetchProviderModels(provider: ProviderRow) {
       .filter((cap) => cap.implemented && (!allowed.size || allowed.has(cap.code)))
       .map((cap) => ({ value: cap.code, label: cap.cap }))
     const capPool = capOptions.length ? capOptions : KEY_CAPABILITIES.map((item) => ({ value: item.code, label: item.name }))
-    const guessed = (model: string) => {
+    const fallback = capPool[0].value
+    const pick = (code: string) => (capPool.some((option) => option.value === code) ? code : fallback)
+    const guessCapability = (model: string) => {
       const name = model.toLowerCase()
-      const pick = (code: string) => (capPool.some((option) => option.value === code) ? code : '')
-      if (/embed|rerank/.test(name)) return ''
+      if (/embed|rerank|bge-|m3e|gte-|e5-/.test(name)) return pick('embedding')
+      if (/whisper|asr|transcri|sensevoice/.test(name)) return pick('asr')
       if (/tts|voice|speech|cosyvoice/.test(name)) return pick('tts')
-      if (/whisper|asr|transcri/.test(name)) return pick('asr')
-      if (/sd[-_]|stable|diffusion|flux|kolors|image/.test(name)) return pick('image_generation')
-      if (/video|wan2|kling|hunyuan/.test(name)) return pick('video_generation')
+      if (/sd[-_]|stable|diffusion|flux|kolors|image|dall-e|midjourney|seedream/.test(name)) return pick('image_generation')
+      if (/video|wan2|kling|hunyuan|sora|veo|runway/.test(name)) return pick('video_generation')
       return pick('text_generation')
     }
-    const importable = added.slice(0, 12)
-    const importFields: DialogField[] = [
-      ...importable.map((model, index) => ({
-        key: `import_${index}`,
-        label: model,
-        type: 'select' as const,
-        full: true,
-        value: guessed(model),
-        options: [{ value: '', label: '不登记这个模型' }, ...capPool],
-      })),
-      {
-        key: 'auto_route',
-        label: '未配置主模型的能力自动补上',
-        type: 'select',
-        full: true,
-        value: 'yes',
-        options: [
-          { value: 'yes', label: '是，登记后补齐' },
-          { value: 'no', label: '否，只登记模型' },
-        ],
-      },
-    ]
-    ui.openDialog({
-      title: `获取模型 · ${provider.name}`,
-      subtitle: `上游返回 ${preview.upstream.length} 个模型，可新增 ${added.length} 个；已登记 ${known.length} 个不会重复创建。为每个模型确认能力族，无法归类的可设为不登记。${added.length > importable.length ? ` 本次先展示前 ${importable.length} 个。` : ''}`,
-      wide: true,
-      submitLabel: '登记选中模型',
-      fields: importFields,
-      onSubmit: async (values) => {
-        const groups = new Map<string, string[]>()
-        importable.forEach((model, index) => {
-          const cap = String(values[`import_${index}`] ?? '')
-          if (!cap) return
-          groups.set(cap, [...(groups.get(cap) ?? []), model])
+
+    const groups = new Map<string, string[]>()
+    for (const model of added) {
+      const cap = guessCapability(model)
+      groups.set(cap, [...(groups.get(cap) ?? []), model])
+    }
+
+    let created = 0
+    let routeCount = 0
+    const failures: string[] = []
+    for (const [cap, models] of groups) {
+      try {
+        const result = await modelApi.syncProviderModels(provider.code, {
+          models,
+          cap,
+          auto_route: true,
         })
-        if (!groups.size) throw new Error('请至少为一个模型选择能力族')
-        let created = 0
-        let routeCount = 0
-        for (const [cap, models] of groups) {
-          const result = await modelApi.syncProviderModels(provider.code, {
-            models,
-            cap,
-            auto_route: values.auto_route === 'yes',
-          })
-          created += result.created?.length ?? 0
-          routeCount += result.routes?.length ?? 0
-        }
-        ui.toast(`已登记 ${created} 个模型${routeCount ? '，并补齐能力路由' : ''}`, 'ok')
-        await reloadModels()
-        modelTab.value = 'profiles'
-        return true
-      },
-    })
+        created += result.created?.length ?? 0
+        routeCount += result.routes?.length ?? 0
+      } catch (cause) {
+        failures.push(`${capabilityLabel(cap)}：${errorText(cause)}`)
+      }
+    }
+
+    await reloadModels()
+    if (created) modelTab.value = 'profiles'
+    if (failures.length) {
+      ui.toast(
+        `${created ? `已自动添加 ${created} 个模型；` : ''}${failures.length} 组添加失败：${failures[0]}`,
+        'bad',
+      )
+      return
+    }
+    ui.toast(
+      `已自动添加 ${created} 个模型，标签按能力与名称自动识别${routeCount ? `，并补齐 ${routeCount} 项默认路由` : ''}`,
+      'ok',
+    )
   } catch (cause) {
     ui.toast(`获取模型失败：${errorText(cause)}`, 'bad')
   } finally {

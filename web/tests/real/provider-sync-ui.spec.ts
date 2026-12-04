@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { Api, login } from './support/api'
 
 /**
- * 获取模型：上游清单先预览，勾选写回后档案页立刻能看到。
+ * 获取模型：上游清单自动识别能力并全部登记，不再弹出勾选步骤，写回后档案页立刻能看到。
  *
  * 默认跳过，验收时开启：`E2E_PROVIDER_SMOKE=1`，网关地址与密钥用
  * `E2E_GATEWAY_BASE_URL`、`E2E_GATEWAY_API_KEY` 指定（默认本机网关）。
@@ -35,7 +35,7 @@ function watchServerErrors(page: Page) {
   return failures
 }
 
-test('获取模型：上游清单先预览，写回后档案页出现该模型', async ({ page, request }) => {
+test('获取模型：自动识别能力并全部登记，写回后档案页出现该模型', async ({ page, request }) => {
   const api = new Api(request, await login(request, ADMIN))
   const code = `e2e-sync-${Date.now().toString(36)}`
   await api.post('/providers', {
@@ -67,12 +67,10 @@ test('获取模型：上游清单先预览，写回后档案页出现该模型',
   await expect(row).toBeVisible({ timeout: 30_000 })
   await row.getByRole('button', { name: '获取模型' }).click()
 
-  // 弹窗默认把上游新增项填好，保存前不会写库。
-  const textarea = page.getByLabel('要登记的模型')
-  await expect(textarea).toBeVisible({ timeout: 30_000 })
-  await expect(textarea).toHaveValue(new RegExp(MODEL))
-  await page.getByRole('button', { name: '保存选中模型' }).click()
-  await expect(page.locator('.toast').filter({ hasText: '已登记' })).toBeVisible({ timeout: 30_000 })
+  // 点击后直接按模型名自动识别能力并登记，不再要求勾选或确认。
+  await row.getByRole('button', { name: '获取模型' }).click()
+  await expect(page.getByRole('heading', { name: /获取模型 ·/ })).toHaveCount(0)
+  await expect(page.locator('.toast').filter({ hasText: '已自动添加' })).toBeVisible({ timeout: 30_000 })
 
   // 写回后档案页能看到，供应商行也显示模型数。
   await expect

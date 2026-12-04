@@ -272,6 +272,150 @@ test('模型管理按供应商分组展示，分类筛选只保留命中供应�
   await expect(groups).toHaveCount(2)
 })
 
+test('获取模型跳过勾选，按自动识别分组登记全部上游新增项', async ({ page }) => {
+  await login(page)
+  const profiles: Array<Record<string, string>> = [
+    {
+      id: 'MDL-OLD',
+      provider: 'PRV-01',
+      providerName: '本地多模态网关',
+      model: 'qwen3-existing',
+      cap: '文本生成',
+      capability: 'text_generation',
+      status: '启用',
+      updatedAt: '2026-12-04 12:00',
+    },
+  ]
+  const syncPayloads: Array<{ models: string[]; cap: string; auto_route: boolean }> = []
+  const capabilityLabels: Record<string, string> = {
+    text_generation: '文本生成',
+    image_generation: '图像生成',
+    asr: '语音识别',
+    embedding: '嵌入式',
+  }
+
+  await page.route(/\/api\/v1\/providers(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    await route.fulfill({
+      json: {
+        data: [
+          {
+            code: 'PRV-01',
+            name: '本地多模态网关',
+            adapter: 'openai_compatible',
+            kind: '兼容协议',
+            endpoint: 'https://gateway.example.com/v1',
+            auth: '令牌',
+            masked: '••••1234',
+            capabilities: '文本生成、图像生成、语音识别、嵌入式',
+            capabilityCodes: ['text_generation', 'image_generation', 'asr', 'embedding'],
+            models: profiles.length,
+            test: '2026-12-04 12:00',
+            verifyStatus: '已验证',
+            status: '启用',
+            timeoutSeconds: 30,
+            updatedAt: '2026-12-04 12:00',
+            lastError: '—',
+            pendingAdd: 4,
+            pendingRemove: 0,
+            upstreamCheckedAt: '2026-12-04 12:00',
+            upstreamHint: '—',
+          },
+        ],
+      },
+    })
+  })
+  await page.route(/\/api\/v1\/model-profiles(\?.*)?$/, async (route) => {
+    await route.fulfill({ json: { data: profiles } })
+  })
+  await page.route(/\/api\/v1\/capabilities(\?.*)?$/, async (route) => {
+    await route.fulfill({
+      json: {
+        data: Object.entries(capabilityLabels).map(([code, cap]) => ({
+          cap,
+          code,
+          use: '模型管理',
+          io: '文本',
+          unit: '次',
+          models: 0,
+          implemented: true,
+          submit_hint: '',
+          routePrimary: '',
+          routePrimaryId: '',
+          routeBackup: '',
+          routeBackupId: '',
+          routeFallback: '未配置',
+          routeMode: '手动',
+          routeUpdatedAt: '—',
+        })),
+      },
+    })
+  })
+  await page.route(/\/api\/v1\/providers\/PRV-01\/model-preview$/, async (route) => {
+    await route.fulfill({
+      json: {
+        data: {
+          provider: 'PRV-01',
+          endpoint: 'https://gateway.example.com/v1',
+          upstream: ['qwen3-existing', 'qwen-vl-max', 'flux-image', 'whisper-asr'],
+          known: ['qwen3-existing'],
+          new: ['qwen-vl-max', 'flux-image', 'whisper-asr'],
+          missing: [],
+        },
+      },
+    })
+  })
+  await page.route(/\/api\/v1\/providers\/PRV-01\/sync-models$/, async (route) => {
+    const payload = route.request().postDataJSON() as { models: string[]; cap: string; auto_route: boolean }
+    syncPayloads.push(payload)
+    const created = payload.models.map((model, index) => ({
+      id: `MDL-${payload.cap}-${index}`,
+      provider: 'PRV-01',
+      providerName: '本地多模态网关',
+      model,
+      cap: capabilityLabels[payload.cap] || payload.cap,
+      capability: payload.cap,
+      status: '启用',
+      updatedAt: '2026-12-04 20:00',
+    }))
+    profiles.push(...created)
+    await route.fulfill({
+      json: {
+        data: {
+          provider: 'PRV-01',
+          created,
+          skipped: [],
+          routes: payload.cap === 'text_generation' ? ['text_generation'] : [],
+        },
+      },
+    })
+  })
+
+  await page.goto('/home?settings=models')
+  await expect(page.locator('.settings-dialog')).toBeVisible()
+  await page.getByRole('tab', { name: /模型管理/ }).click()
+  const group = page.locator('.model-provider-group').filter({ hasText: '本地多模态网关' })
+  await expect(group.locator('.model-row')).toHaveCount(1)
+
+  await group.getByRole('button', { name: '获取模型' }).click()
+  await expect(page.locator('.toast').filter({ hasText: '已自动添加 3 个模型' })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('heading', { name: /获取模型 ·/ })).toHaveCount(0)
+
+  expect(syncPayloads).toHaveLength(3)
+  expect(syncPayloads.every((payload) => payload.auto_route)).toBe(true)
+  const byCapability = Object.fromEntries(syncPayloads.map((payload) => [payload.cap, payload.models]))
+  expect(byCapability.text_generation).toEqual(['qwen-vl-max'])
+  expect(byCapability.image_generation).toEqual(['flux-image'])
+  expect(byCapability.asr).toEqual(['whisper-asr'])
+
+  await expect(group.locator('.model-row')).toHaveCount(4)
+  const whisper = group.locator('.model-row').filter({ hasText: 'whisper-asr' })
+  await expect(whisper).toContainText('语音识别')
+  await expect(whisper.getByRole('button', { name: '音频' })).toBeVisible()
+  const vision = group.locator('.model-row').filter({ hasText: 'qwen-vl-max' })
+  await expect(vision.getByRole('button', { name: '多模态' })).toBeVisible()
+})
+
 test('未登录时模型标签管理可用，刷新后标签与模型关联仍保留', async ({ page }) => {
   await page.goto('/model-tags')
   await page.evaluate(() => localStorage.clear())

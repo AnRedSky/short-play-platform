@@ -1929,42 +1929,52 @@ async function syncProviderModels(row: Row, ctx: SpecContext) {
     ])
     const added = (preview.new as string[] | undefined) ?? []
     const known = (preview.known as string[] | undefined) ?? []
-    const missing = (preview.missing as string[] | undefined) ?? []
     if (!added.length) {
       ctx.ui.toast(`上游没有新模型（已登记 ${known.length} 个），无需保存`)
       return
     }
-    const implemented = capabilities.filter((cap) => Boolean(cap.implemented))
-    const options = (implemented.length ? implemented : capabilities).map((cap) => ({
-      value: String(cap.cap),
-      label: String(cap.cap),
-    }))
-    ctx.ui.openDialog({
-      title: `获取模型 · ${row.name}`,
-      subtitle: `上游返回 ${((preview.upstream as string[] | undefined) ?? []).length} 个模型，可新增 ${added.length} 个；已登记 ${known.length} 个不会被重复创建${missing.length ? `，上游已移除 ${missing.join('、')}（不会自动删除）` : ''}。`,
-      wide: true,
-      submitLabel: '保存选中模型',
-      fields: [
-        { key: 'models', label: '要登记的模型', type: 'textarea', required: true, rows: 6, value: added.join('\n'), hint: '每行一个，默认填入上游新增项；删掉的行不会登记。' },
-        { key: 'cap', label: '能力族', type: 'select', value: options[0]?.value ?? '文本生成', options },
-        { key: 'auto_route', label: '未配主路由的能力自动补上', type: 'checkbox', value: true },
-      ],
-      onSubmit: async (values) => {
-        const models = String(values.models ?? '')
-          .split(/[\n,，]/)
-          .map((item) => item.trim())
-          .filter(Boolean)
-        if (!models.length) throw new Error('请至少保留一个模型')
+    const allowed = new Set(((row.capabilityCodes as string[] | undefined) ?? []).map(String))
+    const pool = capabilities
+      .filter((cap) => Boolean(cap.implemented) && (!allowed.size || allowed.has(String(cap.code))))
+      .map((cap) => String(cap.code || cap.cap))
+    const fallback = pool[0] ?? 'text_generation'
+    const pick = (code: string) => (pool.includes(code) ? code : fallback)
+    const guessed = (model: string) => {
+      const name = model.toLowerCase()
+      if (/embed|rerank|bge-|m3e|gte-|e5-/.test(name)) return pick('embedding')
+      if (/whisper|asr|transcri|sensevoice/.test(name)) return pick('asr')
+      if (/tts|voice|speech|cosyvoice/.test(name)) return pick('tts')
+      if (/sd[-_]|stable|diffusion|flux|kolors|image|dall-e|midjourney|seedream/.test(name)) return pick('image_generation')
+      if (/video|wan2|kling|hunyuan|sora|veo|runway/.test(name)) return pick('video_generation')
+      return pick('text_generation')
+    }
+    const groups = new Map<string, string[]>()
+    for (const model of added) {
+      const cap = guessed(model)
+      groups.set(cap, [...(groups.get(cap) ?? []), model])
+    }
+    let created = 0
+    let routes = 0
+    const failures: string[] = []
+    for (const [cap, models] of groups) {
+      try {
         const result = await http.post<Row>(`/providers/${encodeURIComponent(String(row.id))}/sync-models`, {
           models,
-          cap: String(values.cap ?? ''),
-          auto_route: Boolean(values.auto_route),
+          cap,
+          auto_route: true,
         })
-        const created = ((result.created as Row[] | undefined) ?? []).length
-        ctx.ui.toast(`已登记 ${created} 个模型${((result.routes as string[] | undefined) ?? []).length ? '，并补齐能力路由' : ''}`)
-        await ctx.reload()
-      },
-    })
+        created += ((result.created as Row[] | undefined) ?? []).length
+        routes += ((result.routes as string[] | undefined) ?? []).length
+      } catch (err) {
+        failures.push((err as Error).message || cap)
+      }
+    }
+    await ctx.reload()
+    if (failures.length) {
+      ctx.ui.toast(`${created ? `已自动添加 ${created} 个模型；` : ''}${failures.length} 组添加失败：${failures[0]}`, 'bad')
+      return
+    }
+    ctx.ui.toast(`已自动添加 ${created} 个模型，标签按能力与名称自动识别${routes ? `，并补齐 ${routes} 项默认路由` : ''}`)
   } catch (err) {
     ctx.ui.toast((err as Error).message || '无法读取上游模型清单', 'bad')
   }
@@ -2944,7 +2954,7 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '全部测试', permission: 'models.manage', run: (ctx) => { void testAllProviders(ctx) } },
     ],
     side: (rows) => [
-      { title: '接入方式', type: 'checklist', items: [{ label: '一键接入：地址 + 密钥 + 模型名', on: true }, { label: '获取模型：先预览再写回', on: true }, { label: '说明与限额选填，缺省自动填', on: true }] },
+      { title: '接入方式', type: 'checklist', items: [{ label: '一键接入：地址 + 密钥 + 模型名', on: true }, { label: '获取模型：自动识别能力并全部登记', on: true }, { label: '说明与限额选填，缺省自动填', on: true }] },
       { title: '凭据规则', type: 'checklist', items: [{ label: '前端只显示掩码', on: true }, { label: '轮换需审计', on: true }, { label: '个人凭据不跨项目复用', on: true }] },
       {
         title: '测试概况',
