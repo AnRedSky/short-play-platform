@@ -124,14 +124,47 @@ function onFileChange(key: string, event: Event) {
   if (invalidKey.value === key) invalidKey.value = ''
 }
 
+// 弹窗声明了 aria-modal，焦点就得真的留在里面：否则 Tab 会把焦点挪到遮罩下看不见的页面元素上。
+function focusables(container: HTMLElement): HTMLElement[] {
+  const selector =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => el.getClientRects().length > 0,
+  )
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
-  event.preventDefault()
-  if (ui.confirmState?.open) {
-    ui.settleConfirm(false)
+  if (event.key !== 'Escape' && event.key !== 'Tab') return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    if (ui.confirmState?.open) {
+      ui.settleConfirm(false)
+      return
+    }
+    if (ui.dialog?.open) ui.closeDialog()
     return
   }
-  if (ui.dialog?.open) ui.closeDialog()
+  const container = document.querySelector<HTMLElement>('[role="alertdialog"], .modal')
+  if (!container) return
+  const items = focusables(container)
+  if (!items.length) return
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement as HTMLElement | null
+  if (!active || !container.contains(active)) {
+    event.preventDefault()
+    first.focus()
+    return
+  }
+  if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
+    return
+  }
+  if (event.shiftKey && active === first) {
+    event.preventDefault()
+    last.focus()
+  }
 }
 
 function release() {
