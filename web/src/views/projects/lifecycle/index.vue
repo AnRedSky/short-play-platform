@@ -140,6 +140,13 @@ const { run } = useGateActionRunner({
 
 async function load() {
   loadError.value = ''
+  // 直接刷新本页时外壳可能还没取到项目列表，当前项目编号还是空的；
+  // 先补一次列表，避免发出一个项目段为空的请求（那只会换回 422）。
+  await projectStore.ensureReady()
+  if (!projectStore.currentId) {
+    loadError.value = '还没有选定项目：请先在项目列表里选择一个项目，再回到这一页'
+    return
+  }
   // 概览与工作流各取一次：前者给指标与进度，后者给阶段链、状态定义与可执行动作。
   let summary: Row
   let workflow: Row

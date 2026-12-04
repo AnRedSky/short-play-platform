@@ -33,6 +33,17 @@ export function markProjectRefsReady() {
   releaseReady?.()
 }
 
+/** 等一次项目列表就绪，最多 3 秒；页面在启动竞态窗口里取数时先调这个。 */
+export function whenProjectRefsReady(): Promise<void> {
+  if (ready) return Promise.resolve()
+  return Promise.race([
+    readyPromise,
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 3000)
+    }),
+  ])
+}
+
 /** Real APIs address projects by UUID; pages keep using their business code. */
 export function projectRef(value: string): string {
   if (UUID_RE.test(value)) return value
@@ -55,6 +66,11 @@ export async function resolveProjectPath(path: string): Promise<string> {
         setTimeout(resolve, 3000)
       }),
     ])
+  }
+  // 路径里的项目段是空的（还没选过项目就刷新了页面）：发出去只会换回
+  // 一个看不懂的 422，这里直接说明缺什么、去哪儿选。
+  if (path.includes('/projects//')) {
+    throw new Error('还没有选定项目：请先在项目列表里选择一个项目，再回到这一页')
   }
   return path.replace(PROJECT_PATH_RE, (match, value: string) => {
     if (UUID_RE.test(value)) return match

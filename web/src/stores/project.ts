@@ -14,6 +14,8 @@ export const useProjectStore = defineStore('project', () => {
   const current = computed(() => projects.value.find((row) => row.id === currentId.value) ?? projects.value[0])
   const options = computed(() => projects.value.map((row) => ({ value: String(row.id), label: `${row.name} · ${row.status}` })))
 
+  let inflight: Promise<void> | null = null
+
   async function load() {
     loading.value = true
     try {
@@ -29,6 +31,21 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
 
+  /**
+   * 页面首屏直接用当前项目取数时先调它：外壳的列表请求可能还在路上，
+   * 此时当前项目编号还是空的，直接发请求只会换回一个看不懂的 422。
+   * 与外壳共用同一次请求，不重复拉列表。
+   */
+  async function ensureReady() {
+    if (currentId.value) return
+    if (!inflight) {
+      inflight = load().finally(() => {
+        inflight = null
+      })
+    }
+    await inflight
+  }
+
   /** 切项目时同步登记业务编号到内部编号的映射。
    *
    * 页面普遍用业务编号取数，后端路径参数却只认内部编号；如果只依赖列表加载时
@@ -41,5 +58,5 @@ export const useProjectStore = defineStore('project', () => {
     localStorage.setItem(STORAGE_KEY, id)
   }
 
-  return { projects, currentId, current, options, loading, load, select }
+  return { projects, currentId, current, options, loading, load, ensureReady, select }
 })

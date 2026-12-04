@@ -50,7 +50,7 @@ STAGE_PIPELINE: tuple[dict[str, str], ...] = (
         "key": "video",
         "name": "视频生产",
         "owner": "AI",
-        "gate": "镜头级质量 PASS",
+        "gate": "镜头级质量通过",
         "out": "合格镜头素材",
     },
     {
@@ -249,12 +249,16 @@ def _recent_deliveries(db: Session, project: Project, limit: int = 3) -> list[di
 
 def _status_catalog() -> list[dict[str, Any]]:
     """十五个状态的定义表：含义、进入条件与出口动作，全部由状态机推导。"""
+    # 同一个动作会在多个状态注册（如「终止项目」「暂停派发」），
+    # 进入条件按标签去重保序：重复铺六遍同一句话只会让人误以为点错了。
     incoming: dict[str, list[str]] = {}
     for actions in GATE_ACTIONS.values():
         for action in actions:
             if action.next == "__prev__":
                 continue
-            incoming.setdefault(action.next, []).append(action.label)
+            labels = incoming.setdefault(action.next, [])
+            if action.label not in labels:
+                labels.append(action.label)
     catalog: list[dict[str, Any]] = []
     for status in PROJECT_STATUSES:
         actions = GATE_ACTIONS.get(status, ())
