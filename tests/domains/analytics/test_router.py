@@ -27,6 +27,12 @@ def test_enterprise_analytics_aggregates_projects_and_stage_mix(client, admin):
     assert data["kpis"]["cost"] >= 0
     codes = [row["project"] for row in data["by_project"]]
     assert project["id"] in codes
+    # 只给编号，同一张表里几行都是相似代号，认不出是哪个项目；名称必须一起回。
+    row = next(item for item in data["by_project"] if item["project"] == project["id"])
+    assert row["project_name"] == "分析聚合校验"
+    # 「集数」是立项时填的计划集数，新建项目还没建分集，成片必须是 0 而不是跟着计划数走。
+    assert row["episodes"] == 4
+    assert row["done"] == 0
     assert sum(row["count"] for row in data["by_stage"]) == data["kpis"]["projects"]
     assert all(row["ratio"].endswith("%") for row in data["by_stage"])
 

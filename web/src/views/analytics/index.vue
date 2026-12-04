@@ -17,6 +17,11 @@
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); margin-top: 18px">
       <div class="card">
         <div class="card-head"><h3 class="card-title">项目产能</h3><span class="card-sub">按项目聚合 · 含成本</span></div>
+        <!-- 「集数」与「完成」并排，不写清前者是计划数，会被读成「有 1 集却没做完」。 -->
+        <p class="table-note" role="note">
+          集数按项目立项时填的计划集数计，成片是已做到交付的集数；两个数字不相等，说明这一部还在制作中，
+          计划有、成片还没到。要看实际建了几集，点进项目的分集页更准。
+        </p>
         <DataTable :columns="projectColumns" :rows="byProject" row-key="project" wide
             :error="loadError"
             @retry="load"
@@ -101,9 +106,10 @@ const kpis = computed<Record<string, string>>(() => {
 })
 
 const projectColumns: Column[] = [
-  { key: 'project', label: '项目' },
-  { key: 'episodes', label: '集数' },
-  { key: 'done', label: '完成' },
+  { key: 'project_name', label: '项目名称' },
+  { key: 'project', label: '项目编号' },
+  { key: 'episodes', label: '计划集数' },
+  { key: 'done', label: '成片' },
   { key: 'stage', label: '阶段', pill: true },
   { key: 'cost', label: '成本', format: (row) => `¥${Number(row.cost || 0).toLocaleString('zh-CN')}` },
   // 没有质检报告时后端回破折号，直接摆出来像缺数据；写明「未质检」才是实情。

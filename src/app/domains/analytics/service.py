@@ -117,6 +117,8 @@ def build_analytics(
     by_project = [
         {
             "project": project.code,
+            # 只给编号，五个项目的表就变成一串相似代号，认人要回去翻项目列表；名称一起给。
+            "project_name": project.title,
             "episodes": project.episodes,
             "done": project.done_episodes,
             "stage": project.status,
