@@ -275,7 +275,10 @@ async function reload() {
       params[key] = map?.[value] ?? value
     }
     const result = await specApi.list(spec.value.table.endpoint, params)
-    rows.value = result.rows
+    // 有的域接口回的是库里原样（英文状态码、拆开的两列计数），由规格声明怎么转成
+    // 页面口径，页面不各自散落映射。
+    const normalize = spec.value.table.normalize
+    rows.value = normalize ? result.rows.map((row) => normalize(row)) : result.rows
     total.value = result.total
   } catch (err) {
     error.value = (err as Error).message

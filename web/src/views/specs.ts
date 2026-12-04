@@ -13,12 +13,14 @@ import { directorApi } from '../services/director'
 import { videoApi } from '../services/video'
 import { findShotContractIssues, formatShotContractIssue } from '../composables/breakdownGate'
 import { formatDateTime } from '../composables/formatDateTime'
+import { TASK_STATUS_LABELS, normalizeTaskRow } from '../composables/taskRow'
 import { budgetText, budgetUsedUp, findActiveTask } from '../composables/videoGate'
 import {
   taskCancelBlockReason,
   taskCancelImpact,
   taskCostTotal,
   taskDownstreamCount,
+  taskNextAttempt,
   taskRetryBlockReason,
   taskRetryImpact,
 } from '../composables/taskGate'
@@ -125,6 +127,8 @@ export interface PageSpec {
       format?: (value: string) => string
     }>
     params?: Record<string, string>
+    /** 把接口原样行转成页面口径（英文状态码转中文、拆开的计数合并），取数后只执行一次。 */
+    normalize?: (row: Row) => Row
   }
   side?: (rows: Row[], ctx: SpecContext) => SpecPanel[]
   actions?: PageAction[]
@@ -135,35 +139,52 @@ export interface PageSpec {
 
 const col = (key: string, label: string, extra: Partial<Column> = {}): Column => ({ key, label, ...extra })
 
+/**
+ * 金额列必须带货币符号和小数位：同页统计卡写「¥0」，表格里却只写「0」，
+ * 读表的人得自己猜这列是元、是次数还是百分比。
+ */
+const money = (value: unknown): string =>
+  `¥${Number(value ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+/** 有的接口已经回带符号的金额文本（「¥12.00」或破折号），再套一层会算成缺失值；只给裸数字补。 */
+const moneyText = (value: unknown): string => {
+  const text = value === null || value === undefined ? '' : String(value).trim()
+  if (!text || text === '—') return '—'
+  if (/[¥￥]/.test(text)) return text
+  const amount = Number(text)
+  return Number.isFinite(amount) ? money(amount) : text
+}
+
+/** 任务行只带项目主键，直接摆出来是一串 UUID；换成「编号 · 名称」，与项目列表同一口径。 */
+function projectLabelOf(projectId: unknown): string {
+  const key = String(projectId ?? '').trim()
+  if (!key) return '—'
+  const store = useProjectStore()
+  const row = store.projects.find(
+    (item) => String(item.record_id ?? '') === key || String(item.id ?? '') === key,
+  )
+  if (!row) return '—'
+  return `${String(row.id ?? '')} · ${String(row.name ?? '')}`.trim()
+}
+
 const taskDetailPanel: SpecRowPanel = {
   title: '任务详情',
   hint: 'L1 只读详情；重试与取消在列表行操作中执行，均先走门禁与不可逆确认。',
+  // 字段只留任务表真实有的：此前二十来行里大半是后端没有的键，打开抽屉是一整片破折号。
   fields: [
     { key: 'id', label: '任务' },
-    { key: 'project', label: '项目' },
-    { key: 'ep', label: '集' },
-    { key: 'scene', label: '场' },
-    { key: 'shot', label: '镜号' },
-    { key: 'kind', label: '能力类型' },
-    { key: 'stage', label: '阶段' },
+    { key: 'project_id', label: '项目', format: (row) => projectLabelOf(row.project_id) },
+    { key: 'capability_label', label: '能力族' },
     { key: 'status', label: '状态' },
-    { key: 'priority', label: '优先级' },
-    { key: 'deps', label: '上游依赖' },
-    { key: 'parallelGroup', label: '并行组' },
-    { key: 'input', label: '输入' },
-    { key: 'output', label: '输出' },
-    { key: 'model', label: '模型' },
-    { key: 'config', label: '配置 / 提示词' },
-    { key: 'executor', label: '执行人' },
-    { key: 'resourceOwner', label: '资源归属' },
-    { key: 'attempt', label: '当前尝试' },
-    { key: 'maxAttempts', label: '尝试上限' },
-    { key: 'est', label: '预估秒数' },
-    { key: 'actual', label: '实际秒数' },
-    { key: 'failedCost', label: '已产生失败成本' },
-    { key: 'submitAt', label: '提交时间' },
-    { key: 'failReason', label: '失败原因' },
-    { key: 'qc', label: '质检' },
+    { key: 'provider_code', label: '供应商' },
+    { key: 'model_code', label: '模型' },
+    { key: 'attempt_text', label: '尝试（次 / 上限）' },
+    { key: 'next_run_at', label: '下次执行', format: (row) => formatDateTime(row.next_run_at) },
+    { key: 'created_text', label: '创建时间' },
+    { key: 'finished_at', label: '完成时间', format: (row) => formatDateTime(row.finished_at) },
+    { key: 'error_code', label: '错误码' },
+    { key: 'error_message', label: '失败原因' },
+    { key: 'idempotency_key', label: '幂等键', format: (row) => String(row.idempotency_key ?? '—') },
   ],
 }
 
@@ -204,7 +225,7 @@ async function retryTask(row: Row, ctx: SpecContext) {
   const yes = await ctx.ui.confirm('重试任务', taskRetryImpact(row, cost), true)
   if (!yes) return
   await videoApi.retry(String(row.id))
-  ctx.ui.toast(`任务 ${row.id} 已重试（第 ${Number(row.attempt) + 1} 次尝试）`)
+  ctx.ui.toast(`任务 ${row.id} 已重试（第 ${taskNextAttempt(row)} 次尝试）`)
   await ctx.reload()
 }
 
@@ -2629,8 +2650,8 @@ export const SPECS: Record<string, PageSpec> = {
     scoped: false,
     stats: (rows) => [
       { label: '记录数', value: rows.length },
-      { label: '实际成本', value: `¥${rows.reduce((sum, row) => sum + Number(row.actual ?? 0), 0).toLocaleString('zh-CN')}` },
-      { label: '失败成本', value: `¥${rows.reduce((sum, row) => sum + Number(row.failed ?? 0), 0).toLocaleString('zh-CN')}` },
+      { label: '实际成本', value: money(rows.reduce((sum, row) => sum + Number(row.actual ?? 0), 0)) },
+      { label: '失败成本', value: money(rows.reduce((sum, row) => sum + Number(row.failed ?? 0), 0)) },
       { label: '已确认', value: countOf(rows, 'status', '已确认') },
     ],
     table: {
@@ -2642,16 +2663,16 @@ export const SPECS: Record<string, PageSpec> = {
         col('ep', '集'),
         col('task', '任务', { mono: true }),
         col('cap', '能力'),
-        col('est', '预估'),
-        col('actual', '实际'),
-        col('failed', '失败成本'),
+        col('est', '预估', { nowrap: true, format: (row) => moneyText(row.est) }),
+        col('actual', '实际', { nowrap: true, format: (row) => moneyText(row.actual) }),
+        col('failed', '失败成本', { nowrap: true, format: (row) => moneyText(row.failed) }),
         col('provider', '供应商'),
         col('status', '状态', { pill: true }),
       ],
       filters: [{ key: 'status', label: '状态', options: ['已确认', '待对账', '争议'] }],
     },
     side: (rows) => [
-      { title: '按能力分摊', type: 'list', items: ['视频生成', '音频合成', '质检'].map((cap) => ({ label: cap, value: rows.filter((row) => String(row.cap ?? '').includes(cap.slice(0, 2))).reduce((sum, row) => sum + Number(row.actual ?? 0), 0) })) },
+      { title: '按能力分摊', type: 'list', items: ['视频生成', '音频合成', '质检'].map((cap) => ({ label: cap, value: money(rows.filter((row) => String(row.cap ?? '').includes(cap.slice(0, 2))).reduce((sum, row) => sum + Number(row.actual ?? 0), 0)) })) },
       { title: '记账口径', type: 'kv', items: [{ label: '幂等键', value: 'project + shot + attempt' }, { label: '重试计费', value: '单独记账' }, { label: '对账依据', value: '供应商回执' }] },
     ],
   },
@@ -2663,9 +2684,9 @@ export const SPECS: Record<string, PageSpec> = {
     emptyTitle: '还没有预算设置',
     emptyHint: '点右上角「调整预算」设定总额与原因；预算按企业、部门与项目分层生效。',
     stats: (rows) => [
-      { label: '预算总额', value: `¥${rows.reduce((sum, row) => sum + Number(row.total ?? 0), 0).toLocaleString('zh-CN')}` },
-      { label: '已使用', value: `¥${rows.reduce((sum, row) => sum + Number(row.used ?? 0), 0).toLocaleString('zh-CN')}` },
-      { label: '预留', value: `¥${rows.reduce((sum, row) => sum + Number(row.reserve ?? 0), 0).toLocaleString('zh-CN')}` },
+      { label: '预算总额', value: money(rows.reduce((sum, row) => sum + Number(row.total ?? 0), 0)) },
+      { label: '已使用', value: money(rows.reduce((sum, row) => sum + Number(row.used ?? 0), 0)) },
+      { label: '预留', value: money(rows.reduce((sum, row) => sum + Number(row.reserve ?? 0), 0)) },
     ],
     table: {
       endpoint: '/budgets',
@@ -2673,9 +2694,9 @@ export const SPECS: Record<string, PageSpec> = {
       columns: [
         col('scope', '层级'),
         col('name', '名称'),
-        col('total', '总额'),
-        col('used', '已使用'),
-        col('reserve', '预留'),
+        col('total', '总额', { nowrap: true, format: (row) => moneyText(row.total) }),
+        col('used', '已使用', { nowrap: true, format: (row) => moneyText(row.used) }),
+        col('reserve', '预留', { nowrap: true, format: (row) => moneyText(row.reserve) }),
         col('state', '状态', { pill: true }),
         col('owner', '责任人'),
       ],
@@ -2723,7 +2744,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('contracted', '已备契约'),
         col('missing', '缺契约镜头'),
         col('tasks', '任务数'),
-        col('cost', '本版费用'),
+        col('cost', '本版费用', { nowrap: true, format: (row) => moneyText(row.cost) }),
         col('frozen', '固化时间'),
         col('unfreeze', '解冻'),
         col('status', '状态', { pill: true }),
@@ -3506,7 +3527,7 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '返工单', value: rows.length },
       { label: '进行中', value: countOf(rows, 'status', '进行中') },
       { label: '转人工', value: countOf(rows, 'status', '转人工') },
-      { label: '返工成本', value: `¥${rows.reduce((sum, row) => sum + Number(row.cost ?? 0), 0).toLocaleString('zh-CN')}` },
+      { label: '返工成本', value: money(rows.reduce((sum, row) => sum + Number(row.cost ?? 0), 0)) },
     ],
     table: {
       endpoint: '/quality-reworks',
@@ -3515,7 +3536,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('target', '对象', { mono: true }),
         col('type', '原因'),
         col('round', '轮次'),
-        col('cost', '成本'),
+        col('cost', '成本', { nowrap: true, format: (row) => moneyText(row.cost) }),
         col('status', '状态', { pill: true }),
         col('at', '时间', { mono: true }),
       ],
@@ -3605,25 +3626,35 @@ export const SPECS: Record<string, PageSpec> = {
     table: {
       endpoint: '/generation-tasks',
       limit: 80,
+      normalize: normalizeTaskRow,
       columns: [
         col('id', '任务', { mono: true }),
-        col('project', '项目'),
-        col('kind', '能力族'),
+        col('project_id', '项目', { format: (row) => projectLabelOf(row.project_id) }),
+        col('capability_label', '能力族'),
         col('status', '状态', { pill: true }),
-        col('priority', '优先级'),
-        col('executor', '执行人'),
-        col('attempt', '尝试'),
-        col('est', '预估'),
+        // 后端把「已尝试」和「最多尝试」拆成两列，摆成「3 / 5」才读得出还剩几次。
+        col('attempt_text', '尝试（次 / 上限）', { nowrap: true }),
+        col('created_text', '创建时间', { nowrap: true }),
       ],
-      filters: [{ key: 'status', label: '队列', options: ['待执行', '排队中', '执行中', '待人工处理', '已取消'] }],
+      filters: [
+        {
+          key: 'status',
+          label: '队列',
+          options: Object.values(TASK_STATUS_LABELS),
+          // 界面是中文，后端只认英文码；不映射的话选了状态就查不到任何任务。
+          values: Object.fromEntries(
+            Object.entries(TASK_STATUS_LABELS).map(([code, label]) => [label, code]),
+          ),
+        },
+      ],
     },
     rowPanel: taskDetailPanel,
     rowActions: taskRowActions,
     stats: (rows) => [
       { label: '积压', value: countOf(rows, 'status', '排队中') },
       { label: '执行中', value: countOf(rows, 'status', '执行中') },
-      { label: '待人工', value: countOf(rows, 'status', '待人工处理') },
-      { label: '并发上限', value: '6' },
+      { label: '等待重试', value: countOf(rows, 'status', '等待重试') },
+      { label: '失败', value: countOf(rows, 'status', '失败') },
     ],
     side: () => [
       { title: '队列口径', type: 'kv', items: [{ label: '调度粒度', value: '能力族 + 供应商配额' }, { label: '退避', value: '30s / 120s / 480s' }, { label: '超时回收', value: '30 分钟' }, { label: '人工介入', value: '重试达上限后' }] },
@@ -3641,23 +3672,31 @@ export const SPECS: Record<string, PageSpec> = {
       { label: '任务数', value: rows.length },
       { label: '执行中', value: countOf(rows, 'status', '执行中') },
       { label: '排队中', value: countOf(rows, 'status', '排队中') },
-      { label: '待人工', value: countOf(rows, 'status', '待人工处理') },
+      { label: '失败', value: countOf(rows, 'status', '失败') },
     ],
     table: {
       endpoint: '/generation-tasks',
       search: true,
       limit: 80,
+      normalize: normalizeTaskRow,
       columns: [
         col('id', '任务', { mono: true }),
-        col('project', '项目'),
-        col('kind', '类型'),
+        col('project_id', '项目', { format: (row) => projectLabelOf(row.project_id) }),
+        col('capability_label', '能力族'),
         col('status', '状态', { pill: true }),
-        col('priority', '优先级'),
-        col('executor', '执行人'),
-        col('attempt', '尝试'),
-        col('est', '预估'),
+        col('attempt_text', '尝试（次 / 上限）', { nowrap: true }),
+        col('created_text', '创建时间', { nowrap: true }),
       ],
-      filters: [{ key: 'status', label: '状态', options: ['排队中', '执行中', '失败', '已取消', '待人工处理', '成功'] }],
+      filters: [
+        {
+          key: 'status',
+          label: '状态',
+          options: Object.values(TASK_STATUS_LABELS),
+          values: Object.fromEntries(
+            Object.entries(TASK_STATUS_LABELS).map(([code, label]) => [label, code]),
+          ),
+        },
+      ],
     },
     rowPanel: taskDetailPanel,
     rowActions: taskRowActions,
@@ -3678,9 +3717,10 @@ export const SPECS: Record<string, PageSpec> = {
         col('model', '模型', { mono: true }),
         col('cap', '能力'),
         col('usage', '用量'),
-        col('cost', '成本'),
+        col('cost', '成本', { nowrap: true, format: (row) => moneyText(row.cost) }),
         col('status', '状态', { pill: true }),
-        col('at', '时间', { mono: true }),
+        // 后端回的是带时区的标准时间串，直接铺出来是一整串数字和加号，读不出本地几点。
+        col('at', '时间', { mono: true, nowrap: true, format: (row) => formatDateTime(row.at) }),
       ],
     },
     rowPanel: invocationDetailPanel,
