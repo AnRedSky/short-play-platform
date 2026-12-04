@@ -97,18 +97,19 @@ test('切换设置分类时外框宽高保持不变', async ({ page }) => {
   }
 })
 
-test('供应商按能力分类，新增后成功提示可收起与展开', async ({ page }) => {
+test('供应商按接入协议登记，连接配置可折叠，模型分类筛选迁入模型管理', async ({ page }) => {
   await login(page)
   await page.goto('/home?settings=models')
   await expect(page.locator('.settings-dialog')).toBeVisible()
-  await expect(page.locator('.provider-group')).toHaveCount(7)
-
-  await page.locator('.provider-group').filter({ hasText: '文本' }).click()
-  await expect(page.locator('.provider-group.is-active')).toContainText('文本')
+  await expect(page.locator('#model-pane-providers .model-category')).toHaveCount(0)
 
   await page.getByRole('button', { name: '添加供应商' }).first().click()
   const dialog = page.getByRole('dialog', { name: '添加供应商' })
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel('供应商分类')).toHaveCount(0)
+  await expect(dialog.getByLabel('接入协议')).toHaveValue('openai')
+  await expect(dialog.getByLabel('接入协议').locator('option')).toHaveCount(7)
+  await expect(dialog.getByLabel('请求超时')).toHaveCount(1)
   const name = `验收供应商${Date.now()}`
   await dialog.getByLabel('供应商名称').fill(name)
   await dialog.getByLabel('端点地址').fill('https://example.com/v1')
@@ -118,19 +119,146 @@ test('供应商按能力分类，新增后成功提示可收起与展开', async
   const notice = page.locator('.provider-notice')
   await expect(notice).toBeVisible()
   await expect(notice).toContainText(`供应商「${name}」已添加`)
-  await expect(page.locator('.provider-group.is-active')).toContainText('文本')
+  await expect(notice).toContainText('OpenAI 兼容协议')
 
   await notice.getByRole('button', { name: '收起' }).click()
   await expect(notice.locator('#provider-notice-detail')).toBeHidden()
   await notice.getByRole('button', { name: '展开' }).click()
   await expect(notice.locator('#provider-notice-detail')).toBeVisible()
+
+  const card = page.locator('.provider-card').filter({ hasText: name })
+  await expect(card).toBeVisible()
+  await expect(card.locator('.provider-meta')).toBeHidden()
+  await card.getByRole('button', { name: '展开配置' }).click()
+  await expect(card.locator('.provider-meta')).toBeVisible()
+  await card.getByRole('button', { name: '收起配置' }).click()
+  await expect(card.locator('.provider-meta')).toBeHidden()
+
+  await page.getByRole('tab', { name: /模型管理/ }).click()
+  await expect(page.locator('#model-pane-profiles .model-category')).toHaveCount(7)
+  await page.locator('.model-category').filter({ hasText: '文本' }).click()
+  await expect(page.locator('.model-category.is-active')).toContainText('文本')
+  await page.locator('.model-category').filter({ hasText: '全部' }).click()
+  await expect(page.locator('.model-category.is-active')).toContainText('全部')
+})
+
+test('模型管理按供应商分组展示，分类筛选只保留命中供应商', async ({ page }) => {
+  await login(page)
+  await page.route(/\/api\/v1\/providers(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    await route.fulfill({
+      json: { data: [
+        {
+          code: 'PRV-01',
+          name: '本地多模态网关',
+          adapter: 'openai_compatible',
+          kind: '兼容协议',
+          endpoint: 'https://gateway.example.com/v1',
+          auth: '令牌',
+          masked: '••••1234',
+          capabilities: '文本生成、图像生成、语音合成、嵌入式',
+          capabilityCodes: ['text_generation', 'image_generation', 'tts', 'embedding'],
+          models: 2,
+          test: '2026-12-04 12:00',
+          verifyStatus: '已验证',
+          status: '启用',
+          timeoutSeconds: 30,
+          updatedAt: '2026-12-04 12:00',
+          lastError: '—',
+          pendingAdd: 0,
+          pendingRemove: 0,
+          upstreamCheckedAt: '2026-12-04 12:00',
+          upstreamHint: '—',
+        },
+        {
+          code: 'PRV-02',
+          name: '视频供应商',
+          adapter: 'frame_sequence',
+          kind: '帧序列',
+          endpoint: 'https://video.example.com/v1',
+          auth: '无',
+          masked: '未设置',
+          capabilities: '视频生成',
+          capabilityCodes: ['video_generation'],
+          models: 1,
+          test: '2026-12-04 12:00',
+          verifyStatus: '已验证',
+          status: '启用',
+          timeoutSeconds: 60,
+          updatedAt: '2026-12-04 12:00',
+          lastError: '—',
+          pendingAdd: 0,
+          pendingRemove: 0,
+          upstreamCheckedAt: '—',
+          upstreamHint: '—',
+        },
+      ] },
+    })
+  })
+  await page.route(/\/api\/v1\/model-profiles(\?.*)?$/, async (route) => {
+    await route.fulfill({
+      json: { data: [
+        {
+          id: 'MDL-01',
+          provider: 'PRV-01',
+          providerName: '本地多模态网关',
+          model: 'qwen-vl-max',
+          cap: '文本生成',
+          capability: 'text_generation',
+          status: '启用',
+          updatedAt: '2026-12-04 12:00',
+        },
+        {
+          id: 'MDL-02',
+          provider: 'PRV-01',
+          providerName: '本地多模态网关',
+          model: 'flux-image',
+          cap: '图像生成',
+          capability: 'image_generation',
+          status: '启用',
+          updatedAt: '2026-12-04 12:00',
+        },
+        {
+          id: 'MDL-03',
+          provider: 'PRV-02',
+          providerName: '视频供应商',
+          model: 'video-gen-1',
+          cap: '视频生成',
+          capability: 'video_generation',
+          status: '启用',
+          updatedAt: '2026-12-04 12:00',
+        },
+      ] },
+    })
+  })
+  await page.route(/\/api\/v1\/capabilities(\?.*)?$/, async (route) => {
+    await route.fulfill({ json: { data: [] } })
+  })
+
+  await page.goto('/home?settings=models')
+  await expect(page.locator('.settings-dialog')).toBeVisible()
+  await page.getByRole('tab', { name: /模型管理/ }).click()
+  const groups = page.locator('.model-provider-group')
+  await expect(groups).toHaveCount(2)
+  await expect(groups.nth(0)).toContainText('本地多模态网关')
+  await expect(groups.nth(0)).toContainText('PRV-01')
+  await expect(groups.nth(0).locator('.model-row')).toHaveCount(2)
+  await expect(groups.nth(1)).toContainText('视频供应商')
+  await expect(groups.nth(1).locator('.model-row')).toHaveCount(1)
+
+  await page.locator('.model-category').filter({ hasText: '文本' }).click()
+  await expect(groups).toHaveCount(1)
+  await expect(groups.first()).toContainText('本地多模态网关')
+  await expect(groups.first()).not.toContainText('视频供应商')
+  await page.locator('.model-category').filter({ hasText: '全部' }).click()
+  await expect(groups).toHaveCount(2)
 })
 
 test('设置内打开二级弹窗时，弹窗输入不被背景冻结', async ({ page }) => {
   await login(page)
   await page.goto('/home?settings=models')
   await expect(page.locator('.settings-dialog')).toBeVisible()
-  await page.getByRole('tab', { name: /模型档案/ }).click()
+  await page.getByRole('tab', { name: /模型管理/ }).click()
 
   await page.getByRole('button', { name: '自定义模型', exact: true }).first().click()
   const dialog = page.getByRole('dialog', { name: /自定义模型接入/ })

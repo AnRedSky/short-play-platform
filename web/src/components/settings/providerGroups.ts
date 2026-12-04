@@ -10,8 +10,6 @@ export type ProviderCategoryKey =
 export interface ProviderCategory {
   key: ProviderCategoryKey
   label: string
-  /** 新建供应商时按分类登记的能力集合；多模态取兼容适配器可执行的全集。 */
-  capabilities: readonly string[]
   description: string
 }
 
@@ -19,44 +17,31 @@ export const PROVIDER_CATEGORIES: readonly ProviderCategory[] = [
   {
     key: 'multimodal',
     label: '多模态',
-    capabilities: [
-      'text_generation',
-      'reasoning',
-      'image_generation',
-      'image_edit',
-      'tts',
-      'embedding',
-    ],
-    description: '同时覆盖文本、图像、音频与嵌入式中的两类以上',
+    description: '同时覆盖文本、图像、音频中的两类以上',
   },
   {
     key: 'text',
     label: '文本',
-    capabilities: ['text_generation', 'reasoning'],
     description: '剧本、推理与结构化文本',
   },
   {
     key: 'image',
     label: '图像',
-    capabilities: ['image_generation', 'image_edit'],
     description: '人物、场景、分镜与局部重绘',
   },
   {
     key: 'video',
     label: '视频',
-    capabilities: ['video_generation'],
     description: '镜头动态与成片片段',
   },
   {
     key: 'audio',
     label: '音频',
-    capabilities: ['tts'],
     description: '配音、旁白与音色',
   },
   {
     key: 'embedding',
     label: '嵌入式',
-    capabilities: ['embedding'],
     description: '语义检索与知识库向量',
   },
 ]
@@ -95,16 +80,4 @@ export function providerMatchesCategory(
     return [...families].filter((family) => MODALITY_KEYS.has(family)).length >= 2
   }
   return families.has(category)
-}
-
-export function filterProvidersByCategory<T extends { capabilityCodes?: readonly string[] }>(
-  providers: readonly T[],
-  category: ProviderCategoryKey,
-): T[] {
-  return providers.filter((provider) => providerMatchesCategory(provider.capabilityCodes, category))
-}
-
-/** 建供应商时按分类选择能力；多模态不能把视频塞进兼容适配器，视频走独立适配器。 */
-export function capabilitiesForCategory(category: ProviderCategoryKey): string[] {
-  return [...(PROVIDER_CATEGORIES.find((item) => item.key === category)?.capabilities ?? [])]
 }

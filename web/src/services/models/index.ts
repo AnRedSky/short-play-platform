@@ -67,6 +67,8 @@ export interface ProviderCreatePayload {
   adapter: 'openai_compatible' | 'frame_sequence' | 'audio_gateway' | 'mock'
   base_url: string
   auth_type: 'bearer' | 'header' | 'none'
+  auth_header?: string
+  auth_scheme?: string
   api_key?: string
   capabilities?: string[]
   region?: string

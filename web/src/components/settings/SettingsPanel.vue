@@ -222,7 +222,7 @@
                     >
                       <span class="model-tab-ico"><AppIcon name="layers" :size="16" /></span>
                       <span class="model-tab-copy">
-                        <b>模型档案</b>
+                        <b>模型管理</b>
                         <small>{{ profiles.length }} 个 · {{ enabledProfiles }} 个启用</small>
                       </span>
                     </button>
@@ -269,25 +269,11 @@
                     <div class="pane-toolbar">
                       <div class="pane-title">
                         <b>供应商连接</b>
-                        <span>{{ activeProviders }} 个启用 · {{ verifiedProviders }} 已验证 · 按能力分类管理</span>
+                        <span>{{ activeProviders }} 个启用 · {{ verifiedProviders }} 已验证 · 连接参数可折叠</span>
                       </div>
                       <div class="pane-actions">
                         <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProvider">添加供应商</AppButton>
                       </div>
-                    </div>
-
-                    <div class="provider-groups" role="group" aria-label="供应商分类">
-                      <button
-                        v-for="group in providerGroupOptions"
-                        :key="group.key"
-                        type="button"
-                        class="provider-group"
-                        :class="{ 'is-active': providerGroup === group.key }"
-                        :aria-pressed="providerGroup === group.key"
-                        @click="providerGroup = group.key"
-                      >
-                        {{ group.label }}<span>{{ group.count }}</span>
-                      </button>
                     </div>
 
                     <div v-if="providerNotice" class="provider-notice" role="status">
@@ -307,7 +293,7 @@
                       </button>
                     </div>
 
-                    <article v-for="provider in filteredProviders" :key="provider.code" class="provider-card">
+                    <article v-for="provider in providers" :key="provider.code" class="provider-card">
                       <header class="provider-head">
                         <span class="provider-logo" aria-hidden="true">{{ (provider.name || 'M').slice(0, 1) }}</span>
                         <div class="provider-title">
@@ -336,7 +322,7 @@
                         </label>
                       </header>
 
-                      <dl class="provider-meta">
+                      <dl v-show="providerConfigOpen[provider.code]" :id="`provider-config-${provider.code}`" class="provider-meta">
                         <div class="is-wide">
                           <dt>端点</dt>
                           <dd class="mono">
@@ -373,6 +359,16 @@
 
                       <footer class="provider-foot">
                         <div class="provider-actions">
+                          <button
+                            type="button"
+                            class="inline-link provider-config-toggle"
+                            :aria-expanded="Boolean(providerConfigOpen[provider.code])"
+                            :aria-controls="`provider-config-${provider.code}`"
+                            @click="toggleProviderConfig(provider)"
+                          >
+                            <AppIcon name="arrow" :size="12" class="config-caret" />
+                            {{ providerConfigOpen[provider.code] ? '收起配置' : '展开配置' }}
+                          </button>
                           <AppButton
                             size="sm"
                             variant="secondary"
@@ -394,7 +390,7 @@
                             获取模型
                           </AppButton>
                           <AppButton size="sm" variant="ghost" icon="settings" :disabled="!canManageModels" @click="editProvider(provider)">
-                            连接配置
+                            编辑连接
                           </AppButton>
                         </div>
                         <span v-if="provider.pendingAdd" class="provider-pending">上游待登记 {{ provider.pendingAdd }} 个</span>
@@ -408,13 +404,6 @@
                       <AppButton v-if="canManageModels" size="sm" icon="plus" @click="createProvider">添加供应商</AppButton>
                     </div>
 
-                    <div v-else-if="!filteredProviders.length" class="model-empty is-compact">
-                      <span class="empty-ico"><AppIcon name="resource" :size="20" /></span>
-                      <b>该分类下暂无供应商</b>
-                      <p>供应商会按登记的能力范围归入一个或多个分类，可切换分类查看，或直接添加新的供应商。</p>
-                      <AppButton v-if="canManageModels" size="sm" variant="secondary" @click="providerGroup = 'all'">查看全部供应商</AppButton>
-                    </div>
-
                     <p class="model-footnote">
                       密钥只以掩码回显；修改端点或密钥后供应商会回到未验证，需重新测试。停用供应商不会自动改写已配置的主模型。
                     </p>
@@ -423,54 +412,88 @@
                   <div v-else-if="modelTab === 'profiles'" id="model-pane-profiles" class="model-pane" role="tabpanel" aria-labelledby="model-tab-profiles">
                     <div class="pane-toolbar">
                       <div class="pane-title">
-                        <b>已登记模型</b>
-                        <span>{{ profiles.length }} 个档案 · {{ enabledProfiles }} 个启用</span>
+                        <b>模型管理</b>
+                        <span>{{ profiles.length }} 个模型 · {{ enabledProfiles }} 个启用 · 按供应商分组</span>
                       </div>
                       <div class="pane-actions">
-                        <AppButton
-                          v-if="canManageModels && providers.length"
-                          size="sm"
-                          variant="secondary"
-                          icon="download"
-                          :loading="Boolean(fetchingModels)"
-                          @click="fetchProviderModels(providers[0])"
-                        >
-                          获取模型
-                        </AppButton>
                         <AppButton v-if="canManageModels" size="sm" variant="primary" icon="plus" @click="createProfile">自定义模型</AppButton>
                       </div>
                     </div>
 
-                    <div v-if="profiles.length" class="model-list">
-                      <div v-for="profile in profiles" :key="profile.id" class="model-row">
-                        <span class="model-row-ico" aria-hidden="true"><AppIcon name="layers" :size="17" /></span>
-                        <div class="model-row-main">
-                          <div class="model-row-title">
-                            <b class="mono">{{ profile.model }}</b>
-                            <span class="model-cap">{{ profile.cap || capabilityLabel(profile.capability) }}</span>
-                            <span v-if="keyCapabilities.some((cap) => cap.primaryId === profile.id)" class="model-default">默认</span>
-                          </div>
-                          <p>{{ profile.providerName }} · 更新于 {{ profile.updatedAt }}</p>
-                        </div>
-                        <div class="model-row-side">
-                          <span class="pill" :class="profile.status === '启用' ? 'is-ok' : 'is-idle'">{{ profile.status }}</span>
-                          <button
-                            type="button"
-                            class="switch"
-                            :class="{ 'is-on': profile.status === '启用' }"
-                            role="switch"
-                            :aria-checked="profile.status === '启用'"
-                            :aria-label="`${profile.status === '停用' ? '启用' : '停用'}模型 ${profile.model}`"
-                            :disabled="!canManageModels || profileBusy === profile.id"
-                            @click="toggleProfile(profile)"
-                          >
-                            <span class="switch-knob" />
-                          </button>
-                        </div>
-                      </div>
+                    <div class="model-categories" role="group" aria-label="模型分类">
+                      <button
+                        v-for="group in modelGroupOptions"
+                        :key="group.key"
+                        type="button"
+                        class="model-category"
+                        :class="{ 'is-active': modelGroup === group.key }"
+                        :aria-pressed="modelGroup === group.key"
+                        @click="modelGroup = group.key"
+                      >
+                        {{ group.label }}<span>{{ group.count }}</span>
+                      </button>
+                      <span class="model-filter-note">按供应商能力筛选</span>
                     </div>
 
-                    <div v-else class="model-empty">
+                    <div v-if="modelGroups.length" class="model-groups">
+                      <section v-for="group in modelGroups" :key="group.providerCode" class="model-provider-group">
+                        <header class="model-group-head">
+                          <span class="provider-logo" aria-hidden="true">{{ (group.providerName || 'M').slice(0, 1) }}</span>
+                          <div class="model-group-title">
+                            <b>{{ group.providerName }}</b>
+                            <small>
+                              <span class="mono">{{ group.providerCode }}</span>
+                              · {{ group.models.length }} 个模型
+                              <template v-if="group.provider"> · {{ group.provider.status }} · {{ group.provider.verifyStatus }}</template>
+                            </small>
+                          </div>
+                          <div class="model-group-actions">
+                            <AppButton
+                              v-if="canManageModels && group.provider"
+                              size="sm"
+                              variant="ghost"
+                              icon="download"
+                              :loading="fetchingModels === group.provider.code"
+                              :disabled="group.provider.status !== '启用'"
+                              @click="fetchProviderModels(group.provider)"
+                            >
+                              获取模型
+                            </AppButton>
+                          </div>
+                        </header>
+
+                        <div class="model-list">
+                          <div v-for="profile in group.models" :key="profile.id" class="model-row">
+                            <span class="model-row-ico" aria-hidden="true"><AppIcon name="layers" :size="17" /></span>
+                            <div class="model-row-main">
+                              <div class="model-row-title">
+                                <b class="mono">{{ profile.model }}</b>
+                                <span class="model-cap">{{ profile.cap || capabilityLabel(profile.capability) }}</span>
+                                <span v-if="keyCapabilities.some((cap) => cap.primaryId === profile.id)" class="model-default">默认</span>
+                              </div>
+                              <p>更新于 {{ profile.updatedAt }} · {{ profile.status === '启用' ? '参与路由候选' : '已停用' }}</p>
+                            </div>
+                            <div class="model-row-side">
+                              <span class="pill" :class="profile.status === '启用' ? 'is-ok' : 'is-idle'">{{ profile.status }}</span>
+                              <button
+                                type="button"
+                                class="switch"
+                                :class="{ 'is-on': profile.status === '启用' }"
+                                role="switch"
+                                :aria-checked="profile.status === '启用'"
+                                :aria-label="`${profile.status === '停用' ? '启用' : '停用'}模型 ${profile.model}`"
+                                :disabled="!canManageModels || profileBusy === profile.id"
+                                @click="toggleProfile(profile)"
+                              >
+                                <span class="switch-knob" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+
+                    <div v-else-if="!profiles.length" class="model-empty">
                       <span class="empty-ico"><AppIcon name="layers" :size="20" /></span>
                       <b>还没有模型档案</b>
                       <p>从供应商拉取上游清单，勾选后一次登记；也可以手动补一个模型标识。档案启用且供应商验证通过后，才能被指定为默认模型。</p>
@@ -489,7 +512,14 @@
                       </div>
                     </div>
 
-                    <p class="model-footnote">停用模型会立即退出路由候选；如果它正是某项能力的主模型，系统会先提示影响范围再执行。</p>
+                    <div v-else class="model-empty is-compact">
+                      <span class="empty-ico"><AppIcon name="layers" :size="20" /></span>
+                      <b>当前分类下暂无模型</b>
+                      <p>分类按供应商能力范围筛选模型；可切换其他分类，或查看全部模型。</p>
+                      <AppButton size="sm" variant="secondary" @click="modelGroup = 'all'">查看全部模型</AppButton>
+                    </div>
+
+                    <p class="model-footnote">分类按供应商的能力范围筛选，组内保留该供应商的全部模型。停用模型会立即退出路由候选；如果它正是某项能力的主模型，系统会先提示影响范围再执行。</p>
                   </div>
 
                   <div v-else id="model-pane-routes" class="model-pane" role="tabpanel" aria-labelledby="model-tab-routes">
@@ -607,10 +637,10 @@ import { modelApi, type CapabilityRow, type ModelProfileRow, type ProviderPatch,
 import type { SettingsSection } from './sections'
 import {
   PROVIDER_CATEGORIES,
-  capabilitiesForCategory,
-  filterProvidersByCategory,
   type ProviderCategoryKey,
 } from './providerGroups'
+import { PROVIDER_PROTOCOL_PRESETS, providerProtocol } from './providerProtocols'
+import { filterProfilesByProviderCategory, groupProfilesByProvider } from './modelGroups'
 import type { IconName } from '../ds/icons'
 import pkg from '../../../package.json'
 
@@ -659,9 +689,10 @@ const providerBusy = ref('')
 const profileBusy = ref('')
 const modelTab = ref<'providers' | 'profiles' | 'routes'>('providers')
 const providerFeedback = ref<Record<string, { tone: 'ok' | 'bad'; text: string }>>({})
-const providerGroup = ref<'all' | ProviderCategoryKey>('all')
+const modelGroup = ref<'all' | ProviderCategoryKey>('all')
 const providerNotice = ref<{ title: string; detail: string } | null>(null)
 const providerNoticeOpen = ref(true)
+const providerConfigOpen = ref<Record<string, boolean>>({})
 const canReadModels = computed(() => session.can(['models.manage', 'models.own']))
 const canManageModels = computed(() => session.can('models.manage'))
 
@@ -733,19 +764,18 @@ const keyCapabilities = computed(() =>
 
 const activeProviders = computed(() => providers.value.filter((item) => item.status === '启用').length)
 const verifiedProviders = computed(() => providers.value.filter((item) => item.status === '启用' && item.verifyStatus === '已验证').length)
-const providerGroupOptions = computed(() => [
-  { key: 'all' as const, label: '全部', count: providers.value.length },
+const modelGroupOptions = computed(() => [
+  { key: 'all' as const, label: '全部', count: profiles.value.length },
   ...PROVIDER_CATEGORIES.map((category) => ({
     key: category.key,
     label: category.label,
-    count: filterProvidersByCategory(providers.value, category.key).length,
+    count: filterProfilesByProviderCategory(profiles.value, providers.value, category.key).length,
   })),
 ])
-const filteredProviders = computed(() =>
-  providerGroup.value === 'all'
-    ? providers.value
-    : filterProvidersByCategory(providers.value, providerGroup.value),
+const filteredProfiles = computed(() =>
+  filterProfilesByProviderCategory(profiles.value, providers.value, modelGroup.value),
 )
+const modelGroups = computed(() => groupProfilesByProvider(filteredProfiles.value, providers.value))
 const routedCapabilities = computed(() => keyCapabilities.value.filter((item) => item.primary).length)
 const enabledProfiles = computed(() => profiles.value.filter((item) => item.status === '启用').length)
 
@@ -843,51 +873,68 @@ async function reloadModels() {
   await loadModels(true)
 }
 
-/** 添加供应商：在设置浮层内完成登记，成功后用可折叠提示承接下一步操作。 */
+/** 添加供应商：按接入协议模板登记，协议决定适配器与能力范围，认证参数可按网关覆盖。 */
 function createProvider() {
-  const categoryOptions = PROVIDER_CATEGORIES.map((category) => ({
-    value: category.key,
-    label: `${category.label} · ${category.description}`,
+  const protocolOptions = PROVIDER_PROTOCOL_PRESETS.map((preset) => ({
+    value: preset.key,
+    label: `${preset.label} · ${preset.description}`,
   }))
   ui.openDialog({
     title: '添加供应商',
-    subtitle: '登记端点与认证信息后即可测试连接。分类只用于管理视图，能力范围会随供应商一起保存。',
+    subtitle: '选择接入协议后填写端点与认证信息。OpenAI 兼容协议覆盖多数厂商和聚合网关；专用协议使用对应适配器。',
     wide: true,
     submitLabel: '添加供应商',
     fields: [
       { key: 'name', label: '供应商名称', required: true, placeholder: '例如 本地图形网关', full: true },
       {
-        key: 'category',
-        label: '供应商分类',
+        key: 'protocol',
+        label: '接入协议',
         type: 'select',
         required: true,
-        value: 'text',
-        options: categoryOptions,
-        hint: '多模态表示同时覆盖文本、图像、音频等两类以上能力；视频分类会使用帧序列适配器。',
+        value: 'openai',
+        options: protocolOptions,
+        hint: 'OpenAI 兼容协议可直接接入 OpenAI、深度求索、通义千问、智谱、月之暗面、硅基流动、开放路由等厂商的兼容端点。',
       },
       {
         key: 'base_url',
         label: '端点地址',
         required: true,
-        placeholder: 'https://gateway.example.com/v1',
-        hint: '需包含版本段，只允许公开网络地址',
+        placeholder: 'https://api.example.com/v1',
+        hint: '填写厂商兼容端点。参考：深度求索 https://api.deepseek.com/v1；通义 https://dashscope.aliyuncs.com/compatible-mode/v1；Ollama http://127.0.0.1:11434/v1。Azure 填部署级端点，请求头使用 api-key。',
         full: true,
       },
       {
         key: 'auth_type',
         label: '认证方式',
         type: 'select',
-        value: 'bearer',
+        value: '',
         options: [
-          { value: 'bearer', label: '密钥令牌' },
+          { value: '', label: '跟随协议模板（推荐）' },
+          { value: 'bearer', label: '令牌认证' },
+          { value: 'header', label: '请求头密钥' },
           { value: 'none', label: '无需认证' },
         ],
+        hint: 'Azure 选请求头密钥，Ollama 选无需认证；留空时自动采用协议模板默认值。',
+      },
+      {
+        key: 'auth_header',
+        label: '认证请求头',
+        value: '',
+        placeholder: '跟随模板：Authorization',
+        hint: '仅请求头密钥方式需要；Azure 填 api-key，自定义网关按实际填写。',
+      },
+      {
+        key: 'auth_scheme',
+        label: '认证前缀',
+        value: '',
+        placeholder: '跟随模板：Bearer',
+        hint: '令牌认证常用 Bearer；请求头密钥方式通常留空。',
       },
       {
         key: 'api_key',
         label: '密钥',
         placeholder: '仅提交一次，保存后只显示掩码',
-        hint: '选择密钥令牌时必填',
+        hint: '令牌或请求头认证时必填；本地无认证服务可留空',
         full: true,
       },
       {
@@ -901,40 +948,45 @@ function createProvider() {
     onSubmit: async (values) => {
       const name = String(values.name ?? '').trim()
       const endpoint = String(values.base_url ?? '').trim()
-      const category = String(values.category ?? '') as ProviderCategoryKey
-      const authType = String(values.auth_type ?? '')
+      const preset = providerProtocol(String(values.protocol ?? 'openai'))
+      const selectedAuth = String(values.auth_type ?? '')
+      const authType = selectedAuth || preset.authType
+      const authHeader = String(values.auth_header ?? '').trim() || preset.authHeader
+      const authScheme = String(values.auth_scheme ?? '').trim() || preset.authScheme
       const apiKey = String(values.api_key ?? '').trim()
       const timeout = Number(values.timeout_seconds)
-      const categoryDef = PROVIDER_CATEGORIES.find((item) => item.key === category)
 
       if (!name) throw new Error('请填写供应商名称')
       if (name.length > 120) throw new Error('供应商名称不能超过 120 个字符')
-      if (!categoryDef) throw new Error('请选择供应商分类')
       if (!endpoint) throw new Error('请填写端点地址')
+      if (endpoint.length > 300) throw new Error('端点地址不能超过 300 个字符')
       if (!/^https?:\/\/\S+$/i.test(endpoint)) throw new Error('端点地址需以 http:// 或 https:// 开头')
-      if (authType !== 'bearer' && authType !== 'none') throw new Error('请选择认证方式')
-      if (authType === 'bearer' && category !== 'video' && !apiKey) {
-        throw new Error('选择密钥令牌时必须填写密钥，或将认证方式改为无需认证')
+      if (!['bearer', 'header', 'none'].includes(authType)) throw new Error('请选择认证方式')
+      if (authType === 'header' && !authHeader) throw new Error('选择请求头密钥时必须填写认证请求头')
+      if (authHeader.length > 80) throw new Error('认证请求头不能超过 80 个字符')
+      if (authScheme.length > 40) throw new Error('认证前缀不能超过 40 个字符')
+      if (authType !== 'none' && !apiKey) {
+        throw new Error('当前认证方式需要密钥；本地无认证服务可将认证方式改为无需认证')
       }
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > 300) throw new Error('请求超时需为 1–300 的整数')
 
-      const capabilities = capabilitiesForCategory(category)
       try {
         const created = await modelApi.createProvider({
           name,
-          adapter: category === 'video' ? 'frame_sequence' : 'openai_compatible',
+          adapter: preset.adapter,
           base_url: endpoint,
-          auth_type: authType,
+          auth_type: authType as 'bearer' | 'header' | 'none',
+          auth_header: authHeader,
+          auth_scheme: authScheme,
           api_key: apiKey || undefined,
-          capabilities,
+          capabilities: [...preset.capabilities],
           timeout_seconds: timeout,
         })
         providerNotice.value = {
           title: `供应商「${created.name}」已添加`,
-          detail: `编号 ${created.code}，归类为「${categoryDef.label}」，已登记 ${capabilities.length} 项能力。建议先测试连接，再从上游获取模型档案。`,
+          detail: `编号 ${created.code}，接入协议「${preset.label}」，已登记 ${preset.capabilities.length} 项能力。建议先测试连接，再从上游获取模型档案。`,
         }
         providerNoticeOpen.value = true
-        providerGroup.value = category
         modelTab.value = 'providers'
         ui.toast(`供应商 ${created.name} 已添加`, 'ok')
         await reloadModels()
@@ -1044,6 +1096,13 @@ async function copyEndpoint(provider: ProviderRow) {
     ui.toast('端点地址已复制', 'ok')
   } catch {
     ui.toast('浏览器没有授予剪贴板权限，请手动选择地址', 'bad')
+  }
+}
+
+function toggleProviderConfig(provider: ProviderRow) {
+  providerConfigOpen.value = {
+    ...providerConfigOpen.value,
+    [provider.code]: !providerConfigOpen.value[provider.code],
   }
 }
 
@@ -1929,14 +1988,21 @@ async function signOut() {
   flex: none;
 }
 
-/* 供应商分组：按钮同时承担筛选与计数，避免分类信息散落在卡片里。 */
-.provider-groups {
+/* 模型分类筛选：从供应商模块迁入模型管理，计数口径改为模型数量。 */
+.model-categories {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-.provider-group {
+.model-filter-note {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--ds-text-muted);
+}
+
+.model-category {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1955,7 +2021,7 @@ async function signOut() {
     color var(--motion-fast) var(--ease-out);
 }
 
-.provider-group span {
+.model-category span {
   min-width: 16px;
   padding: 1px 5px;
   border-radius: var(--radius-pill);
@@ -1965,23 +2031,23 @@ async function signOut() {
   text-align: center;
 }
 
-.provider-group:hover {
+.model-category:hover {
   border-color: var(--ds-border-strong);
   color: var(--ds-text-primary);
 }
 
-.provider-group.is-active {
+.model-category.is-active {
   border-color: var(--ds-interactive-line);
   background: var(--ds-interactive-soft);
   color: var(--accent-ink);
 }
 
-.provider-group.is-active span {
+.model-category.is-active span {
   background: var(--ds-interactive);
   color: var(--ds-bg-deep);
 }
 
-.provider-group:focus-visible {
+.model-category:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--ds-focus-ring);
 }
@@ -2215,6 +2281,33 @@ async function signOut() {
   text-decoration: underline;
 }
 
+.provider-config-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+}
+
+.config-caret {
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.provider-config-toggle[aria-expanded='true'] .config-caret {
+  transform: rotate(90deg);
+}
+
+.provider-config-toggle:hover {
+  background: var(--ds-surface-3);
+  text-decoration: none;
+}
+
+.provider-config-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ds-focus-ring);
+}
+
 .provider-alert,
 .provider-feedback {
   display: flex;
@@ -2271,6 +2364,58 @@ async function signOut() {
 }
 
 /* 模型档案：一行一个模型，状态开关与路由候选保持同一份数据。 */
+.model-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.model-provider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.model-group-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 2px 2px 0;
+}
+
+.model-group-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.model-group-title b {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ds-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-group-title small {
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--ds-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .model-list {
   display: flex;
   flex-direction: column;
