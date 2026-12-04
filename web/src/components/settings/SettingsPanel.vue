@@ -27,17 +27,8 @@
           >
             <AppIcon :name="section.icon" :size="16" />
             <span class="nav-label">{{ section.label }}</span>
-            <span class="nav-count">{{ countFor(section) }}</span>
           </button>
         </nav>
-
-        <div class="nav-account">
-          <span class="nav-avatar" aria-hidden="true">{{ session.identity?.avatar || session.shortName.slice(0, 1) }}</span>
-          <span class="nav-account-text">
-            <b :title="session.shortName">{{ session.shortName }}</b>
-            <small :title="session.roleName">{{ session.roleName }}</small>
-          </span>
-        </div>
       </aside>
 
       <section class="settings-main">
@@ -47,7 +38,6 @@
             <h2>{{ query.trim() ? '搜索结果' : current.label }}</h2>
             <p>{{ query.trim() ? `在全部设置中匹配「${query.trim()}」，共 ${filtered.length} 项` : current.desc }}</p>
           </div>
-          <span v-if="!query.trim()" class="head-meta">{{ countFor(current) }} 项</span>
           <button v-if="variant === 'dialog'" type="button" class="head-close" aria-label="关闭设置" title="关闭设置" @click="emit('close')">
             <AppIcon name="close" :size="16" />
           </button>
@@ -81,7 +71,7 @@
                     <h3>{{ session.name }}</h3>
                     <span class="online-dot" aria-hidden="true" /><span class="online-text">已登录</span>
                   </div>
-                  <p>{{ session.roleName }} · {{ session.identity?.dept || '未分配部门' }}</p>
+                  <p>{{ session.identity?.dept || '未分配部门' }}</p>
                 </div>
               </div>
 
@@ -322,17 +312,14 @@
                     <AppIcon name="warning" :size="16" />
                     <p>六类关键能力都还没有主模型：先在下方确认供应商连通，再登记模型档案。</p>
                   </div>
-                  <div class="rows">
-                    <div v-for="cap in keyCapabilities" :key="cap.code" class="row">
-                      <div class="row-main">
-                        <div class="row-label">{{ cap.name }}</div>
-                        <p class="row-desc">{{ cap.hint }} · {{ cap.primary ? `备用策略 ${cap.routeFallback}` : '尚未指定主模型' }}</p>
+                  <div class="cap-grid">
+                    <div v-for="cap in keyCapabilities" :key="cap.code" class="cap-cell">
+                      <div class="cap-top">
+                        <span class="cap-name">{{ cap.name }}</span>
+                        <span class="pill" :class="cap.primary ? 'is-ok' : 'is-idle'">{{ cap.primary ? '已配置' : '未配置' }}</span>
                       </div>
-                      <div class="row-value model-route">
-                        <span v-if="cap.primary" class="pill is-ok" :title="cap.primary">{{ cap.primary }}</span>
-                        <span v-else class="pill is-idle">未配置</span>
-                        <small>{{ cap.models ? `${cap.models} 个可选档案` : '暂无档案' }}</small>
-                      </div>
+                      <p class="cap-primary" :title="cap.primary || cap.hint">{{ cap.primary || '尚未指定主模型' }}</p>
+                      <small>{{ cap.models ? `${cap.models} 个档案` : cap.hint }}</small>
                     </div>
                   </div>
                 </div>
@@ -442,9 +429,7 @@
         </div>
 
         <footer class="settings-foot">
-          <span class="foot-hint">偏好即时生效，保存在本机浏览器。</span>
           <div class="foot-actions">
-            <AppButton variant="secondary" @click="restorePrefs">恢复默认偏好</AppButton>
             <AppButton variant="primary" icon="check" @click="emit('close')">{{ variant === 'dialog' ? '完成' : '返回' }}</AppButton>
           </div>
         </footer>
@@ -474,7 +459,6 @@ interface Section {
   label: string
   icon: IconName
   desc: string
-  count: number
 }
 
 interface SearchEntry {
@@ -505,13 +489,13 @@ const canReadModels = computed(() => session.can(['models.manage', 'models.own']
 const canManageModels = computed(() => session.can('models.manage'))
 
 const sections: Section[] = [
-  { key: 'profile', label: '个人资料', icon: 'cast', desc: '当前登录身份的展示信息，由管理员在组织与权限中维护。', count: 4 },
-  { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。', count: 4 },
-  { key: 'appearance', label: '外观与动效', icon: 'spark', desc: '界面主题与动效偏好，修改后立即生效。', count: 3 },
-  { key: 'models', label: '模型配置', icon: 'layers', desc: '供应商连接、默认模型与档案。密钥只显示掩码，改动即时写入后端。', count: 5 },
-  { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。', count: 3 },
-  { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。', count: 3 },
-  { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。', count: 4 },
+  { key: 'profile', label: '个人资料', icon: 'cast', desc: '当前登录身份的展示信息，由管理员在组织与权限中维护。' },
+  { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。' },
+  { key: 'appearance', label: '外观与动效', icon: 'spark', desc: '界面主题与动效偏好，修改后立即生效。' },
+  { key: 'models', label: '模型配置', icon: 'layers', desc: '供应商连接、默认模型与档案。密钥只显示掩码，改动即时写入后端。' },
+  { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。' },
+  { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。' },
+  { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。' },
 ]
 
 /** 搜索索引：只收录可跳转的设置项，避免把说明文字也当成条目。 */
@@ -570,11 +554,6 @@ const keyCapabilities = computed(() =>
 const activeProviders = computed(() => providers.value.filter((item) => item.status === '启用').length)
 const verifiedProviders = computed(() => providers.value.filter((item) => item.verifyStatus === '已验证').length)
 const routedCapabilities = computed(() => keyCapabilities.value.filter((item) => item.primary).length)
-
-function countFor(section: Section) {
-  if (section.key !== 'models') return section.count
-  return keyCapabilities.value.length + providers.value.length + profiles.value.length
-}
 
 function errorText(cause: unknown) {
   return cause instanceof Error && cause.message ? cause.message : '请求失败，请稍后重试'
@@ -842,7 +821,7 @@ async function signOut() {
 <style scoped>
 .settings-shell {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   border: 1px solid var(--ds-border-strong);
   border-radius: var(--radius-l);
   background: var(--ds-surface-1);
@@ -851,15 +830,17 @@ async function signOut() {
 }
 
 .settings-shell.is-page {
-  height: calc(100vh - 320px);
-  min-height: 480px;
-  max-height: 880px;
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
   animation: settings-in var(--motion-base) var(--ease-out);
 }
 
-/* 弹窗形态：外框交给浮层提供，面板自己铺满并只负责内部滚动。 */
+/* 弹窗形态：外框交给浮层提供，面板随内容收缩，超过浮层上限再内部滚动。 */
 .settings-shell.is-dialog {
-  height: 100%;
+  height: auto;
   min-height: 0;
   max-height: none;
   border: 0;
@@ -994,63 +975,6 @@ async function signOut() {
   white-space: nowrap;
 }
 
-.nav-count {
-  font-size: 10.5px;
-  color: var(--ds-text-muted);
-  opacity: 0.72;
-  font-variant-numeric: tabular-nums;
-}
-
-.nav-item.is-active .nav-count {
-  color: var(--accent-ink);
-  opacity: 0.75;
-}
-
-.nav-account {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px;
-  border-top: 1px solid var(--ds-border);
-}
-
-.nav-avatar {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--ds-interactive-soft);
-  border: 1px solid var(--ds-interactive-line);
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.nav-account-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.nav-account-text b {
-  font-size: 12.5px;
-  font-weight: 640;
-  color: var(--ds-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nav-account-text small {
-  font-size: 11px;
-  color: var(--ds-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .settings-main {
   display: flex;
   flex-direction: column;
@@ -1095,13 +1019,6 @@ async function signOut() {
   font-size: 12px;
   line-height: 1.6;
   color: var(--ds-text-muted);
-}
-
-.head-meta {
-  flex: none;
-  font-size: 11px;
-  color: var(--ds-text-muted);
-  padding-top: 4px;
 }
 
 .head-close {
@@ -1248,22 +1165,56 @@ async function signOut() {
   color: var(--ds-text-muted);
 }
 
-.model-route {
+/* 六类关键能力压成三列小卡：一眼看清覆盖情况，也不把供应商区推到首屏之外。 */
+.cap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cap-cell {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-m);
+  background: var(--ds-surface-2);
+}
+
+.cap-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
 }
 
-.model-route .pill {
-  max-width: 240px;
+.cap-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ds-text-primary);
 }
 
-.model-route small {
+.cap-primary {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ds-text-secondary);
+}
+
+.cap-cell > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--ds-text-muted);
 }
@@ -1604,17 +1555,12 @@ async function signOut() {
 .settings-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   padding: 12px 24px;
   border-top: 1px solid var(--ds-border);
   background: var(--ds-bg-deep);
   box-shadow: 0 -16px 28px -22px rgba(0, 0, 0, 0.9);
-}
-
-.foot-hint {
-  font-size: 11.5px;
-  color: var(--ds-text-muted);
 }
 
 .foot-actions {
@@ -1689,11 +1635,6 @@ async function signOut() {
     height: 2px;
   }
 
-  .nav-count,
-  .nav-account {
-    display: none;
-  }
-
   .settings-main {
     min-height: 520px;
   }
@@ -1720,9 +1661,17 @@ async function signOut() {
   .model-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .cap-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 640px) {
+  .cap-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .settings-head,
   .settings-scroll,
   .settings-foot {

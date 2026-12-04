@@ -94,20 +94,31 @@ function onNavigate(path: string) {
   z-index: 70;
   display: grid;
   place-items: center;
-  padding: 32px;
+  padding: 24px;
   background: rgba(4, 6, 10, 0.64);
   backdrop-filter: blur(6px);
 }
 
 .settings-dialog {
-  width: min(1120px, 100%);
-  height: min(780px, 100%);
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 100%);
+  height: auto;
+  min-height: 520px;
+  max-height: min(760px, calc(100vh - 48px));
   border: 1px solid var(--ds-border-strong);
   border-radius: var(--radius-l);
   background: var(--ds-surface-1);
   box-shadow: 0 40px 110px rgba(0, 0, 0, 0.62);
   overflow: hidden;
   outline: none;
+}
+
+/* 面板随内容收缩，超过上限才内部滚动：短内容不留大片空白。 */
+.settings-dialog :deep(.settings-shell) {
+  width: 100%;
+  height: auto;
+  max-height: min(760px, calc(100vh - 48px));
 }
 
 .settings-fade-enter-active,
@@ -137,6 +148,12 @@ function onNavigate(path: string) {
 
   .settings-dialog {
     height: 100%;
+    max-height: none;
+  }
+
+  .settings-dialog :deep(.settings-shell) {
+    height: 100%;
+    max-height: none;
   }
 }
 
