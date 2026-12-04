@@ -1,4 +1,5 @@
 import type { Row } from '../types.ts'
+import { TASK_STATUS_LABELS } from '../../composables/taskRow'
 
 export interface GenerationTaskDto {
   id: string
@@ -26,17 +27,13 @@ export interface TaskAttemptDto {
   at?: string
 }
 
-const PAGE_STATUS: Record<string, string> = {
-  pending: '排队中',
-  queued: '排队中',
-  retry_wait: '排队中',
-  paused: '排队中',
-  running: '执行中',
-  cancel_requested: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  cancelled: '失败',
-}
+/**
+ * 任务状态中文口径与任务规格页共用一份（composables/taskRow.ts）。
+ *
+ * 此前这里自留一张表，把「已暂停」并进排队中、「取消申请中」并进执行中、
+ * 「已取消」并进失败，同一个任务在规格页与创作台看到两种说法。
+ */
+const PAGE_STATUS = TASK_STATUS_LABELS
 
 const CAPABILITY_LABEL: Record<string, string> = {
   text_generation: '文本生成',

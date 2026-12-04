@@ -47,10 +47,12 @@ describe('video contract mapping', () => {
   })
 
   it('maps queued/succeeded/failed backend states to page wording', () => {
-    expect(toTaskRow({ ...task, status: 'retry_wait' }, 'SP-1').status).toBe('排队中')
-    expect(toTaskRow({ ...task, status: 'succeeded' }, 'SP-1').status).toBe('已完成')
-    expect(toTaskRow({ ...task, status: 'cancelled' }, 'SP-1').status).toBe('失败')
-    expect(toTaskRow({ ...task, status: 'cancel_requested' }, 'SP-1').status).toBe('执行中')
+    // 与任务规格页共用一份中文口径：暂停、取消申请与已取消不再各自并到别的状态里。
+    expect(toTaskRow({ ...task, status: 'retry_wait' }, 'SP-1').status).toBe('等待重试')
+    expect(toTaskRow({ ...task, status: 'succeeded' }, 'SP-1').status).toBe('成功')
+    expect(toTaskRow({ ...task, status: 'cancelled' }, 'SP-1').status).toBe('已取消')
+    expect(toTaskRow({ ...task, status: 'cancel_requested' }, 'SP-1').status).toBe('取消申请中')
+    expect(toTaskRow({ ...task, status: 'paused' }, 'SP-1').status).toBe('已暂停')
   })
 
   it('maps page ep/shot/kind/est onto backend capability and parameters', () => {

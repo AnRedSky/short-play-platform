@@ -171,6 +171,7 @@
             :batch="videoBatch"
             :pilot="videoPilot"
             :busy="videoBusy"
+            :tasks-error="tasksError"
             @select="selectShot"
             @submit="submitShotVideo"
             @pause="pauseVideoTask"
@@ -372,6 +373,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { Row } from '../../../services/types.ts'
 import { describeWorkbenchError, gateFailureReasons, workbenchApi } from '../../../services/workbench'
 import { creationApi } from '../../../services/creation'
+import { videoApi } from '../../../services/video'
 import {
   baselineResultText,
   baselineSummary,
@@ -674,7 +676,15 @@ const selectedLabel = computed(() => {
   return '未选中对象'
 })
 
-const allTasks = computed<Row[]>(() => (workflow.value?.tasks ?? []) as Row[])
+/**
+ * 生成任务取自任务台账接口，而不是项目汇总。
+ *
+ * 项目汇总从不返回 tasks 字段，早前这里读汇总里的 tasks，结果视频阶段的任务队列
+ * 永远空着：即使后端已经排了生成任务，页面也只显示“还没有提交过生成任务”。
+ */
+const allTasks = ref<Row[]>([])
+/** 任务台账读取失败的原因；空字符串表示读取正常。 */
+const tasksError = ref('')
 const allDialogues = computed<Row[]>(() => (workflow.value?.dialogues ?? []) as Row[])
 const allSubtitles = computed<Row[]>(() => (workflow.value?.subtitles ?? []) as Row[])
 const allAudio = computed<Row[]>(() => (workflow.value?.audioAssets ?? []) as Row[])
@@ -1612,6 +1622,20 @@ async function applyBaseline(row: Row) {
   }
 }
 
+/** 生成任务台账：整项目一次取回，按集过滤交给视频阶段。 */
+async function loadTaskRows(projectId: string) {
+  if (!projectId) return
+  try {
+    // 后端单页上限 100 条，超出会直接 422；一集几十个镜头，取首屏够用。
+    const page = await videoApi.tasks(projectId, 100)
+    allTasks.value = page.rows
+    tasksError.value = ''
+  } catch (error) {
+    allTasks.value = []
+    tasksError.value = describeWorkbenchError(error).message
+  }
+}
+
 /** 保留当前集与镜头选择地刷新项目数据。 */
 async function refreshWorkflow() {
   const projectId = String(project.value?.id ?? route.query.project ?? '')
@@ -1622,7 +1646,13 @@ async function refreshWorkflow() {
   workflow.value = snapshot.workflow
   allOutputs.value = snapshot.outputs
   if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
-  await Promise.all([loadVideoStage(), loadVoiceStage(), loadCutStage(), loadBaselines()])
+  await Promise.all([
+    loadTaskRows(projectId),
+    loadVideoStage(),
+    loadVoiceStage(),
+    loadCutStage(),
+    loadBaselines(),
+  ])
   const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? keepEp))
   ep.value = Math.min(Math.max(1, keepEp), total)
   selectFirstShot()
@@ -2239,6 +2269,7 @@ async function load(id: string) {
     const firstScene = locations.value[0]
     selectedSceneId.value = firstScene ? String(firstScene.id) : ''
     void loadBaselines()
+    void loadTaskRows(id)
     // 带阶段参数直链打开时不会触发阶段切换的 watcher，
     // 这里按当前阶段补一次聚合读取，否则视频、配音、剪辑三页都是空的且没有提示。
     if (stage.value === 'video') void loadVideoStage()

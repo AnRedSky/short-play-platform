@@ -7,7 +7,9 @@
       </div>
       <div class="canvas-meta">
         <span class="pill">{{ tasks.length }} 个任务</span>
-        <span class="pill" :class="failed ? 'danger' : 'ok'">{{ failed }} 个失败 · {{ accepted }} 个已通过</span>
+        <span class="pill" :class="failed ? 'danger' : 'ok'" title="按最近 100 条任务统计，更早的任务请到任务规格页查看">
+          {{ failed }} 个待重提 · {{ accepted }} 个已完成
+        </span>
         <button
           v-if="step === 'queue'"
           type="button"
@@ -77,7 +79,7 @@
             <span><em>模型</em>{{ task.model }}</span>
             <span><em>输出</em>{{ task.output }}</span>
             <span><em>尝试</em>{{ task.attempt }} / {{ task.maxAttempts }}</span>
-            <span><em>耗时</em>{{ task.actual ? `${task.actual} 分` : `${task.est} 分预估` }}</span>
+            <span><em>耗时</em>{{ task.actual ? `${task.actual} 分` : task.est ? `${task.est} 分预估` : '未记录' }}</span>
           </div>
           <p v-if="failOf(task)" class="task-fail">失败原因：{{ failOf(task) }}</p>
           <p v-else class="task-input">输入：{{ task.input }}</p>
@@ -102,9 +104,11 @@
         </article>
         <p v-if="!tasks.length" class="empty">
           {{
-            shots.length
-              ? `本集 ${shots.length} 个镜头还没有提交过生成任务，可在下方候选版本逐镜提交，或用顶部一键提交本集。`
-              : '本集暂无生成任务，先在分镜阶段固化镜头计划。'
+            tasksError
+              ? `任务台账读取失败：${tasksError}。刷新页面可重试，期间不要据此判断本集没有提交过生成任务。`
+              : shots.length
+                ? `本集 ${shots.length} 个镜头还没有提交过生成任务，可在下方候选版本逐镜提交，或用顶部一键提交本集。`
+                : '本集暂无生成任务，先在分镜阶段固化镜头计划。'
           }}
         </p>
       </div>
@@ -173,7 +177,7 @@
     <!-- 失败与重试 -->
     <div v-else class="retry-list">
       <div class="retry-head">
-        <span>{{ failed }} 个失败 · 可在重试上限内重新提交</span>
+        <span>{{ failed }} 个待重提 · 可在重试上限内重新提交</span>
         <span class="retry-hint">同一镜头保留历史候选，重试不覆盖已通过版本</span>
       </div>
       <article v-for="task in failedTasks" :key="task.id" class="retry-row">
@@ -195,7 +199,15 @@
           >重新提交</button>
         </footer>
       </article>
-      <p v-if="!failedTasks.length" class="empty">当前没有失败任务，全部在队列内正常推进。</p>
+      <p v-if="!failedTasks.length" class="empty">
+        {{
+          tasksError
+            ? `任务台账读取失败：${tasksError}。这里无法判断本集有没有失败任务，刷新页面可重试。`
+            : tasks.length
+              ? '当前没有失败任务，全部在队列内正常推进。'
+              : '本集还没有提交过生成任务，所以没有可重提的失败项；先到任务队列按镜头提交。'
+        }}
+      </p>
     </div>
   </section>
 </template>
@@ -228,6 +240,8 @@ const props = defineProps<{
   pilot?: Row | null
   /** 有动作在途时禁用重复点击。 */
   busy?: boolean
+  /** 任务台账读取失败的原因；用来把“没有任务”与“读不到任务”分开。 */
+  tasksError?: string
 }>()
 const emit = defineEmits<{
   (event: 'select', id: string): void
@@ -248,9 +262,10 @@ const pilotView = computed(() => toPilotView(props.pilot))
 /** 聚合回执里的逐镜行；没有回执时退回按镜头清单展示。 */
 const stageShots = computed<Row[]>(() => ((props.stage?.shots ?? []) as Row[]).slice(0, 6))
 
-const failed = computed(() => props.tasks.filter((task) => /失败|异常/.test(String(task.status))).length)
-const accepted = computed(() => props.tasks.filter((task) => /已通过|已完成/.test(String(task.status))).length)
-const failedTasks = computed(() => props.tasks.filter((task) => /失败|异常/.test(String(task.status))))
+/** 需要重提的任务＝失败或已取消；成功任务重发会白烧一次额度，不计入。 */
+const failedTasks = computed(() => props.tasks.filter((task) => canRetry(task.status)))
+const failed = computed(() => failedTasks.value.length)
+const accepted = computed(() => props.tasks.filter((task) => /成功|已完成/.test(String(task.status))).length)
 
 const title = computed(() => ({
   queue: '视频生成 · 任务队列',
