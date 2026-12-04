@@ -151,9 +151,10 @@ describe('启动时读不到身份', () => {
 })
 
 describe('守卫与外壳不再把人留在空白页', () => {
-  it('守卫只在会话失效时跳登录页', () => {
-    expect(ROUTER).toContain('if (isAuthFailure(cause)) return { name: \'login\'')
-    expect(ROUTER).toMatch(/if \(isAuthFailure\(cause\)\) return \{ name: 'login'[\s\S]{0,200}return true/)
+  it('守卫只在会话失效且非公开页时跳登录页', () => {
+    expect(ROUTER).toContain("if (isAuthFailure(cause) && !isPublic) return { name: 'login'")
+    expect(ROUTER).toMatch(/if \(isAuthFailure\(cause\) && !isPublic\) return \{ name: 'login'[\s\S]{0,200}return true/)
+    expect(ROUTER).toContain("path: '/model-tags'")
   })
 
   it('身份没读到时不做权限判定，避免被送去无权限页', () => {

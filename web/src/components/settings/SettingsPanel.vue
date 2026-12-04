@@ -420,106 +420,59 @@
                       </div>
                     </div>
 
-                    <div class="model-categories" role="group" aria-label="模型分类">
-                      <button
-                        v-for="group in modelGroupOptions"
-                        :key="group.key"
-                        type="button"
-                        class="model-category"
-                        :class="{ 'is-active': modelGroup === group.key }"
-                        :aria-pressed="modelGroup === group.key"
-                        @click="modelGroup = group.key"
-                      >
-                        {{ group.label }}<span>{{ group.count }}</span>
-                      </button>
-                      <span class="model-filter-note">按供应商能力筛选</span>
-                    </div>
-
-                    <div v-if="modelGroups.length" class="model-groups">
-                      <section v-for="group in modelGroups" :key="group.providerCode" class="model-provider-group">
-                        <header class="model-group-head">
-                          <span class="provider-logo" aria-hidden="true">{{ (group.providerName || 'M').slice(0, 1) }}</span>
-                          <div class="model-group-title">
-                            <b>{{ group.providerName }}</b>
-                            <small>
-                              <span class="mono">{{ group.providerCode }}</span>
-                              · {{ group.models.length }} 个模型
-                              <template v-if="group.provider"> · {{ group.provider.status }} · {{ group.provider.verifyStatus }}</template>
-                            </small>
-                          </div>
-                          <div class="model-group-actions">
-                            <AppButton
-                              v-if="canManageModels && group.provider"
-                              size="sm"
-                              variant="ghost"
-                              icon="download"
-                              :loading="fetchingModels === group.provider.code"
-                              :disabled="group.provider.status !== '启用'"
-                              @click="fetchProviderModels(group.provider)"
-                            >
-                              获取模型
-                            </AppButton>
-                          </div>
-                        </header>
-
-                        <div class="model-list">
-                          <div v-for="profile in group.models" :key="profile.id" class="model-row">
-                            <span class="model-row-ico" aria-hidden="true"><AppIcon name="layers" :size="17" /></span>
-                            <div class="model-row-main">
-                              <div class="model-row-title">
-                                <b class="mono">{{ profile.model }}</b>
-                                <span class="model-cap">{{ profile.cap || capabilityLabel(profile.capability) }}</span>
-                                <span v-if="keyCapabilities.some((cap) => cap.primaryId === profile.id)" class="model-default">默认</span>
-                              </div>
-                              <p>更新于 {{ profile.updatedAt }} · {{ profile.status === '启用' ? '参与路由候选' : '已停用' }}</p>
-                            </div>
-                            <div class="model-row-side">
-                              <span class="pill" :class="profile.status === '启用' ? 'is-ok' : 'is-idle'">{{ profile.status }}</span>
-                              <button
-                                type="button"
-                                class="switch"
-                                :class="{ 'is-on': profile.status === '启用' }"
-                                role="switch"
-                                :aria-checked="profile.status === '启用'"
-                                :aria-label="`${profile.status === '停用' ? '启用' : '停用'}模型 ${profile.model}`"
-                                :disabled="!canManageModels || profileBusy === profile.id"
-                                @click="toggleProfile(profile)"
-                              >
-                                <span class="switch-knob" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </section>
-                    </div>
-
-                    <div v-else-if="!profiles.length" class="model-empty">
-                      <span class="empty-ico"><AppIcon name="layers" :size="20" /></span>
-                      <b>还没有模型档案</b>
-                      <p>从供应商拉取上游清单，勾选后一次登记；也可以手动补一个模型标识。档案启用且供应商验证通过后，才能被指定为默认模型。</p>
-                      <div class="empty-actions">
+                    <ModelTagBoard
+                      :providers="providers"
+                      :profiles="profiles"
+                      :primary-ids="primaryProfileIds"
+                      empty-title="还没有模型档案"
+                      empty-hint="从供应商拉取上游清单，勾选后一次登记；也可以手动补一个模型标识。档案启用且供应商验证通过后，才能被指定为默认模型。"
+                    >
+                      <template #group-actions="{ provider }">
                         <AppButton
-                          v-if="canManageModels && providers.length"
+                          v-if="canManageModels && provider"
                           size="sm"
-                          variant="primary"
+                          variant="ghost"
                           icon="download"
-                          :loading="Boolean(fetchingModels)"
-                          @click="fetchProviderModels(providers[0])"
+                          :loading="fetchingModels === provider.code"
+                          :disabled="provider.status !== '启用'"
+                          @click="fetchModelsFromGroup(provider)"
                         >
-                          从上游获取
+                          获取模型
                         </AppButton>
-                        <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProfile">自定义模型</AppButton>
-                      </div>
-                    </div>
+                      </template>
+                      <template #row-trailing="{ model }">
+                        <span class="pill" :class="model.status === '启用' ? 'is-ok' : 'is-idle'">{{ model.status }}</span>
+                        <button
+                          type="button"
+                          class="switch"
+                          :class="{ 'is-on': model.status === '启用' }"
+                          role="switch"
+                          :aria-checked="model.status === '启用'"
+                          :aria-label="`${model.status === '停用' ? '启用' : '停用'}模型 ${model.model}`"
+                          :disabled="!canManageModels || profileBusy === model.id"
+                          @click="toggleProfileFromBoard(model)"
+                        >
+                          <span class="switch-knob" />
+                        </button>
+                      </template>
+                      <template #empty-actions>
+                        <div class="empty-actions">
+                          <AppButton
+                            v-if="canManageModels && providers.length"
+                            size="sm"
+                            variant="primary"
+                            icon="download"
+                            :loading="Boolean(fetchingModels)"
+                            @click="fetchProviderModels(providers[0])"
+                          >
+                            从上游获取
+                          </AppButton>
+                          <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProfile">自定义模型</AppButton>
+                        </div>
+                      </template>
+                    </ModelTagBoard>
 
-                    <div v-else class="model-empty is-compact">
-                      <span class="empty-ico"><AppIcon name="layers" :size="20" /></span>
-                      <b>当前分类下暂无模型</b>
-                      <p>分类按供应商能力范围筛选模型；可切换其他分类，或查看全部模型。</p>
-                      <AppButton size="sm" variant="secondary" @click="modelGroup = 'all'">查看全部模型</AppButton>
-                    </div>
-
-                    <p class="model-footnote">分类按供应商的能力范围筛选，组内保留该供应商的全部模型。停用模型会立即退出路由候选；如果它正是某项能力的主模型，系统会先提示影响范围再执行。</p>
+                    <p class="model-footnote">标签可以自动识别或手动配置，单个模型可绑定多个标签；顶部筛选按标签组合过滤模型。停用模型会立即退出路由候选；如果它正是某项能力的主模型，系统会先提示影响范围再执行。</p>
                   </div>
 
                   <div v-else id="model-pane-routes" class="model-pane" role="tabpanel" aria-labelledby="model-tab-routes">
@@ -629,18 +582,16 @@ import AppButton from '../ds/AppButton.vue'
 import AppIcon from '../ds/AppIcon.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import ProfileSettings from './ProfileSettings.vue'
+import ModelTagBoard from './ModelTagBoard.vue'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
 import type { DialogField } from '../../stores/ui'
 import { modelApi, type CapabilityRow, type ModelProfileRow, type ProviderPatch, type ProviderRow } from '../../services/models'
+import { cacheModelCatalog } from '../../services/modelCatalogCache'
+import type { TagProfile, TagProvider } from '../../stores/modelTags'
 import type { SettingsSection } from './sections'
-import {
-  PROVIDER_CATEGORIES,
-  type ProviderCategoryKey,
-} from './providerGroups'
 import { PROVIDER_PROTOCOL_PRESETS, providerProtocol } from './providerProtocols'
-import { filterProfilesByProviderCategory, groupProfilesByProvider } from './modelGroups'
 import type { IconName } from '../ds/icons'
 import pkg from '../../../package.json'
 
@@ -689,7 +640,6 @@ const providerBusy = ref('')
 const profileBusy = ref('')
 const modelTab = ref<'providers' | 'profiles' | 'routes'>('providers')
 const providerFeedback = ref<Record<string, { tone: 'ok' | 'bad'; text: string }>>({})
-const modelGroup = ref<'all' | ProviderCategoryKey>('all')
 const providerNotice = ref<{ title: string; detail: string } | null>(null)
 const providerNoticeOpen = ref(true)
 const providerConfigOpen = ref<Record<string, boolean>>({})
@@ -764,18 +714,7 @@ const keyCapabilities = computed(() =>
 
 const activeProviders = computed(() => providers.value.filter((item) => item.status === '启用').length)
 const verifiedProviders = computed(() => providers.value.filter((item) => item.status === '启用' && item.verifyStatus === '已验证').length)
-const modelGroupOptions = computed(() => [
-  { key: 'all' as const, label: '全部', count: profiles.value.length },
-  ...PROVIDER_CATEGORIES.map((category) => ({
-    key: category.key,
-    label: category.label,
-    count: filterProfilesByProviderCategory(profiles.value, providers.value, category.key).length,
-  })),
-])
-const filteredProfiles = computed(() =>
-  filterProfilesByProviderCategory(profiles.value, providers.value, modelGroup.value),
-)
-const modelGroups = computed(() => groupProfilesByProvider(filteredProfiles.value, providers.value))
+const primaryProfileIds = computed(() => keyCapabilities.value.map((item) => item.primaryId).filter(Boolean))
 const routedCapabilities = computed(() => keyCapabilities.value.filter((item) => item.primary).length)
 const enabledProfiles = computed(() => profiles.value.filter((item) => item.status === '启用').length)
 
@@ -861,6 +800,7 @@ async function loadModels(force = false) {
     providers.value = providerRows
     capabilities.value = capabilityRows
     profiles.value = profileRows
+    cacheModelCatalog(providerRows, profileRows)
     modelsLoaded.value = true
   } catch (cause) {
     modelError.value = `模型配置读取失败：${errorText(cause)}`
@@ -1230,6 +1170,16 @@ async function fetchProviderModels(provider: ProviderRow) {
 
 function routeCandidates(code: string) {
   return profiles.value.filter((profile) => profile.capability === code && isProfileRoutable(profile))
+}
+
+function fetchModelsFromGroup(provider: TagProvider) {
+  const full = providers.value.find((item) => item.code === provider.code)
+  if (full) void fetchProviderModels(full)
+}
+
+function toggleProfileFromBoard(profile: TagProfile) {
+  const full = profiles.value.find((item) => item.id === profile.id)
+  if (full) void toggleProfile(full)
 }
 
 async function toggleProfile(profile: ModelProfileRow) {
@@ -1988,70 +1938,6 @@ async function signOut() {
   flex: none;
 }
 
-/* 模型分类筛选：从供应商模块迁入模型管理，计数口径改为模型数量。 */
-.model-categories {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.model-filter-note {
-  margin-left: auto;
-  font-size: 10.5px;
-  color: var(--ds-text-muted);
-}
-
-.model-category {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-pill);
-  background: var(--ds-surface-1);
-  color: var(--ds-text-secondary);
-  font-family: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition:
-    background var(--motion-fast) var(--ease-out),
-    border-color var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out);
-}
-
-.model-category span {
-  min-width: 16px;
-  padding: 1px 5px;
-  border-radius: var(--radius-pill);
-  background: var(--ds-surface-3);
-  color: var(--ds-text-muted);
-  font-size: 10px;
-  text-align: center;
-}
-
-.model-category:hover {
-  border-color: var(--ds-border-strong);
-  color: var(--ds-text-primary);
-}
-
-.model-category.is-active {
-  border-color: var(--ds-interactive-line);
-  background: var(--ds-interactive-soft);
-  color: var(--accent-ink);
-}
-
-.model-category.is-active span {
-  background: var(--ds-interactive);
-  color: var(--ds-bg-deep);
-}
-
-.model-category:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--ds-focus-ring);
-}
-
 .provider-notice {
   display: flex;
   align-items: flex-start;
@@ -2361,151 +2247,6 @@ async function signOut() {
   font-size: 10.5px;
   line-height: 1.6;
   color: var(--ds-text-muted);
-}
-
-/* 模型档案：一行一个模型，状态开关与路由候选保持同一份数据。 */
-.model-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.model-provider-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.model-group-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding: 2px 2px 0;
-}
-
-.model-group-title {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-
-.model-group-title b {
-  overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ds-text-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-group-title small {
-  overflow: hidden;
-  font-size: 10.5px;
-  color: var(--ds-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-group-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.model-list {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-l);
-  background: var(--ds-surface-2);
-  overflow: hidden;
-}
-
-.model-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 9px 12px;
-  border-top: 1px solid var(--ds-border);
-}
-
-.model-row:first-child {
-  border-top: 0;
-}
-
-.model-row-ico {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: var(--radius-s);
-  background: var(--ds-surface-3);
-  color: var(--ds-text-secondary);
-}
-
-.model-row-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.model-row-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.model-row-title b {
-  overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 620;
-  color: var(--ds-text-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-cap {
-  flex: none;
-  padding: 1px 6px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-pill);
-  color: var(--ds-text-muted);
-  font-size: 10px;
-}
-
-.model-default {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--ds-interactive-soft);
-  color: var(--accent-ink);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.model-row-main p {
-  margin: 0;
-  overflow: hidden;
-  font-size: 10.5px;
-  color: var(--ds-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-row-side {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
 }
 
 /* 关键能力路由：两列卡片，主模型与降级策略一眼可见。 */

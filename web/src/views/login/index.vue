@@ -92,6 +92,7 @@
         <p class="login-hint">
           账号可用邮箱或工号，由管理员在「组织与权限」中创建；口令错误会在此处提示，不会跳回空白页。
         </p>
+        <RouterLink class="login-alt" to="/model-tags">不登录，先整理模型标签</RouterLink>
       </div>
     </section>
   </div>
@@ -442,6 +443,27 @@ async function submit() {
   font-size: 11.5px;
   line-height: 1.75;
   color: var(--ds-text-muted);
+}
+
+.login-alt {
+  display: inline-flex;
+  margin-top: var(--space-3);
+  padding: 3px 0;
+  color: var(--ds-interactive);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.login-alt:hover {
+  text-decoration: underline;
+}
+
+.login-alt:focus-visible {
+  outline: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px var(--ds-focus-ring);
 }
 
 @media (max-width: 960px) {

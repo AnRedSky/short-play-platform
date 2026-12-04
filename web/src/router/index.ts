@@ -34,6 +34,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/no-access', name: 'no-access', component: view('no-access') },
   // 真实后端用账号口令换令牌；登录页不需要权限，也不进菜单。
   { path: '/login', name: 'login', component: view('login') },
+  // 模型标签管理不依赖登录：目录来自上次同步快照或本机手动添加，标签只写本地浏览器。
+  { path: '/model-tags', name: 'model-tags', component: view('model-tags'), meta: { public: true } },
 
   // 四个一级入口：首页 / 工作台 / 素材库 / 插件市场；设置由账号菜单与顶栏头像的全局浮层承载。
   { path: '/home', name: 'shell-home', component: view('home') },
@@ -157,6 +159,7 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const session = useSessionStore()
   const isLogin = to.name === 'login'
+  const isPublic = to.meta.public === true
   if (!session.ready) {
     if (session.hasCredentials) {
       try {
@@ -164,14 +167,15 @@ router.beforeEach(async (to) => {
       } catch (cause) {
         // 只有会话真的失效才回登录页。连不上服务时若也往登录页跳，目标本身就是登录页
         // 的那一次导航会再进这个分支、再跳同一个地址，路由原地打转，页面只剩一屏空白。
-        if (isAuthFailure(cause)) return { name: 'login', query: { redirect: to.fullPath } }
+        if (isAuthFailure(cause) && !isPublic) return { name: 'login', query: { redirect: to.fullPath } }
         return true
       }
-    } else if (!isLogin) {
+    } else if (!isLogin && !isPublic) {
       return { name: 'login', query: { redirect: to.fullPath } }
     }
   }
   if (isLogin) return session.ready ? { path: '/home' } : true
+  if (isPublic) return true
   // 身份没读到时权限集合是空的，任何权限判定都会失败并把人送去「无权限」；
   // 此时放行到页面，由外壳给出「连不上服务」的说明与重试入口。
   if (!session.ready) return true

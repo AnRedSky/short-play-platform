@@ -25,8 +25,10 @@ const workspaceRoutes = ['home', 'plugins', 'settings']
 
 /** 真实后端登录页：不属于业务路由，没有权限要求，也不进菜单。 */
 const authRoutes = ['login']
+/** 无需登录的本地工具页：不进入权限矩阵与菜单。 */
+const publicRoutes = ['model-tags']
 
-const known = new Set([...routes, ...legacyRedirects, ...workspaceRoutes, ...authRoutes, 'no-access'])
+const known = new Set([...routes, ...legacyRedirects, ...workspaceRoutes, ...authRoutes, ...publicRoutes, 'no-access'])
 const missing = routes.filter((path) => !defined.includes(path))
 const extra = [...new Set(defined.filter((path) => path && !known.has(path) && !path.includes(':')))]
 
