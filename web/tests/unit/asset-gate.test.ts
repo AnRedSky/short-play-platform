@@ -34,6 +34,8 @@ describe('assetGate', () => {
 
   it('质检失败或状态阻断时给出原因', () => {
     expect(assetRightsBlockReason({ ...readyAsset, qc: 'FAIL（合规）' })).toContain('质检未通过')
+    // 展示层已改成中文结论，阻断判断不能只认英文码。
+    expect(assetRightsBlockReason({ ...readyAsset, qc: '未通过（合规）' })).toContain('质检未通过')
     expect(assetRightsBlockReason({ ...readyAsset, status: '阻断交付' })).toContain('阻断交付')
   })
 

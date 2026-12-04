@@ -1,4 +1,5 @@
 import type { Row } from '../services/types.ts'
+import { fileSizeText } from './fileSize'
 
 export type CoverRow = {
   asset: string
@@ -25,10 +26,7 @@ export function coverLabel(layoutCode: string, fallback = ''): string {
 }
 
 export function formatCoverSize(bytes: number): string {
-  const value = Number(bytes) || 0
-  if (value <= 0) return ''
-  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
-  return `${Math.max(Math.round(value / 1024), 1)} KB`
+  return fileSizeText(bytes)
 }
 
 /** 已生成的封面清单：逐张给出用途、档位、分辨率与体积，页面不再自己算比例。 */

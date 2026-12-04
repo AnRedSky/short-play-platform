@@ -38,7 +38,7 @@
 
 结论“通过”调用状态机 `finalApprove` → 已完成；结论“退回”调用 `finalReject` → 后期制作中，原因与审核记录同事务留痕。
 
-交付清单 9 项，其中 6 项为必需：分集成片齐备、分集视频文件、时间线冻结、质检报告 PASS、终审通过、校验和留存。任一项缺失返回 `DELIVERY_CHECKLIST_INCOMPLETE`，项目未完成返回 `DELIVERY_PROJECT_NOT_COMPLETED`。
+交付清单 9 项，其中 6 项为必需：分集成片齐备、分集视频文件、时间线冻结、质检报告通过、终审通过、校验和留存。任一项缺失返回 `DELIVERY_CHECKLIST_INCOMPLETE`，项目未完成返回 `DELIVERY_PROJECT_NOT_COMPLETED`。
 
 ## 四、交付包与校验和
 

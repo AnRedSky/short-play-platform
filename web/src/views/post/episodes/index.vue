@@ -141,6 +141,7 @@ import { useUiStore } from '../../../stores/ui'
 import { audioApi } from '../../../services/audio'
 import { lipSyncOutputBlockReason } from '../../../composables/audioGate'
 import { variantsSummary } from '../../../composables/outputVariants'
+import { fileSizeText, localizeSizeUnit } from '../../../composables/fileSize'
 import {
   coverResultText,
   groupCoverRows,
@@ -191,15 +192,11 @@ const activeOutput = computed<Row | null>(() => {
 const outputSizeText = computed(() => {
   const bytes = Number(activeOutput.value?.size_bytes ?? 0)
   if (!(bytes > 0)) return '未记录'
-  const size = bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} 兆` : `${(bytes / 1024).toFixed(1)} 千字节`
-  return `${size}（${bytes} 字节）`
+  return `${fileSizeText(bytes, { kiloDecimals: 1 })}（${bytes} 字节）`
 })
 /** 封面上报的体积单位是英文字母缩写，与成片体积统一说成中文单位，同页才不打架。 */
 function sizeText(size: unknown): string {
-  return String(size ?? '')
-    .replace(/\bGB\b/g, '吉字节')
-    .replace(/\bMB\b/g, '兆')
-    .replace(/\bKB\b/g, '千字节')
+  return localizeSizeUnit(String(size ?? ''))
 }
 
 /** 七步里还没齐的步骤：状态写着「已完成」时用它解释「为什么进度不足 7 / 7」。 */

@@ -45,7 +45,7 @@ describe('成片多规格展示', () => {
     expect(list[0].roleText).toBe('主片')
     expect(list[0].resolution).toBe('1080×1920')
     expect(list[0].bitrate).toBe('8 兆比特每秒')
-    expect(list[0].size).toBe('12.0 MB')
+    expect(list[0].size).toBe('12.0 兆字节')
     expect(list[2].text).toBe('竖版预览 540P · 540×960 · 预览档')
   })
 
@@ -64,7 +64,7 @@ describe('成片多规格展示', () => {
 
   it('体积与用途文案兜底不抛错', () => {
     expect(formatVariantSize(0)).toBe('')
-    expect(formatVariantSize(2048)).toBe('2 KB')
+    expect(formatVariantSize(2048)).toBe('2 千字节')
     expect(variantRoleText('unknown')).toBe('unknown')
     expect(toVariantRows(undefined)).toEqual([])
   })

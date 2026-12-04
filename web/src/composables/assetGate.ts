@@ -27,8 +27,10 @@ export function assetRightsBlockReason(asset: Row | null | undefined, today = lo
   if (expiry && expiry < today) {
     return `授权已于 ${expiry} 到期，请续期并更新授权标记后再使用`
   }
-  if (String(asset.qc ?? '').includes('FAIL')) {
-    return `资产质检未通过（${asset.qc}），完成整改并重新质检后才能进入正式生产`
+  const qc = String(asset.qc ?? '')
+  // 素材质检结论在展示层已是中文，这里同时认历史英文码，避免旧数据漏判。
+  if (qc.includes('未通过') || qc.includes('FAIL')) {
+    return `资产质检未通过（${qc}），完成整改并重新质检后才能进入正式生产`
   }
   if (String(asset.status ?? '').includes('阻断')) {
     return `资产状态为“${asset.status}”，完成整改后才能进入生产`

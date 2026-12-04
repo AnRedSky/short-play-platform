@@ -10,7 +10,7 @@
       <div style="display: grid; gap: 14px">
         <div class="card">
           <div class="card-head"><h3 class="card-title">平台参数</h3><span class="card-sub">{{ config.platformConfig?.length ?? 0 }} 项 · 需 platform.config 权限</span></div>
-          <DataTable :columns="[{ key: 'key', label: '参数' }, { key: 'value', label: '取值' }, { key: 'note', label: '说明' }]" :rows="config.platformConfig || []" row-key="key" :error="loadError" @retry="load" />
+          <DataTable :columns="[{ key: 'key', label: '参数' }, { key: 'value', label: '取值' }, { key: 'note', label: '说明' }]" :rows="platformRows" row-key="key" :error="loadError" @retry="load" />
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">模型适配器</h3></div>
@@ -66,6 +66,7 @@ import { describeError } from '../../../api/errors'
 import { opsApi } from '../../../services/ops'
 import type { Row } from '../../../services/types.ts'
 import { useSessionStore } from '../../../stores/session'
+import { localizeSizeUnit } from '../../../composables/fileSize'
 import PageHeader from '../../../components/ui/PageHeader.vue'
 import HeadActions from '../../../components/ui/HeadActions.vue'
 import DataTable from '../../../components/ui/DataTable.vue'
@@ -77,6 +78,12 @@ const config = ref<Row>({})
 const loadError = ref('')
 
 const storage = computed<Record<string, string>>(() => config.value.storage || {})
+
+/** 参数取值里的体积单位是英文缩写，与全站口径统一说成中文，数字不动。 */
+const platformRows = computed<Row[]>(() => {
+  const rows = (config.value.platformConfig ?? []) as Row[]
+  return rows.map((row) => ({ ...row, value: localizeSizeUnit(String(row.value ?? '')) }))
+})
 
 async function load() {
   loadError.value = ''

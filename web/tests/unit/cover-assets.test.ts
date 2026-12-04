@@ -47,9 +47,9 @@ describe('封面与宣传图展示', () => {
     expect(list).toHaveLength(3)
     expect(list[0].label).toBe('第 1 集竖版封面')
     expect(list[0].resolution).toBe('1080×1920')
-    expect(list[0].size).toBe('2.0 MB')
+    expect(list[0].size).toBe('2.0 兆字节')
     expect(list[2].label).toBe('整剧横版宣传图')
-    expect(list[1].size).toBe('900 KB')
+    expect(list[1].size).toBe('900 千字节')
   })
 
   it('缺档说明按用途分别点名，不同用途的封面不互相顶替', () => {

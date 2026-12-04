@@ -150,7 +150,7 @@
               <input ref="fileInput" type="file" class="sfc-file" :accept="activeChoice.accept" @change="onFileChange" />
               <span class="sfc-upload-icon"><AppIcon name="download" :size="18" /></span>
               <b>{{ fileName || '点击选择文件，或拖到这里' }}</b>
-              <small>{{ fileName ? `${fileSizeText} · 已读取正文 ${textInput.trim().length.toLocaleString('zh-CN')} 字` : activeChoice.inputHint }}</small>
+              <small>{{ fileName ? `${fileSizeLabel} · 已读取正文 ${textInput.trim().length.toLocaleString('zh-CN')} 字` : activeChoice.inputHint }}</small>
               <em v-if="fileName">重新选择</em>
             </div>
             <textarea
@@ -992,6 +992,7 @@ import FinalBoard from '../components/FinalBoard.vue'
 import ContinuityBoard from '../components/ContinuityBoard.vue'
 import { auditScriptFlow, type FlowAudit } from '../audit'
 import { episodeStateText, stepDone } from '../../../../composables/episodeState'
+import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
@@ -1359,12 +1360,7 @@ async function loadFile(file: File) {
   }
 }
 
-const fileSizeText = computed(() => {
-  if (!fileSize.value) return ''
-  return fileSize.value >= 1024 * 1024
-    ? `${(fileSize.value / 1024 / 1024).toFixed(1)} MB`
-    : `${Math.max(1, Math.round(fileSize.value / 1024))} KB`
-})
+const fileSizeLabel = computed(() => fileSizeText(fileSize.value))
 
 function makeIdea() {
   if (!textInput.value.trim()) return

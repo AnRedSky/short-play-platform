@@ -1944,7 +1944,7 @@ def delivery_checklist(db: Session, project: Any) -> list[dict]:
             "status": "已就绪" if frozen and not missing else "存在未冻结版本",
         },
         {
-            "item": "质检报告 PASS",
+            "item": "质检报告通过",
             "required": True,
             "status": "已就绪" if quality_ok else "未通过",
         },

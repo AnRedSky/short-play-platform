@@ -1,4 +1,5 @@
 import type { Row } from '../types.ts'
+import { fileSizeText } from '../../composables/fileSize'
 
 /**
  * 素材域的真实后端投影。
@@ -30,11 +31,11 @@ const STATUS_TEXT: Record<string, string> = {
   formal: '正式',
 }
 
-/** 质检结论沿用页面的 PASS / FAIL 口径，保证放行判断不因翻译而失效。 */
+/** 质检结论直接给中文：这一列是给人看的，英文码留到判断函数里识别。 */
 const QC_TEXT: Record<string, string> = {
   pending: '待检',
-  passed: 'PASS',
-  failed: 'FAIL（合规）',
+  passed: '通过',
+  failed: '未通过（合规）',
 }
 
 /** 授权口径决定能否进入生产：待授权、受限都会触发页面阻断。 */
@@ -46,10 +47,7 @@ function toRights(scope: string, status: string): string {
 }
 
 function humanSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '—'
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${bytes} B`
+  return fileSizeText(bytes, { zeroText: '—' })
 }
 
 function toSpec(raw: Row): string {

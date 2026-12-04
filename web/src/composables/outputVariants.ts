@@ -1,4 +1,5 @@
 import type { Row } from '../services/types.ts'
+import { fileSizeText } from './fileSize'
 
 export type OutputVariantRow = {
   code: string
@@ -22,11 +23,7 @@ export function variantRoleText(role: string): string {
 }
 
 export function formatVariantSize(bytes: number): string {
-  const value = Number(bytes) || 0
-  if (value <= 0) return ''
-  if (value >= 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`
-  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
-  return `${Math.max(Math.round(value / 1024), 1)} KB`
+  return fileSizeText(bytes, { kiloDecimals: 0 })
 }
 
 /** 一条成片的多规格清单：页面只按后端返回的档位排布，不在前端拼档位规则。 */
