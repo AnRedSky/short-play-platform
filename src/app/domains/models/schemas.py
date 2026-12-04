@@ -84,7 +84,7 @@ class CapabilityRouteUpdate(BaseModel):
     primary_id: str = Field(min_length=1, max_length=20)
     backup_id: str = Field(default="", max_length=20)
     fallback: str = Field(min_length=1, max_length=200)
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(default="", max_length=2000)
 
 
 class QuickConnectModel(BaseModel):

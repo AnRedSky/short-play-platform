@@ -1692,7 +1692,7 @@ const capabilityPanel: SpecRowPanel = {
     { key: 'routeMode', label: '路由模式' },
     { key: 'routeChangedBy', label: '最近变更人' },
     { key: 'routeUpdatedAt', label: '最近变更时间' },
-    { key: 'routeReason', label: '变更原因' },
+    { key: 'routeReason', label: '备注' },
   ],
 }
 
@@ -1766,8 +1766,8 @@ async function openRouteEditor(row: Row, ctx: SpecContext) {
     ]
     if (row.routeFallback && !fallbackOptions.includes(String(row.routeFallback))) fallbackOptions.unshift(String(row.routeFallback))
     ctx.ui.openDialog({
-      title: `调整路由 · ${cap}`,
-      subtitle: `L2 表单。${routeImpactText(tasks, cap)}保存后写入审计，执行中任务不会被改写。`,
+      title: `调整默认模型 · ${cap}`,
+      subtitle: `共 ${primaryCandidates.length} 个可选模型。${routeImpactText(tasks, cap)}保存后写入审计，执行中任务不会被改写。`,
       wide: true,
       submitLabel: '保存路由',
       fields: [
@@ -1776,31 +1776,37 @@ async function openRouteEditor(row: Row, ctx: SpecContext) {
           label: '主模型',
           type: 'select',
           required: true,
+          full: true,
           value: primaryCandidates.some((model) => model.id === currentPrimary) ? currentPrimary : String(primaryCandidates[0].id),
-          options: primaryCandidates.map((model) => ({ value: String(model.id), label: `${model.id} · ${model.model}（${model.providerName}）` })),
+          options: primaryCandidates.map((model) => ({ value: String(model.id), label: `${model.providerName} · ${model.model}` })),
+          hint: '按「供应商 · 模型」排列；不可作主生产的模型不会出现在这里。',
         },
         {
           key: 'backupId',
           label: '备选模型',
           type: 'select',
+          full: true,
           value: available.some((model) => model.id === currentBackup) ? currentBackup : '',
-          options: [{ value: '', label: '无备选（失败直接按降级策略处理）' }, ...available.map((model) => ({ value: String(model.id), label: `${model.id} · ${model.model}（${model.providerName}）` }))],
+          options: [{ value: '', label: '无备选（失败直接按降级策略处理）' }, ...available.map((model) => ({ value: String(model.id), label: `${model.providerName} · ${model.model}` }))],
+          hint: '可选；需与主模型不同。',
         },
         {
           key: 'fallback',
           label: '降级策略',
           type: 'select',
           required: true,
+          full: true,
           value: row.routeFallback || fallbackOptions[0],
           options: fallbackOptions.map((value) => ({ value, label: value })),
+          hint: '主模型与备选都不可用时的处理方式。',
         },
         {
           key: 'reason',
-          label: '变更原因',
+          label: '备注',
           type: 'textarea',
-          required: true,
-          rows: 3,
-          placeholder: '例如：主模型连续超时，切换备选并保留降档；说明影响范围与回滚条件',
+          full: true,
+          rows: 2,
+          placeholder: '可补充切换原因、验收依据或回滚方式（选填）',
         },
       ],
       onSubmit: async (values) => {
@@ -1830,7 +1836,7 @@ async function promoteProfile(row: Row, ctx: SpecContext) {
       wide: true,
       submitLabel: '确认切换',
       fields: [
-        { key: 'target', label: '目标模型', value: `${String(row.id)} · ${String(row.model)} · ${String(row.providerName)}` },
+        { key: 'target', label: '目标模型', value: `${String(row.providerName)} · ${String(row.model)}` },
         { key: 'io', label: '输入 → 输出', value: String(row.io ?? '—') },
         { key: 'limits', label: '使用限制', value: String(row.limits ?? '—') },
         { key: 'price', label: '计费单价', value: String(row.price ?? '—') },
@@ -1839,7 +1845,7 @@ async function promoteProfile(row: Row, ctx: SpecContext) {
           { value: '自动降级 → 通知并保留任务', label: '自动降级 → 通知并保留任务' },
           { value: '单模型 → 失败即挂起', label: '单模型 → 失败即挂起' },
         ] },
-        { key: 'reason', label: '切换原因', required: true, placeholder: '例如：新模型画质更稳，按验收样片切换' },
+        { key: 'reason', label: '备注', placeholder: '可补充切换原因或验收依据（选填）' },
       ],
       onSubmit: async (values) => {
         await http.post(`/capabilities/${String(impact.capability)}/route`, {
@@ -1885,7 +1891,7 @@ async function showRouteReceipt(row: Row, ctx: SpecContext) {
       fields: [
         { key: 'from', label: '切换前主模型', value: `${String(from?.profile ?? '未配置')} · ${String(from?.model ?? '—')}` },
         { key: 'to', label: '切换后主模型', value: `${String(to?.profile ?? '—')} · ${String(to?.model ?? '—')}` },
-        { key: 'reason', label: '切换原因', value: String(receipt.reason ?? '—') },
+        { key: 'reason', label: '备注', value: String(receipt.reason ?? '—') },
         { key: 'baseline', label: '切换前基线', value: baselineText },
         { key: 'first', label: '切换后首轮', value: firstText },
         { key: 'verdict', label: '结论', value: String(receipt.verdict ?? '—') },
@@ -2626,7 +2632,7 @@ export const SPECS: Record<string, PageSpec> = {
     title: '能力与路由',
     desc: '能力族到模型的映射、优先级与降级链；路由变更不影响执行中任务。',
     emptyTitle: '还没有能力路由',
-    emptyHint: '能力路由按能力族配置主模型与备选；先在设置中心接入并登记模型，再用「补齐路由」生成。',
+    emptyHint: '能力路由按能力族配置主模型与备选；模型准备就绪后，可用「补齐路由」自动生成。',
     stats: (rows) => [
       { label: '能力族', value: rows.length },
       { label: '已配主模型', value: rows.filter((row) => Boolean(row.routePrimaryId)).length },
@@ -2672,7 +2678,7 @@ export const SPECS: Record<string, PageSpec> = {
           { label: '只影响之后新建的任务', on: true },
           { label: '主模型不可作主生产时只能作备选', on: true },
           { label: '备选必须与主模型不同且同能力', on: true },
-          { label: '变更原因与影响范围写入审计', on: true },
+          { label: '备注与影响范围写入审计', on: true },
         ],
       },
     ],

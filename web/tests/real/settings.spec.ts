@@ -66,7 +66,7 @@ test('亮色与暗色主题即时切换，并在刷新后保持', async ({ page 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
-test('默认模型分类覆盖推理、图像、视频、音频与嵌入式', async ({ page }) => {
+test('默认模型分类覆盖推理、图像、视频、音频与嵌入式，选择弹窗不再要求先登记', async ({ page }) => {
   await login(page)
   await page.goto('/home?settings=models')
   await expect(page.locator('.settings-dialog')).toBeVisible()
@@ -76,6 +76,8 @@ test('默认模型分类覆盖推理、图像、视频、音频与嵌入式', as
   for (const label of ['推理', '图像生成', '视频生成', '音频', '嵌入式']) {
     await expect(page.locator('.route-card').filter({ hasText: label })).toBeVisible()
   }
+  await expect(page.locator('#model-pane-routes').getByRole('button', { name: '先登记' })).toHaveCount(0)
+  await expect(page.locator('#model-pane-routes')).not.toContainText('先在模型档案中登记并启用')
 })
 
 test('切换设置分类时外框宽高保持不变', async ({ page }) => {
@@ -273,7 +275,7 @@ test('模型管理按供应商分组展示，分类筛选只保留命中供应�
   await expect(groups).toHaveCount(2)
 })
 
-test('获取模型跳过勾选，按自动识别分组登记全部上游新增项', async ({ page }) => {
+test('获取模型跳过勾选自动登记，默认模型弹窗按供应商前缀选择且备注选填', async ({ page }) => {
   await login(page)
   const profiles: Array<Record<string, string>> = [
     {
@@ -352,6 +354,9 @@ test('获取模型跳过勾选，按自动识别分组登记全部上游新增�
       },
     })
   })
+  await page.route(/\/api\/v1\/capabilities\/text_generation\/impact$/, async (route) => {
+    await route.fulfill({ json: { data: { count: 0, capability: 'text_generation' } } })
+  })
   await page.route(/\/api\/v1\/providers\/PRV-01\/model-preview$/, async (route) => {
     await route.fulfill({
       json: {
@@ -415,6 +420,19 @@ test('获取模型跳过勾选，按自动识别分组登记全部上游新增�
   await expect(whisper.getByRole('button', { name: '音频' })).toBeVisible()
   const vision = group.locator('.model-row').filter({ hasText: 'qwen-vl-max' })
   await expect(vision.getByRole('button', { name: '多模态' })).toBeVisible()
+
+  await page.getByRole('tab', { name: /默认路由/ }).click()
+  const textCard = page.locator('.route-card').filter({ hasText: '文本生成' }).first()
+  await textCard.getByRole('button', { name: '指定' }).click()
+  const routeDialog = page.locator('.modal').last()
+  await expect(routeDialog).toContainText('指定默认模型 · 文本生成')
+  await expect(routeDialog.getByLabel('备注')).toBeVisible()
+  await expect(routeDialog.locator('.field-label').filter({ hasText: '备注' }).locator('.text-bad')).toHaveCount(0)
+  const options = await routeDialog.locator('select').first().locator('option').allTextContents()
+  expect(options).toContain('本地多模态网关 · qwen-vl-max')
+  for (const option of options) expect(option).toMatch(/^.+ · .+$/)
+  await page.keyboard.press('Escape')
+  await expect(routeDialog).toBeHidden()
 })
 
 test('未登录时模型标签管理可用，刷新后标签与模型关联仍保留', async ({ page }) => {

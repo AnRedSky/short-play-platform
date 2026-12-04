@@ -106,7 +106,6 @@ export function routeEditBlockReason(cap: string, draft: RouteDraft, models: Row
     if (backupReason) return backupReason
   }
   if (!String(draft.fallback ?? '').trim()) return '请选择降级策略'
-  if (!String(draft.reason ?? '').trim()) return '请填写路由变更原因'
   return ''
 }
 

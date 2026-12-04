@@ -493,11 +493,6 @@
                       </div>
                     </div>
 
-                    <div v-if="routedCapabilities === 0" class="model-note model-lead">
-                      <AppIcon name="warning" :size="16" />
-                      <p>默认模型分类都还没有主模型：先在模型档案中登记并启用，再逐项指定。</p>
-                    </div>
-
                     <div class="route-grid">
                       <article v-for="cap in keyCapabilities" :key="cap.code" class="route-card" :class="{ 'is-set': Boolean(cap.primary) }">
                         <header class="route-head">
@@ -513,9 +508,9 @@
                           <strong class="mono" :title="cap.primary || '尚未指定主模型'">{{ cap.primary || '尚未指定' }}</strong>
                         </div>
                         <footer class="route-foot">
-                          <span>{{ cap.models }} 个档案 · {{ cap.routeFallback }}</span>
+                          <span>{{ routeCandidates(cap.code).length }} 个可选 · {{ cap.routeFallback }}</span>
                           <button v-if="canManageModels" type="button" class="text-btn" @click="assignRoute(cap)">
-                            {{ cap.primary ? '调整' : cap.models ? '指定' : '先登记' }}
+                            {{ cap.primary ? '调整' : '指定' }}
                           </button>
                           <span v-else class="route-readonly">只读</span>
                         </footer>
@@ -1199,10 +1194,16 @@ function openAdvancedRoutes() {
 /** 指定默认模型前先读执行中任务数，明确「新任务生效、旧任务不受影响」。 */
 async function assignRoute(cap: (typeof keyCapabilities.value)[number]) {
   if (!canManageModels.value) return
-  const candidates = routeCandidates(cap.code)
+  const candidates = routeCandidates(cap.code).slice().sort((left, right) => {
+    const leftKey = `${left.providerName} ${left.model}`
+    const rightKey = `${right.providerName} ${right.model}`
+    return leftKey.localeCompare(rightKey, 'zh-Hans-CN')
+  })
   if (!candidates.length) {
-    ui.toast(`「${cap.name}」还没有可用主模型：先登记同能力的模型并启用，且供应商要通过连通性验证`, 'bad')
-    modelTab.value = 'profiles'
+    ui.toast(
+      `「${cap.name}」暂无可选模型：${cap.models ? '同能力模型未启用，或供应商尚未通过验证' : '模型管理中还没有同能力模型'}`,
+      'bad',
+    )
     return
   }
   let activeTasks = 0
@@ -1222,9 +1223,10 @@ async function assignRoute(cap: (typeof keyCapabilities.value)[number]) {
     fallbacks.unshift(cap.routeFallback)
   }
   const current = candidates.find((profile) => profile.id === cap.primaryId) ?? candidates[0]
+  const profileLabel = (profile: (typeof candidates)[number]) => `${profile.providerName} · ${profile.model}`
   ui.openDialog({
     title: `${cap.primary ? '调整' : '指定'}默认模型 · ${cap.name}`,
-    subtitle: `当前${cap.primary ? `主模型为 ${cap.primary}` : '未指定主模型'}；保存后对新建任务生效${activeTasks ? `，执行中 ${activeTasks} 个任务按原快照完成，不受影响` : '，当前没有执行中任务'}。`,
+    subtitle: `当前${cap.primary ? `主模型为 ${cap.primary}` : '未指定主模型'}；共 ${candidates.length} 个可选模型，保存后对新建任务生效${activeTasks ? `，执行中 ${activeTasks} 个任务按原快照完成，不受影响` : '，当前没有执行中任务'}。`,
     wide: true,
     submitLabel: '保存路由',
     fields: [
@@ -1233,41 +1235,46 @@ async function assignRoute(cap: (typeof keyCapabilities.value)[number]) {
         label: '主模型',
         type: 'select',
         required: true,
+        full: true,
         value: current.id,
         options: candidates.map((profile) => ({
           value: profile.id,
-          label: `${profile.model} · ${profile.providerName}`,
+          label: profileLabel(profile),
         })),
+        hint: '按「供应商 · 模型」排列；只有已启用且供应商验证通过的模型会出现在这里。',
       },
       {
         key: 'backup_id',
         label: '备选模型',
         type: 'select',
+        full: true,
         value: '',
         options: [
           { value: '', label: '无备选（失败按降级策略处理）' },
           ...candidates.map((profile) => ({
             value: profile.id,
-            label: `${profile.model} · ${profile.providerName}`,
+            label: profileLabel(profile),
           })),
         ],
-        hint: '需要与主模型不同；没有合适备选可留空。',
+        hint: '可选；需与主模型不同，没有合适备选可留空。',
       },
       {
         key: 'fallback',
         label: '降级策略',
         type: 'select',
         required: true,
+        full: true,
         value: cap.routeFallback !== '未配置' ? cap.routeFallback : fallbacks[0],
         options: fallbacks.map((value) => ({ value, label: value })),
+        hint: '主模型与备选都不可用时的处理方式。',
       },
       {
         key: 'reason',
-        label: '变更原因',
+        label: '备注',
         type: 'textarea',
-        required: true,
-        rows: 3,
-        placeholder: '例如：新模型画质更稳，按验收样片切换；说明影响范围与回滚条件',
+        full: true,
+        rows: 2,
+        placeholder: '可补充切换原因、验收依据或回滚方式（选填）',
       },
     ],
     onSubmit: async (values) => {

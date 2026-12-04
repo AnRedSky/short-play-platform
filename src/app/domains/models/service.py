@@ -1270,8 +1270,6 @@ def update_route(
         _assert_routable(backup, spec.code, for_primary=False)
     if not payload.fallback.strip():
         raise validation_error("请选择降级策略")
-    if not payload.reason.strip():
-        raise validation_error("请填写路由变更原因")
 
     route = models_repo.ensure_route(
         db, organization_id=organization_id, capability=spec.code

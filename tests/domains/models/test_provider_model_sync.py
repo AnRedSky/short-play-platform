@@ -1,7 +1,7 @@
-"""获取模型：拉取上游清单、比对三态、按选中项写回，并可补齐能力路由。
+"""获取模型：拉取上游清单、比对三态、按自动识别结果写回，并可补齐能力路由。
 
-对标成熟网关的「获取模型」流程：上游有新模型时先预览，勾选后才写回，取消或
-失败都不动已登记的档案；已登记的模型不重复建，也不因为上游下架而自动删除。
+上游有新模型时按能力与名称自动登记，已登记的模型不重复建，也不因为上游下架而
+自动删除。
 """
 
 import uuid
@@ -64,7 +64,7 @@ def test_preview_splits_upstream_into_new_and_known(client, admin) -> None:
     assert data["missing"] == ["retired-model"]
 
 
-def test_sync_creates_only_the_selected_models_and_fills_the_route(client, admin) -> None:
+def test_sync_skips_registered_models_and_fills_the_route(client, admin) -> None:
     provider = _provider(client, admin, models=["gateway-text-1"])
     response = client.post(
         f"/api/v1/providers/{provider['code']}/sync-models",
@@ -82,6 +82,21 @@ def test_sync_creates_only_the_selected_models_and_fills_the_route(client, admin
     capabilities = client.get("/api/v1/capabilities", headers=admin["headers"]).json()["data"]
     routed = {row["code"]: row for row in capabilities}
     assert routed["text_generation"]["routePrimaryId"] == data["created"][0]["id"]
+
+
+def test_route_note_can_be_empty(client, admin) -> None:
+    _provider(client, admin, models=["gateway-text-1"])
+    primary = client.get("/api/v1/model-profiles", headers=admin["headers"]).json()["data"][0]
+    response = client.post(
+        "/api/v1/capabilities/text_generation/route",
+        headers=admin["headers"],
+        json={"primary_id": primary["id"], "fallback": "无"},
+    )
+    assert response.status_code == 200, response.text
+    capabilities = client.get("/api/v1/capabilities", headers=admin["headers"]).json()["data"]
+    routed = {row["code"]: row for row in capabilities}
+    assert routed["text_generation"]["routePrimaryId"] == primary["id"]
+    assert routed["text_generation"]["routeReason"] == ""
 
 
 def test_sync_does_not_override_an_existing_route(client, admin) -> None:

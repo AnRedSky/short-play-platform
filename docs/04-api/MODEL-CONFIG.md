@@ -48,7 +48,7 @@
 1. `POST /providers` 声明 `adapter=openai_compatible`、`base_url`、`api_key`、`capabilities`（如 `["文本生成","图像生成"]`）。
 2. `POST /providers/{code}/test` → `verifyStatus=已验证`。换端点或换密钥会自动回落 `未验证`。
 3. `POST /model-profiles` 登记模型：`provider`、`model`、`cap`、`io_spec`、`limits`、`price_note`、`license`、可选 `params`（如 `{"voice":"alloy"}`）。
-4. `POST /capabilities/{cap}/route` 设主模型/备选/降级策略，写清变更原因。
+4. `POST /capabilities/{cap}/route` 设主模型/备选/降级策略；备注选填，可写切换原因、验收依据或回滚方式。
 5. 新建生成任务时服务端解析路由并写入不可变 `model_snapshot`（`profile/provider/adapter/model/configVersion/license`）；后续改配置只影响新任务。
 
 ## 5. 校验规则
@@ -58,6 +58,7 @@
 - 主模型必须 `启用`、供应商 `启用` 且 `已验证`，许可含 `不可作主生产` 的模型只能做备选。
 - 备选必须与主模型不同、同能力族且同样启用可用。
 - 路由对所有任务只影响后续新建任务；在途任务保留原快照。
+- 路由备注选填，最长 2000 字；未填写按空字符串写入审计与切换记录。
 
 ## 6. 测试
 

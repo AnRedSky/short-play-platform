@@ -71,8 +71,8 @@ describe('modelGate', () => {
     expect(routeEditBlockReason('视频生成', draft({ backupId: 'MP-03' }), models, providers)).toContain('属于「视觉理解」')
   })
 
-  it('变更原因缺失时阻断，合法主备放行', () => {
-    expect(routeEditBlockReason('视频生成', draft({ reason: '' }), models, providers)).toContain('请填写路由变更原因')
+  it('备注可留空，合法主备放行', () => {
+    expect(routeEditBlockReason('视频生成', draft({ reason: '' }), models, providers)).toBe('')
     expect(routeEditBlockReason('视频生成', draft({ backupId: 'MP-02' }), models, providers)).toBe('')
   })
 
