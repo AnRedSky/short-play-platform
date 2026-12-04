@@ -15,19 +15,28 @@
           </label>
         </div>
 
+        <div class="nav-account">
+          <span class="nav-avatar" aria-hidden="true">{{ session.identity?.avatar || session.shortName.slice(0, 1) }}</span>
+          <span class="nav-account-text">
+            <b :title="session.shortName">{{ session.shortName }}</b>
+            <small :title="session.roleName">{{ session.roleName }}</small>
+          </span>
+        </div>
+
         <nav ref="navRef" class="nav-list" aria-label="设置分类列表" @keydown.down.prevent="moveFocus(1)" @keydown.up.prevent="moveFocus(-1)">
-          <button
-            v-for="section in sections"
-            :key="section.key"
-            type="button"
-            class="nav-item"
-            :class="{ 'is-active': active === section.key && !query.trim() }"
-            :aria-current="active === section.key && !query.trim() ? 'page' : undefined"
-            @click="select(section.key)"
-          >
-            <AppIcon :name="section.icon" :size="16" />
-            <span class="nav-label">{{ section.label }}</span>
-          </button>
+          <template v-for="section in sections" :key="section.key">
+            <div v-if="section.key === 'navigation'" class="nav-divider" role="separator" />
+            <button
+              type="button"
+              class="nav-item"
+              :class="{ 'is-active': active === section.key && !query.trim() }"
+              :aria-current="active === section.key && !query.trim() ? 'page' : undefined"
+              @click="select(section.key)"
+            >
+              <span class="nav-ico" :class="`tone-${section.tone}`"><AppIcon :name="section.icon" :size="15" /></span>
+              <span class="nav-label">{{ section.label }}</span>
+            </button>
+          </template>
         </nav>
       </aside>
 
@@ -445,20 +454,25 @@ import { usePreferencesStore } from '../../stores/preferences'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
 import { modelApi, type CapabilityRow, type ModelProfileRow, type ProviderPatch, type ProviderRow } from '../../services/models'
+import type { SettingsSection } from './sections'
 import type { IconName } from '../ds/icons'
 import pkg from '../../../package.json'
 
-withDefaults(defineProps<{ variant?: 'page' | 'dialog' }>(), { variant: 'page' })
+const props = withDefaults(defineProps<{ variant?: 'page' | 'dialog'; initialSection?: SettingsSection }>(), {
+  variant: 'page',
+  initialSection: 'profile',
+})
 
 const emit = defineEmits<{ close: []; navigate: [path: string] }>()
 
-type SectionKey = 'profile' | 'security' | 'appearance' | 'models' | 'navigation' | 'data' | 'about'
+type SectionKey = SettingsSection
 
 interface Section {
   key: SectionKey
   label: string
   icon: IconName
   desc: string
+  tone: 'blue' | 'green' | 'amber' | 'violet' | 'cyan' | 'rose' | 'neutral'
 }
 
 interface SearchEntry {
@@ -472,7 +486,7 @@ const prefs = usePreferencesStore()
 const ui = useUiStore()
 
 const appVersion = pkg.version
-const active = ref<SectionKey>('profile')
+const active = ref<SectionKey>(props.initialSection)
 const query = ref('')
 const navRef = ref<HTMLElement | null>(null)
 const scrollRef = ref<HTMLElement | null>(null)
@@ -489,13 +503,13 @@ const canReadModels = computed(() => session.can(['models.manage', 'models.own']
 const canManageModels = computed(() => session.can('models.manage'))
 
 const sections: Section[] = [
-  { key: 'profile', label: '个人资料', icon: 'cast', desc: '当前登录身份的展示信息，由管理员在组织与权限中维护。' },
-  { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。' },
-  { key: 'appearance', label: '外观与动效', icon: 'spark', desc: '界面主题与动效偏好，修改后立即生效。' },
-  { key: 'models', label: '模型配置', icon: 'layers', desc: '供应商连接、默认模型与档案。密钥只显示掩码，改动即时写入后端。' },
-  { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。' },
-  { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。' },
-  { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。' },
+  { key: 'profile', label: '个人资料', icon: 'cast', desc: '当前登录身份的展示信息，由管理员在组织与权限中维护。', tone: 'blue' },
+  { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。', tone: 'green' },
+  { key: 'appearance', label: '外观与动效', icon: 'spark', desc: '界面主题与动效偏好，修改后立即生效。', tone: 'amber' },
+  { key: 'models', label: '模型配置', icon: 'layers', desc: '供应商连接、默认模型与档案。密钥只显示掩码，改动即时写入后端。', tone: 'violet' },
+  { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。', tone: 'cyan' },
+  { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。', tone: 'rose' },
+  { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。', tone: 'neutral' },
 ]
 
 /** 搜索索引：只收录可跳转的设置项，避免把说明文字也当成条目。 */
@@ -562,6 +576,14 @@ function errorText(cause: unknown) {
 watch(active, (key) => {
   if (key === 'models') void loadModels()
 })
+
+/** 菜单可以直接落到某一分类；浮层复用实例时也要跟着跳。 */
+watch(
+  () => props.initialSection,
+  (section) => {
+    if (section !== active.value) select(section)
+  },
+)
 
 watch(query, () => {
   if (scrollRef.value) scrollRef.value.scrollTop = 0
@@ -878,6 +900,57 @@ async function signOut() {
   padding: 14px 12px 8px;
 }
 
+.nav-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 8px 10px;
+  padding: 9px 10px;
+  min-width: 0;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-m);
+  background: var(--ds-surface-2);
+}
+
+.nav-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--ds-interactive-soft);
+  border: 1px solid var(--ds-interactive-line);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.nav-account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.nav-account-text b {
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: 12.5px;
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-account-text small {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .search-wrap {
   position: relative;
   display: flex;
@@ -926,9 +999,9 @@ async function signOut() {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 10px;
+  gap: 9px;
+  height: 38px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-m);
   background: transparent;
@@ -965,6 +1038,68 @@ async function signOut() {
   width: 2px;
   border-radius: 2px;
   background: var(--ds-interactive);
+}
+
+.nav-ico {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 7px;
+  background: var(--tone-soft, var(--ds-surface-3));
+  color: var(--tone-ink, var(--ds-text-secondary));
+}
+
+.tone-blue {
+  --tone-base: var(--ds-info);
+  --tone-ink: var(--ds-info);
+}
+
+.tone-green {
+  --tone-base: var(--ds-ok);
+  --tone-ink: var(--ds-ok);
+}
+
+.tone-amber {
+  --tone-base: var(--ds-interactive);
+  --tone-ink: var(--ds-interactive);
+}
+
+.tone-violet {
+  --tone-base: #b9a4ff;
+  --tone-ink: #c3b2ff;
+}
+
+.tone-cyan {
+  --tone-base: #7fd4e6;
+  --tone-ink: #93deed;
+}
+
+.tone-rose {
+  --tone-base: #f0a3b3;
+  --tone-ink: #f3b3c0;
+}
+
+.tone-neutral {
+  --tone-base: var(--ds-text-muted);
+  --tone-ink: var(--ds-text-secondary);
+}
+
+.tone-blue,
+.tone-green,
+.tone-amber,
+.tone-violet,
+.tone-cyan,
+.tone-rose,
+.tone-neutral {
+  --tone-soft: color-mix(in srgb, var(--tone-base) 14%, transparent);
+}
+
+.nav-divider {
+  height: 1px;
+  margin: 6px 8px;
+  background: var(--ds-border);
 }
 
 .nav-label {
@@ -1321,6 +1456,7 @@ async function signOut() {
 }
 
 .profile-text {
+  flex: 1;
   min-width: 0;
 }
 
@@ -1328,9 +1464,12 @@ async function signOut() {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .profile-name-line h3 {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   font-size: 18px;
   font-weight: 660;
@@ -1343,12 +1482,15 @@ async function signOut() {
 .online-dot {
   width: 6px;
   height: 6px;
+  flex: none;
   border-radius: 50%;
   background: var(--ds-ok);
 }
 
 .online-text {
+  flex: none;
   font-size: 11px;
+  white-space: nowrap;
   color: var(--ds-ok);
 }
 
@@ -1600,9 +1742,11 @@ async function signOut() {
   }
 
   .nav-search {
-    flex: none;
-    width: 176px;
-    padding: 8px;
+    display: none;
+  }
+
+  .nav-account {
+    display: none;
   }
 
   .nav-list {

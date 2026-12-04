@@ -31,6 +31,9 @@
       :compact="compact"
       @toggle="toggleNav"
       @navigate="closeDrawer"
+      @open-settings="openSettings"
+      @open-index="openIndex"
+      @sign-out="signOut"
     />
 
     <div class="app-main">
@@ -50,7 +53,7 @@
     </Transition>
 
     <AppIndexDrawer :open="indexOpen" @close="indexOpen = false" />
-    <SettingsDialog :open="settingsOpen" @close="settingsOpen = false" />
+    <SettingsDialog :open="settingsOpen" :section="settingsSection" @close="settingsOpen = false" />
     <DialogHost />
     <InboxDialog />
   </div>
@@ -63,6 +66,7 @@ import AppSidebar from './AppSidebar.vue'
 import AppTopbar from './AppTopbar.vue'
 import AppIndexDrawer from './AppIndexDrawer.vue'
 import SettingsDialog from '../components/settings/SettingsDialog.vue'
+import type { SettingsSection } from '../components/settings/sections'
 import { describeError } from '../api/errors'
 import DialogHost from '../components/ui/DialogHost.vue'
 import InboxDialog from '../components/shell/InboxDialog.vue'
@@ -98,6 +102,7 @@ async function signOut() {
 const drawerOpen = ref(false)
 const indexOpen = ref(false)
 const settingsOpen = ref(false)
+const settingsSection = ref<SettingsSection>('profile')
 const compact = ref(false)
 const collapsed = computed(() => prefs.navCollapsed && !compact.value)
 
@@ -120,12 +125,17 @@ function openDrawer() {
   drawerOpen.value = true
 }
 
-/** 设置是浮层：已在设置页时不再叠一层，其余页面直接在当前页上方打开。 */
-function openSettings() {
-  if (route.path === '/settings') return
+/** 设置是全局浮层：任何页面（含设置页本身）都从当前页上方打开，入口不做静默失效。 */
+function openSettings(section: SettingsSection = 'profile') {
+  settingsSection.value = section
   indexOpen.value = false
   drawerOpen.value = false
   settingsOpen.value = true
+}
+
+function openIndex() {
+  drawerOpen.value = false
+  indexOpen.value = true
 }
 
 /** 同一个固定按钮在小屏开抽屉、在桌面折叠图标栏，避免两套入口互相打架。 */

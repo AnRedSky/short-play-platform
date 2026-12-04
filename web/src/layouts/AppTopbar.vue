@@ -378,6 +378,20 @@ async function signOut() {
     display: none;
   }
 
+  /* 手机上顶栏只留图标入口，避免右侧按钮压住左侧抽屉开关。 */
+  .tb-name,
+  .tb-bell > span:not(.dot-badge) {
+    display: none;
+  }
+
+  .tb-account {
+    padding: 0 4px;
+  }
+
+  .tb-bell {
+    padding: 0 6px;
+  }
+
   .tb-identity {
     max-width: 120px;
   }

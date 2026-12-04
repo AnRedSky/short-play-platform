@@ -43,6 +43,7 @@ export type IconName =
   | 'target'
   | 'layers'
   | 'compare'
+  | 'logout'
 
 export const ICON_PATHS: Record<IconName, string> = {
   home: '<path d="M3.5 10.6 12 3.5l8.5 7.1"/><path d="M5.5 9.4V20.5h13V9.4"/><path d="M10 20.5v-5.1h4v5.1"/>',
@@ -95,4 +96,5 @@ export const ICON_PATHS: Record<IconName, string> = {
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 2.4v2M12 19.6v2M2.4 12h2M19.6 12h2"/>',
   layers: '<path d="m12 3.8 8.2 4-8.2 4-8.2-4z"/><path d="m4 12.2 8 3.8 8-3.8"/><path d="m4 16.4 8 3.8 8-3.8"/>',
   compare: '<rect x="3.4" y="5" width="7" height="14" rx="1.2"/><rect x="13.6" y="5" width="7" height="14" rx="1.2"/><path d="M10 9.4h3.6M11.6 7.8l1.8 1.6-1.8 1.6"/>',
+  logout: '<path d="M13.6 4.5H6.2v15h7.4"/><path d="M10.4 12h9.4"/><path d="m16.8 8.9 3.1 3.1-3.1 3.1"/>',
 }

@@ -38,26 +38,12 @@
     </nav>
 
     <div class="nav-bottom">
-      <RouterLink
-        :to="settingsNav.path"
-        class="nav-item"
-        :class="{ 'is-active': activeKey === settingsNav.key }"
-        :aria-current="activeKey === settingsNav.key ? 'page' : undefined"
-        :title="showCollapsed ? settingsNav.label : undefined"
-        @click="emit('navigate')"
-      >
-        <span class="nav-ico"><AppIcon :name="settingsNav.icon" :size="18" /></span>
-        <span class="nav-label">{{ settingsNav.label }}</span>
-        <span class="nav-marker" aria-hidden="true"></span>
-      </RouterLink>
-
-      <div class="nav-user" :title="`${session.name} · ${session.roleName}`">
-        <span class="user-avatar">{{ session.identity?.avatar || session.shortName.slice(0, 1) }}</span>
-        <span class="user-text">
-          <b>{{ session.name }}</b>
-          <small>{{ session.roleName }} · {{ session.identity?.dept || '未分配部门' }}</small>
-        </span>
-      </div>
+      <AccountMenu
+        :collapsed="showCollapsed"
+        @settings="openSettings"
+        @index="emit('open-index')"
+        @sign-out="emit('sign-out')"
+      />
     </div>
   </aside>
 </template>
@@ -66,18 +52,29 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from '../components/ds/AppIcon.vue'
-import { useSessionStore } from '../stores/session'
-import { activeNavKey, primaryNav, settingsNav } from './navigation'
+import AccountMenu from '../components/shell/AccountMenu.vue'
+import type { SettingsSection } from '../components/settings/sections'
+import { activeNavKey, primaryNav } from './navigation'
 
 const props = withDefaults(defineProps<{ collapsed: boolean; open: boolean; compact: boolean }>(), {
   collapsed: false,
   open: false,
   compact: false,
 })
-const emit = defineEmits<{ (event: 'toggle'): void; (event: 'navigate'): void }>()
+const emit = defineEmits<{
+  toggle: []
+  navigate: []
+  'open-settings': [section: SettingsSection]
+  'open-index': []
+  'sign-out': []
+}>()
 
 const route = useRoute()
-const session = useSessionStore()
+
+/** 子菜单只描述意图，具体打开哪个分类由外壳统一转给设置浮层。 */
+function openSettings(section: SettingsSection) {
+  emit('open-settings', section)
+}
 
 /** 抽屉形态一律展开文字，折叠只在桌面端的图标栏生效。 */
 const showCollapsed = computed(() => props.collapsed && !props.compact)
@@ -280,55 +277,6 @@ const activeKey = computed(() => activeNavKey(route.path))
   background: var(--ds-sidebar);
 }
 
-.nav-user {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: var(--space-1);
-  border-radius: var(--radius-m);
-  min-width: 0;
-}
-
-.user-avatar {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--ds-interactive-soft);
-  border: 1px solid var(--ds-interactive-line);
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.user-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  transition: opacity var(--motion-nav) var(--ease-out);
-}
-
-.user-text b {
-  font-size: 12px;
-  font-weight: 640;
-  color: var(--ds-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.user-text small {
-  margin-top: 2px;
-  font-size: 10.5px;
-  color: var(--sidebar-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ---------- 折叠态：只留 72px 图标栏 ---------- */
 .app-sidebar.is-collapsed .nav-head {
   flex-direction: column;
@@ -341,8 +289,7 @@ const activeKey = computed(() => activeNavKey(route.path))
   flex: none;
 }
 
-.app-sidebar.is-collapsed .brand-text,
-.app-sidebar.is-collapsed .user-text {
+.app-sidebar.is-collapsed .brand-text {
   opacity: 0;
   width: 0;
   pointer-events: none;
@@ -372,11 +319,6 @@ const activeKey = computed(() => activeNavKey(route.path))
   left: 4px;
 }
 
-.app-sidebar.is-collapsed .nav-user {
-  justify-content: center;
-  padding: 0;
-}
-
 /* ---------- 小屏：悬浮抽屉 ---------- */
 .app-sidebar.is-open {
   transform: translateX(0);
@@ -398,7 +340,6 @@ const activeKey = computed(() => activeNavKey(route.path))
   .app-sidebar,
   .nav-label,
   .brand-text,
-  .user-text,
   .nav-toggle,
   .nav-item {
     transition: none;

@@ -11,7 +11,7 @@
           tabindex="-1"
           @keydown="onKeydown"
         >
-          <SettingsPanel variant="dialog" @close="emit('close')" @navigate="onNavigate" />
+          <SettingsPanel variant="dialog" :initial-section="section" @close="emit('close')" @navigate="onNavigate" />
         </div>
       </div>
     </Transition>
@@ -22,8 +22,11 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SettingsPanel from './SettingsPanel.vue'
+import type { SettingsSection } from './sections'
 
-const props = defineProps<{ open: boolean }>()
+const props = withDefaults(defineProps<{ open: boolean; section?: SettingsSection }>(), {
+  section: 'profile',
+})
 const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
