@@ -391,6 +391,18 @@ async function openUserRoles(row: Row, ctx: SpecContext): Promise<void> {
       }
     }),
     onSubmit: async (values) => {
+      // 全部取消等于把账号收回成「什么都看不到」，是不可逆的权限清空，先点名后果再执行。
+      const keepCodes = roles
+        .map((role) => String(role.code))
+        .filter((code) => Boolean(values[`role_${code}`]))
+      if (current.size && !keepCodes.length) {
+        const yes = await ctx.ui.confirm(
+          '收回全部角色',
+          `「${name}」当前有 ${current.size} 个角色，全部收回后该账号只能看到无权页面，需要管理员重新授予才能恢复。`,
+          true,
+        )
+        if (!yes) return false
+      }
       const granted: string[] = []
       const revoked: string[] = []
       for (const role of roles) {

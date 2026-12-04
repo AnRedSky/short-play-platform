@@ -204,6 +204,18 @@ watch(
 
 onBeforeUnmount(release)
 
+// 二级确认叠在弹窗上时，焦点要跟着进到确认框，否则键盘用户还在下面那层按。
+watch(
+  () => Boolean(ui.confirmState?.open),
+  async (open) => {
+    if (!open) return
+    await nextTick()
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] .btn.danger, [role="alertdialog"] .btn.primary, [role="alertdialog"] .btn')
+      ?.focus()
+  },
+)
+
 watch(
   () => ui.dialog,
   async (dialog) => {
@@ -244,12 +256,20 @@ async function submit() {
   submitting.value = true
   error.value = ''
   try {
-    await ui.dialog.onSubmit?.(values)
+    const outcome = await ui.dialog.onSubmit?.(values)
+    // 提交方返回 false：说明它在内部又问了人、结果被取消，这次不关闭也不重来。
+    if (outcome === false) return
     ui.closeDialog()
   } catch (err) {
     error.value = describeError(err)
   } finally {
     submitting.value = false
+    await nextTick()
+    // 二级确认被取消、或提交后焦点落空时，把焦点交还弹窗内的提交按钮。
+    const active = document.activeElement as HTMLElement | null
+    if (ui.dialog?.open && (!active || !dialogRef.value?.contains(active))) {
+      dialogRef.value?.querySelector<HTMLElement>('button[type="submit"]')?.focus()
+    }
   }
 }
 </script>

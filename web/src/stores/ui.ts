@@ -23,7 +23,8 @@ export interface DialogConfig {
   submitLabel?: string
   wide?: boolean
   values?: Record<string, unknown>
-  onSubmit?: (values: Record<string, unknown>) => Promise<void> | void
+  /** 返回 false 表示这次提交没有落地（例如二级确认被取消），弹窗保持打开、输入不丢。 */
+  onSubmit?: (values: Record<string, unknown>) => Promise<void | boolean> | void | boolean
 }
 
 export interface Toast { id: number; text: string; tone: 'ok' | 'bad' | 'info' }
