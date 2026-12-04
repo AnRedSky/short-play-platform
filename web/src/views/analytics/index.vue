@@ -62,6 +62,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { permissionHint } from '../../config/permissions'
 import { describeError } from '../../api/errors'
+import { formatDateTime } from '../../composables/formatDateTime'
 import { useRoute, useRouter } from 'vue-router'
 import { analyticsApi } from '../../services/analytics'
 import { costsApi } from '../../services/costs'
@@ -148,7 +149,8 @@ async function exportStatement() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'cost-statement.csv'
+    // 文件名与页面上其它导出一致：中文名加当天日期，落到对账人手里能直接认出来。
+    link.download = `成本账单-${formatDateTime(new Date()).slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
     ui.toast('账单已导出', 'ok')
