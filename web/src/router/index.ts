@@ -35,10 +35,21 @@ const routes: RouteRecordRaw[] = [
   // 真实后端用账号口令换令牌；登录页不需要权限，也不进菜单。
   { path: '/login', name: 'login', component: view('login') },
 
-  // 四个一级入口：首页 / 工作台 / 素材库 / 插件市场，设置挂在外壳底部功能区。
+  // 四个一级入口：首页 / 工作台 / 素材库 / 插件市场；设置由账号菜单与顶栏头像的全局浮层承载。
   { path: '/home', name: 'shell-home', component: view('home') },
   { path: '/plugins', name: 'shell-plugins', component: view('plugins') },
-  { path: '/settings', name: 'shell-settings', component: view('settings') },
+  // 设置统一由全局浮层承载；旧地址保留深链，落到首页并带上分区参数。
+  {
+    path: '/settings',
+    name: 'shell-settings',
+    redirect: (to) => ({
+      path: '/home',
+      query: {
+        ...to.query,
+        settings: typeof to.query.settings === 'string' ? to.query.settings : 'profile',
+      },
+    }),
+  },
 
   // 旧入口兼容：工作台与项目列表已合并，待办与通知、新建项目改为居中弹窗；
   // 旧项目驾驶舱已下线，详情与流水线地址统一转到创作工作台，并保留原有查询参数。

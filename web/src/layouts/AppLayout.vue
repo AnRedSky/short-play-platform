@@ -53,7 +53,7 @@
     </Transition>
 
     <AppIndexDrawer :open="indexOpen" @close="indexOpen = false" />
-    <SettingsDialog :open="settingsOpen" :section="settingsSection" @close="settingsOpen = false" />
+    <SettingsDialog :open="settingsOpen" :section="settingsSection" @close="closeSettings" />
     <DialogHost />
     <InboxDialog />
   </div>
@@ -67,6 +67,7 @@ import AppTopbar from './AppTopbar.vue'
 import AppIndexDrawer from './AppIndexDrawer.vue'
 import SettingsDialog from '../components/settings/SettingsDialog.vue'
 import type { SettingsSection } from '../components/settings/sections'
+import { isSettingsSection } from '../components/settings/sections'
 import { describeError } from '../api/errors'
 import DialogHost from '../components/ui/DialogHost.vue'
 import InboxDialog from '../components/shell/InboxDialog.vue'
@@ -133,6 +134,15 @@ function openSettings(section: SettingsSection = 'profile') {
   settingsOpen.value = true
 }
 
+/** 深链打开时地址栏保留分区参数；关闭后清掉，刷新不会又弹一次。 */
+function closeSettings() {
+  settingsOpen.value = false
+  if (!route.query.settings) return
+  const query = { ...route.query }
+  delete query.settings
+  void router.replace({ path: route.path, query })
+}
+
 function openIndex() {
   drawerOpen.value = false
   indexOpen.value = true
@@ -164,6 +174,19 @@ watch(
     indexOpen.value = false
     settingsOpen.value = false
   },
+)
+
+/** 旧地址 /settings 会带 settings 参数落到首页；分区校验通过后直接打开同一套浮层。 */
+watch(
+  () => route.query.settings,
+  (value) => {
+    if (!isSettingsSection(value)) return
+    settingsSection.value = value
+    indexOpen.value = false
+    drawerOpen.value = false
+    settingsOpen.value = true
+  },
+  { immediate: true },
 )
 
 function onUnhandledRejection(event: PromiseRejectionEvent) {

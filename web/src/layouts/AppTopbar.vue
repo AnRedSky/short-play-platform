@@ -86,7 +86,6 @@ const meta = routesMeta as Array<{ group: string; path: string; title: string }>
 const shellTitles: Record<string, string> = {
   '/home': '首页',
   '/plugins': '插件市场',
-  '/settings': '设置',
 }
 
 const pageTitle = computed(
