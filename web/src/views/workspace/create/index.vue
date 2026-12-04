@@ -734,7 +734,14 @@ const models = computed(() => {
 const dirty = computed(() => Object.keys(draftEdits.value).length > 0)
 const totalSeconds = computed(() => shotClips.value.at(-1)?.end ?? 0)
 const totalDurationText = computed(() => `${totalSeconds.value} 秒`)
-const deliveryReady = computed(() => /已通过|通过|已交付/.test(String(subtitle.value?.status ?? '')))
+/** 可交付看当前集成片与质检结论；字幕通过与否不代表成片可以交付。 */
+const deliveryReady = computed(() => {
+  const output = currentOutput.value
+  if (!output) return false
+  const text = `${String(output.qc ?? '')} ${String(project.value?.quality ?? '')}`
+  if (text.includes('不通过')) return false
+  return /通过|已交付/.test(text)
+})
 const qualityText = computed(() => String(project.value?.quality ?? ''))
 
 const sceneCount = computed(() => new Set(baseShots.value.map((shot) => String(shot.scene ?? ''))).size)

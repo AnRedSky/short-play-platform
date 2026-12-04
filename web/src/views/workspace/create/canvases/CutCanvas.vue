@@ -8,7 +8,7 @@
       <div class="canvas-meta">
         <span v-if="timeline" class="pill accent">{{ timeline.version }}</span>
         <span v-if="timeline" class="pill" :class="statusTone(timeline.status)">{{ timeline.status }}</span>
-        <span v-if="timeline" class="pill">{{ timeline.duration }}</span>
+        <span v-if="timeline" class="pill" title="时间线冻结时记录的时长，与本页按片段重算的合计可能不同">{{ timeline.duration }}</span>
       </div>
     </header>
 
@@ -23,7 +23,7 @@
     <div v-if="step === 'clips'" class="cut-main">
       <div class="cut-toolbar">
         <span>按镜头顺序铺排，改动镜头时长会让时间线标记为待重建</span>
-        <span class="cut-total">合计 {{ totalSeconds }} 秒</span>
+        <span class="cut-total">按当前片段重算 {{ totalSeconds }} 秒</span>
       </div>
       <ol class="clip-list">
         <li v-for="(clip, index) in clips" :key="clip.id" :class="{ 'is-selected': clip.id === selectedId }">
@@ -36,7 +36,9 @@
           <span class="clip-dur">{{ clip.duration }} 秒</span>
         </li>
       </ol>
-      <p v-if="!clips.length" class="empty">本集还没有可编排的镜头。</p>
+      <p v-if="!clips.length" class="empty">
+        本集还没有可编排的镜头。时间线已冻结的时长不受影响，镜头补齐后按片段重算。
+      </p>
 
       <!-- 精剪：变速、转场、调色 -->
       <section class="finecut-board">
