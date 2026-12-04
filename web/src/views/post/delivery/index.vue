@@ -4,7 +4,7 @@
       <HeadActions>
         <button class="btn" @click="$router.push('/post/review')">最终审核</button>
         <button class="btn" @click="audit">一致性巡检</button>
-        <button class="btn" :disabled="!auditRows.length" @click="exportAudit">导出差异清单</button>
+        <button class="btn" :disabled="!auditRows.length" :title="auditRows.length ? '按本次巡检结果导出差异明细' : '先点「一致性巡检」；巡检没有差异时没有可导出的明细'" @click="exportAudit">导出差异清单</button>
         <button class="btn danger" v-if="projectStore.current?.status === '已完成'" :disabled="!session.can('delivery.execute')" :title="session.can('delivery.execute') ? undefined : permissionHint('delivery.execute')" @click="deliver">生成并交付</button>
       </HeadActions>
     </PageHeader>

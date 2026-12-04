@@ -33,6 +33,8 @@
             row-key="name"
             :error="loadError"
             @retry="load"
+            empty-title="暂无队列数据"
+            empty-hint="队列由调度器按能力族登记；先发起一次生成任务，或到「队列、存储与备份」核对并发与重试配置。"
           />
         </div>
         <div class="card">
@@ -50,6 +52,8 @@
             row-key="name"
             :error="loadError"
             @retry="load"
+            empty-title="还没有提供方"
+            empty-hint="到「供应商与模型」登记供应商并完成一次连通性验证后，这里会显示其队列、SLA 与单价。"
           />
         </div>
       </div>

@@ -35,6 +35,8 @@
         <DataTable :columns="projectColumns" :rows="byProject" row-key="project" wide
             :error="loadError"
             @retry="load"
+            empty-title="还没有可统计的项目"
+            empty-hint="在项目列表新建第一部片子后，这里会按项目汇总产能、成本与质量；已有项目却为空时先清空页面上方的筛选。"
           />
       </div>
       <aside class="spec-side">
@@ -77,6 +79,8 @@
       <DataTable :columns="statementColumns" :rows="statementRows" row-key="capability" wide
             :error="statementError"
             @retry="loadStatement"
+            empty-title="还没有计费流水"
+            empty-hint="生成任务按实际用量自动记账；先在创作台跑一次生成或配音，这里会按能力族汇总金额。"
           />
       <p v-if="statementHints.length" class="muted" style="margin-top: 8px">
         {{ statementHints.join('；') }}

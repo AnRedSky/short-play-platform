@@ -28,11 +28,13 @@
             :error="loadError"
             @retry="load"
             wide
+            empty-title="还没有适配器登记"
+            empty-hint="适配器由后端启动自检登记；确认后端已启动后刷新本页，仍未出现就到「能力字典与适配器」核对是否已登记。"
           />
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">数据保留</h3></div>
-          <DataTable :columns="[{ key: 'object', label: '对象' }, { key: 'period', label: '保留期' }, { key: 'action', label: '到期动作' }, { key: 'note', label: '说明' }]" :rows="config.retention || []" row-key="object" :error="loadError" @retry="load" />
+          <DataTable :columns="[{ key: 'object', label: '对象' }, { key: 'period', label: '保留期' }, { key: 'action', label: '到期动作' }, { key: 'note', label: '说明' }]" :rows="config.retention || []" row-key="object" :error="loadError" @retry="load" empty-title="还没有保留策略" empty-hint="保留策略随平台配置下发；若平台参数已读到而这里是空表，说明后端未配置保留项，需要补配置后重启服务。" />
         </div>
       </div>
 
