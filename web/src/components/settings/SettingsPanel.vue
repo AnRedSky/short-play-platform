@@ -478,7 +478,7 @@
                     <div class="pane-toolbar">
                       <div class="pane-title">
                         <b>默认模型分类</b>
-                        <span>{{ routedCapabilities }}/{{ keyCapabilities.length }} 已指定主模型</span>
+                        <span>{{ routedCapabilities }}/{{ keyCapabilities.length }} 已指定主模型 · {{ customCapabilities.length }} 个扩展分类</span>
                       </div>
                       <div class="pane-actions">
                         <button
@@ -494,12 +494,18 @@
                     </div>
 
                     <div class="route-grid">
-                      <article v-for="cap in keyCapabilities" :key="cap.code" class="route-card" :class="{ 'is-set': Boolean(cap.primary) }">
+                      <article
+                        v-for="cap in keyCapabilities"
+                        :key="cap.code"
+                        class="route-card"
+                        :class="{ 'is-set': Boolean(cap.primary) }"
+                        :data-cap="cap.code"
+                      >
                         <header class="route-head">
                           <span class="route-ico" aria-hidden="true"><AppIcon :name="capIcon(cap.code)" :size="16" /></span>
                           <div class="route-title">
                             <b>{{ cap.name }}</b>
-                            <small>{{ cap.hint }}</small>
+                            <small :title="cap.hint">{{ cap.hint }}</small>
                           </div>
                           <span class="pill" :class="cap.primary ? 'is-ok' : 'is-idle'">{{ cap.primary ? '已指定' : '未指定' }}</span>
                         </header>
@@ -515,10 +521,33 @@
                           <span v-else class="route-readonly">只读</span>
                         </footer>
                       </article>
+
+                      <article class="route-card is-custom" :class="{ 'is-set': customRoutedCount > 0 }" data-cap="custom">
+                        <header class="route-head">
+                          <span class="route-ico" aria-hidden="true"><AppIcon name="layers" :size="16" /></span>
+                          <div class="route-title">
+                            <b>自定义分类</b>
+                            <small>统一管理额外能力路由</small>
+                          </div>
+                          <span class="pill" :class="customRoutedCount && customRoutedCount === customCapabilities.length ? 'is-ok' : 'is-idle'">
+                            {{ customCapabilities.length }} 项
+                          </span>
+                        </header>
+                        <div class="route-model">
+                          <span>扩展分类</span>
+                          <strong class="mono" :title="customNameList">{{ customNameList }}</strong>
+                        </div>
+                        <footer class="route-foot">
+                          <span>
+                            {{ customCapabilities.length ? `${customRoutedCount}/${customCapabilities.length} 已指定` : '暂无扩展分类' }} · 在完整路由中配置
+                          </span>
+                          <button type="button" class="text-btn" @click="openAdvancedRoutes">管理</button>
+                        </footer>
+                      </article>
                     </div>
 
                     <p class="model-footnote">
-                      路由变更写入审计，保存后只影响新建任务；执行中的任务按原模型快照完成。设置面板覆盖推理、图像、视频、音频与嵌入式等默认模型分类。
+                      路由变更写入审计，保存后只影响新建任务；执行中的任务按原模型快照完成。默认分类固定为图像、视频、音频、嵌入式与文本，推理、图像编辑等额外能力统一放入自定义分类。
                     </p>
                   </div>
                 </div>
@@ -644,7 +673,7 @@ const sections: Section[] = [
   { key: 'profile', label: '个人资料', icon: 'cast', desc: '姓名、昵称、密码与只读身份信息。', tone: 'blue' },
   { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。', tone: 'green' },
   { key: 'appearance', label: '外观设置', icon: 'spark', desc: '亮色与暗色主题、降低动效，修改后立即生效。', tone: 'amber' },
-  { key: 'models', label: '模型配置', icon: 'layers', desc: '按供应商、模型、默认路由三步维护；覆盖推理、图像、视频、音频与嵌入式。', tone: 'violet' },
+  { key: 'models', label: '模型配置', icon: 'layers', desc: '按供应商、模型、默认路由三步维护；覆盖图像、视频、音频、嵌入式、文本与自定义分类。', tone: 'violet' },
   { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。', tone: 'cyan' },
   { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。', tone: 'rose' },
   { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。', tone: 'neutral' },
@@ -666,7 +695,7 @@ const searchEntries: SearchEntry[] = [
   { key: 'navigation', label: '导航默认折叠', hint: '桌面端图标栏' },
   { key: 'navigation', label: '移动端导航', hint: '自动收起为抽屉' },
   { key: 'navigation', label: '设置入口', hint: '顶栏头像打开浮层' },
-  { key: 'models', label: '默认模型', hint: '推理、图像、视频、音频、嵌入式' },
+  { key: 'models', label: '默认模型', hint: '图像、视频、音频、嵌入式、文本与自定义分类' },
   { key: 'models', label: '供应商连接', hint: '端点、密钥、超时与状态' },
   { key: 'models', label: '自定义模型', hint: '选择供应商并登记模型标识' },
   { key: 'models', label: '连接测试', hint: '验证供应商是否可用' },
@@ -681,16 +710,22 @@ const searchEntries: SearchEntry[] = [
 
 const current = computed(() => sections.find((section) => section.key === active.value) ?? sections[0])
 
-/** 设置里列出创作链路的全部默认模型分类：文本、推理、图像、视频、音频与嵌入式。 */
-const KEY_CAPABILITIES: Array<{ code: string; name: string; hint: string }> = [
-  { code: 'text_generation', name: '文本生成', hint: '剧本、大纲与结构化文本' },
-  { code: 'reasoning', name: '推理', hint: '剧情逻辑与连续性分析' },
-  { code: 'image_generation', name: '图像生成', hint: '人物、场景与分镜' },
-  { code: 'image_edit', name: '图像编辑', hint: '局部重绘与风格统一' },
-  { code: 'video_generation', name: '视频生成', hint: '镜头动态与成片片段' },
-  { code: 'tts', name: '音频', hint: '配音、旁白与音色' },
-  { code: 'embedding', name: '嵌入式', hint: '语义检索与知识库向量' },
+type CapabilityMeta = { code: string; name: string; hint: string; icon: IconName }
+
+/** 默认模型分类统一按「图像、视频、音频、嵌入式、文本」排序，推理与图像编辑归入自定义分类。 */
+const CAPABILITY_META: CapabilityMeta[] = [
+  { code: 'image_generation', name: '图像', hint: '人物、场景与分镜', icon: 'assets' },
+  { code: 'video_generation', name: '视频', hint: '镜头动态与成片片段', icon: 'video' },
+  { code: 'tts', name: '音频', hint: '配音、旁白与音色', icon: 'voice' },
+  { code: 'embedding', name: '嵌入式', hint: '语义检索与知识库向量', icon: 'layers' },
+  { code: 'text_generation', name: '文本', hint: '剧本、大纲与结构化文本', icon: 'script' },
+  { code: 'reasoning', name: '推理', hint: '剧情逻辑与连续性分析', icon: 'idea' },
+  { code: 'image_edit', name: '图像编辑', hint: '局部重绘与风格统一', icon: 'cut' },
 ]
+
+const DEFAULT_ROUTE_CODES = new Set(['image_generation', 'video_generation', 'tts', 'embedding', 'text_generation'])
+const KEY_CAPABILITIES = CAPABILITY_META.filter((item) => DEFAULT_ROUTE_CODES.has(item.code))
+const CUSTOM_CAPABILITIES = CAPABILITY_META.filter((item) => !DEFAULT_ROUTE_CODES.has(item.code))
 
 const keyCapabilities = computed(() =>
   KEY_CAPABILITIES.map((item) => {
@@ -706,9 +741,40 @@ const keyCapabilities = computed(() =>
   }),
 )
 
+const customCapabilities = computed(() => {
+  const knownCodes = new Set(CAPABILITY_META.map((item) => item.code))
+  const extraCapabilities = capabilities.value
+    .filter((cap) => cap.implemented && !DEFAULT_ROUTE_CODES.has(cap.code) && !knownCodes.has(cap.code))
+    .map((cap) => ({
+      code: cap.code,
+      name: cap.cap || cap.code,
+      hint: '后端新增的扩展能力',
+      icon: 'layers' as IconName,
+      primary: cap.routePrimary || '',
+      models: cap.models ?? 0,
+      implemented: true,
+    }))
+  return [
+    ...CUSTOM_CAPABILITIES.map((item) => {
+      const row = capabilities.value.find((cap) => cap.code === item.code)
+      return {
+        ...item,
+        primary: row?.routePrimary || '',
+        models: row?.models ?? 0,
+        implemented: row?.implemented ?? false,
+      }
+    }),
+    ...extraCapabilities,
+  ]
+})
+const customRoutedCount = computed(() => customCapabilities.value.filter((item) => item.primary).length)
+const customNameList = computed(() => customCapabilities.value.map((item) => item.name).join('、') || '暂无扩展分类')
+
 const activeProviders = computed(() => providers.value.filter((item) => item.status === '启用').length)
 const verifiedProviders = computed(() => providers.value.filter((item) => item.status === '启用' && item.verifyStatus === '已验证').length)
-const primaryProfileIds = computed(() => keyCapabilities.value.map((item) => item.primaryId).filter(Boolean))
+const primaryProfileIds = computed(() =>
+  Array.from(new Set(capabilities.value.map((item) => item.routePrimaryId).filter(Boolean))),
+)
 const routedCapabilities = computed(() => keyCapabilities.value.filter((item) => item.primary).length)
 const enabledProfiles = computed(() => profiles.value.filter((item) => item.status === '启用').length)
 
@@ -724,20 +790,11 @@ function isProfileRoutable(profile: ModelProfileRow) {
 }
 
 function capabilityLabel(code: string) {
-  return KEY_CAPABILITIES.find((item) => item.code === code)?.name ?? code
+  return CAPABILITY_META.find((item) => item.code === code)?.name ?? capabilities.value.find((item) => item.code === code)?.cap ?? code
 }
 
 function capIcon(code: string): IconName {
-  const icons: Record<string, IconName> = {
-    text_generation: 'script',
-    reasoning: 'idea',
-    image_generation: 'assets',
-    image_edit: 'cut',
-    video_generation: 'video',
-    tts: 'voice',
-    embedding: 'layers',
-  }
-  return icons[code] ?? 'layers'
+  return CAPABILITY_META.find((item) => item.code === code)?.icon ?? 'layers'
 }
 
 /** 三步标签按标准页签的键盘行为移动：左右键换页，Home/End 到首尾。 */
@@ -1091,7 +1148,7 @@ async function fetchProviderModels(provider: ProviderRow) {
     const capOptions = capabilities.value
       .filter((cap) => cap.implemented && (!allowed.size || allowed.has(cap.code)))
       .map((cap) => ({ value: cap.code, label: cap.cap }))
-    const capPool = capOptions.length ? capOptions : KEY_CAPABILITIES.map((item) => ({ value: item.code, label: item.name }))
+    const capPool = capOptions.length ? capOptions : CAPABILITY_META.map((item) => ({ value: item.code, label: item.name }))
     const fallback = capPool[0].value
     const pick = (code: string) => (capPool.some((option) => option.value === code) ? code : fallback)
     const guessCapability = (model: string) => {
@@ -1165,11 +1222,11 @@ async function toggleProfile(profile: ModelProfileRow) {
   if (!canManageModels.value || profileBusy.value) return
   const next = profile.status === '停用' ? '启用' : '停用'
   if (next === '停用') {
-    const usedBy = keyCapabilities.value.find((cap) => cap.primaryId === profile.id)
+    const usedBy = capabilities.value.find((cap) => cap.routePrimaryId === profile.id)
     if (usedBy) {
       const ok = await ui.confirm(
         '停用主模型',
-        `「${profile.model}」当前是「${usedBy.name}」的主模型，停用后该能力的路由会失效，后续任务可能直接失败。确定停用？`,
+        `「${profile.model}」当前是「${capabilityLabel(usedBy.code)}」的主模型，停用后该能力的路由会失效，后续任务可能直接失败。确定停用？`,
         true,
       )
       if (!ok) return
@@ -2240,10 +2297,11 @@ async function signOut() {
   color: var(--ds-text-muted);
 }
 
-/* 关键能力路由：两列卡片，主模型与降级策略一眼可见。 */
+/* 默认模型分类：两列等高卡片，主模型、可选数量与操作保持同一基线。 */
 .route-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 8px;
 }
 
@@ -2252,6 +2310,7 @@ async function signOut() {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  min-height: 112px;
   padding: 11px 12px;
   border: 1px solid var(--ds-border);
   border-radius: var(--radius-m);
@@ -2338,6 +2397,7 @@ async function signOut() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-top: auto;
   color: var(--ds-text-muted);
   font-size: 10px;
 }

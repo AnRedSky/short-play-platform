@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 /**
- * 设置中心真实后端闭环：资料落库、主题本机持久化、模型分类覆盖嵌入式。
+ * 设置中心真实后端闭环：资料落库、主题本机持久化、默认模型分类覆盖自定义分类。
  * 账号来自 `scripts/seed_db.py --demo`。
  */
 const EMAIL = 'admin@example.com'
@@ -66,16 +66,26 @@ test('亮色与暗色主题即时切换，并在刷新后保持', async ({ page 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
-test('默认模型分类覆盖推理、图像、视频、音频与嵌入式，选择弹窗不再要求先登记', async ({ page }) => {
+test('默认模型分类按图像、视频、音频、嵌入式、文本与自定义分类展示，选择弹窗不再要求先登记', async ({ page }) => {
   await login(page)
   await page.goto('/home?settings=models')
   await expect(page.locator('.settings-dialog')).toBeVisible()
   await page.getByRole('tab', { name: /默认路由/ }).click()
   await expect(page.locator('#model-pane-routes')).toBeVisible()
-  await expect(page.locator('.route-card')).toHaveCount(7)
-  for (const label of ['推理', '图像生成', '视频生成', '音频', '嵌入式']) {
-    await expect(page.locator('.route-card').filter({ hasText: label })).toBeVisible()
-  }
+  await expect(page.locator('.route-card')).toHaveCount(6)
+  const labels = await page.locator('#model-pane-routes .route-title b').allTextContents()
+  expect(labels).toEqual(['图像', '视频', '音频', '嵌入式', '文本', '自定义分类'])
+  const custom = page.locator('.route-card[data-cap="custom"]')
+  await expect(custom).toContainText('推理、图像编辑')
+  await expect(custom.getByRole('button', { name: '管理' })).toBeVisible()
+  const boxes = await page.locator('.route-card').evaluateAll((cards) =>
+    cards.map((card) => {
+      const rect = card.getBoundingClientRect()
+      return { width: Math.round(rect.width), height: Math.round(rect.height) }
+    }),
+  )
+  expect(new Set(boxes.map((box) => box.width)).size).toBe(1)
+  expect(new Set(boxes.map((box) => box.height)).size).toBe(1)
   await expect(page.locator('#model-pane-routes').getByRole('button', { name: '先登记' })).toHaveCount(0)
   await expect(page.locator('#model-pane-routes')).not.toContainText('先在模型档案中登记并启用')
 })
@@ -422,10 +432,10 @@ test('获取模型跳过勾选自动登记，默认模型弹窗按供应商前�
   await expect(vision.getByRole('button', { name: '多模态' })).toBeVisible()
 
   await page.getByRole('tab', { name: /默认路由/ }).click()
-  const textCard = page.locator('.route-card').filter({ hasText: '文本生成' }).first()
+  const textCard = page.locator('.route-card[data-cap="text_generation"]')
   await textCard.getByRole('button', { name: '指定' }).click()
   const routeDialog = page.locator('.modal').last()
-  await expect(routeDialog).toContainText('指定默认模型 · 文本生成')
+  await expect(routeDialog).toContainText('指定默认模型 · 文本')
   await expect(routeDialog.getByLabel('备注')).toBeVisible()
   await expect(routeDialog.locator('.field-label').filter({ hasText: '备注' }).locator('.text-bad')).toHaveCount(0)
   const options = await routeDialog.locator('select').first().locator('option').allTextContents()
