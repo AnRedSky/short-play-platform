@@ -23,16 +23,15 @@
       >
         <span class="shot-frame" aria-hidden="true">
           <i>{{ shot.frame }}</i>
-          <em>{{ shot.no }}</em>
         </span>
         <span class="shot-head">
           <b>{{ shotLabel(shot) }}</b>
-          <span class="pill" :class="statusTone(shot.status)">{{ shot.status }}</span>
+          <span class="pill" :class="statusTone(shotStatusText(shot.status))">{{ shotStatusText(shot.status) }}</span>
         </span>
         <span class="shot-meta">{{ shot.angle }} · {{ shot.move }}</span>
         <span class="shot-desc">{{ shot.desc }}</span>
         <span class="shot-foot">
-          <span>{{ shot.duration }}</span>
+          <span>{{ shotDurationText(shot.duration) }}</span>
           <span>{{ shot.chars || '空镜' }}</span>
         </span>
       </button>
@@ -67,10 +66,10 @@
       <article v-for="shot in shots" :key="shot.id" class="param-row" @click="emit('select', String(shot.id))">
         <span class="mono">{{ shotLabel(shot) }}</span>
         <span>{{ shot.model || '未指定' }}</span>
-        <span>{{ shot.duration || '—' }}</span>
+        <span>{{ shotDurationText(shot.duration) }}</span>
         <span class="param-refs">{{ shot.refs || '—' }}</span>
-        <span class="pill" :class="statusTone(shot.quality)">{{ shot.quality || '未质检' }}</span>
-        <span class="pill" :class="statusTone(shot.status)">{{ shot.status || '未开始' }}</span>
+        <span class="pill" :class="statusTone(qualityText(shot.quality))">{{ qualityText(shot.quality) }}</span>
+        <span class="pill" :class="statusTone(shotStatusText(shot.status))">{{ shotStatusText(shot.status) }}</span>
       </article>
       <p v-if="!shots.length" class="empty">本集还没有镜头参数。</p>
     </div>
@@ -83,12 +82,14 @@ import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { secondsOf, statusTone } from '../helpers'
 import { shotLabel } from '../../../../composables/shotLabel'
+import { isShotPending, qualityText, shotDurationText, shotStatusText } from '../../../../composables/shotStatus'
 
 const props = defineProps<{ shots: Row[]; ep: number; selectedId: string; step: string }>()
 const emit = defineEmits<{ (event: 'select', id: string): void }>()
 
 const totalSeconds = computed(() => props.shots.reduce((total, shot) => total + secondsOf(shot.duration), 0))
-const pending = computed(() => props.shots.filter((shot) => /待生成|待检|执行中/.test(String(shot.status))).length)
+/** 待生成的镜头：草稿也算，不按中文正则硬匹配，否则英文状态一条都数不进。 */
+const pending = computed(() => props.shots.filter((shot) => isShotPending(shot.status)).length)
 const selected = computed(() => props.shots.find((shot) => String(shot.id) === props.selectedId))
 
 const title = computed(() => ({
@@ -126,7 +127,6 @@ const subtitle = computed(() => ({
   border: 1px solid var(--ds-border); color: var(--ds-text-muted); overflow: hidden;
 }
 .shot-frame i { font-size: 11px; font-style: normal; color: var(--ds-text-muted); }
-.shot-frame em { font-family: var(--mono); font-size: 11px; font-style: normal; color: var(--ds-interactive); }
 .shot-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .shot-head b { font-family: var(--mono); font-size: 12px; color: var(--ds-text-primary); }
 .shot-meta { font-size: 11.5px; color: var(--ds-text-muted); }
