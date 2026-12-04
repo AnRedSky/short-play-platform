@@ -43,7 +43,9 @@
             </button>
           </footer>
         </article>
-        <p v-if="!dialogueRows.length" class="empty">本集暂无对白，先在剧本里补齐台词。</p>
+        <p v-if="!dialogueRows.length" class="empty">
+          本集暂无对白：先到「故事创作 · 分集剧本」补齐台词并保存版本，对白会随剧本同步过来。
+        </p>
       </div>
 
       <aside class="voice-side">
@@ -53,7 +55,9 @@
           <small>{{ profile.lang }} · {{ profile.rate }} · {{ profile.emotion }}</small>
           <span class="pill" :class="statusTone(profile.status)">{{ profile.status }}</span>
         </button>
-        <p v-if="!profileRows.length" class="empty">尚未建立音色档案。</p>
+        <p v-if="!profileRows.length" class="empty">
+          本集还没有音色档案：先在「音色档案」步骤按角色建一档，对白才能按角色配音。
+        </p>
       </aside>
     </div>
 

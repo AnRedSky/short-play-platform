@@ -237,6 +237,7 @@
             :output="currentOutput"
             :exporting="exporting"
             :export-notice="exportNotice"
+            :blockers="cutBlockers"
             @select="selectShot"
             @export="exportEpisode"
             @batch-export="exportPendingEpisodes"
@@ -718,6 +719,8 @@ const subtitleDiff = ref<Row | null>(null)
 const voiceBusy = ref(false)
 /** 剪辑阶段聚合回执：时间线、片段、音频取源与字幕现状。 */
 const cutStage = ref<Row | null>(null)
+/** 出片前置缺口：后端 blockers 原样透出，剪辑与交付两页共用同一份判据。 */
+const cutBlockers = computed<Row[]>(() => ((cutStage.value?.blockers ?? []) as Row[]))
 /** 精剪卡：逐段变速、转场与调色，随剪辑阶段一起读取。 */
 const finecutCard = ref<Row | null>(null)
 const cutBusy = ref(false)
@@ -2045,14 +2048,16 @@ function regenerateSubtitle(trackId: string) {
 async function loadCutStage() {
   // 与同页其它阶段同口径：项目还没进状态时用地址里的项目编号兜底，
   // 否则直链打开剪辑画布会静默跳过，精剪卡与逐段参数全空。
+  // 交付阶段复用同一份出片前置：校验清单要按后端 blockers 标阻断项，不能自己另判一套。
   const projectId = String(project.value?.id ?? route.query.project ?? '')
-  if (!projectId || stage.value !== 'cut') return
+  if (!projectId || (stage.value !== 'cut' && stage.value !== 'delivery')) return
   try {
     const stageRow = await workbenchApi.cutStage(projectId, ep.value)
     cutStage.value = stageRow
     // 精剪卡跟时间线走：没有时间线就没有可调的片段，清空避免显示上一集的参数。
+    // 交付阶段也要这份聚合来判出片前置，但用不到精剪卡，不额外取。
     const ref = String((stageRow as Row)?.timeline?.version ?? '')
-    finecutCard.value = ref ? await workbenchApi.timelineFinecut(ref) : null
+    finecutCard.value = ref && stage.value === 'cut' ? await workbenchApi.timelineFinecut(ref) : null
   } catch (error) {
     cutStage.value = null
     finecutCard.value = null
@@ -2238,7 +2243,8 @@ async function load(id: string) {
     // 这里按当前阶段补一次聚合读取，否则视频、配音、剪辑三页都是空的且没有提示。
     if (stage.value === 'video') void loadVideoStage()
     if (stage.value === 'voice') void loadVoiceStage()
-    if (stage.value === 'cut') void loadCutStage()
+    // 剪辑与交付同读一份出片前置：交付页的校验清单要靠它标阻断项。
+    if (stage.value === 'cut' || stage.value === 'delivery') void loadCutStage()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '未知错误'
   } finally {
@@ -2262,7 +2268,7 @@ watch(
     stage.value = next
     if (next === 'video') void loadVideoStage()
     if (next === 'voice') void loadVoiceStage()
-    if (next === 'cut') void loadCutStage()
+    if (next === 'cut' || next === 'delivery') void loadCutStage()
     step.value = lastSteps.value[next] ?? stageOf(next).steps[0].key
   },
 )
