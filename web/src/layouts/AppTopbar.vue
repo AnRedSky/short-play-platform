@@ -44,10 +44,17 @@
 
       <span v-if="readOnly" class="read-only-pill" :title="READ_ONLY_HINT">只读身份</span>
 
-      <span class="tb-account" :title="`${session.name} · ${session.roleName}`">
+      <button
+        type="button"
+        class="tb-account"
+        aria-label="打开设置"
+        :title="`${session.name} · ${session.roleName} · 打开设置`"
+        aria-haspopup="dialog"
+        @click="emit('open-settings')"
+      >
         <span class="tb-avatar" aria-hidden="true">{{ (session.identity?.avatar || session.shortName).slice(0, 1) }}</span>
         <span class="tb-name">{{ session.shortName }}</span>
-      </span>
+      </button>
       <button type="button" class="btn ghost tb-signout" @click="signOut">退出</button>
     </div>
   </header>
@@ -65,7 +72,7 @@ import { isReadOnlyPermissions } from '../config/permissions'
 import { activeNavKey, navLabel } from './navigation'
 
 defineProps<{ compact: boolean }>()
-const emit = defineEmits<{ (event: 'open-nav'): void; (event: 'open-index'): void }>()
+const emit = defineEmits<{ (event: 'open-nav'): void; (event: 'open-index'): void; (event: 'open-settings'): void }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -290,14 +297,23 @@ async function signOut() {
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   max-width: 180px;
+  background: transparent;
   color: var(--ds-text-secondary);
+  font-family: inherit;
   font-size: 12.5px;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .tb-account:hover {
   border-color: var(--ds-border);
   background: var(--ds-surface-2);
+}
+
+.tb-account:focus-visible {
+  outline: none;
+  border-color: var(--ds-interactive);
+  box-shadow: 0 0 0 3px var(--ds-focus-ring);
 }
 
 .tb-avatar {

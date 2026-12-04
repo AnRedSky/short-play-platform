@@ -34,7 +34,7 @@
     />
 
     <div class="app-main">
-      <AppTopbar :compact="compact" @open-nav="openDrawer" @open-index="indexOpen = true" />
+      <AppTopbar :compact="compact" @open-nav="openDrawer" @open-index="indexOpen = true" @open-settings="openSettings" />
       <main
         id="app-main"
         tabindex="-1"
@@ -50,6 +50,7 @@
     </Transition>
 
     <AppIndexDrawer :open="indexOpen" @close="indexOpen = false" />
+    <SettingsDialog :open="settingsOpen" @close="settingsOpen = false" />
     <DialogHost />
     <InboxDialog />
   </div>
@@ -61,6 +62,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import AppTopbar from './AppTopbar.vue'
 import AppIndexDrawer from './AppIndexDrawer.vue'
+import SettingsDialog from '../components/settings/SettingsDialog.vue'
 import { describeError } from '../api/errors'
 import DialogHost from '../components/ui/DialogHost.vue'
 import InboxDialog from '../components/shell/InboxDialog.vue'
@@ -95,6 +97,7 @@ async function signOut() {
 
 const drawerOpen = ref(false)
 const indexOpen = ref(false)
+const settingsOpen = ref(false)
 const compact = ref(false)
 const collapsed = computed(() => prefs.navCollapsed && !compact.value)
 
@@ -115,6 +118,14 @@ function closeDrawer() {
 
 function openDrawer() {
   drawerOpen.value = true
+}
+
+/** 设置是浮层：已在设置页时不再叠一层，其余页面直接在当前页上方打开。 */
+function openSettings() {
+  if (route.path === '/settings') return
+  indexOpen.value = false
+  drawerOpen.value = false
+  settingsOpen.value = true
 }
 
 /** 同一个固定按钮在小屏开抽屉、在桌面折叠图标栏，避免两套入口互相打架。 */
@@ -141,6 +152,7 @@ watch(
   () => {
     closeDrawer()
     indexOpen.value = false
+    settingsOpen.value = false
   },
 )
 

@@ -1,0 +1,161 @@
+<template>
+  <Teleport to="body">
+    <Transition name="settings-fade">
+      <div v-if="open" class="settings-backdrop" @mousedown.self="emit('close')">
+        <div
+          ref="dialogRef"
+          class="settings-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label="设置"
+          tabindex="-1"
+          @keydown="onKeydown"
+        >
+          <SettingsPanel variant="dialog" @close="emit('close')" @navigate="onNavigate" />
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import SettingsPanel from './SettingsPanel.vue'
+
+const props = defineProps<{ open: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+
+const router = useRouter()
+const dialogRef = ref<HTMLElement | null>(null)
+let previousFocus: HTMLElement | null = null
+let previousOverflow = ''
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (open) {
+      previousFocus = document.activeElement as HTMLElement | null
+      previousOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+      await nextTick()
+      dialogRef.value?.focus()
+    } else {
+      document.body.style.overflow = previousOverflow
+      previousFocus?.focus?.()
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  document.body.style.overflow = previousOverflow
+})
+
+/** 焦点陷阱：Tab 在弹窗内循环，Esc 关闭；上层再开编辑弹窗时让位给弹窗自己处理。 */
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (document.querySelector('.modal-backdrop')) return
+    event.stopPropagation()
+    emit('close')
+    return
+  }
+  if (event.key !== 'Tab') return
+  const nodes = Array.from(dialogRef.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+  if (!nodes.length) {
+    event.preventDefault()
+    dialogRef.value?.focus()
+    return
+  }
+  const first = nodes[0]
+  const last = nodes[nodes.length - 1]
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+/** 设置里的跳转会先收起浮层，避免弹窗压在目标页面上。 */
+function onNavigate(path: string) {
+  emit('close')
+  void router.push(path)
+}
+</script>
+
+<style scoped>
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: rgba(4, 6, 10, 0.64);
+  backdrop-filter: blur(6px);
+}
+
+.settings-dialog {
+  width: min(1120px, 100%);
+  height: min(780px, 100%);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--radius-l);
+  background: var(--ds-surface-1);
+  box-shadow: 0 40px 110px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+  outline: none;
+}
+
+.settings-fade-enter-active,
+.settings-fade-leave-active {
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+
+.settings-fade-enter-active .settings-dialog,
+.settings-fade-leave-active .settings-dialog {
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.settings-fade-enter-from,
+.settings-fade-leave-to {
+  opacity: 0;
+}
+
+.settings-fade-enter-from .settings-dialog,
+.settings-fade-leave-to .settings-dialog {
+  transform: translateY(10px) scale(0.988);
+}
+
+@media (max-width: 900px) {
+  .settings-backdrop {
+    padding: 16px;
+  }
+
+  .settings-dialog {
+    height: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-backdrop {
+    padding: 8px;
+  }
+
+  .settings-dialog {
+    border-radius: var(--radius-m);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-fade-enter-active,
+  .settings-fade-leave-active,
+  .settings-fade-enter-active .settings-dialog,
+  .settings-fade-leave-active .settings-dialog {
+    transition: none;
+  }
+}
+</style>
