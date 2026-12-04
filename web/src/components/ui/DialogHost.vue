@@ -21,17 +21,55 @@
           <div class="form-grid">
             <div v-for="field in ui.dialog.fields || []" :key="field.key" class="field-wrap" :class="{ full: field.full || field.type === 'textarea' }">
               <label class="field-label" :for="`dlg-${field.key}`">{{ field.label }}<span v-if="field.required" class="text-bad">*</span></label>
-              <select v-if="field.type === 'select'" :id="`dlg-${field.key}`" v-model="values[field.key]" class="field" :aria-invalid="invalidKey === field.key">
+              <!-- 必填与错误都要能被读屏拿到：星号和红框只对看得见的人有效。 -->
+              <select
+                v-if="field.type === 'select'"
+                :id="`dlg-${field.key}`"
+                v-model="values[field.key]"
+                class="field"
+                :aria-required="field.required ? 'true' : undefined"
+                :aria-invalid="invalidKey === field.key"
+                :aria-describedby="invalidKey === field.key ? formErrorId : undefined"
+              >
                 <option v-for="option in field.options || []" :key="option.value" :value="option.value">{{ option.label }}</option>
               </select>
-              <textarea v-else-if="field.type === 'textarea'" :id="`dlg-${field.key}`" v-model="values[field.key]" :rows="field.rows || 3" class="field" :placeholder="field.placeholder" :aria-invalid="invalidKey === field.key"></textarea>
-              <input v-else-if="field.type === 'checkbox'" :id="`dlg-${field.key}`" v-model="values[field.key]" type="checkbox" />
-              <input v-else-if="field.type === 'file'" :id="`dlg-${field.key}`" type="file" class="field" :aria-invalid="invalidKey === field.key" @change="onFileChange(field.key, $event)" />
-              <input v-else :id="`dlg-${field.key}`" v-model="values[field.key]" :type="field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'" class="field" :placeholder="field.placeholder" :aria-invalid="invalidKey === field.key" />
+              <textarea
+                v-else-if="field.type === 'textarea'"
+                :id="`dlg-${field.key}`"
+                v-model="values[field.key]"
+                :rows="field.rows || 3"
+                class="field"
+                :placeholder="field.placeholder"
+                :aria-required="field.required ? 'true' : undefined"
+                :aria-invalid="invalidKey === field.key"
+                :aria-describedby="invalidKey === field.key ? formErrorId : undefined"
+              ></textarea>
+              <input v-else-if="field.type === 'checkbox'" :id="`dlg-${field.key}`" v-model="values[field.key]" type="checkbox" :aria-required="field.required ? 'true' : undefined" />
+              <input
+                v-else-if="field.type === 'file'"
+                :id="`dlg-${field.key}`"
+                type="file"
+                class="field"
+                :aria-required="field.required ? 'true' : undefined"
+                :aria-invalid="invalidKey === field.key"
+                :aria-describedby="invalidKey === field.key ? formErrorId : undefined"
+                @change="onFileChange(field.key, $event)"
+              />
+              <input
+                v-else
+                :id="`dlg-${field.key}`"
+                v-model="values[field.key]"
+                :type="field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'"
+                class="field"
+                :placeholder="field.placeholder"
+                :aria-required="field.required ? 'true' : undefined"
+                :aria-invalid="invalidKey === field.key"
+                :aria-describedby="invalidKey === field.key ? formErrorId : undefined"
+              />
               <small v-if="field.hint" class="field-hint">{{ field.hint }}</small>
             </div>
           </div>
-          <p v-if="error" class="form-error text-bad" role="alert">{{ error }}</p>
+          <p v-if="error" :id="formErrorId" class="form-error text-bad" role="alert">{{ error }}</p>
         </div>
         <div class="modal-foot">
           <button type="button" class="btn" @click="ui.closeDialog()">取消</button>
@@ -70,6 +108,7 @@ const ui = useUiStore()
 const dialogRef = ref<HTMLFormElement | null>(null)
 const dialogTitleId = `dialog-title-${useId()}`
 const confirmTitleId = `confirm-title-${useId()}`
+const formErrorId = `dialog-error-${useId()}`
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 动态表单字段值类型由 DialogField 决定
 const values = reactive<Record<string, any>>({})
 const error = ref('')

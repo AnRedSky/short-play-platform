@@ -27,6 +27,7 @@
                 class="field"
                 :class="{ invalid: errors.name }"
                 placeholder="例：雾城来信"
+                aria-required="true"
                 :aria-invalid="!!errors.name"
                 :aria-describedby="errors.name ? 'np-name-error' : undefined"
               />
@@ -39,6 +40,7 @@
                 v-model="form.genre"
                 class="field"
                 :class="{ invalid: errors.genre }"
+                aria-required="true"
                 :aria-invalid="!!errors.genre"
                 :aria-describedby="errors.genre ? 'np-genre-error' : undefined"
               >
@@ -64,6 +66,7 @@
                 type="number"
                 min="1"
                 max="60"
+                aria-required="true"
                 :aria-invalid="!!errors.episodes"
                 :aria-describedby="errors.episodes ? 'np-episodes-error' : undefined"
               />
@@ -127,6 +130,7 @@
                 type="number"
                 min="1000"
                 step="100"
+                aria-required="true"
                 :aria-invalid="!!errors.budget"
                 :aria-describedby="errors.budget ? 'np-budget-error' : undefined"
               />
@@ -149,6 +153,7 @@
                 v-model="form.ownerId"
                 class="field"
                 :class="{ invalid: errors.ownerId }"
+                aria-required="true"
                 :aria-invalid="!!errors.ownerId"
                 :aria-describedby="errors.ownerId ? 'np-owner-error' : undefined"
               >
