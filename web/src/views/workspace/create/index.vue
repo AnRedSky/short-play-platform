@@ -629,7 +629,7 @@ const reviewGate = computed(() =>
     story: readStoryPlan(content.value, storyPlanFallback.value),
     characterCount: characters.value.length,
     totalEpisodes: totalEpisodes.value,
-    writtenCount: writtenEpisodeSet({ episodes: episodeRows.value, shots: allShots.value, content: content.value }).length,
+    writtenCount: writtenEpisodeSet({ episodes: episodeRows.value, content: content.value }).length,
     issues: reviewGateIssues.value,
   }),
 )
@@ -1508,7 +1508,7 @@ function recordVersion(name: string, reason: string, source: ContentStore = cont
     reason,
     by: String(project.value?.owner ?? '当前用户'),
     content: source,
-    episodes: writtenEpisodeSet({ episodes: episodeRows.value, shots: allShots.value, content: source }).length,
+    episodes: writtenEpisodeSet({ episodes: episodeRows.value, content: source }).length,
     reviewed: reviewedEpisodeSet(reviews.value, total, source).length,
   })
   versions.value = [record, ...versions.value.filter((row) => row.id !== record.id)]

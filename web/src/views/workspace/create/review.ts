@@ -69,13 +69,16 @@ export function reviewedEpisodeSet(reviews: Row[], total: number, content?: Reco
   return [...found].sort((left, right) => left - right)
 }
 
-/** 已写正文的集：以镜头、场次或本地补充内容任一存在为准。 */
-export function writtenEpisodeSet(input: Pick<ReviewInput, 'episodes' | 'shots' | 'content'>): number[] {
+/**
+ * 已写正文的集：以该集剧本场次数或本地正文草稿为准。
+ * 镜头只能证明分镜排过，不能证明正文写过——分镜可能先于剧本存在，
+ * 拿它计入会把「正文覆盖 0 集」错报成「1 集已写场次与台词」。
+ */
+export function writtenEpisodeSet(input: Pick<ReviewInput, 'episodes' | 'content'>): number[] {
   const found = new Set<number>()
   for (const episode of input.episodes) {
-    if (Number(episode.scenes ?? 0) > 0 || Number(episode.shots ?? 0) > 0) found.add(Number(episode.no))
+    if (Number(episode.scenes ?? 0) > 0) found.add(Number(episode.no))
   }
-  for (const shot of input.shots) found.add(Number(shot.ep))
   for (const [key, section] of Object.entries(input.content)) {
     const match = key.match(/^script\.(\d+)$/)
     if (!match) continue

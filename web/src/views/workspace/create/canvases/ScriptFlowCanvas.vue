@@ -23,6 +23,12 @@
         <div v-else-if="step === 'review' && script && !script.locked" class="sfc-actions">
           <button type="button" class="sfc-action is-primary" :disabled="!reviewGate.ok" :title="reviewGate.blockers.join('；')" @click="emit('review')">发起审核</button>
         </div>
+        <div v-else-if="step === 'review' && script?.locked" class="sfc-actions">
+          <span class="sfc-hint">本集剧本已锁定，正文与审核结论冻结；需要改稿先解冻。</span>
+        </div>
+        <div v-else-if="step === 'review'" class="sfc-actions">
+          <span class="sfc-hint">本集还没有剧本版本：先在「分集剧本」写完场次与对白并保存版本，才能发起审核。</span>
+        </div>
       </div>
     </header>
 
@@ -1724,7 +1730,7 @@ const reviewIssues = computed(() =>
 )
 const reviewedEpisodes = computed(() => reviewedEpisodeSet(props.reviews, totalEpisodes.value, props.content).length)
 const writtenEpisodes = computed(() =>
-  writtenEpisodeSet({ episodes: props.episodeRows, shots: props.allShots, content: props.content }).length,
+  writtenEpisodeSet({ episodes: props.episodeRows, content: props.content }).length,
 )
 const severeOpen = computed(() => openIssueCount(reviewIssues.value, '严重'))
 const allOpen = computed(() => openIssueCount(reviewIssues.value))

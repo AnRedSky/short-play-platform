@@ -18,7 +18,11 @@
 
     <div class="fin-kpis">
       <article><small>集数</small><b>{{ summary.episodes }}<em>集</em></b><span>{{ written.length }} 集有正文</span></article>
-      <article><small>场次 / 内容块</small><b>{{ summary.scenes }}<em>场</em></b><span>{{ summary.blocks }} 段 · {{ summary.lines }} 段台词</span></article>
+      <article>
+        <small>场次 / 内容块</small>
+        <b>{{ summary.scenes }}<em>场</em></b>
+        <span>按分镜整理 · {{ summary.blocks }} 段 · {{ summary.lines }} 段台词</span>
+      </article>
       <article><small>审核覆盖</small><b>{{ summary.reviewed }}<em>/{{ totalEpisodes }}</em></b><span>有效通过轮次</span></article>
       <article><small>未处理问题</small><b :class="{ 'is-bad': severeOpen > 0 }">{{ openCount }}<em>条</em></b><span>其中严重 {{ severeOpen }} 条</span></article>
     </div>
@@ -274,9 +278,7 @@ const previewRows = computed(() =>
 )
 const openScenes = computed(() => allScenes.value.filter((row) => row.ep === openEp.value).map((row) => row.scene))
 
-const written = computed(() =>
-  writtenEpisodeSet({ episodes: props.episodes, shots: props.shots, content: props.content }),
-)
+const written = computed(() => writtenEpisodeSet({ episodes: props.episodes, content: props.content }))
 const reviewed = computed(() => reviewedEpisodeSet(props.reviews, props.totalEpisodes, props.content))
 
 const issues = computed<ReviewIssue[]>(() =>

@@ -120,13 +120,13 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
     },
     {
       key: 'empty-scene',
-      label: '没有空白场次',
+      label: '分镜场次都有内容块',
       ok: empty.length === 0,
       note: empty.length ? `${empty.length} 个场次没有任何内容块：${label(empty)}` : '全部场次都有内容块',
     },
     {
       key: 'blank-block',
-      label: '没有缺内容场次',
+      label: '内容块都写了文字',
       ok: blank.length === 0,
       note: blank.length ? `${blank.length} 个场次内容块为空：${label(blank)}` : '每个内容块都写了内容',
     },

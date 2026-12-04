@@ -319,7 +319,7 @@ const allIssues = computed(() =>
   }),
 )
 const reviewed = computed(() => reviewedEpisodeSet(props.reviews, props.totalEpisodes, props.content))
-const written = computed(() => writtenEpisodeSet({ episodes: props.episodes, shots: props.shots, content: props.content }))
+const written = computed(() => writtenEpisodeSet({ episodes: props.episodes, content: props.content }))
 const scopeIssues = computed(() => allIssues.value.filter((row) => issueInScope(row, scope.value, ep.value)))
 const visibleIssues = computed(() =>
   scopeIssues.value.filter((row) => {

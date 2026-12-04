@@ -15,13 +15,15 @@ describe('剧本审核口径', () => {
     expect(reviewedEpisodeSet([{ result: '通过', positions: '第 3–5 集' }], 24)).toEqual([3, 4, 5])
   })
 
-  it('正文覆盖同时读取场次、镜头与本地补充内容', () => {
+  it('正文覆盖只认场次数与本地正文，分镜不再算作写过', () => {
     const written = writtenEpisodeSet({
-      episodes: [{ no: 1, scenes: 3 }],
-      shots: [{ ep: 2 }],
+      episodes: [
+        { no: 1, scenes: 3 },
+        { no: 2, scenes: 0, shots: 2 },
+      ],
       content: { 'script.3': { blocks: '第三集正文' } },
     })
-    expect(written).toEqual([1, 2, 3])
+    expect(written).toEqual([1, 3])
   })
 
   it('缺失集按连续区间合并', () => {
