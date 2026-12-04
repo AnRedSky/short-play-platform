@@ -7,7 +7,7 @@
       </div>
       <div class="canvas-meta">
         <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
-        <span class="pill">{{ scenes.length }} 场 · {{ shots.length }} 镜</span>
+        <span class="pill" title="按分镜所属场号分组统计，不等于正文已写场次">{{ scenes.length }} 组场次 · {{ shots.length }} 镜</span>
       </div>
     </header>
 
@@ -74,7 +74,7 @@
     <!-- 台词校对：只保留台词，便于逐句润色 -->
     <div v-else-if="step === 'lines'" class="line-sheet">
       <div class="sheet-head">
-        <span>全 {{ scenes.length }} 场 · {{ lineCount }} 句台词</span>
+        <span>全 {{ scenes.length }} 组场次 · {{ lineCount }} 句台词</span>
         <span class="sheet-hint">点开任意一句即可改写；空白台词以“（无台词）”标记</span>
       </div>
 
@@ -86,7 +86,7 @@
       >
         <button type="button" class="line-summary" @click="emit('select', String(shot.id))">
           <span class="line-no">{{ shot.no }}</span>
-          <span class="line-slug">第 {{ shot.scene }} 场 · {{ shot.chars || '无角色' }}</span>
+          <span class="line-slug">第 {{ shotScene(shot) || '—' }} 场 · {{ shot.chars || '无角色' }}</span>
         </button>
         <p class="line-text">{{ shot.line || '（无台词）' }}</p>
 
@@ -118,7 +118,7 @@
           <div><dt>镜头</dt><dd>{{ script?.shots ?? '—' }} 镜</dd></div>
           <div><dt>台词</dt><dd>{{ script?.lines ?? '—' }} 句</dd></div>
           <div><dt>锁定</dt><dd>{{ lockText }}</dd></div>
-          <div><dt>本集</dt><dd>第 {{ ep }} 集 · {{ scenes.length }} 场 {{ shots.length }} 镜</dd></div>
+          <div><dt>本集</dt><dd>第 {{ ep }} 集 · {{ scenes.length }} 组场次 {{ shots.length }} 镜</dd></div>
         </dl>
         <p class="version-note">锁定后正文只读；需要改稿先在审核节点解冻，再由下游重新拆解镜头。</p>
       </article>
@@ -140,6 +140,7 @@
 import { computed, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { secondsOf, statusTone } from '../helpers'
+import { shotScene } from '../../../../composables/shotLabel'
 
 const props = defineProps<{ shots: Row[]; script?: Row; ep: number; selectedId: string; step: string }>()
 const emit = defineEmits<{

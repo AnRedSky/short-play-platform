@@ -24,6 +24,12 @@
       <button type="button" class="sde-link" @click="checkOpen = !checkOpen">{{ checkOpen ? '收起检查' : '查看检查明细' }}</button>
     </div>
 
+    <div v-if="gate" class="sde-gate" :class="{ 'is-ok': gate.ok }" role="status">
+      <b>{{ gate.ok ? '交付门禁已通过' : `交付门禁 ${gatePending.length} 项待补齐` }}</b>
+      <span v-for="item in gatePending" :key="item.key">{{ item.label }}：{{ item.note }}</span>
+      <span v-if="gate.ok">场次字段、内容块与结构确认齐备，可提交剧本审核</span>
+    </div>
+
     <div v-if="checkOpen" class="sde-check">
       <article v-for="check in checks" :key="check.key" :class="{ 'is-ok': check.ok }">
         <b>{{ check.label }}</b>
@@ -151,7 +157,10 @@
       </article>
     </div>
 
-    <p v-else class="sde-empty">本集还没有场次。可以用「生成场次结构」按本集大纲排场，或手动「新增场次」开始写。</p>
+    <p v-else class="sde-empty">
+      本集还没有正文场次。可以用「生成场次结构」按本集大纲排场，或手动「新增场次」开始写。
+      <span v-if="shots.length" class="sde-empty-note">本集分镜已排 {{ shots.length }} 镜，场次正文仍待补。</span>
+    </p>
 
     <div v-if="modal === 'scene'" class="sde-mask" @click.self="modal = ''">
       <div class="sde-modal" role="dialog" aria-modal="true">
@@ -232,7 +241,6 @@ import {
   generateDialogueBlock,
   generateSceneBlocks,
   generateSceneStructure,
-  normalizeScriptDoc,
   parseScriptDoc,
   rewriteBlockText,
   sceneChecks,
@@ -301,6 +309,8 @@ const draftCastOptions = computed(() => castOptions.value.filter((name) => !draf
 const activeScene = computed(() => scenes.value.find((scene) => scene.id === activeId.value) ?? scenes.value[0])
 const checks = computed(() => sceneChecks(scenes.value, characterNames.value))
 const gate = computed(() => checkEpisodeScriptGate(scriptDoc.value, characterNames.value))
+/** 交付门禁只展示未通过项，避免把已满足的检查堆在正文上方。 */
+const gatePending = computed(() => gate.value.checks.filter((item) => !item.ok))
 const saveLabel = computed(() => {
   if (saveState.value === 'saving') return '正在保存'
   if (saveState.value === 'error') return '保存失败'
@@ -823,6 +833,11 @@ onBeforeUnmount(() => {
 .sde-add:hover { color: var(--ds-interactive); border-color: var(--ds-interactive); }
 .sde-add.is-ai { margin-left: auto; color: var(--ds-interactive); border-style: solid; border-color: var(--ds-interactive-line); }
 .sde-empty { padding: 24px; font-size: 11px; color: var(--ds-text-muted); text-align: center; background: var(--ds-surface-1); border: 1px dashed var(--ds-border); border-radius: var(--radius-m); }
+.sde-empty-note { display: block; margin-top: 8px; font-size: 11px; color: var(--ds-text-secondary); }
+.sde-gate { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 16px; padding: 8px 16px; font-size: 11px; line-height: 20px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 3px solid var(--ds-warn); border-radius: var(--radius-m); }
+.sde-gate b { color: var(--ds-text-primary); font-size: 11px; }
+.sde-gate.is-ok { border-left-color: var(--ds-ok); }
+.sde-gate > span { color: var(--ds-text-muted); }
 .sde-mask { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; padding: 24px; background: rgba(9, 13, 20, 0.36); backdrop-filter: blur(2px); }
 .sde-modal { display: flex; flex-direction: column; width: min(560px, 94vw); max-height: min(760px, 88vh); overflow: hidden; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-l); box-shadow: var(--shadow-3); }
 .sde-modal.is-wide { width: min(720px, 94vw); }

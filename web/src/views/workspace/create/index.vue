@@ -310,7 +310,7 @@
         <span class="ss-step">{{ currentStepLabel }}</span>
         <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-ep">第 {{ ep }} 集</span>
-        <span class="ss-muted ss-scale">· {{ sceneCount }} 场 · {{ visibleShots.length }} 镜</span>
+        <span class="ss-muted ss-scale" title="按已排定的分镜统计，不等于正文已写场次">· 分镜 {{ visibleShots.length }} 镜（{{ sceneCount }} 组场次）</span>
         <span class="ss-selection">{{ selectedLabel }}</span>
         <span class="ss-spacer" />
         <button type="button" class="ss-ai" @click="panelOpen = false">
@@ -352,7 +352,7 @@
           </header>
           <div class="preview-stage" :style="{ aspectRatio: '9 / 16' }">
             <p class="preview-line">{{ selectedShot?.line || selectedShot?.desc || '本集尚未选出镜头' }}</p>
-            <span class="preview-tag">{{ selectedShot ? `${selectedShot.scene}-${selectedShot.no} · ${selectedShot.frame}` : '预览' }}</span>
+            <span class="preview-tag">{{ selectedShot ? `${shotLabel(selectedShot)} · ${selectedShot.frame || '镜头'}` : '预览' }}</span>
           </div>
           <footer>
             <span>{{ timeline?.duration || totalDurationText }}</span>
@@ -426,6 +426,7 @@ import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
 import { shotPrompt } from './domain/video-actions'
 import { pilotLimitsText } from '../../../composables/videoPilot'
+import { shotLabel } from '../../../composables/shotLabel'
 import {
   failureLines,
   latestOutput,
@@ -668,7 +669,7 @@ const selectedSceneRow = computed<Row | undefined>(() => locations.value.find((r
 const selectedLabel = computed(() => {
   if (stage.value === 'assets' && selectedCastRow.value) return String(selectedCastRow.value.name ?? '')
   if (stage.value === 'assets' && selectedSceneRow.value) return String(selectedSceneRow.value.name ?? '')
-  if (selectedShot.value) return `${selectedShot.value.scene}-${selectedShot.value.no} · ${selectedShot.value.frame || '镜头'}`
+  if (selectedShot.value) return `${shotLabel(selectedShot.value)} · ${selectedShot.value.frame || '镜头'}`
   return '未选中对象'
 })
 

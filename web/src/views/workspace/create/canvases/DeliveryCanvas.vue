@@ -16,7 +16,7 @@
       <figure class="player">
         <div class="player-stage">
           <p class="player-line">{{ selected?.line || selected?.desc || '本集尚未选出镜头' }}</p>
-          <span class="player-tag">{{ selected ? `${selected.scene}-${selected.no} · ${selected.frame}` : '预览' }}</span>
+          <span class="player-tag">{{ selected ? `${shotLabel(selected)} · ${selected.frame || '镜头'}` : '预览' }}</span>
         </div>
         <figcaption>
           <span>{{ project?.name || '当前项目' }} · 第 {{ ep }} 集</span>
@@ -103,6 +103,7 @@
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
+import { shotLabel } from '../../../../composables/shotLabel'
 import { manualQcPassed, manualQcText, outputSourceLabel } from '../domain/delivery-export'
 
 const props = defineProps<{

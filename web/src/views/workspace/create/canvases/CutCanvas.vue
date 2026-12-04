@@ -31,7 +31,7 @@
           <span class="clip-in">{{ timecode(clip.start) }}</span>
           <span class="clip-range">{{ timecode(clip.start) }} → {{ timecode(clip.end) }}</span>
           <b>{{ clip.label }}</b>
-          <span class="clip-scene">{{ clip.shot.scene }} 场</span>
+          <span class="clip-scene">{{ shotScene(clip.shot) ? `第 ${shotScene(clip.shot)} 场` : '场次未标注' }}</span>
           <span class="clip-desc">{{ clip.shot.desc || clip.shot.line }}</span>
           <span class="clip-dur">{{ clip.duration }} 秒</span>
         </li>
@@ -232,6 +232,7 @@
 import { computed, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { statusTone, timecode, type ShotClip } from '../helpers'
+import { shotScene } from '../../../../composables/shotLabel'
 import { variantsHint } from '../../../../composables/outputVariants'
 import {
   FINECUT_COLOR_MAX,

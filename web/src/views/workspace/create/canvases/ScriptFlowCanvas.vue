@@ -9,7 +9,9 @@
         <div class="sfc-meta">
           <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
           <span class="pill">{{ episodeRows.length }} 集</span>
-          <span class="pill">第 {{ ep }} 集 · {{ epScenes.length }} 场 {{ shots.length }} 镜</span>
+          <span class="pill" title="按已排定的分镜统计：组数取自分镜所属场号，不等于正文已写场次">
+            第 {{ ep }} 集 · 分镜 {{ shots.length }} 镜（{{ epScenes.length }} 组场次）
+          </span>
         </div>
         <div v-if="editableSteps.includes(step)" class="sfc-actions">
           <button type="button" class="sfc-action" @click="openEditor('manual')">手动编辑</button>
@@ -414,7 +416,7 @@
           </header>
           <div class="sfc-facts">
             <div><span>本集标题</span><b>{{ activeEpisode?.title || '未命名' }}</b></div>
-            <div><span>场次 / 镜头</span><b>{{ epScenes.length }} 场 · {{ shots.length }} 镜</b></div>
+            <div><span>分镜</span><b>{{ shots.length }} 镜（分 {{ epScenes.length }} 组场次）</b></div>
             <div><span>台词</span><b>{{ lineCount }} 句</b></div>
             <div><span>时长</span><b>{{ episodeSeconds }} 秒</b></div>
             <div><span>时间线</span><b>{{ timeline?.version || episodeState?.timeline || activeEpisode?.timeline || '未建立' }}</b></div>
@@ -702,7 +704,7 @@
         <article class="sfc-card">
           <header class="sfc-card-head">
             <div><b>第 {{ ep }} 集场次结构</b><small>按场次顺序排布，标出每场的关键动作</small></div>
-            <span class="sfc-tag">{{ epScenes.length }} 场</span>
+            <span class="sfc-tag">{{ epScenes.length }} 组场次</span>
           </header>
           <ol class="sfc-beats">
             <li v-for="(scene, index) in epScenes" :key="scene.no">
@@ -986,7 +988,7 @@ import { auditScriptFlow, type FlowAudit } from '../audit'
 import { episodeStateText, stepDone } from '../../../../composables/episodeState'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
-import { checkFinalGate, checkHandoffGate, checkReviewGate, checkStoryGate } from '../domain/gates'
+import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import type { ReviewRound } from '../domain/review-center'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import type { ScriptOutline } from '../domain/episode-script'
@@ -1651,7 +1653,7 @@ const audit = computed<FlowAudit>(() =>
 
 const taskKpis = computed(() => [
   { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
-  { label: '本集场次', value: epScenes.value.length, unit: '场', note: `${props.shots.length} 镜 · ${episodeSeconds.value} 秒` },
+  { label: '分镜场次', value: epScenes.value.length, unit: '组', note: `${props.shots.length} 镜 · ${episodeSeconds.value} 秒` },
   { label: '全剧台词', value: props.script?.lines ?? '—', unit: '句', note: `本集 ${lineCount.value} 句已写` },
   { label: '审核记录', value: props.reviews.length, unit: '条', note: `${props.script?.version ?? '—'} · ${props.script?.status ?? '草稿'}` },
 ])

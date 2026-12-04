@@ -118,7 +118,7 @@
           <small>{{ propTitle }}</small>
         </div>
         <template v-if="shot">
-          <div class="rp-kv"><em>镜头</em><span>{{ shot.scene }}-{{ shot.no }} · {{ shot.frame }}</span></div>
+          <div class="rp-kv"><em>镜头</em><span>{{ shotLabel(shot) }} · {{ shot.frame || '镜头' }}</span></div>
           <div class="rp-kv"><em>机位</em><span>{{ shot.angle }} · {{ shot.move }}</span></div>
           <div class="rp-kv"><em>参考</em><span>{{ shot.refs }}</span></div>
           <div class="rp-kv"><em>模型</em><span>{{ shot.model }}</span></div>
@@ -160,6 +160,7 @@
 import { computed, reactive, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { resourceTabs, secondsOf, statusTone, type AiParams, type ResourceTab } from '../helpers'
+import { shotLabel } from '../../../../composables/shotLabel'
 
 const props = defineProps<{
   activeTab: ResourceTab
@@ -195,7 +196,7 @@ function patch<K extends keyof AiParams>(key: K, value: AiParams[K]) {
 }
 
 const propTitle = computed(() => {
-  if (props.shot) return `镜头 ${props.shot.scene}-${props.shot.no}`
+  if (props.shot) return `镜头 ${shotLabel(props.shot)}`
   if (props.cast) return `角色 ${props.cast.name}`
   if (props.scene) return `场景 ${props.scene.name}`
   return '未选择对象'

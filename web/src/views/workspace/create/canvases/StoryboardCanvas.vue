@@ -26,7 +26,7 @@
           <em>{{ shot.no }}</em>
         </span>
         <span class="shot-head">
-          <b>{{ shot.scene }}-{{ shot.no }}</b>
+          <b>{{ shotLabel(shot) }}</b>
           <span class="pill" :class="statusTone(shot.status)">{{ shot.status }}</span>
         </span>
         <span class="shot-meta">{{ shot.angle }} · {{ shot.move }}</span>
@@ -43,7 +43,7 @@
       <article v-if="selected" class="prop-main">
         <div class="prop-frame">
           <span class="prop-frame-tag">{{ selected.frame }} · {{ selected.angle }}</span>
-          <b>{{ selected.scene }}-{{ selected.no }}</b>
+          <b>{{ shotLabel(selected) }}</b>
         </div>
         <p class="prop-desc">{{ selected.desc }}</p>
         <dl>
@@ -65,7 +65,7 @@
         <span>镜号</span><span>模型</span><span>时长</span><span>参考组合</span><span>质检</span><span>状态</span>
       </div>
       <article v-for="shot in shots" :key="shot.id" class="param-row" @click="emit('select', String(shot.id))">
-        <span class="mono">{{ shot.scene }}-{{ shot.no }}</span>
+        <span class="mono">{{ shotLabel(shot) }}</span>
         <span>{{ shot.model }}</span>
         <span>{{ shot.duration }}</span>
         <span class="param-refs">{{ shot.refs || '—' }}</span>
@@ -82,6 +82,7 @@
 import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { secondsOf, statusTone } from '../helpers'
+import { shotLabel } from '../../../../composables/shotLabel'
 
 const props = defineProps<{ shots: Row[]; ep: number; selectedId: string; step: string }>()
 const emit = defineEmits<{ (event: 'select', id: string): void }>()

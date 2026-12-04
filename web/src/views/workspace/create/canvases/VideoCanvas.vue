@@ -70,7 +70,7 @@
         <article v-for="task in tasks" :key="task.id" class="task-row">
           <button type="button" class="task-head" @click="focusTask(task)">
             <span class="task-id">{{ task.id }}</span>
-            <span class="task-shot">{{ task.scene }}-{{ task.shot }}</span>
+            <span class="task-shot">{{ taskLabel(task) }}</span>
             <span class="pill" :class="statusTone(task.status)">{{ task.status }}</span>
           </button>
           <div class="task-grid">
@@ -155,7 +155,7 @@
           <em>{{ shot.no }}</em>
         </span>
         <span class="take-info">
-          <b>{{ shot.scene }}-{{ shot.no }}</b>
+          <b>{{ shotLabel(shot) }}</b>
           <small>{{ shot.model }}</small>
         </span>
         <span class="pill" :class="statusTone(shot.status)">{{ shot.status }}</span>
@@ -173,7 +173,7 @@
       <article v-for="task in failedTasks" :key="task.id" class="retry-row">
         <header>
           <span class="task-id">{{ task.id }}</span>
-          <span class="task-shot">{{ task.scene }}-{{ task.shot }}</span>
+          <span class="task-shot">{{ taskLabel(task) }}</span>
           <span class="pill danger">{{ task.status }}</span>
           <span class="retry-count">已用 {{ task.attempt }} / {{ task.maxAttempts }} 次</span>
         </header>
@@ -201,7 +201,13 @@ import type { Row } from '../../../../services/types.ts'
 import { batchFailureHint, toBatchView } from '../../../../composables/videoBatch'
 import { toPilotView } from '../../../../composables/videoPilot'
 import { statusTone } from '../helpers'
+import { shotLabel } from '../../../../composables/shotLabel'
 import { canPause, canPickCandidate, canRetry, latestTaskText } from '../domain/video-actions'
+
+/** 视频任务只带场号与镜头号；缺场号时退回镜头号，避免把 undefined 拼进任务行。 */
+function taskLabel(task: Row): string {
+  return shotLabel({ scene: task.scene, no: task.shot || task.no }, '任务未关联镜头')
+}
 
 const props = defineProps<{
   tasks: Row[]
