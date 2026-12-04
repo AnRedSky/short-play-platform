@@ -59,23 +59,26 @@ function stageTitle(item: { label: string; projectStages?: string[] }): string {
 <style scoped>
 .stage-tabs {
   display: flex; align-items: stretch; gap: 2px; flex: none;
-  height: 52px; padding: 0 var(--space-2);
+  height: 56px; padding: 0 var(--space-3);
   overflow-x: auto; overflow-y: hidden;
   background: var(--ds-surface-1);
   border-bottom: 1px solid var(--ds-border);
 }
+.stage-tabs::-webkit-scrollbar {
+  height: 0;
+}
 .stage-tab {
   position: relative; display: flex; align-items: center; gap: 6px;
-  flex: none; padding: 0 12px; cursor: pointer;
+  flex: none; padding: 0 14px; cursor: pointer;
   color: var(--ds-text-muted); background: none; border: 0;
-  font-size: 12.5px; white-space: nowrap;
+  font-size: 13px; white-space: nowrap; border-radius: 0;
   transition: color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
 }
 .stage-tab:hover { color: var(--ds-text-secondary); background: var(--ds-surface-2); }
-.stage-tab.is-active { color: var(--ds-text-primary); background: var(--ds-interactive-soft); }
+.stage-tab.is-active { color: var(--ds-text-primary); background: var(--ds-surface-2); }
 .stage-tab.is-active::after {
-  content: ''; position: absolute; inset: auto 10px 0 10px; height: 2px;
-  background: var(--ds-interactive); border-radius: 2px;
+  content: ''; position: absolute; inset: auto 12px 0 12px; height: 2px;
+  background: var(--ds-interactive); border-radius: 2px 2px 0 0;
 }
 .stage-tab.is-active :deep(.ds-icon) { color: var(--ds-interactive); }
 .stage-tab.is-current .st-label::after {

@@ -6,7 +6,9 @@
           <h3 :id="titleId">新建项目</h3>
           <p>基础信息、制作设定与预算团队同页填写；提交后直接进入剧本创作，也可先存草稿。</p>
         </div>
-        <button type="button" class="btn ghost" aria-label="关闭新建项目弹窗" @click="requestClose">✕</button>
+        <button type="button" class="icon-btn modal-close" aria-label="关闭新建项目弹窗" @click="requestClose">
+          <AppIcon name="close" :size="18" />
+        </button>
       </div>
 
       <div class="modal-body">
@@ -196,6 +198,7 @@ import { useProjectStore } from '../../../stores/project'
 import { useSessionStore } from '../../../stores/session'
 import { useUiStore } from '../../../stores/ui'
 import type { Row } from '../../../services/types.ts'
+import AppIcon from '../../../components/ds/AppIcon.vue'
 import { audienceOptions, durationOptions, genreOptions, languageOptions, ratioOptions, styleOptions } from './projectOptions'
 
 const props = defineProps<{ open: boolean }>()

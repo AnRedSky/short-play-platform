@@ -110,40 +110,50 @@
             <span class="v">{{ row.object }}</span>
           </div>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <h3 class="card-title">质量规则</h3>
-            <span class="card-sub">{{ rules.length }} 条启用 · 调整即出新版本</span>
-          </div>
-          <div v-for="rule in rules" :key="rule.code" class="list-row">
-            <span class="k">{{ rule.code }} · {{ rule.dimension }}</span>
-            <span class="v"><StatusPill :status="ruleSeverityLabel(rule)" /> {{ ruleVersionText(rule) }}</span>
-            <p class="muted" style="grid-column: 1 / -1; margin: 4px 0 0">
-              {{ ruleScopeText(rule) }} · 建议：{{ rule.action }}
-            </p>
-            <span style="grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 6px">
-              <button class="btn small" @click="openRuleVersions(rule)">版本历史</button>
-              <button class="btn small" :disabled="!session.can('quality.operate')" :title="session.can('quality.operate') ? undefined : permissionHint('quality.operate')" @click="openRuleEditor(rule)">调整规则</button>
-            </span>
-          </div>
-          <EmptyState v-if="!rules.length" title="规则库为空" desc="质检规则由平台内置目录初始化，可按层级调整。" compact />
-          <div v-if="historyRuleCode" style="margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px">
-            <div class="card-head">
-              <h3 class="card-title">{{ historyRuleCode }} 版本</h3>
-              <button class="btn small" @click="closeRuleVersions">收起</button>
-            </div>
-            <div v-for="item in ruleHistory" :key="item.version" class="list-row">
-              <span class="k">第 {{ item.version }} 版 · {{ item.at ? String(item.at).slice(0, 16) : '—' }}</span>
-              <span class="v">{{ ruleSeverityLabel(item) }}</span>
-              <p class="muted" style="grid-column: 1 / -1; margin: 4px 0 0">
-                改动：{{ (item.changedFields || []).join('、') || '—' }}；说明：{{ item.note || '—' }}
-              </p>
-            </div>
-            <EmptyState v-if="!ruleHistory.length" title="暂无版本记录" desc="规则自首版起未调整过。" compact />
-          </div>
-        </div>
       </aside>
     </div>
+
+    <!-- 规则库条目多、每条有参数与建议，挤在 320px 侧栏里只能逐字折行；
+         移到报表下方整行铺开，按卡片网格扫描，版本与调整入口保持在原位。 -->
+    <section class="card rules-card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">质量规则</h3>
+          <p class="card-sub">{{ rules.length }} 条启用 · 调整即生成新版本，历史报告仍按原版本复现</p>
+        </div>
+      </div>
+
+      <div v-if="rules.length" class="rule-grid">
+        <article v-for="rule in rules" :key="rule.code" class="rule-item">
+          <header class="rule-head">
+            <span class="rule-code">{{ rule.code }}</span>
+            <StatusPill :status="ruleSeverityLabel(rule)" />
+          </header>
+          <p class="rule-meta">{{ rule.dimension }} · {{ ruleVersionText(rule) }}</p>
+          <p class="rule-line">{{ ruleScopeText(rule) }} · 建议：{{ rule.action }}</p>
+          <footer class="rule-actions">
+            <button class="btn small" @click="openRuleVersions(rule)">版本历史</button>
+            <button class="btn small" :disabled="!session.can('quality.operate')" :title="session.can('quality.operate') ? undefined : permissionHint('quality.operate')" @click="openRuleEditor(rule)">调整规则</button>
+          </footer>
+        </article>
+      </div>
+      <EmptyState v-else title="规则库为空" desc="质检规则由平台内置目录初始化，可按层级调整。" compact />
+
+      <div v-if="historyRuleCode" class="rule-history">
+        <div class="card-head">
+          <h3 class="card-title">{{ historyRuleCode }} 版本</h3>
+          <button class="btn small" @click="closeRuleVersions">收起</button>
+        </div>
+        <div v-for="item in ruleHistory" :key="item.version" class="list-row">
+          <span class="k">第 {{ item.version }} 版 · {{ item.at ? String(item.at).slice(0, 16) : '—' }}</span>
+          <span class="v">{{ ruleSeverityLabel(item) }}</span>
+          <p>
+            改动：{{ (item.changedFields || []).join('、') || '—' }}；说明：{{ item.note || '—' }}
+          </p>
+        </div>
+        <EmptyState v-if="!ruleHistory.length" title="暂无版本记录" desc="规则自首版起未调整过。" compact />
+      </div>
+    </section>
 
     <AppDrawer
       :open="panel.isOpen.value"
@@ -566,3 +576,108 @@ watch(() => projectStore.currentId, () => {
 
 onMounted(load)
 </script>
+
+<style scoped>
+/* 侧栏内的条目是「标题 + 结论 + 说明」三段式，
+   原来的 flex 行会把说明挤成一条 20px 宽的竖排，这里改为两列网格并让说明独占整行。 */
+.list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.list-row .k {
+  min-width: 0;
+  color: var(--ds-text-secondary);
+  line-height: 1.6;
+}
+
+.list-row .v {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: right;
+  white-space: normal;
+}
+
+.list-row > p {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ds-text-muted);
+}
+
+.rules-card {
+  margin-top: var(--space-3);
+}
+
+.rule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-2);
+}
+
+.rule-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-m);
+  background: var(--ds-surface-2);
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+
+.rule-item:hover {
+  border-color: var(--ds-border-strong);
+}
+
+.rule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.rule-code {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--ds-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-meta {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ds-text-muted);
+  letter-spacing: 0.02em;
+}
+
+.rule-line {
+  margin: 0;
+  flex: 1;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--ds-text-muted);
+}
+
+.rule-actions {
+  display: flex;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--ds-border);
+}
+
+.rule-history {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ds-border);
+}
+</style>

@@ -24,11 +24,12 @@ defineProps<{ title: string; description?: string; context?: string }>()
 .ds-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   width: 100%;
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-3) var(--page-gutter) var(--space-5);
+  /* 外层 .app-content 已经给了 32px 页边距，这里再加一层会让同类页面差出 32px。 */
+  padding: 0 0 var(--space-5);
 }
 
 .ds-page-head {
@@ -87,7 +88,7 @@ defineProps<{ title: string; description?: string; context?: string }>()
 .ds-page-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 @media (max-width: 720px) {

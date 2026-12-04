@@ -772,7 +772,7 @@ onBeforeUnmount(() => {
 .sde-save.is-error { color: var(--ds-danger); background: var(--ds-danger-soft); }
 .sde-btn { height: 26px; padding: 0 9px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
 .sde-btn:disabled { cursor: not-allowed; opacity: 0.5; }
-.sde-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sde-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .sde-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 7px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sde-status span { font-size: 10px; color: var(--ds-warning); }
 .sde-status span.is-ok { color: var(--ds-success); }

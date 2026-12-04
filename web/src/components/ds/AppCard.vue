@@ -27,9 +27,10 @@ withDefaults(defineProps<{ title?: string; subtitle?: string; tone?: 'default' |
   min-width: 0;
   background: var(--ds-surface-1);
   border: 1px solid var(--ds-border);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   box-shadow: var(--shadow-1);
   color: var(--ds-text-secondary);
+  transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
 }
 
 .ds-card.tone-raised {
@@ -62,13 +63,14 @@ withDefaults(defineProps<{ title?: string; subtitle?: string; tone?: 'default' |
   margin: 0;
   font-size: 15px;
   font-weight: 650;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
+  line-height: 1.4;
   color: var(--ds-text-primary);
 }
 
 .ds-card-sub {
-  margin: var(--space-half) 0 0;
-  font-size: 12.5px;
+  margin: 3px 0 0;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--ds-text-muted);
 }
@@ -99,11 +101,12 @@ withDefaults(defineProps<{ title?: string; subtitle?: string; tone?: 'default' |
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   border-top: 1px solid var(--ds-border);
 }
 
 .ds-card.is-compact .ds-card-foot {
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-2);
 }
 </style>
+

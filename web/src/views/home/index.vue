@@ -1,6 +1,6 @@
 <template>
   <AppPage
-    context="OVERVIEW / 概览"
+    context="总览 · 首页"
     title="首页"
     description="在制项目、运行任务与待办通知汇总在这里：先看整体数据，再进工作台处理具体项目。"
   >
@@ -11,14 +11,31 @@
 
     <div class="stat-grid">
       <AppCard v-for="metric in metrics" :key="metric.label" compact class="stat-card">
-        <p class="stat-label">{{ metric.label }}</p>
-        <p class="stat-value">{{ metric.value }}</p>
+        <div class="stat-top">
+          <p class="stat-label">{{ metric.label }}</p>
+          <span class="stat-spark" aria-hidden="true" />
+        </div>
+        <p class="stat-value" :class="{ 'is-text': !isNumeric(metric.value) }">{{ metric.value }}</p>
         <p class="stat-hint">{{ metric.hint }}</p>
       </AppCard>
     </div>
 
     <p v-if="error" class="notice bad">{{ error }}</p>
     <p v-if="loading && !metrics.length" class="loading-hint">正在汇总项目数据…</p>
+
+    <section v-if="!loading && !projects.length" class="start-guide" aria-label="开始使用">
+      <div class="guide-copy">
+        <span class="guide-kicker">第一步</span>
+        <h2>先建一个项目，再进入创作工作台</h2>
+        <p>项目承载剧本、分镜、配音与交付；建好之后，整条生产链路的进度都会回到这里汇总。</p>
+      </div>
+      <ol class="guide-steps">
+        <li><b>1</b><span>新建项目，填题材与集数</span></li>
+        <li><b>2</b><span>从创意或已有剧本开始</span></li>
+        <li><b>3</b><span>按六区推进到交付</span></li>
+      </ol>
+      <AppButton variant="primary" icon="plus" @click="router.push('/workspace/home')">去新建项目</AppButton>
+    </section>
 
     <div class="home-grid">
       <AppCard title="项目概览" subtitle="在建项目的阶段与集数进度" class="overview-card">
@@ -38,7 +55,14 @@
             <span class="pill" :class="toneOf(project.status)">{{ project.status }}</span>
           </li>
         </ul>
-        <p v-else-if="!loading" class="muted">暂无在制项目。</p>
+        <EmptyState
+          v-else-if="!loading"
+          icon="＋"
+          title="还没有在制项目"
+          desc="建好项目后，这里会按阶段显示集数进度；也可以先到工作台查看已有草稿。"
+        >
+          <AppButton size="sm" icon="plus" @click="router.push('/workspace/home')">新建项目</AppButton>
+        </EmptyState>
       </AppCard>
 
       <div class="side-stack">
@@ -49,7 +73,13 @@
               <span class="task-meta">{{ task.project }} · 第 {{ task.ep }} 集 · {{ task.status }}</span>
             </li>
           </ul>
-          <p v-else-if="!loading" class="muted">当前没有运行中的任务。</p>
+          <EmptyState
+            v-else-if="!loading"
+            compact
+            icon="◎"
+            title="当前没有运行中的任务"
+            desc="从剧本或镜头页发起生成后，这里会显示排队与执行状态。"
+          />
         </AppCard>
 
         <AppCard title="待办与通知" subtitle="未读项优先处理">
@@ -65,14 +95,20 @@
               </span>
             </li>
           </ul>
-          <p v-else-if="!loading" class="muted">没有待处理事项。</p>
+          <EmptyState
+            v-else-if="!loading"
+            compact
+            icon="✓"
+            title="没有待处理事项"
+            desc="审核、返工与交付提醒会汇总到这里。"
+          />
         </AppCard>
 
         <AppCard title="快捷入口" subtitle="四个一级入口直达">
           <div class="quick-grid">
             <button v-for="entry in quickEntries" :key="entry.key" type="button" class="quick-item" @click="router.push(entry.path)">
-              <AppIcon :name="entry.icon" :size="20" />
-              <span>
+              <span class="quick-icon"><AppIcon :name="entry.icon" :size="18" /></span>
+              <span class="quick-text">
                 <b>{{ entry.label }}</b>
                 <small>{{ entry.hint }}</small>
               </span>
@@ -91,6 +127,7 @@ import AppPage from '../../components/ds/AppPage.vue'
 import AppCard from '../../components/ds/AppCard.vue'
 import AppButton from '../../components/ds/AppButton.vue'
 import AppIcon from '../../components/ds/AppIcon.vue'
+import EmptyState from '../../components/ui/EmptyState.vue'
 import type { Row } from '../../services/types.ts'
 import { workspaceApi } from '../../services/workspace'
 import { primaryNav } from '../../layouts/navigation'
@@ -142,6 +179,11 @@ function toneOf(status?: string) {
   return statusTones[String(status ?? '')] ?? 'outline'
 }
 
+/** 指标值有两种：数字（看趋势）与短语（看去处），短语不该按 30px 数字排版。 */
+function isNumeric(value: string | number) {
+  return typeof value === 'number' || /^[¥$]?\d/.test(String(value).trim())
+}
+
 function progressOf(project: Row) {
   const done = Number(project.done ?? 0)
   const episodes = Number(project.episodes ?? 0)
@@ -180,28 +222,127 @@ onMounted(() => {
 }
 
 .stat-card {
-  padding: var(--space-1) 0;
+  padding: var(--sp-2) var(--sp-3) 10px;
+}
+
+.stat-card :deep(.ds-card-body) {
+  padding: 0;
+}
+
+.stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
 }
 
 .stat-label {
   margin: 0;
   font-size: 12px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.02em;
   color: var(--ds-text-muted);
 }
 
+.stat-spark {
+  width: 20px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ds-interactive-line);
+}
+
 .stat-value {
-  margin: var(--space-1) 0 0;
-  font-size: 26px;
+  margin: 6px 0 0;
+  font-size: 30px;
   font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ds-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-value.is-text {
+  font-size: 20px;
+  line-height: 1.4;
   letter-spacing: -0.01em;
   color: var(--ds-text-primary);
 }
 
 .stat-hint {
-  margin: var(--space-half) 0 0;
+  margin: 6px 0 0;
   font-size: 11.5px;
+  line-height: 1.5;
   color: var(--ds-text-muted);
+}
+
+/* 首次进入的引导条：空首页不该只剩四个 0。 */
+.start-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--ds-interactive-line);
+  border-radius: var(--radius-l);
+  background:
+    radial-gradient(560px 200px at 0% 0%, rgba(240, 163, 94, 0.1), transparent 70%),
+    var(--ds-surface-1);
+}
+
+.guide-kicker {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--ds-interactive);
+}
+
+.guide-copy h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ds-text-primary);
+}
+
+.guide-copy p {
+  margin: 6px 0 0;
+  max-width: 52ch;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ds-text-muted);
+}
+
+.guide-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ds-text-secondary);
+}
+
+.guide-steps b {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--ds-interactive-line);
+  background: var(--ds-interactive-soft);
+  color: var(--accent-ink, #f4c48d);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .home-grid {
@@ -365,11 +506,11 @@ onMounted(() => {
 
 .quick-item {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-1);
-  padding: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px;
   border: 1px solid var(--ds-border);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--ds-surface-2);
   color: var(--ds-text-muted);
   text-align: left;
@@ -377,13 +518,31 @@ onMounted(() => {
   transition:
     border-color var(--motion-fast) var(--ease-out),
     color var(--motion-fast) var(--ease-out),
-    background var(--motion-fast) var(--ease-out);
+    background var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 
 .quick-item:hover {
   border-color: var(--ds-border-strong);
   background: var(--ds-surface-3);
   color: var(--ds-text-primary);
+  transform: translateY(-1px);
+}
+
+.quick-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--ds-interactive-soft);
+  border: 1px solid var(--ds-interactive-line);
+  color: var(--ds-interactive);
+}
+
+.quick-text {
+  min-width: 0;
 }
 
 .quick-item b {
@@ -413,6 +572,11 @@ onMounted(() => {
 
   .home-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .start-guide {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
 }
 

@@ -8,13 +8,15 @@
       :aria-labelledby="titleId"
       tabindex="-1"
     >
-      <div class="card-head">
-        <div>
-          <h3 :id="titleId" class="card-title">{{ title }}</h3>
-          <p v-if="subtitle" class="card-sub">{{ subtitle }}</p>
+      <header class="drawer-head">
+        <div class="drawer-heading">
+          <h3 :id="titleId" class="drawer-title">{{ title }}</h3>
+          <p v-if="subtitle" class="drawer-sub">{{ subtitle }}</p>
         </div>
-        <button ref="closeButton" type="button" class="btn ghost" aria-label="关闭抽屉" @click="emitClose">关闭</button>
-      </div>
+        <button ref="closeButton" type="button" class="icon-btn drawer-close" aria-label="关闭抽屉" @click="emitClose">
+          <AppIcon name="close" :size="18" />
+        </button>
+      </header>
       <div class="drawer-body"><slot /></div>
     </aside>
   </div>
@@ -22,6 +24,7 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import AppIcon from '../ds/AppIcon.vue'
 
 const props = defineProps<{ open: boolean; title: string; subtitle?: string }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
@@ -41,10 +44,42 @@ function hasHigherOverlay() {
   return Boolean(document.querySelector('.modal-backdrop:not(.drawer-backdrop)'))
 }
 
+/** 抽屉同样声明了 aria-modal：Tab 只能在抽屉内循环，不能跑到被遮住的列表上。 */
+function focusables(container: HTMLElement): HTMLElement[] {
+  const selector =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => el.getClientRects().length > 0,
+  )
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || hasHigherOverlay()) return
-  event.preventDefault()
-  emitClose()
+  if (hasHigherOverlay()) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    emitClose()
+    return
+  }
+  if (event.key !== 'Tab' || !drawerRef.value) return
+  const items = focusables(drawerRef.value)
+  if (!items.length) return
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement as HTMLElement | null
+  if (!active || !drawerRef.value.contains(active)) {
+    event.preventDefault()
+    first.focus()
+    return
+  }
+  if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
+    return
+  }
+  if (event.shiftKey && active === first) {
+    event.preventDefault()
+    last.focus()
+  }
 }
 
 function release() {
@@ -75,5 +110,53 @@ onBeforeUnmount(release)
 </script>
 
 <style scoped>
-.drawer-body { display: grid; gap: 12px; }
+.drawer {
+  width: min(460px, 94vw);
+}
+
+.drawer-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding-left: var(--space-4);
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.drawer-heading {
+  min-width: 0;
+}
+
+.drawer-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ds-text-primary);
+  line-height: 1.4;
+}
+
+.drawer-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ds-text-muted);
+}
+
+.drawer-close {
+  flex: none;
+  margin-top: -2px;
+}
+
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
 </style>

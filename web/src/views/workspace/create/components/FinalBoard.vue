@@ -410,7 +410,7 @@ function submitHandoff() {
 .fin-actions { display: flex; gap: 6px; }
 .fin-btn { height: 26px; padding: 0 11px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
 .fin-btn:disabled { cursor: not-allowed; opacity: 0.5; }
-.fin-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.fin-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .fin-link { padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
 .fin-drift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 8px 11px; font-size: 10.5px; line-height: 1.6; color: var(--ds-warning); background: var(--ds-warning-soft); border: 1px solid var(--ds-warning-line, var(--ds-border)); border-radius: var(--radius-s); }
 .fin-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }

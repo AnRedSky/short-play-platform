@@ -480,7 +480,7 @@ let replyTimer: number | undefined
 .sa-candidate-note { margin: 0; font-size: 9px; color: var(--ds-text-muted); }
 .sa-candidate-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .sa-candidate-actions button { flex: 0 1 auto; max-width: 100%; height: 23px; padding: 0 8px; font-size: 9.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
-.sa-candidate-actions button.is-primary { color: #fff; background: var(--ds-interactive); border-color: transparent; }
+.sa-candidate-actions button.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; }
 .sa-candidate-actions button.is-quiet { color: var(--ds-text-muted); }
 .sa-prompt { padding: 6px 12px; border-top: 1px solid var(--ds-border); }
 .sa-prompt summary { font-size: 9.5px; color: var(--ds-text-muted); cursor: pointer; }
@@ -513,4 +513,41 @@ let replyTimer: number | undefined
 @media (max-width: 1100px) {
   .stage-assistant { display: none; }
 }
+
+/* 可读性下限：助手面板承担「读建议、看差异、改一句」三件事，
+   8.5–10px 的说明字在 320px 栏里既费眼也容易被跳过，统一抬到 11px 以上。 */
+.sa-kicker { font-size: 10px; }
+.sa-title { font-size: 14px; }
+.sa-head small { font-size: 11.5px; line-height: 1.6; }
+.sa-status { font-size: 11px; }
+.sa-context span { font-size: 10.5px; }
+.sa-modes button { height: 28px; font-size: 12px; }
+.sa-chips span { font-size: 10.5px; }
+.sa-scene label span { font-size: 10.5px; }
+.sa-scene select { height: 28px; font-size: 11.5px; }
+.sa-scene small { font-size: 10.5px; }
+.sa-msg p { font-size: 12.5px; }
+.sa-suggest > span { font-size: 10.5px; }
+.sa-suggest button { font-size: 11.5px; }
+.sa-result > header b { font-size: 12.5px; }
+.sa-result > p { font-size: 12px; }
+.sa-result > small { font-size: 11px; }
+.sa-findings li span { font-size: 10px; }
+.sa-findings li b { font-size: 11px; }
+.sa-findings li small { font-size: 10.5px; }
+.sa-steps li { font-size: 11px; }
+.sa-candidate > header b { font-size: 11.5px; }
+.sa-candidate > header small { font-size: 10.5px; }
+.sa-diff span { font-size: 10px; }
+.sa-diff p { font-size: 11.5px; }
+.sa-edit span { font-size: 10.5px; }
+.sa-edit textarea { font-size: 11.5px; }
+.sa-candidate-note { font-size: 10.5px; }
+.sa-candidate-actions button { height: 26px; font-size: 11px; }
+.sa-prompt summary { font-size: 10.5px; }
+.sa-prompt pre { font-size: 11px; }
+.sa-compose textarea { font-size: 12.5px; }
+.sa-compose-foot small { font-size: 10.5px; }
+.sa-compose-foot button { height: 30px; padding: 0 14px; font-size: 12px; }
+
 </style>

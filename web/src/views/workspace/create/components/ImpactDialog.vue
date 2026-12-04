@@ -119,7 +119,7 @@ const needCount = computed(() => sceneCount.value + 1)
 .impact-foot > span { flex: 1; min-width: 220px; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .impact-foot div { display: flex; gap: 6px; }
 .impact-foot button { height: 26px; padding: 0 12px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
-.impact-foot button.is-primary { color: #fff; background: var(--ds-interactive); border-color: transparent; }
+.impact-foot button.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; }
 .impact-link { padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
 @media (max-width: 900px) {
   .impact-groups { grid-template-columns: minmax(0, 1fr); }

@@ -269,7 +269,7 @@ function removeTrack(id: string) {
 .ctb-form-grid input, .ctb-form-grid select { height: 24px; padding: 0 6px; font-family: inherit; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
 .ctb-form footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .ctb-form footer small { font-size: 9px; color: var(--ds-text-muted); }
-.ctb-form footer button { height: 24px; padding: 0 10px; font-size: 10px; color: #fff; cursor: pointer; background: var(--ds-interactive); border: 0; border-radius: 5px; }
+.ctb-form footer button { height: 24px; padding: 0 10px; font-size: 10px; color: var(--ds-on-interactive); cursor: pointer; background: var(--ds-interactive); border: 0; border-radius: 5px; }
 .ctb-form footer button:disabled { cursor: not-allowed; opacity: 0.5; }
 .ctb-issues { max-height: 500px; overflow: auto; }
 .ctb-issues li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px 6px; padding: 5px 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-left-width: 2px; border-radius: 5px; }

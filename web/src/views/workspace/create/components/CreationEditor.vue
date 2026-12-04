@@ -408,7 +408,7 @@ watch(
 .ce-foot > div { display: flex; gap: 8px; }
 .ce-btn { height: 34px; padding: 0 14px; font-size: 12px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .ce-btn:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
-.ce-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.ce-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .ce-btn:disabled { cursor: not-allowed; opacity: 0.55; }
 @media (max-width: 860px) {
   .ce-panel { width: 100vw; }

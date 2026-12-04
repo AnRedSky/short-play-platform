@@ -29,22 +29,26 @@
     </div>
 
     <div class="tb-right">
-      <button type="button" class="tb-index" title="全部功能入口" @click="emit('open-index')">
+      <button type="button" class="tb-index" aria-label="全部功能入口" title="全部功能入口" @click="emit('open-index')">
         <AppIcon name="index" :size="16" />
         <span>功能索引</span>
       </button>
 
-      <span class="mode-hint" :title="modeTitle">{{ modeTitle }}</span>
+      <span class="mode-hint" :title="modeTitle"><i class="mode-dot" aria-hidden="true" />{{ modeTitle }}</span>
 
       <button type="button" class="btn tb-bell" @click="inbox.openInbox()">
-        通知
+        <AppIcon name="bell" :size="16" />
+        <span>通知</span>
         <span v-if="inbox.unread" class="dot-badge">{{ inbox.unread }}</span>
       </button>
 
       <span v-if="readOnly" class="read-only-pill" :title="READ_ONLY_HINT">只读身份</span>
 
-      <span class="tb-account" :title="`${session.name} · ${session.roleName}`">{{ session.shortName }}</span>
-      <button type="button" class="btn tb-signout" @click="signOut">退出</button>
+      <span class="tb-account" :title="`${session.name} · ${session.roleName}`">
+        <span class="tb-avatar" aria-hidden="true">{{ (session.identity?.avatar || session.shortName).slice(0, 1) }}</span>
+        <span class="tb-name">{{ session.shortName }}</span>
+      </span>
+      <button type="button" class="btn ghost tb-signout" @click="signOut">退出</button>
     </div>
   </header>
 </template>
@@ -57,7 +61,6 @@ import routesMeta from '../config/routes.json'
 import { useInboxStore } from '../stores/inbox'
 import { useProjectStore } from '../stores/project'
 import { useSessionStore } from '../stores/session'
-import { useUiStore } from '../stores/ui'
 import { isReadOnlyPermissions } from '../config/permissions'
 import { activeNavKey, navLabel } from './navigation'
 
@@ -69,7 +72,6 @@ const router = useRouter()
 const session = useSessionStore()
 const project = useProjectStore()
 const inbox = useInboxStore()
-const ui = useUiStore()
 
 const meta = routesMeta as Array<{ group: string; path: string; title: string }>
 
@@ -190,15 +192,16 @@ async function signOut() {
 
 .tb-right {
   flex: none;
+  gap: var(--space-1);
 }
 
 .tb-index {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-half);
+  gap: 6px;
   height: 32px;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--ds-border);
+  padding: 0 10px;
+  border: 1px solid transparent;
   border-radius: var(--radius-m);
   background: transparent;
   color: var(--ds-text-muted);
@@ -211,38 +214,59 @@ async function signOut() {
 }
 
 .tb-index:hover {
-  border-color: var(--ds-border-strong);
+  border-color: var(--ds-border);
   background: var(--ds-surface-2);
   color: var(--ds-text-primary);
 }
 
 .mode-hint {
-  padding: 3px var(--space-1);
-  border-radius: var(--radius-s);
-  background: var(--ds-surface-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  border: 1px solid var(--ds-border);
   font-size: 11px;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.02em;
   color: var(--ds-text-muted);
+  white-space: nowrap;
+}
+
+.mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ds-ok);
+  flex: none;
 }
 
 .tb-bell {
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 32px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.tb-bell:hover {
+  border-color: var(--ds-border);
+  background: var(--ds-surface-2);
 }
 
 .dot-badge {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 17px;
-  height: 17px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: var(--ds-interactive);
-  color: var(--ds-on-interactive);
+  background: var(--ds-danger);
+  color: #fff;
   font-size: 10px;
   font-weight: 700;
-  line-height: 17px;
+  line-height: 16px;
   text-align: center;
 }
 
@@ -258,12 +282,42 @@ async function signOut() {
 }
 
 .tb-account {
-  max-width: 160px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 8px 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  max-width: 180px;
   color: var(--ds-text-secondary);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tb-account:hover {
+  border-color: var(--ds-border);
+  background: var(--ds-surface-2);
+}
+
+.tb-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ds-interactive-soft);
+  border: 1px solid var(--ds-interactive-line);
+  color: var(--accent-ink, #f4c48d);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tb-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 只读身份要看得见但不能抢眼：一小枚描边标签，指针悬停给出完整说明。 */

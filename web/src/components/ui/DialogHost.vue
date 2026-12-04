@@ -11,11 +11,13 @@
         @submit.prevent="submit"
       >
         <div class="modal-head">
-          <div>
+          <div class="modal-heading">
             <h3 :id="dialogTitleId">{{ ui.dialog.title }}</h3>
             <p v-if="ui.dialog.subtitle">{{ ui.dialog.subtitle }}</p>
           </div>
-          <button type="button" class="btn ghost" aria-label="关闭弹窗" @click="ui.closeDialog()">✕</button>
+          <button type="button" class="icon-btn modal-close" aria-label="关闭弹窗" @click="ui.closeDialog()">
+            <AppIcon name="close" :size="18" />
+          </button>
         </div>
         <div class="modal-body">
           <div class="form-grid">
@@ -72,6 +74,7 @@
           <p v-if="error" :id="formErrorId" class="form-error text-bad" role="alert">{{ error }}</p>
         </div>
         <div class="modal-foot">
+          <span class="modal-hint">按 Esc 取消</span>
           <button type="button" class="btn" @click="ui.closeDialog()">取消</button>
           <button type="submit" class="btn" :class="ui.dialog.danger ? 'danger' : 'primary'" :disabled="submitting">{{ submitting ? '提交中…' : ui.dialog.submitLabel || '确认提交' }}</button>
         </div>
@@ -79,11 +82,14 @@
     </div>
 
     <div v-if="ui.confirmState?.open" class="modal-backdrop" @click.self="ui.settleConfirm(false)">
-      <div class="modal" role="alertdialog" aria-modal="true" :aria-labelledby="confirmTitleId" style="width: min(460px, 100%)">
-        <div class="modal-head">
+      <div class="modal confirm-modal" role="alertdialog" aria-modal="true" :aria-labelledby="confirmTitleId" :aria-describedby="confirmDescId">
+        <div class="confirm-head">
+          <span class="confirm-icon" :class="{ danger: ui.confirmState.danger }" aria-hidden="true">
+            <AppIcon :name="ui.confirmState.danger ? 'warning' : 'check'" :size="20" />
+          </span>
           <div>
             <h3 :id="confirmTitleId">{{ ui.confirmState.title }}</h3>
-            <p>{{ ui.confirmState.message }}</p>
+            <p :id="confirmDescId">{{ ui.confirmState.message }}</p>
           </div>
         </div>
         <div class="modal-foot">
@@ -93,7 +99,7 @@
       </div>
     </div>
 
-    <div class="toast-root">
+    <div class="toast-root" aria-live="polite">
       <div v-for="toast in ui.toasts" :key="toast.id" class="toast" :class="{ bad: toast.tone === 'bad' }">{{ toast.text }}</div>
     </div>
   </div>
@@ -102,12 +108,14 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 import { describeError } from '../../api/errors'
+import AppIcon from '../ds/AppIcon.vue'
 import { useUiStore } from '../../stores/ui'
 
 const ui = useUiStore()
 const dialogRef = ref<HTMLFormElement | null>(null)
 const dialogTitleId = `dialog-title-${useId()}`
 const confirmTitleId = `confirm-title-${useId()}`
+const confirmDescId = `confirm-desc-${useId()}`
 const formErrorId = `dialog-error-${useId()}`
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 动态表单字段值类型由 DialogField 决定
 const values = reactive<Record<string, any>>({})
@@ -276,4 +284,63 @@ async function submit() {
 
 <style scoped>
 .modal-body { overflow-y: auto; min-height: 0; }
+
+.modal-heading {
+  min-width: 0;
+}
+
+.modal-close {
+  flex: none;
+  margin: -4px -4px 0 0;
+}
+
+.modal-hint {
+  margin-right: auto;
+  align-self: center;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ds-text-muted);
+}
+
+.confirm-modal {
+  width: min(480px, 100%);
+}
+
+.confirm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--ds-info-soft);
+  color: var(--ds-info);
+}
+
+.confirm-icon.danger {
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+}
+
+.confirm-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ds-text-primary);
+}
+
+.confirm-head p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ds-text-secondary);
+}
 </style>

@@ -1,6 +1,6 @@
 <template>
   <AppPage
-    context="PLUGINS / 内部插件中心"
+    context="插件 · 内部插件中心"
     title="插件市场"
     description="浏览、安装、卸载与配置平台已登记的插件。按产品章程不开放第三方公网市场，安装只登记本机启停状态，不加载外部代码。"
   >

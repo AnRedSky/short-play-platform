@@ -2348,11 +2348,11 @@ onBeforeUnmount(() => {
   position: relative; flex: 1; min-height: 0;
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr) 320px;
-  grid-template-rows: auto minmax(0, 1fr) 28px;
+  grid-template-rows: auto minmax(0, 1fr) 32px;
 }
 .create-body.is-script { grid-template-columns: 264px minmax(0, 1fr) 320px; }
 /* 故事创作的三栏：六区导航收为顶部横条，左七项目录、中央编辑、右侧助手。 */
-.create-body.is-story-mode { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto auto minmax(0, 1fr) 28px; }
+.create-body.is-story-mode { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto auto minmax(0, 1fr) 32px; }
 .create-body.is-story-mode .work-nav { display: block; grid-column: 1 / -1; grid-row: 2; }
 .create-body.is-story-mode .canvas-area { grid-column: 1; grid-row: 3; }
 .create-body.is-story-mode .stage-assistant,
@@ -2373,8 +2373,8 @@ onBeforeUnmount(() => {
 .stage-status { grid-column: 1 / -1; grid-row: 3; }
 .stage-status {
   display: flex; align-items: center; gap: 7px;
-  min-width: 0; padding: 0 10px;
-  font-size: 10.5px; color: var(--ds-text-muted);
+  min-width: 0; padding: 0 12px;
+  font-size: 11px; color: var(--ds-text-muted);
   background: var(--ds-surface-1);
   border-top: 1px solid var(--ds-border);
   white-space: nowrap; overflow: hidden;
@@ -2401,7 +2401,7 @@ onBeforeUnmount(() => {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--ds-bg);
 }
-.canvas-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-2) var(--space-3); }
+.canvas-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-3) var(--space-4); }
 .canvas-loading { margin: var(--space-3) 0; font-size: 12.5px; color: var(--ds-text-muted); }
 .impact-banner {
   display: flex;
@@ -2430,7 +2430,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--ds-border);
   border-radius: 5px;
 }
-.impact-banner-actions button.is-primary { color: #fff; background: var(--ds-interactive); border-color: transparent; }
+.impact-banner-actions button.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; }
 .draft-banner {
   display: flex;
   flex-wrap: wrap;
@@ -2495,7 +2495,7 @@ onBeforeUnmount(() => {
   height: 28px; padding: 0 11px; font-size: 11px; color: var(--ds-text-secondary); cursor: pointer;
   background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s);
 }
-.guard-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.guard-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 
 @media (max-width: 1100px) {
   .create-body,

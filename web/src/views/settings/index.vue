@@ -1,6 +1,6 @@
 <template>
   <AppPage
-    context="SETTINGS / 系统"
+    context="系统 · 设置"
     title="设置"
     description="个人信息、账号安全与系统偏好。这里的开关会直接改变外壳行为，刷新后仍然生效。"
   >

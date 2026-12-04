@@ -567,7 +567,7 @@ function submitRound() {
 .rvb-actions select { height: 26px; padding: 0 6px; font-size: 10.5px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
 .rvb-btn { height: 26px; padding: 0 10px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
 .rvb-btn:disabled { cursor: not-allowed; opacity: 0.5; }
-.rvb-btn.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.rvb-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .rvb-link { padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
 .rvb-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .rvb-kpis article { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }

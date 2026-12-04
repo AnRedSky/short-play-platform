@@ -85,10 +85,47 @@
   --content-max: 1600px;
   --page-gutter: 32px;
 
+  /* ---------- 字号层级：桌面端 11px 起，正文 13px ---------- */
+  --text-2xs: 11px;   /* 标签、表头、单位 */
+  --text-xs: 12px;    /* 辅助说明、次级信息 */
+  --text-sm: 13px;    /* 正文、表格、按钮 */
+  --text-md: 14px;    /* 强调正文、弹窗正文 */
+  --text-lg: 16px;    /* 卡片标题 */
+  --text-xl: 20px;    /* 区块标题 */
+  --text-2xl: 26px;   /* 页面标题 */
+  --text-3xl: 32px;   /* 指标数字 */
+
+  /* ---------- 控件高度：与 8px 栅格对齐 ---------- */
+  --control-sm: 28px;
+  --control-md: 34px;
+  --control-lg: 40px;
+
+  /* ---------- 层级：固定一套，避免各页自造 9999 ---------- */
+  --z-sticky: 20;
+  --z-nav: 40;
+  --z-overlay: 60;
+  --z-modal: 90;
+  --z-toast: 100;
+
   /* ---------- 动效 ---------- */
   --motion-nav: 300ms;
   --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ---------- 旧页面零散引用的同义变量：登录页、原型页共用一套底色 ---------- */
+  --bg-canvas: var(--ds-bg);
+  --bg-surface: var(--ds-surface-1);
+  --bg-surface-2: var(--ds-surface-2);
+  --border-subtle: var(--ds-border);
+  --text-primary: var(--ds-text-primary);
+  --text-secondary: var(--ds-text-secondary);
+  --text-muted: var(--ds-text-muted);
+  --danger: var(--ds-danger);
+  --danger-soft: var(--ds-danger-soft);
+  --success: var(--ds-ok);
 
   /* ---------- legacy 变量：旧页面与公共组件共用同一套色 ---------- */
   --bg: var(--ds-bg);
@@ -136,10 +173,44 @@ body {
 
 body {
   background:
-    radial-gradient(1100px 520px at 12% -8%, rgba(240, 163, 94, 0.07), transparent 62%),
-    radial-gradient(900px 500px at 100% 0%, rgba(120, 150, 255, 0.04), transparent 60%),
+    radial-gradient(1200px 560px at 8% -12%, rgba(240, 163, 94, 0.06), transparent 64%),
+    radial-gradient(900px 520px at 102% -4%, rgba(120, 150, 255, 0.035), transparent 62%),
     var(--ds-bg);
   background-attachment: fixed;
+  font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+  text-rendering: optimizeLegibility;
+}
+
+/* 全站滚动条与选中态：默认亮色滚动条在暗色面板上会跳出来。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #39424f transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: #39424f;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #4a5564;
+  background-clip: content-box;
+}
+
+::selection {
+  background: rgba(240, 163, 94, 0.26);
+  color: #fff8ef;
 }
 
 /* ---------- 旧组件颜色回收：全站单一来源 ---------- */
@@ -222,8 +293,14 @@ body {
 
 .btn.danger {
   color: var(--ds-danger);
-  border-color: var(--ds-danger-soft);
-  background: var(--ds-surface-2);
+  border-color: color-mix(in srgb, var(--ds-danger) 55%, transparent);
+  background: var(--ds-danger-soft);
+}
+
+.btn.danger:hover {
+  color: #fff;
+  border-color: var(--ds-danger);
+  background: var(--ds-danger);
 }
 
 .btn.danger:hover {
@@ -624,8 +701,54 @@ body {
 }
 
 /* ---------- 结构基线里的浅色残留回收（布局沿用 theme-light，颜色一律回收） ---------- */
+/* 指标条不做「第一格高亮」：四格回答的是同一类问题，任选一格强调只会制造假重点。 */
+.status-strip {
+  background: var(--ds-surface-1);
+  border-color: var(--ds-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+  /* 指标数量并不固定（4 个、5 个都出现过），按最小宽度自适应换行，
+     固定 4 列会把第 5 个指标挤到第二行左侧，撑出一条空白。 */
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+}
+
+.status-cell {
+  padding: 14px 16px;
+  background: transparent;
+}
+
 .status-cell.primary {
-  background: linear-gradient(135deg, #1b1409, var(--ds-surface-1));
+  background: transparent;
+}
+
+.status-label {
+  font-size: 11.5px;
+  color: var(--ds-text-muted);
+  letter-spacing: 0.02em;
+}
+
+.status-value {
+  margin-top: 6px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.status-value.is-text {
+  font-size: 20px;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+}
+
+.status-value small {
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+
+.status-hint {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--ds-text-muted);
 }
 
 .shot-frame {

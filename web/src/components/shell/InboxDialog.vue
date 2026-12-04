@@ -6,7 +6,9 @@
           <h3 :id="titleId">待办与通知</h3>
           <p>未读 {{ inbox.unread }} 条 · 阻塞类待办优先，逐条可跳到处理页面并留审计。</p>
         </div>
-        <button type="button" class="btn ghost" aria-label="关闭通知弹窗" @click="inbox.closeInbox()">✕</button>
+        <button type="button" class="icon-btn modal-close" aria-label="关闭通知弹窗" @click="inbox.closeInbox()">
+          <AppIcon name="close" :size="18" />
+        </button>
       </div>
 
       <div class="modal-body">
@@ -64,6 +66,7 @@ import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
 import EmptyState from '../ui/EmptyState.vue'
 import StatusPill from '../ui/StatusPill.vue'
+import AppIcon from '../ds/AppIcon.vue'
 
 const inbox = useInboxStore()
 const session = useSessionStore()

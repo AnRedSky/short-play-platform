@@ -9,24 +9,24 @@
   --info:#8ab4f8;--info-soft:#131e2d;
   --sidebar:#06080a;--sidebar-2:#0e1116;--sidebar-ink:#c9d1dc;--sidebar-dim:#6b7483;--sidebar-active:#fff8ee;
 
-  /* 尺寸与间距 */
-  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:22px;--sp-6:30px;--sp-7:40px;
-  --sidebar-w:228px;--topbar-h:64px;--content-max:1640px;--gutter:18px;
+  /* 尺寸与间距：统一 8px 栅格（4 / 8 / 12 / 16 / 24 / 32 / 40） */
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--sp-7:40px;
+  --sidebar-w:236px;--topbar-h:64px;--content-max:1640px;--gutter:16px;
 
   /* 圆角三角色：卡片 / 控件 / 胶囊 */
   --r-card:12px;--r-ctl:8px;--r-pill:999px;
   --shadow-card:inset 0 1px 0 rgba(255,255,255,.035),0 10px 30px rgba(0,0,0,.22);
   --shadow-pop:0 28px 90px rgba(0,0,0,.64);
 
-  /* 字号：正文 13 / 辅助 11 / 标签 10 / 卡片题 15 / 页题 28 / 指标 32 */
-  --fs-label:10px;--fs-note:11px;--fs-body:13px;--fs-em:14px;--fs-card:15px;--fs-page:28px;--fs-metric:32px;
+  /* 字号：正文 13 / 辅助 12 / 标签 11 / 卡片题 15 / 页题 26 / 指标 30 */
+  --fs-label:11px;--fs-note:12px;--fs-body:13px;--fs-em:14px;--fs-card:15px;--fs-page:26px;--fs-metric:30px;
   --font:"Inter","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
   --mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace;
   color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0}
-body{min-width:320px;background:radial-gradient(1100px 520px at 12% -8%,rgba(237,164,92,.07),transparent 62%),radial-gradient(900px 500px at 100% 0%,rgba(90,140,255,.04),transparent 60%),var(--bg);background-attachment:fixed;color:var(--ink);font-family:var(--font);font-size:var(--fs-body);line-height:1.55;-webkit-font-smoothing:antialiased}
+body{min-width:320px;background:radial-gradient(1100px 520px at 12% -8%,rgba(237,164,92,.06),transparent 62%),radial-gradient(900px 500px at 100% 0%,rgba(90,140,255,.035),transparent 60%),var(--bg);background-attachment:fixed;color:var(--ink);font-family:var(--font);font-size:var(--fs-body);line-height:1.6;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit;text-decoration:none}
@@ -35,6 +35,11 @@ ul,ol{margin:0;padding:0}
 table{border-collapse:collapse}
 img{max-width:100%;display:block}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 尊重系统「减少动态效果」：动画只保留状态切换，不做位移与缩放。 */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+}
 [hidden]{display:none !important}
 .num{font-variant-numeric:tabular-nums;letter-spacing:.2px}
 .idx{font-family:var(--mono);font-size:var(--fs-note);color:var(--muted);letter-spacing:.3px}
@@ -48,7 +53,7 @@ img{max-width:100%;display:block}
 .topbar{height:var(--topbar-h);flex:none;position:sticky;top:0;z-index:22;background:rgba(10,12,16,.82);backdrop-filter:blur(16px) saturate(140%);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);padding:0 var(--sp-6)}
 .crumb{display:flex;align-items:center;gap:8px;font-size:var(--fs-note);color:var(--muted);min-width:0}
 .crumb b{color:var(--ink);font-weight:650}
-.content{width:100%;max-width:var(--content-max);margin:0 auto;padding:26px var(--sp-6) 80px}
+.content{width:100%;max-width:var(--content-max);margin:0 auto;padding:24px var(--sp-6) 80px}
 .content-cockpit{max-width:none;padding:0;height:calc(100vh - var(--topbar-h));overflow:hidden}
 .page{display:block}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-5);padding-bottom:var(--sp-4);border-bottom:1px solid var(--line);margin-bottom:var(--sp-5)}

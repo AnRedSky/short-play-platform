@@ -1,9 +1,9 @@
 <template>
   <div class="empty" :class="{ compact }">
-    <div v-if="icon" class="empty-icon">{{ icon }}</div>
+    <div v-if="icon" class="empty-icon" aria-hidden="true">{{ icon }}</div>
     <b>{{ title }}</b>
     <p v-if="desc">{{ desc }}</p>
-    <slot />
+    <div v-if="$slots.default" class="empty-actions"><slot /></div>
   </div>
 </template>
 
@@ -18,3 +18,13 @@ withDefaults(
   { desc: '', icon: '', compact: false },
 )
 </script>
+
+<style scoped>
+.empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+</style>

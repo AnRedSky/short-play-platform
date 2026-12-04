@@ -46,15 +46,21 @@
             <option v-for="item in depts" :key="item" :value="item">{{ item }}</option>
           </select>
         </div>
-        <p class="card-sub" style="margin: 0">
-          {{ profileSummary }}<template v-if="coverageSummary"> · {{ coverageSummary }}</template>
-        </p>
+        <div class="project-meta-line">
+          <span class="meta-text" :title="`${profileSummary}${coverageSummary ? ' · ' + coverageSummary : ''}`">
+            {{ profileSummary }}<template v-if="coverageSummary"> · {{ coverageSummary }}</template>
+          </span>
+        </div>
 
-        <!-- 「集数」这一列是两个数字并排，不写清哪边是哪个，容易被读成「已完成 / 待完成」。 -->
-        <p class="table-note" role="note">
-          集数按「已成片集数 / 计划集数」显示：草稿项目只填了计划集数、还没建分集时会显示 0 / 3，
-          这不是缺数据，是这一部还没开始做。点进项目看分集进度更直接。
-        </p>
+        <!-- 「集数」这一列是两个数字并排，不写清哪边是哪个，容易被读成「已完成 / 待完成」。
+             口径说明默认收起，避免压在表格上方抢走注意力，需要时展开即可。 -->
+        <details class="table-note">
+          <summary>集数与口径说明</summary>
+          <p>
+            集数按「已成片集数 / 计划集数」显示：草稿项目只填了计划集数、还没建分集时会显示 0 / 3，
+            这不是缺数据，是这一部还没开始做。点进项目看分集进度更直接。
+          </p>
+        </details>
 
         <DataTable
         :columns="columns"
@@ -77,21 +83,13 @@
             <span class="card-sub">四个核心入口</span>
           </div>
           <div class="module-list">
-            <button class="module-item" @click="openCreate">
-              <b>创作工作台</b>
-              <small>五区制作台：剧本到剪辑</small>
-            </button>
-            <button class="module-item" @click="go('projects/lifecycle')">
-              <b>项目生命周期</b>
-              <small>阶段、状态与交付门禁</small>
-            </button>
-            <button class="module-item" @click="go('post/delivery')">
-              <b>项目文件管理</b>
-              <small>交付包、版本与项目文件</small>
-            </button>
-            <button class="module-item" @click="go('tasks/list')">
-              <b>创作任务管理</b>
-              <small>生产任务、重试与排队</small>
+            <button v-for="module in modules" :key="module.title" class="module-item" @click="module.action">
+              <span class="module-ico"><AppIcon :name="module.icon" :size="18" /></span>
+              <span class="module-text">
+                <b>{{ module.title }}</b>
+                <small>{{ module.desc }}</small>
+              </span>
+              <AppIcon name="arrow" :size="15" class="module-arrow" />
             </button>
           </div>
         </div>
@@ -230,6 +228,8 @@ import EmptyState from '../../components/ui/EmptyState.vue'
 import StageRail from '../../components/ui/StageRail.vue'
 import StatusPill from '../../components/ui/StatusPill.vue'
 import AppDrawer from '../../components/ui/AppDrawer.vue'
+import AppIcon from '../../components/ds/AppIcon.vue'
+import type { IconName } from '../../components/ds/icons'
 import ProjectCreateDialog from './components/ProjectCreateDialog.vue'
 
 const session = useSessionStore()
@@ -399,6 +399,13 @@ const profileCoverage = ref<Row>({})
 const profileSummary = computed(() => profileSummaryText(profileGenre.value[0] as Row | undefined))
 const coverageSummary = computed(() => coverageText(profileCoverage.value))
 
+const modules: Array<{ title: string; desc: string; icon: IconName; action: () => void }> = [
+  { title: '创作工作台', desc: '五区制作台：剧本到剪辑', icon: 'workbench', action: () => openCreate() },
+  { title: '项目生命周期', desc: '阶段、状态与交付门禁', icon: 'target', action: () => go('projects/lifecycle') },
+  { title: '项目文件管理', desc: '交付包、版本与项目文件', icon: 'deliver', action: () => go('post/delivery') },
+  { title: '创作任务管理', desc: '生产任务、重试与排队', icon: 'history', action: () => go('tasks/list') },
+]
+
 const relationTabs = computed(() => [
   { key: 'all', label: '全部', count: projects.value.length },
   { key: 'own', label: '我负责', count: projects.value.filter((row) => row.ownerId === session.identity?.userId).length },
@@ -465,10 +472,22 @@ onMounted(load)
 .ws-tabs { margin-bottom: 0; }
 .ws-side { display: grid; gap: 14px; }
 .module-list { display: grid; gap: 6px; }
-.module-item { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-ctl, 8px); background: var(--surface-2); color: var(--muted); text-align: left; cursor: pointer; transition: border-color .15s ease, color .15s ease, background .15s ease; }
+.module-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--r-ctl, 8px); background: var(--surface-2); color: var(--muted); text-align: left; cursor: pointer; transition: border-color .15s ease, color .15s ease, background .15s ease; }
 .module-item:hover { border-color: var(--line-strong); background: var(--surface-3); color: var(--ink); }
+.module-ico { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--accent-soft, var(--surface-3)); color: var(--accent-ink, var(--accent)); }
+.module-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .module-item b { font-size: 12.5px; font-weight: 640; color: var(--ink); }
-.module-item small { font-size: 11px; color: var(--muted); }
+.module-item small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-arrow { flex: none; color: var(--faint); opacity: .5; transition: opacity .15s ease, transform .15s ease; }
+.module-item:hover .module-arrow { opacity: 1; transform: translateX(2px); }
+.project-meta-line { display: flex; align-items: center; min-width: 0; font-size: 12px; color: var(--muted); }
+.meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-note { margin: 0; font-size: 11.5px; line-height: 1.7; color: var(--faint); }
+.table-note summary { width: fit-content; cursor: pointer; list-style: none; padding: 2px 0; color: var(--muted); }
+.table-note summary::-webkit-details-marker { display: none; }
+.table-note summary::before { content: "? "; font-weight: 700; color: var(--faint); }
+.table-note summary:hover { color: var(--ink-2); }
+.table-note p { margin: 6px 0 2px; max-width: 96ch; color: var(--muted); }
 .dept-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dept-cell .filter { min-width: 160px; }
 .dept-cell .field-error { flex-basis: 100%; color: var(--danger, #ff6b6b); font-size: 12px; }

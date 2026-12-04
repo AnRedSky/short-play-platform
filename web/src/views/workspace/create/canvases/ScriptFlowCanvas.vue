@@ -1839,7 +1839,7 @@ function removeRelation(index: number) {
 .sfc-actions { display: flex; align-items: center; gap: 6px; }
 .sfc-action { height: 28px; padding: 0 10px; font-size: 11px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-action:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
-.sfc-action.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sfc-action.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .sfc-hint { font-size: 10px; color: var(--ds-text-muted); }
 .sfc-board { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-height: 0; }
 .sfc-board.is-script { gap: 8px; }
@@ -1856,7 +1856,7 @@ function removeRelation(index: number) {
 .sfc-guide-next b { font-size: 13px; color: var(--ds-text-primary); }
 .sfc-guide-next p { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-guide-actions { display: flex; flex-direction: column; gap: 5px; }
-.sfc-entry-panel { gap: 9px; background: linear-gradient(180deg, var(--ds-surface-1), var(--ds-surface-2)); }
+.sfc-entry-panel { gap: 10px; background: var(--ds-surface-1); }
 .sfc-entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .sfc-entry-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-entry-item:hover { border-color: var(--ds-border-strong); }
@@ -1991,12 +1991,12 @@ function removeRelation(index: number) {
 .sfc-kpi em { margin-left: 3px; font-size: 10.5px; font-style: normal; font-weight: 400; color: var(--ds-text-muted); }
 .sfc-kpi span { font-size: 10.5px; color: var(--ds-text-muted); }
 .sfc-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.sfc-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 10px; }
 .sfc-card.is-focus { border-color: var(--ds-interactive-line); }
 .sfc-card.is-quiet { background: var(--ds-surface-2); }
 .sfc-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.sfc-card-head b { font-size: 13px; color: var(--ds-text-primary); }
-.sfc-card-head small { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-card-head b { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--ds-text-primary); }
+.sfc-card-head small { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.6; color: var(--ds-text-muted); }
 .sfc-tag { flex: none; padding: 2px 7px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
 .sfc-badge { flex: none; padding: 2px 7px; font-size: 10px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
 .sfc-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -2090,7 +2090,7 @@ function removeRelation(index: number) {
 .sfc-checks li.is-ok .sfc-check-dot { background: var(--ds-success); }
 .sfc-checks b { font-size: 11.5px; color: var(--ds-text-primary); }
 .sfc-checks small { margin-left: auto; font-size: 10px; color: var(--ds-text-muted); text-align: right; }
-.sfc-mini.is-primary, .sfc-action.is-primary { color: #fff; background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sfc-mini.is-primary, .sfc-action.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .sfc-mini:disabled, .sfc-action:disabled { opacity: .5; cursor: not-allowed; }
 .sfc-card.is-review { gap: 12px; }
 .sfc-review-layout { display: grid; grid-template-columns: 136px minmax(0, 1fr) minmax(0, .92fr); gap: 8px; min-height: 280px; }
@@ -2179,6 +2179,48 @@ function removeRelation(index: number) {
   .sfc-entry-actions, .sfc-result-route { align-items: flex-start; flex-direction: column; }
   .sfc-structured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* 可读性下限：画布是长时间停留的主工作区，
+   9–10px 的说明字在 1440 宽度下已经低于舒适阅读阈值，统一抬到 11px 以上；
+   同时把可点击控件抬到 28px 以上，避免密集小按钮误触。 */
+.sfc-sub { font-size: 12.5px; }
+.sfc-hint { font-size: 11px; }
+.sfc-action { height: 30px; padding: 0 12px; font-size: 11.5px; }
+.sfc-entry-text b { font-size: 12.5px; }
+.sfc-entry-text small { font-size: 11px; line-height: 1.5; }
+.sfc-entry-go { font-size: 11.5px; }
+.sfc-entry-input-head b { font-size: 13px; }
+.sfc-entry-input-head small { font-size: 11px; }
+.sfc-entry-textarea { font-size: 12.5px; line-height: 1.65; }
+.sfc-entry-actions > span { font-size: 10.5px; }
+.sfc-choice-text b { font-size: 12.5px; }
+.sfc-choice-text small { font-size: 11px; }
+.sfc-story-tabs b { font-size: 12px; }
+.sfc-story-tabs small { font-size: 10px; }
+.sfc-story-no { font-size: 10.5px; }
+.sfc-flow-body b { font-size: 12px; }
+.sfc-flow-body small { font-size: 10.5px; }
+.sfc-flow-state { font-size: 10px; }
+.sfc-flow-no { font-size: 10.5px; }
+.sfc-guide-score small,
+.sfc-guide-next small,
+.sfc-guide-next p { font-size: 11px; }
+.sfc-direction-head b { font-size: 12.5px; }
+.sfc-direction-head small { font-size: 11px; }
+.sfc-direction-card small,
+.sfc-direction-meta,
+.sfc-direction-hook,
+.sfc-direction-risk { font-size: 10.5px; }
+.sfc-plan-fields dt { font-size: 10.5px; }
+.sfc-plan-fields dd { font-size: 11px; }
+.sfc-structured p { font-size: 11px; }
+.sfc-result-badge { font-size: 10px; }
+.sfc-entry-result > p { font-size: 12px; }
+.sfc-entry-result dt { font-size: 10.5px; }
+.sfc-entry-result dd { font-size: 11.5px; }
+.sfc-source-note,
+.sfc-result-evidence li { font-size: 10.5px; }
+.sfc-draft { font-size: 10.5px; }
 </style>
 
 

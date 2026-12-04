@@ -77,17 +77,17 @@ const emit = defineEmits<{
 <style scoped>
 .project-bar {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-  flex-wrap: wrap; padding: 8px var(--space-2); min-height: 56px;
+  flex-wrap: wrap; padding: 10px var(--space-3); min-height: 60px;
   background: var(--ds-surface-1); border-bottom: 1px solid var(--ds-border);
   box-shadow: var(--shadow-1); z-index: 1;
 }
 .pb-left { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: wrap; }
 .pb-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pb-title h1 { margin: 0; font-size: 16px; font-weight: 660; letter-spacing: 0.01em; color: var(--ds-text-primary); white-space: nowrap; }
+.pb-title h1 { margin: 0; font-size: 17px; font-weight: 660; letter-spacing: -0.01em; color: var(--ds-text-primary); white-space: nowrap; }
 .pb-code { font-family: var(--mono); font-size: 11px; color: var(--ds-text-muted); }
 .pb-episode { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ds-text-muted); }
 .pb-episode select {
-  height: 28px; padding: 0 6px; font-size: 12px; color: var(--ds-text-primary);
+  height: 30px; padding: 0 8px; font-size: 12px; color: var(--ds-text-primary);
   background: var(--ds-surface-3); border: 1px solid var(--ds-border); border-radius: var(--radius-s);
 }
 .pb-mid { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

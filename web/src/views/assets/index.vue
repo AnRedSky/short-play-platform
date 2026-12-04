@@ -464,16 +464,24 @@ onMounted(() => {
   grid-column: 1 / -1;
 }
 
+/* 缩略图按 16:9 铺满卡片宽度；此前固定 64px 高度叠加 16/9 比例，
+   实际宽度被压到约 110px，占位文案被挤成竖排。 */
 .asset-thumb {
-  height: 64px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: 0;
   border: 1px dashed var(--ds-border);
   border-radius: 8px;
-  background: var(--ds-surface-2);
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(240, 163, 94, 0.06), transparent 70%),
+    var(--ds-surface-2);
   color: var(--ds-text-muted);
+  overflow: hidden;
 }
 
 .thumb-icon {
@@ -482,9 +490,10 @@ onMounted(() => {
   bottom: auto;
   padding: 0;
   background: none;
-  font-size: 18px;
+  font-size: 22px;
   line-height: 1;
   color: var(--ds-text-muted);
+  opacity: 0.7;
 }
 
 .thumb-label {
@@ -494,18 +503,20 @@ onMounted(() => {
   padding: 0;
   background: none;
   color: var(--ds-text-muted);
-  font-size: 10px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .thumb-id {
-  position: static;
-  left: auto;
-  bottom: auto;
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  right: 8px;
   padding: 0;
-  margin-left: auto;
+  margin: 0;
   background: none;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--ds-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
