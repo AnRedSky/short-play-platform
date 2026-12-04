@@ -160,3 +160,8 @@ def test_statement_export_is_csv_with_total_row(client, admin, db_session):
     assert "计费单位" in lines[0]
     assert any("语音合成" in line for line in lines[1:])
     assert lines[-1].startswith("合计")
+    # 币种列是给对账人看的：库里存代码，导出说中文，两行（明细与合计）都要一致。
+    assert "币种" in lines[0]
+    assert "人民币" in lines[1]
+    assert lines[-1].rstrip().endswith("人民币")
+    assert "CNY" not in text

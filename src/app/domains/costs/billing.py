@@ -216,6 +216,14 @@ CSV_HEADER = (
     "币种",
 )
 
+# 币种在库里是国际代码，导出的表格是给对账人看的：代码翻中文，认不出的原样保留。
+CURRENCY_TEXT = {"CNY": "人民币", "USD": "美元", "HKD": "港币", "EUR": "欧元"}
+
+
+def currency_text(code: object) -> str:
+    value = str(code or DEFAULT_CURRENCY).strip()
+    return CURRENCY_TEXT.get(value.upper(), value)
+
 
 def to_csv(data: dict) -> str:
     """导出台账口径的账单：表头中文，逐能力一行，末行合计，Excel 直接可读。"""
@@ -238,7 +246,7 @@ def to_csv(data: dict) -> str:
                 item["pending_amount"],
                 item["disputed_amount"],
                 item["unit_mismatch_entries"],
-                data.get("currency", DEFAULT_CURRENCY),
+                currency_text(data.get("currency")),
             )
         )
     totals = data.get("totals", {})
@@ -258,7 +266,7 @@ def to_csv(data: dict) -> str:
             reconciliation.get("pending", 0),
             reconciliation.get("disputed", 0),
             totals.get("unit_mismatch_entries", 0),
-            data.get("currency", DEFAULT_CURRENCY),
+            currency_text(data.get("currency")),
         )
     )
     return "\ufeff" + buffer.getvalue()
