@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { SPEC_GROUPS } from '../../src/views/spec-groups'
 import { SPECS } from '../../src/views/specs'
-import { primaryNav, settingsNav } from '../../src/layouts/navigation'
+import { primaryNav } from '../../src/layouts/navigation'
 
 /**
  * 空态是页面的一部分：没有数据时必须说清「数据从哪来、下一步做什么」。
@@ -37,7 +37,6 @@ describe('规格页空态说明', () => {
   // 空态里点名的位置和按钮必须真的存在：界面上的页面标题、页签、一级导航、本页动作。
   const knownLabels = new Set<string>([
     ...primaryNav.map((item) => item.label),
-    settingsNav.label,
     ...entries.flatMap(([, spec]) => [spec.title, ...(spec.actions ?? []).map((action) => action.label)]),
     ...SPEC_GROUPS.flatMap((group) => group.tabs.map((tab) => tab.label)),
   ])

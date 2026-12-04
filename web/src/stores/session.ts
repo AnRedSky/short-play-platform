@@ -14,6 +14,9 @@ interface Identity {
   role: string
   userId: string
   name: string
+  fullName: string
+  nickname: string
+  email: string
   dept: string
   avatar?: string
   platform?: boolean
@@ -21,10 +24,11 @@ interface Identity {
 
 /** 真实后端 `/auth/me` 的回执：账号、组织、生效权限与角色。 */
 interface MePayload {
-  user: { id: string; full_name: string; email: string; is_active?: boolean }
+  user: { id: string; full_name: string; nickname?: string; email: string; is_active?: boolean }
   organization_id: string | null
   permissions: string[]
   roles?: string[]
+  password_min_length?: number
 }
 
 interface TokenPayload {
@@ -32,6 +36,16 @@ interface TokenPayload {
   token_type: string
   expires_in: number
   refresh_token: string
+}
+
+export interface OwnProfilePatch {
+  full_name?: string
+  nickname?: string
+}
+
+export interface PasswordChangePayload {
+  current_password: string
+  new_password: string
 }
 
 const ACCESS_KEY = 'sp_studio_access'
@@ -86,6 +100,7 @@ export function isAuthFailure(cause: unknown): boolean {
 export const useSessionStore = defineStore('session', () => {
   const identity = ref<Identity | null>(null)
   const permissions = ref<string[]>([])
+  const passwordMinLength = ref(10)
   const loading = ref(false)
   const ready = ref(false)
   const error = ref('')
@@ -125,14 +140,20 @@ export const useSessionStore = defineStore('session', () => {
 
   /** `/auth/me` 是账号口径，页面需要的是身份口径：在这里做唯一一次投影。 */
   function applyMe(me: MePayload) {
+    const fullName = me.user.full_name || me.user.email
+    const nickname = (me.user.nickname || '').trim()
     identity.value = {
       id: me.user.id,
       role: me.roles?.[0] ?? '',
       userId: me.user.id,
-      name: me.user.full_name || me.user.email,
+      name: nickname || fullName,
+      fullName,
+      nickname,
+      email: me.user.email,
       dept: '',
     }
     permissions.value = me.permissions ?? []
+    passwordMinLength.value = me.password_min_length ?? 10
     bootError.value = ''
     ready.value = true
   }
@@ -195,6 +216,24 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
+  /** 保存本人资料后直接用回执刷新身份，顶栏与账号菜单无需整页重载。 */
+  async function updateProfile(patch: OwnProfilePatch) {
+    applyMe(await http.patch<MePayload>('/auth/me/profile', patch))
+  }
+
+  /**
+   * 换密后后端只保留当前设备的新会话：先把新令牌写入本地，再回读身份。
+   * 旧刷新令牌已在服务端作废，不需要额外清理。
+   */
+  async function changePassword(payload: PasswordChangePayload) {
+    const response = await apiRequest<ApiEnvelope<TokenPayload>>('/auth/me/password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+    saveTokens(response.data)
+    await refresh()
+  }
+
   async function logout() {
     const refreshToken = localStorage.getItem(REFRESH_KEY)
     try {
@@ -221,11 +260,14 @@ export const useSessionStore = defineStore('session', () => {
     name,
     shortName,
     roleName,
+    passwordMinLength,
     hasCredentials,
     can,
     loginWithPassword,
     refresh,
     retryBootstrap,
+    updateProfile,
+    changePassword,
     logout,
     isForbidden,
   }

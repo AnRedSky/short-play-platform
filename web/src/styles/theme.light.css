@@ -1,0 +1,151 @@
+/* theme.light.css：亮色主题令牌（在暗色基线之后加载，只按 data-theme 生效）。
+ *
+ * 结构、字号、间距与暗色共用一套；这里只换颜色和阴影，避免亮色成为第二套版式。
+ * 对比度基线（WCAG 2.1）：
+ *   正文 #151b23 / 卡片 #ffffff        17.31:1  AAA
+ *   正文 #151b23 / 页面 #f6f7f9        16.15:1  AAA
+ *   次要 #3d4a5a / 卡片 #ffffff         9.03:1  AAA
+ *   辅助 #5f6d7e / 卡片 #ffffff         5.28:1  AA
+ *   辅助 #5f6d7e / 输入 #eef1f5         4.66:1  AA
+ *   控件边框 #7b8797 / 卡片 #ffffff      3.65:1  ≥3:1
+ *   主交互 #a34a12 / 卡片 #ffffff        5.92:1  AA；其上白字 5.92:1
+ */
+
+html[data-theme="light"] {
+  --ds-bg: #f6f7f9;
+  --ds-surface-1: #ffffff;
+  --ds-surface-2: #f7f8fa;
+  --ds-surface-3: #eef1f5;
+  --ds-sidebar: #ffffff;
+  --ds-overlay: rgba(17, 24, 39, 0.38);
+
+  --ds-text-primary: #151b23;
+  --ds-text-secondary: #3d4a5a;
+  --ds-text-muted: #5f6d7e;
+  --ds-text-disabled: #7f8b9b;
+
+  --ds-border: #e1e6ed;
+  --ds-border-strong: #7b8797;
+
+  --ds-interactive: #a34a12;
+  --ds-interactive-hover: #8a3d0d;
+  --ds-interactive-active: #73320a;
+  --ds-interactive-soft: #fff3e8;
+  --ds-interactive-line: #f0c9a8;
+  --ds-on-interactive: #ffffff;
+  --ds-focus-ring: rgba(163, 74, 18, 0.24);
+
+  --ds-ok: #1f7a53;
+  --ds-ok-soft: #e9f7f0;
+  --ds-warn: #8a5a12;
+  --ds-warn-soft: #fff7e6;
+  --ds-danger: #b3261e;
+  --ds-danger-soft: #fdecea;
+  --ds-info: #1d5f9e;
+  --ds-info-soft: #eaf3fc;
+
+  --shadow-1: 0 1px 2px rgba(23, 35, 52, 0.06);
+  --shadow-2: 0 8px 24px rgba(23, 35, 52, 0.1), 0 1px 0 rgba(255, 255, 255, 0.8) inset;
+  --shadow-3: 0 28px 72px rgba(23, 35, 52, 0.2);
+
+  --accent-ink: #8a3d0d;
+  --accent-soft: var(--ds-interactive-soft);
+  --accent-line: var(--ds-interactive-line);
+  --sidebar-2: #f7f8fa;
+  --sidebar-ink: #2c3745;
+  --sidebar-dim: #6b7887;
+  --sidebar-active: #151b23;
+  --warn-line: #e8d4a8;
+
+  color-scheme: light;
+}
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background: var(--ds-bg);
+  color: var(--ds-text-primary);
+}
+
+html[data-theme="light"] body {
+  background:
+    radial-gradient(1000px 520px at 8% -12%, rgba(163, 74, 18, 0.055), transparent 62%),
+    radial-gradient(900px 480px at 102% -8%, rgba(29, 95, 158, 0.04), transparent 60%),
+    var(--ds-bg);
+  background-attachment: fixed;
+}
+
+html[data-theme="light"] * {
+  scrollbar-color: #b9c3d0 transparent;
+}
+
+html[data-theme="light"] *::-webkit-scrollbar-thumb {
+  background: #b9c3d0;
+  background-clip: content-box;
+}
+
+html[data-theme="light"] *::-webkit-scrollbar-thumb:hover {
+  background: #9da9b8;
+  background-clip: content-box;
+}
+
+html[data-theme="light"] ::selection {
+  background: rgba(163, 74, 18, 0.18);
+  color: #151b23;
+}
+
+/* 顶栏与浮层在暗色里用半透明深底，亮色必须换成浅底，否则会留下一条黑边。 */
+html[data-theme="light"] .app-topbar {
+  background: rgba(255, 255, 255, 0.88);
+  border-bottom-color: var(--ds-border);
+}
+
+html[data-theme="light"] .settings-backdrop {
+  background: rgba(17, 24, 39, 0.38);
+}
+
+html[data-theme="light"] .settings-dialog,
+html[data-theme="light"] .settings-shell,
+html[data-theme="light"] .account-menu {
+  box-shadow: 0 24px 64px rgba(23, 35, 52, 0.18);
+}
+
+html[data-theme="light"] .shot-frame {
+  background: linear-gradient(145deg, #eef2f7, #e3e9f0);
+}
+
+html[data-theme="light"] .notice {
+  color: var(--accent-ink);
+}
+
+html[data-theme="light"] .notice.warn {
+  border-color: #e8d4a8;
+}
+
+html[data-theme="light"] .notice.bad {
+  border-color: #efc4c0;
+}
+
+html[data-theme="light"] .notice.ok {
+  border-color: #b9e3ce;
+}
+
+html[data-theme="light"] .notice.info {
+  border-color: #c3ddf4;
+}
+
+html[data-theme="light"] .table-wrap.has-x .table thead th:first-child,
+html[data-theme="light"] .table-wrap.has-x .table tbody td:first-child,
+html[data-theme="light"] .table-wrap.has-x .table thead th:last-child,
+html[data-theme="light"] .table-wrap.has-x .table tbody td:last-child {
+  box-shadow: 0 0 12px -6px rgba(23, 35, 52, 0.4);
+}
+
+/* 用户显式关闭动效时覆盖全站变量，设置浮层与业务页一起即时切换。 */
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}

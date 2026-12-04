@@ -11,6 +11,7 @@ class Capability(StrEnum):
     VIDEO_GENERATION = "video_generation"
     TTS = "tts"
     ASR = "asr"
+    EMBEDDING = "embedding"
     MUSIC_GENERATION = "music_generation"
     # 音效与音乐分开：输入同为文本，但时长量级、循环语义与计费单位都不同，
     # 合成一条里会让「配乐按首、音效按条」的账单口径无法自洽。

@@ -64,8 +64,49 @@ describe('暗色主题令牌', () => {
   })
 })
 
-describe('间距与层级规范', () => {
-  it('间距按 8px 栅格递增', () => {
+const lightCss = readFileSync(resolve(__dirname, '../../src/styles/theme.light.css'), 'utf8')
+
+function lightToken(name: string): string {
+  const match = lightCss.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{3,6})`))
+  if (!match) throw new Error(`亮色主题缺少令牌 --${name}`)
+  return match[1]
+}
+
+describe('亮色主题令牌', () => {
+  const surface = lightToken('ds-surface-1')
+  const page = lightToken('ds-bg')
+  const input = lightToken('ds-surface-3')
+
+  it('正文与页面、卡片满足 AAA（≥7:1）', () => {
+    expect(contrast(lightToken('ds-text-primary'), surface)).toBeGreaterThanOrEqual(7)
+    expect(contrast(lightToken('ds-text-primary'), page)).toBeGreaterThanOrEqual(7)
+  })
+
+  it('次要文字与辅助文字满足 AA（≥4.5:1）', () => {
+    expect(contrast(lightToken('ds-text-secondary'), surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(lightToken('ds-text-muted'), surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(lightToken('ds-text-muted'), input)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('控件边框与禁用文字满足非文本对比度（≥3:1）', () => {
+    expect(contrast(lightToken('ds-border-strong'), surface)).toBeGreaterThanOrEqual(3)
+    expect(contrast(lightToken('ds-text-disabled'), input)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('主交互色自身与其上的白字都可读', () => {
+    expect(contrast(lightToken('ds-interactive'), surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(lightToken('ds-on-interactive'), lightToken('ds-interactive'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(lightToken('ds-interactive-hover'), lightToken('ds-on-interactive'))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('四种状态色在卡片上都达标', () => {
+    for (const name of ['ds-ok', 'ds-warn', 'ds-danger', 'ds-info']) {
+      expect(contrast(lightToken(name), surface)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})
+
+describe('间距与层级规范', () => {  it('间距按 8px 栅格递增', () => {
     expect(css).toContain('--space-1: 8px')
     expect(css).toContain('--space-2: 16px')
     expect(css).toContain('--space-3: 24px')

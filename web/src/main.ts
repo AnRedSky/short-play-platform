@@ -13,6 +13,8 @@ import './styles/studio/studio.css'
 import './styles/app.css'
 // 暗色令牌与配色覆盖在最后：全站只有一个颜色来源，布局不受影响。
 import './styles/theme.dark.css'
+// 亮色是同一套令牌的替换层，只在根元素标记 data-theme="light" 时生效。
+import './styles/theme.light.css'
 
 // 访问令牌由登录页写入本地存储，请求层按需取用；无令牌时请求不带 Authorization。
 configureApiTokenProvider(() => localStorage.getItem('sp_studio_access'))

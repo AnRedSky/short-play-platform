@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
+from app.config.settings import get_settings
 from app.dependencies.auth import Principal, get_principal
 from app.dependencies.db import get_db
 from app.domains.audit import service as audit_service
@@ -12,6 +13,8 @@ from app.domains.auth.schemas import (
     LoginRequest,
     LogoutRequest,
     MeRead,
+    OwnProfileUpdate,
+    PasswordChangeRequest,
     RefreshRequest,
     UserRead,
 )
@@ -45,6 +48,23 @@ def _token_payload(tokens: dict) -> dict:
         "refresh_token": tokens["refresh_token"],
         "user": UserRead.model_validate(tokens["user"]).model_dump(mode="json"),
     }
+
+
+def _me_payload(db: Session, principal: Principal) -> dict:
+    roles = (
+        roles_service.user_role_codes(
+            db, user_id=principal.user.id, organization_id=principal.organization_id
+        )
+        if principal.organization_id and principal.user is not None
+        else []
+    )
+    return MeRead(
+        user=UserRead.model_validate(principal.user),
+        organization_id=principal.organization_id,
+        permissions=sorted(principal.permissions),
+        roles=sorted(roles),
+        password_min_length=get_settings().password_min_length,
+    ).model_dump(mode="json")
 
 
 @router.post("/bootstrap")
@@ -141,21 +161,67 @@ def logout(
 def me(principal: Principal = Depends(get_principal), db: Session = Depends(get_db)) -> dict:
     if principal.user is None:
         raise authentication_required()
-    roles = (
-        roles_service.user_role_codes(
-            db, user_id=principal.user.id, organization_id=principal.organization_id
-        )
-        if principal.organization_id
-        else []
+    return envelope(_me_payload(db, principal))
+
+
+@router.patch("/me/profile")
+def update_own_profile(
+    payload: OwnProfileUpdate,
+    request: Request,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+) -> dict:
+    """只更新本人展示信息：账号、角色、部门仍由组织管理员维护。"""
+    if principal.user is None:
+        raise authentication_required()
+    changed = auth_service.update_own_profile(
+        db,
+        principal.user,
+        full_name=payload.full_name,
+        nickname=payload.nickname,
+        fields_set=payload.model_fields_set,
     )
-    return envelope(
-        MeRead(
-            user=UserRead.model_validate(principal.user),
-            organization_id=principal.organization_id,
-            permissions=sorted(principal.permissions),
-            roles=sorted(roles),
-        ).model_dump(mode="json")
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="identity.profile.updated",
+        resource_type="user",
+        resource_id=str(principal.user.id),
+        request_id=getattr(request.state, "request_id", None),
+        details={"changed_fields": sorted(changed)},
     )
+    db.commit()
+    return envelope(_me_payload(db, principal))
+
+
+@router.post("/me/password")
+def change_own_password(
+    payload: PasswordChangeRequest,
+    request: Request,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+) -> dict:
+    """校验当前口令后换密，并只保留当前设备的新会话。"""
+    if principal.user is None:
+        raise authentication_required()
+    tokens = auth_service.change_own_password(
+        db,
+        principal.user,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        user_agent=request.headers.get(USER_AGENT_HEADER),
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="identity.password.changed",
+        resource_type="user",
+        resource_id=str(principal.user.id),
+        request_id=getattr(request.state, "request_id", None),
+        details={"other_sessions_revoked": True},
+    )
+    db.commit()
+    return envelope(_token_payload(tokens))
 
 
 @router.post("/me/revoke-all")

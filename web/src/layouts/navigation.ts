@@ -23,17 +23,12 @@ export const primaryNav: PrimaryNavItem[] = [
   { key: 'plugins', label: '插件市场', path: '/plugins', icon: 'plugins', prefixes: ['/plugins'] },
 ]
 
-export const settingsNav = { key: 'settings', label: '设置', path: '/settings', icon: 'settings' as IconName }
-
 export function activeNavKey(path: string): string {
   const hit = primaryNav.find((item) => item.prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)))
-  if (hit) return hit.key
-  if (path === settingsNav.path) return settingsNav.key
-  return ''
+  return hit?.key ?? ''
 }
 
 export function navLabel(key: string): string {
   if (!key) return '功能索引'
-  if (key === settingsNav.key) return settingsNav.label
   return primaryNav.find((item) => item.key === key)?.label ?? '功能索引'
 }

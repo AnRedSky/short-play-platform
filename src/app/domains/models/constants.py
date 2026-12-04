@@ -89,6 +89,14 @@ CAPABILITY_SPECS: tuple[CapabilitySpec, ...] = (
         Capability.ASR,
     ),
     CapabilitySpec(
+        "embedding",
+        "嵌入式",
+        "语义检索、相似度与知识库向量",
+        "文本 → 向量",
+        "千 tokens",
+        Capability.EMBEDDING,
+    ),
+    CapabilitySpec(
         "music_generation",
         "音乐生成",
         "配乐、主题曲、氛围铺底",
@@ -146,7 +154,7 @@ REAL_ADAPTERS: tuple[str, ...] = ("openai_compatible", "frame_sequence", "audio_
 # "not integrated" instead of being silently routed to a placeholder.
 ADAPTER_CAPABILITIES: dict[str, frozenset[str]] = {
     "openai_compatible": frozenset(
-        {"text_generation", "reasoning", "image_generation", "image_edit", "tts"}
+        {"text_generation", "reasoning", "image_generation", "image_edit", "tts", "embedding"}
     ),
     "frame_sequence": frozenset({"video_generation", "image_generation"}),
     # 音频网关只接「配乐」与「音效」两类：对白配音走语音合成，不在这里混流。

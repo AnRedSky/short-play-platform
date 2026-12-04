@@ -76,7 +76,10 @@ PUBLIC_ROUTE_PREFIXES: tuple[str, ...] = (
     "/public/",
 )
 
-PUBLIC_ROUTES: frozenset[str] = frozenset({"/me", "/me/revoke-all"})
+# 本人可维护的账号动作：需要登录，但不要求组织级权限点。
+PUBLIC_ROUTES: frozenset[str] = frozenset(
+    {"/me", "/me/revoke-all", "/me/profile", "/me/password"}
+)
 
 
 def _is_public(path: str) -> bool:

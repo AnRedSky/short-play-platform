@@ -38,6 +38,7 @@ DEFAULT_PATHS: dict[str, str] = {
     "images": "/images/generations",
     "speech": "/audio/speech",
     "videos": "/videos",
+    "embeddings": "/embeddings",
 }
 
 
@@ -230,6 +231,8 @@ class OpenAICompatibleProvider:
             return self._generate_image(request)
         if request.capability is Capability.TTS:
             return self._generate_speech(request)
+        if request.capability is Capability.EMBEDDING:
+            return self._generate_embedding(request)
         if request.capability is Capability.VIDEO_GENERATION:
             return self._generate_video(request)
         return GenerationResult(
@@ -368,6 +371,47 @@ class OpenAICompatibleProvider:
                 "placeholder": False,
             },
             usage={"unit": "video", "quantity": 1, "source": "provider"},
+        )
+
+    def _generate_embedding(self, request: GenerationRequest) -> GenerationResult:
+        """OpenAI 兼容嵌入：POST /embeddings，回传向量与用量。
+
+        向量不落素材库，业务侧按自己的知识库结构决定存储位置；适配器只保证
+        协议转换、尺寸上限与错误口径一致。
+        """
+        body = {"model": request.model_code, "input": request.prompt}
+        response, error = self._request("POST", "embeddings", json_body=body)
+        if error is not None or response is None:
+            return GenerationResult(status="failed", error=error or ProviderError.unavailable())
+        try:
+            payload = response.json()
+            vector = payload["data"][0]["embedding"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            return GenerationResult(
+                status="failed",
+                error=ProviderError.invalid_request("供应商嵌入响应结构无效"),
+            )
+        if not isinstance(vector, list) or not vector:
+            return GenerationResult(
+                status="failed",
+                error=ProviderError.invalid_request("供应商未返回有效向量"),
+            )
+        usage = payload.get("usage") or {}
+        total = int(usage.get("total_tokens") or usage.get("prompt_tokens") or 0)
+        return GenerationResult(
+            status="succeeded",
+            output={
+                "kind": "embedding",
+                "dimensions": len(vector),
+                "vector": vector,
+            },
+            usage={
+                "unit": "token",
+                "quantity": total or 1,
+                "source": "provider",
+                "prompt_tokens": int(usage.get("prompt_tokens") or total or 0),
+            },
+            provider_task_id=str(payload.get("id") or "") or None,
         )
 
     def _generate_speech(self, request: GenerationRequest) -> GenerationResult:

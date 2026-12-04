@@ -1,5 +1,5 @@
 <template>
-  <div class="settings-shell" :class="`is-${variant}`">
+  <div class="settings-shell">
       <aside class="settings-nav" aria-label="设置分类">
         <div class="nav-search">
           <label class="search-wrap">
@@ -10,7 +10,7 @@
               type="search"
               placeholder="搜索设置项"
               aria-label="搜索设置项"
-              @keydown.esc="query = ''"
+              @keydown.esc="onSearchEscape"
             />
           </label>
         </div>
@@ -47,7 +47,7 @@
             <h2>{{ query.trim() ? '搜索结果' : current.label }}</h2>
             <p>{{ query.trim() ? `在全部设置中匹配「${query.trim()}」，共 ${filtered.length} 项` : current.desc }}</p>
           </div>
-          <button v-if="variant === 'dialog'" type="button" class="head-close" aria-label="关闭设置" title="关闭设置" @click="emit('close')">
+          <button type="button" class="head-close" aria-label="关闭设置" title="关闭设置" @click="emit('close')">
             <AppIcon name="close" :size="16" />
           </button>
         </header>
@@ -72,53 +72,7 @@
           </template>
 
           <template v-else>
-            <section v-show="active === 'profile'" class="setting-section" aria-label="个人资料">
-              <div class="profile-hero">
-                <span class="profile-avatar" aria-hidden="true">{{ session.identity?.avatar || session.shortName.slice(0, 1) }}</span>
-                <div class="profile-text">
-                  <div class="profile-name-line">
-                    <h3>{{ session.name }}</h3>
-                    <span class="online-dot" aria-hidden="true" /><span class="online-text">已登录</span>
-                  </div>
-                  <p>{{ session.identity?.dept || '未分配部门' }}</p>
-                </div>
-              </div>
-
-              <p class="group-title">身份信息</p>
-              <div class="rows">
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">账号</div>
-                    <p class="row-desc">登录与审计使用的唯一标识，由管理员在「组织与权限」中创建。</p>
-                  </div>
-                  <div class="row-value is-strong">
-                    <span class="mono">{{ session.name }}</span>
-                    <button type="button" class="text-btn" @click="copyAccount">复制</button>
-                  </div>
-                </div>
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">角色</div>
-                    <p class="row-desc">决定可见菜单与可执行动作，调整需管理员操作。</p>
-                  </div>
-                  <div class="row-value is-strong">{{ session.roleName }}</div>
-                </div>
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">部门</div>
-                    <p class="row-desc">用于项目归属与协作范围划分。</p>
-                  </div>
-                  <div class="row-value">{{ session.identity?.dept || '未分配部门' }}</div>
-                </div>
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">权限项</div>
-                    <p class="row-desc">当前身份持有的细粒度权限总数，只读展示。</p>
-                  </div>
-                  <div class="row-value">{{ session.permissions.length }} 项</div>
-                </div>
-              </div>
-            </section>
+            <ProfileSettings v-show="active === 'profile'" />
 
             <section v-show="active === 'security'" class="setting-section" aria-label="账号与安全">
               <p class="group-title">登录与会话</p>
@@ -161,42 +115,7 @@
               </div>
             </section>
 
-            <section v-show="active === 'appearance'" class="setting-section" aria-label="外观与动效">
-              <p class="group-title">界面外观</p>
-              <div class="rows">
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">主题</div>
-                    <p class="row-desc">全局统一深色，保证长时间审片与剪辑时的对比度；暂不提供切换。</p>
-                  </div>
-                  <div class="row-value">深色 · 已锁定</div>
-                </div>
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">降低动效</div>
-                    <p class="row-desc">关闭导航折叠与小屏抽屉的过渡，改为即时切换，适合对动效敏感的使用者。</p>
-                  </div>
-                  <button
-                    type="button"
-                    class="switch"
-                    role="switch"
-                    :aria-checked="prefs.reduceMotion"
-                    aria-label="降低动效"
-                    :class="{ 'is-on': prefs.reduceMotion }"
-                    @click="prefs.setReduceMotion(!prefs.reduceMotion)"
-                  >
-                    <span class="switch-knob"></span>
-                  </button>
-                </div>
-                <div class="row">
-                  <div class="row-main">
-                    <div class="row-label">过渡时长</div>
-                    <p class="row-desc">轻交互 150 毫秒，常规过渡 200 毫秒；降低动效后统一为即时。</p>
-                  </div>
-                  <div class="row-value">{{ prefs.reduceMotion ? '已关闭' : '150 / 200 毫秒' }}</div>
-                </div>
-              </div>
-            </section>
+            <AppearanceSettings v-show="active === 'appearance'" />
 
             <section v-show="active === 'navigation'" class="setting-section" aria-label="导航与布局">
               <p class="group-title">外壳导航</p>
@@ -255,7 +174,7 @@
                 <div class="row">
                   <div class="row-main">
                     <div class="row-label">恢复默认偏好</div>
-                    <p class="row-desc">把导航与动效恢复为出厂状态：导航展开、动效开启。</p>
+                    <p class="row-desc">把导航、动效与主题恢复为出厂状态：导航展开、动效开启、深色主题。</p>
                   </div>
                   <AppButton variant="secondary" size="sm" icon="history" @click="restorePrefs">恢复默认</AppButton>
                 </div>
@@ -466,7 +385,7 @@
                         >
                           获取模型
                         </AppButton>
-                        <AppButton v-if="canManageModels" size="sm" variant="primary" icon="plus" @click="createProfile">新增模型</AppButton>
+                        <AppButton v-if="canManageModels" size="sm" variant="primary" icon="plus" @click="createProfile">自定义模型</AppButton>
                       </div>
                     </div>
 
@@ -514,7 +433,7 @@
                         >
                           从上游获取
                         </AppButton>
-                        <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProfile">手动新增</AppButton>
+                        <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProfile">自定义模型</AppButton>
                       </div>
                     </div>
 
@@ -524,7 +443,7 @@
                   <div v-else id="model-pane-routes" class="model-pane" role="tabpanel" aria-labelledby="model-tab-routes">
                     <div class="pane-toolbar">
                       <div class="pane-title">
-                        <b>关键能力默认路由</b>
+                        <b>默认模型分类</b>
                         <span>{{ routedCapabilities }}/{{ keyCapabilities.length }} 已指定主模型</span>
                       </div>
                       <div class="pane-actions">
@@ -542,7 +461,7 @@
 
                     <div v-if="routedCapabilities === 0" class="model-note model-lead">
                       <AppIcon name="warning" :size="16" />
-                      <p>六类能力都还没有主模型：先在模型档案中登记并启用，再逐项指定。</p>
+                      <p>默认模型分类都还没有主模型：先在模型档案中登记并启用，再逐项指定。</p>
                     </div>
 
                     <div class="route-grid">
@@ -570,7 +489,7 @@
                     </div>
 
                     <p class="model-footnote">
-                      路由变更写入审计，保存后只影响新建任务；执行中的任务按原模型快照完成。设置面板只处理创作链路最关键的六类能力。
+                      路由变更写入审计，保存后只影响新建任务；执行中的任务按原模型快照完成。设置面板覆盖推理、图像、视频、音频与嵌入式等默认模型分类。
                     </p>
                   </div>
                 </div>
@@ -597,9 +516,9 @@
                 <div class="row">
                   <div class="row-main">
                     <div class="row-label">界面基线</div>
-                    <p class="row-desc">深色主题、8 像素栅格、最小字号 11，组件尺寸与间距遵循统一令牌。</p>
+                    <p class="row-desc">亮暗双主题、8 像素栅格、最小字号 11，组件尺寸与间距遵循统一令牌。</p>
                   </div>
-                  <div class="row-value">深色 · 8 像素栅格</div>
+                  <div class="row-value">亮 / 暗 · 8 像素栅格</div>
                 </div>
                 <div class="row">
                   <div class="row-main">
@@ -615,7 +534,7 @@
 
         <footer class="settings-foot">
           <div class="foot-actions">
-            <AppButton variant="primary" icon="check" @click="emit('close')">{{ variant === 'dialog' ? '完成' : '返回' }}</AppButton>
+            <AppButton variant="primary" icon="check" @click="emit('close')">完成</AppButton>
           </div>
         </footer>
       </section>
@@ -626,6 +545,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import AppButton from '../ds/AppButton.vue'
 import AppIcon from '../ds/AppIcon.vue'
+import AppearanceSettings from './AppearanceSettings.vue'
+import ProfileSettings from './ProfileSettings.vue'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
@@ -635,8 +556,7 @@ import type { SettingsSection } from './sections'
 import type { IconName } from '../ds/icons'
 import pkg from '../../../package.json'
 
-const props = withDefaults(defineProps<{ variant?: 'page' | 'dialog'; initialSection?: SettingsSection }>(), {
-  variant: 'page',
+const props = withDefaults(defineProps<{ initialSection?: SettingsSection }>(), {
   initialSection: 'profile',
 })
 
@@ -685,10 +605,10 @@ const canReadModels = computed(() => session.can(['models.manage', 'models.own']
 const canManageModels = computed(() => session.can('models.manage'))
 
 const sections: Section[] = [
-  { key: 'profile', label: '个人资料', icon: 'cast', desc: '当前登录身份的展示信息，由管理员在组织与权限中维护。', tone: 'blue' },
+  { key: 'profile', label: '个人资料', icon: 'cast', desc: '姓名、昵称、密码与只读身份信息。', tone: 'blue' },
   { key: 'security', label: '账号与安全', icon: 'lock', desc: '登录方式、会话状态与数据边界。', tone: 'green' },
-  { key: 'appearance', label: '外观与动效', icon: 'spark', desc: '界面主题与动效偏好，修改后立即生效。', tone: 'amber' },
-  { key: 'models', label: '模型配置', icon: 'layers', desc: '按供应商、模型、默认路由三步维护；密钥只显示掩码，所有改动写入后端。', tone: 'violet' },
+  { key: 'appearance', label: '外观设置', icon: 'spark', desc: '亮色与暗色主题、降低动效，修改后立即生效。', tone: 'amber' },
+  { key: 'models', label: '模型配置', icon: 'layers', desc: '按供应商、模型、默认路由三步维护；覆盖推理、图像、视频、音频与嵌入式。', tone: 'violet' },
   { key: 'navigation', label: '导航与布局', icon: 'panel', desc: '外壳导航的默认形态与小屏表现。', tone: 'cyan' },
   { key: 'data', label: '数据与偏好', icon: 'layers', desc: '偏好存放位置、数据边界与恢复默认。', tone: 'rose' },
   { key: 'about', label: '关于平台', icon: 'settings', desc: '版本、部署形态与界面基线。', tone: 'neutral' },
@@ -696,43 +616,44 @@ const sections: Section[] = [
 
 /** 搜索索引：只收录可跳转的设置项，避免把说明文字也当成条目。 */
 const searchEntries: SearchEntry[] = [
+  { key: 'profile', label: '姓名', hint: '组织内展示与任务留痕' },
+  { key: 'profile', label: '昵称', hint: '界面展示名，可留空' },
+  { key: 'profile', label: '修改密码', hint: '校验当前密码并退出其他设备' },
   { key: 'profile', label: '账号', hint: '登录标识与审计主体' },
   { key: 'profile', label: '角色', hint: '权限范围' },
-  { key: 'profile', label: '部门', hint: '协作归属' },
-  { key: 'profile', label: '权限项', hint: '细粒度权限数量' },
   { key: 'security', label: '登录方式', hint: '本地身份令牌' },
   { key: 'security', label: '会话状态', hint: '令牌有效期' },
   { key: 'security', label: '数据来源', hint: '真实后端接口' },
   { key: 'security', label: '退出当前账号', hint: '撤销令牌并返回登录页' },
-  { key: 'appearance', label: '主题', hint: '深色，暂不提供切换' },
-  { key: 'appearance', label: '降低动效', hint: '关闭过渡动画' },
-  { key: 'appearance', label: '过渡时长', hint: '150 / 200 毫秒' },
+  { key: 'appearance', label: '主题', hint: '亮色 / 暗色即时切换' },
+  { key: 'appearance', label: '降低动效', hint: '关闭全站过渡动画' },
   { key: 'navigation', label: '导航默认折叠', hint: '桌面端图标栏' },
   { key: 'navigation', label: '移动端导航', hint: '自动收起为抽屉' },
   { key: 'navigation', label: '设置入口', hint: '顶栏头像打开浮层' },
-  { key: 'models', label: '默认模型', hint: '六类关键能力的当前路由' },
+  { key: 'models', label: '默认模型', hint: '推理、图像、视频、音频、嵌入式' },
   { key: 'models', label: '供应商连接', hint: '端点、密钥、超时与状态' },
-  { key: 'models', label: '模型档案', hint: '登记模型名称与能力' },
+  { key: 'models', label: '自定义模型', hint: '选择供应商并登记模型标识' },
   { key: 'models', label: '连接测试', hint: '验证供应商是否可用' },
   { key: 'data', label: '存放位置', hint: '本机浏览器' },
   { key: 'data', label: '数据边界', hint: '私有化部署' },
-  { key: 'data', label: '恢复默认偏好', hint: '导航展开、动效开启' },
+  { key: 'data', label: '恢复默认偏好', hint: '导航展开、动效开启、深色主题' },
   { key: 'about', label: '产品名称', hint: '短剧智能生产平台' },
   { key: 'about', label: '部署形态', hint: '私有化' },
-  { key: 'about', label: '界面基线', hint: '深色、8 像素栅格' },
+  { key: 'about', label: '界面基线', hint: '8 像素栅格、亮暗双主题' },
   { key: 'about', label: '前端版本', hint: appVersion },
 ]
 
 const current = computed(() => sections.find((section) => section.key === active.value) ?? sections[0])
 
-/** 设置里只列创作链路最关键的六类能力，完整目录交给模型管理页。 */
+/** 设置里列出创作链路的全部默认模型分类：文本、推理、图像、视频、音频与嵌入式。 */
 const KEY_CAPABILITIES: Array<{ code: string; name: string; hint: string }> = [
   { code: 'text_generation', name: '文本生成', hint: '剧本、大纲与结构化文本' },
   { code: 'reasoning', name: '推理', hint: '剧情逻辑与连续性分析' },
   { code: 'image_generation', name: '图像生成', hint: '人物、场景与分镜' },
   { code: 'image_edit', name: '图像编辑', hint: '局部重绘与风格统一' },
   { code: 'video_generation', name: '视频生成', hint: '镜头动态与成片片段' },
-  { code: 'tts', name: '语音合成', hint: '对白配音与旁白' },
+  { code: 'tts', name: '音频', hint: '配音、旁白与音色' },
+  { code: 'embedding', name: '嵌入式', hint: '语义检索与知识库向量' },
 ]
 
 const keyCapabilities = computed(() =>
@@ -777,6 +698,7 @@ function capIcon(code: string): IconName {
     image_edit: 'cut',
     video_generation: 'video',
     tts: 'voice',
+    embedding: 'layers',
   }
   return icons[code] ?? 'layers'
 }
@@ -800,9 +722,14 @@ function errorText(cause: unknown) {
   return cause instanceof Error && cause.message ? cause.message : '请求失败，请稍后重试'
 }
 
-watch(active, (key) => {
-  if (key === 'models') void loadModels()
-})
+watch(
+  [active, canReadModels],
+  ([key, canRead]) => {
+    // 深链直接落到模型配置时 active 没有变化，必须立即拉一次；权限晚到也要补拉。
+    if (key === 'models' && canRead) void loadModels()
+  },
+  { immediate: true },
+)
 
 /** 菜单可以直接落到某一分类；浮层复用实例时也要跟着跳。 */
 watch(
@@ -1192,8 +1119,8 @@ function createProfile() {
     return
   }
   ui.openDialog({
-    title: '新增模型档案',
-    subtitle: '档案登记的是可被路由引用的模型标识，名称需与上游一致。',
+    title: '自定义模型接入',
+    subtitle: '选择供应商并填写与上游一致的模型标识；登记后可在默认模型分类中指定为主模型。',
     fields: [
       {
         key: 'provider',
@@ -1298,6 +1225,13 @@ function jump(entry: SearchEntry) {
   })
 }
 
+/** 搜索框有内容时 Esc 只清空搜索并阻止冒泡，避免连设置浮层一起关掉。 */
+function onSearchEscape(event: KeyboardEvent) {
+  if (!query.value.trim()) return
+  event.stopPropagation()
+  query.value = ''
+}
+
 /** 方向键在分类之间移动焦点，符合菜单的键盘习惯。 */
 function moveFocus(step: number) {
   const buttons = Array.from(navRef.value?.querySelectorAll<HTMLButtonElement>('button') ?? [])
@@ -1305,15 +1239,6 @@ function moveFocus(step: number) {
   const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
   const next = index < 0 ? 0 : (index + step + buttons.length) % buttons.length
   buttons[next].focus()
-}
-
-async function copyAccount() {
-  try {
-    await navigator.clipboard.writeText(session.name)
-    ui.toast('账号已复制', 'ok')
-  } catch {
-    ui.toast('复制失败，请手动选择账号文本', 'bad')
-  }
 }
 
 function restorePrefs() {
@@ -1334,47 +1259,14 @@ async function signOut() {
 .settings-shell {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  border: 1px solid var(--ds-border-strong);
-  border-radius: var(--radius-l);
-  background: var(--ds-surface-1);
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.42);
-  overflow: hidden;
-}
-
-.settings-shell.is-page {
-  width: min(1120px, 100%);
-  margin: 0 auto;
-  height: auto;
-  min-height: 0;
-  max-height: none;
-  animation: settings-in var(--motion-base) var(--ease-out);
-}
-
-/* 弹窗形态：外框交给浮层提供，面板随内容收缩，超过浮层上限再内部滚动。 */
-.settings-shell.is-dialog {
   height: auto;
   min-height: 0;
   max-height: none;
   border: 0;
   border-radius: 0;
+  background: transparent;
   box-shadow: none;
-}
-
-@keyframes settings-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.995);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-shell.is-page {
-    animation: none;
-  }
+  overflow: hidden;
 }
 
 .settings-nav {
@@ -2375,76 +2267,6 @@ async function signOut() {
   margin-top: 0;
 }
 
-.profile-hero {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--radius-l);
-  background: var(--ds-surface-2);
-}
-
-.profile-avatar {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--ds-interactive-soft);
-  border: 1px solid var(--ds-interactive-line);
-  box-shadow: 0 0 0 3px rgba(240, 163, 94, 0.08);
-  color: var(--accent-ink);
-  font-size: 22px;
-  font-weight: 700;
-}
-
-.profile-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.profile-name-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.profile-name-line h3 {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0;
-  font-size: 18px;
-  font-weight: 660;
-  color: var(--ds-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.online-dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--ds-ok);
-}
-
-.online-text {
-  flex: none;
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--ds-ok);
-}
-
-.profile-text p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: var(--ds-text-muted);
-}
-
 .rows {
   border: 1px solid var(--ds-border);
   border-radius: var(--radius-l);
@@ -2669,13 +2491,6 @@ async function signOut() {
     max-height: none;
   }
 
-  /* 页面形态在小屏要跟着文档流长，否则固定高度会把左栏标签挤成 0。 */
-  .settings-shell.is-page {
-    height: auto;
-    min-height: 0;
-    max-height: none;
-  }
-
   .settings-nav {
     flex-direction: row;
     align-items: center;
@@ -2732,18 +2547,17 @@ async function signOut() {
     overflow: visible;
   }
 
-  /* 只有弹窗需要底部操作条常驻；独立页面让它跟着内容走，避免盖住末行。 */
-  .settings-shell.is-dialog .settings-foot {
+  /* 小屏浮层必须固定外框、内部滚动，否则整层会顶出视口。 */
+  .settings-shell .settings-foot {
     position: sticky;
     bottom: 0;
   }
 
-  /* 小屏弹窗必须固定外框、内部滚动，否则整层会顶出视口。 */
-  .settings-shell.is-dialog .settings-main {
+  .settings-shell .settings-main {
     min-height: 0;
   }
 
-  .settings-shell.is-dialog .settings-scroll {
+  .settings-shell .settings-scroll {
     overflow-y: auto;
   }
 

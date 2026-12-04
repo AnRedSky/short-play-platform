@@ -11,6 +11,8 @@ __all__ = [
     "LoginRequest",
     "LogoutRequest",
     "MeRead",
+    "OwnProfileUpdate",
+    "PasswordChangeRequest",
     "RefreshRequest",
     "TokenPairRead",
     "UserRead",
@@ -49,3 +51,16 @@ class MeRead(BaseModel):
     organization_id: UUID | None
     permissions: list[str]
     roles: list[str] = []
+    password_min_length: int = 10
+
+
+class OwnProfileUpdate(BaseModel):
+    """只允许改展示名与昵称；账号、角色、部门仍由组织管理员维护。"""
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    nickname: str | None = Field(default=None, max_length=60)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)

@@ -113,3 +113,63 @@ def test_logout_revokes_the_refresh_token(client):
 
     refreshed = client.post("/api/v1/auth/refresh", json={"refresh_token": login["refresh_token"]})
     assert refreshed.status_code == 401
+
+
+def test_own_profile_update_is_scoped_and_returns_me(client, admin):
+    response = client.patch(
+        "/api/v1/auth/me/profile",
+        headers=admin["headers"],
+        json={"full_name": "新的姓名", "nickname": "小新"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["user"]["full_name"] == "新的姓名"
+    assert data["user"]["nickname"] == "小新"
+
+    me = client.get("/api/v1/auth/me", headers=admin["headers"]).json()["data"]
+    assert me["user"]["nickname"] == "小新"
+    assert me["password_min_length"] >= 8
+
+
+def test_own_profile_rejects_empty_name(client, admin):
+    response = client.patch(
+        "/api/v1/auth/me/profile",
+        headers=admin["headers"],
+        json={"full_name": "   "},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "姓名不能为空"
+
+
+def test_password_change_requires_current_password_and_rotates_sessions(client, admin):
+    wrong = client.post(
+        "/api/v1/auth/me/password",
+        headers=admin["headers"],
+        json={"current_password": "not-the-password", "new_password": "AnotherStrongPass1"},
+    )
+    assert wrong.status_code == 422
+    assert wrong.json()["error"]["message"] == "当前密码不正确"
+
+    changed = client.post(
+        "/api/v1/auth/me/password",
+        headers=admin["headers"],
+        json={"current_password": admin["password"], "new_password": "AnotherStrongPass1"},
+    )
+    assert changed.status_code == 200, changed.text
+    tokens = changed.json()["data"]
+    assert tokens["refresh_token"] != admin["refresh_token"]
+
+    # 旧刷新令牌已经随换密作废，其他设备无法继续续期。
+    reused = client.post("/api/v1/auth/refresh", json={"refresh_token": admin["refresh_token"]})
+    assert reused.status_code == 401
+
+    old_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": admin["email"], "password": admin["password"]},
+    )
+    assert old_login.status_code == 401
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": admin["email"], "password": "AnotherStrongPass1"},
+    )
+    assert new_login.status_code == 200, new_login.text

@@ -11,6 +11,7 @@ class UserRead(BaseModel):
     id: UUID
     email: str
     full_name: str
+    nickname: str = ""
     is_active: bool
 
 

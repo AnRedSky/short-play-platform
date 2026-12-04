@@ -168,7 +168,7 @@ watch(drawerOpen, (open) => {
 })
 
 watch(
-  () => route.fullPath,
+  () => route.path,
   () => {
     closeDrawer()
     indexOpen.value = false

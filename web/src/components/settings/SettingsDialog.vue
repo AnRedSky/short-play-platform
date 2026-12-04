@@ -1,7 +1,12 @@
 <template>
   <Teleport to="body">
     <Transition name="settings-fade">
-      <div v-if="open" class="settings-backdrop" @mousedown.self="emit('close')">
+      <div
+        v-if="open"
+        class="settings-backdrop"
+        :inert="ui.dialog?.open || undefined"
+        @mousedown.self="emit('close')"
+      >
         <div
           ref="dialogRef"
           class="settings-dialog"
@@ -11,7 +16,7 @@
           tabindex="-1"
           @keydown="onKeydown"
         >
-          <SettingsPanel variant="dialog" :initial-section="section" @close="emit('close')" @navigate="onNavigate" />
+          <SettingsPanel :initial-section="section" @close="emit('close')" @navigate="onNavigate" />
         </div>
       </div>
     </Transition>
@@ -23,6 +28,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SettingsPanel from './SettingsPanel.vue'
 import type { SettingsSection } from './sections'
+import { useUiStore } from '../../stores/ui'
 
 const props = withDefaults(defineProps<{ open: boolean; section?: SettingsSection }>(), {
   section: 'profile',
@@ -30,12 +36,34 @@ const props = withDefaults(defineProps<{ open: boolean; section?: SettingsSectio
 const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
+const ui = useUiStore()
 const dialogRef = ref<HTMLElement | null>(null)
 let previousFocus: HTMLElement | null = null
 let previousOverflow = ''
+const inertBackground = new Map<HTMLElement, boolean>()
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * 只冻结设置浮层背后的外壳，不冻结 #app。
+ * 自定义模型等二级弹窗由 DialogHost 渲染，仍在 #app 内；整棵 #app 设 inert
+ * 会把二级弹窗一起冻住，表现为“弹窗能看见但不能输入”。
+ */
+function setBackgroundInert(inert: boolean) {
+  const targets = Array.from(
+    document.querySelectorAll<HTMLElement>('.app-sidebar, .app-main, .nav-backdrop'),
+  )
+  for (const element of targets) {
+    if (inert) {
+      inertBackground.set(element, element.hasAttribute('inert'))
+      element.setAttribute('inert', '')
+    } else {
+      if (!inertBackground.get(element)) element.removeAttribute('inert')
+      inertBackground.delete(element)
+    }
+  }
+}
 
 watch(
   () => props.open,
@@ -44,10 +72,12 @@ watch(
       previousFocus = document.activeElement as HTMLElement | null
       previousOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
+      setBackgroundInert(true)
       await nextTick()
       dialogRef.value?.focus()
     } else {
       document.body.style.overflow = previousOverflow
+      setBackgroundInert(false)
       previousFocus?.focus?.()
     }
   },
@@ -55,6 +85,7 @@ watch(
 
 onBeforeUnmount(() => {
   document.body.style.overflow = previousOverflow
+  setBackgroundInert(false)
 })
 
 /** 焦点陷阱：Tab 在弹窗内循环，Esc 关闭；上层再开编辑弹窗时让位给弹窗自己处理。 */

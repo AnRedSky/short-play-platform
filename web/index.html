@@ -1,5 +1,18 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>短剧智能生产平台</title></head>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>短剧智能生产平台</title>
+    <script>
+      // 首屏前恢复主题，避免亮色用户先看到一帧深色再切换。
+      try {
+        var savedTheme = localStorage.getItem('sp_pref_theme')
+        document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark'
+      } catch (error) {
+        document.documentElement.dataset.theme = 'dark'
+      }
+    </script>
+  </head>
   <body><div id="app"></div><script type="module" src="/src/main.ts"></script></body>
 </html>
