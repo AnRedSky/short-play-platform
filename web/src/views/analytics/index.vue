@@ -8,10 +8,20 @@
     </PageHeader>
 
     <div class="grid grid-4">
-      <div v-for="(value, key) in kpis" :key="key" class="card stat-card">
-        <small>{{ key }}</small>
-        <b>{{ value }}</b>
-      </div>
+      <!-- 接口断了不能整块当作「没有指标」：四个数字凭空消失，看着像这家公司没有在制项目。 -->
+      <template v-if="loadError">
+        <div class="card stat-card">
+          <small>指标没取到</small>
+          <b>{{ loadError }}</b>
+          <button class="link-btn" @click="load">重新加载</button>
+        </div>
+      </template>
+      <template v-else>
+        <div v-for="(value, key) in kpis" :key="key" class="card stat-card">
+          <small>{{ key }}</small>
+          <b>{{ value }}</b>
+        </div>
+      </template>
     </div>
 
     <div class="spec-grid" style="grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); margin-top: 18px">
@@ -30,18 +40,30 @@
       <aside class="spec-side">
         <div class="card">
           <div class="card-head"><h3 class="card-title">阶段分布</h3></div>
-          <div v-for="row in byStage" :key="row.stage" class="bar-row">
-            <span>{{ row.stage }}</span>
-            <div class="bar" style="flex: 1"><i :style="{ width: row.ratio }"></i></div>
-            <b>{{ row.count }}</b>
-          </div>
+          <p v-if="loadError" class="muted">阶段分布没取到，看上面的失败原因重新加载。</p>
+          <template v-else-if="!byStage.length">
+            <EmptyState compact title="还没有项目" desc="新建第一部片子后，各阶段占多少会显示在这里。" />
+          </template>
+          <template v-else>
+            <div v-for="row in byStage" :key="row.stage" class="bar-row">
+              <span>{{ row.stage }}</span>
+              <div class="bar" style="flex: 1"><i :style="{ width: row.ratio }"></i></div>
+              <b>{{ row.count }}</b>
+            </div>
+          </template>
         </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">任务构成</h3></div>
-          <div v-for="row in taskMix" :key="row.kind" class="list-row">
-            <span class="k">{{ row.kind }}</span>
-            <span class="v">{{ row.count }} 次 · 失败 {{ row.failed }}</span>
-          </div>
+          <p v-if="loadError" class="muted">任务构成没取到，看上面的失败原因重新加载。</p>
+          <template v-else-if="!taskMix.length">
+            <EmptyState compact title="还没有生成任务" desc="在创作台发起生成、渲染或配音后，会按任务类型汇总到这里。" />
+          </template>
+          <template v-else>
+            <div v-for="row in taskMix" :key="row.kind" class="list-row">
+              <span class="k">{{ row.kind }}</span>
+              <span class="v">{{ row.count }} 次 · 失败 {{ row.failed }}</span>
+            </div>
+          </template>
         </div>
       </aside>
     </div>
@@ -82,6 +104,7 @@ import {
 import PageHeader from '../../components/ui/PageHeader.vue'
 import HeadActions from '../../components/ui/HeadActions.vue'
 import DataTable, { type Column } from '../../components/ui/DataTable.vue'
+import EmptyState from '../../components/ui/EmptyState.vue'
 
 const route = useRoute()
 const router = useRouter()
