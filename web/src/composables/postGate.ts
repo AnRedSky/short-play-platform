@@ -23,10 +23,23 @@ export function timelineQcBlockReason(timeline?: Row | null): string | null {
   return null
 }
 
+/**
+ * 是否已经有成片输出。
+ *
+ * 分集页拿到的是派生出来的成片编号（`outputId`）；内容状态里的 draft / 草稿与
+ * 「已输出」不是同一套枚举，只比状态会把已出片的集再交一次输出。没有成片编号时
+ * 退回旧的状态判断，供还没接派生口径的页面使用。
+ */
+export function episodeOutputDone(episode: Row): boolean {
+  const outputId = String(episode.outputId ?? '').trim()
+  if (outputId) return true
+  return String(episode.status ?? '') === '已输出'
+}
+
 /** 输出单集前先解释阻断原因；已输出、质检未过、时间线过期或预算用尽都不能继续。 */
 export function episodeOutputBlockReason(episode: Row, timeline: Row | null, project?: Row): string | null {
   const no = Number(episode.no ?? 0)
-  if (String(episode.status ?? '') === '已输出') return `第 ${no} 集已经输出，如需新版本请在时间线重新合成`
+  if (episodeOutputDone(episode)) return `第 ${no} 集已经输出，如需新版本请在时间线重新合成`
   if (String(episode.qc ?? '') !== 'PASS') {
     return `第 ${no} 集质检状态为「${qualityResultLabel(episode.qc || '未开始')}」，需通过质检后才能输出`
   }
@@ -46,7 +59,7 @@ export function episodeOutputBlockReason(episode: Row, timeline: Row | null, pro
 /** 批量输出只处理未输出分集；任一待输出分集不满足条件即整体阻断，避免部分成功难以解释。 */
 export function batchOutputBlockReason(episodes: Row[], timelines: Row[], project?: Row): string | null {
   const pending = episodes
-    .filter((row) => String(row.status ?? '') !== '已输出')
+    .filter((row) => !episodeOutputDone(row))
     .sort((a, b) => Number(a.no ?? 0) - Number(b.no ?? 0))
   if (!pending.length) return '当前项目没有待输出的分集'
   for (const episode of pending) {

@@ -5,6 +5,7 @@ import {
   consistencyBlockReason,
   deliveryBlockReason,
   episodeOutputBlockReason,
+  episodeOutputDone,
   findEpisodeTimeline,
   reviewBlockReason,
   timelineQcBlockReason,
@@ -54,6 +55,17 @@ describe('postGate', () => {
       [{ no: 1, qc: 'PASS', status: '已通过质检' }, { no: 2, qc: 'PASS', status: '已输出' }],
       [{ ...timeline, ep: 1 }, { ...timeline, ep: 2 }],
     )).toBeNull()
+  })
+
+  it('recognises an output episode by its output id instead of the content status', () => {
+    // 分集的内容状态是 draft/草稿一类，与「已输出」不是同一套枚举；只看状态会把成片再交一遍。
+    expect(episodeOutputDone({ no: 1, status: 'draft', outputId: 'eo-1' })).toBe(true)
+    expect(episodeOutputDone({ no: 1, status: 'draft', outputId: '' })).toBe(false)
+    expect(episodeOutputBlockReason({ no: 1, status: 'draft', outputId: 'eo-1', qc: 'PASS' }, timeline)).toContain('已经输出')
+    expect(batchOutputBlockReason(
+      [{ no: 1, status: 'draft', outputId: 'eo-1', qc: 'PASS' }],
+      [{ ...timeline, ep: 1 }],
+    )).toBe('当前项目没有待输出的分集')
   })
 
   it('blocks final approval outside the review node or with incomplete episodes', () => {

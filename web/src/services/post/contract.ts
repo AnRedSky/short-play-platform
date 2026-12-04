@@ -21,7 +21,10 @@ export function toEpisodeRow(raw: Row): Row {
     // 质检结论由接口回该集最新一份单集级报告；从没跑过质检时才落到“未开始”，不是拿缺省值充数。
     qc: String(raw.qc ?? '未开始'),
     qcAt: String(raw.qcAt ?? ''),
-    status: status === 'draft' ? '筹备中' : status,
+    // draft 是内容审核状态，不是制作进度；此前译成「筹备中」，已交付项目的分集也显示筹备中。
+    // 页面上的制作状态由分集派生接口（七步进度）给出，这里只保留内容状态。
+    status,
+    contentStatus: status === 'draft' ? '草稿' : status,
   }
 }
 

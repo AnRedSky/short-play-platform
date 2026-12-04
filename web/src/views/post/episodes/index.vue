@@ -18,7 +18,8 @@
     <StatCards :items="[
       { label: '分集数', value: episodes.length },
       { label: '已通过质检', value: episodes.filter(e => e.qc === 'PASS').length },
-      { label: '待输出', value: episodes.filter(e => e.status !== '已输出').length },
+      // 待输出按是否已有成片输出来数：此前按内容状态比「已输出」，永远数成全部。
+      { label: '待输出', value: episodes.filter(e => !e.outputId).length },
       { label: '成片时长合计', value: durationText, hint: durationHint },
     ]" />
 
@@ -56,7 +57,7 @@
     <AppDrawer
       :open="panel.isOpen.value"
       :title="activeEpisode ? `第 ${activeEpisode.no} 集 · ${activeEpisode.title}` : '分集成片详情'"
-      :subtitle="activeEpisode?.status || '未找到该分集'"
+      :subtitle="activeEpisode?.state || '未找到该分集'"
       @close="panel.close"
     >
       <div v-if="activeEpisode" style="display: grid; gap: 12px">
@@ -81,7 +82,8 @@
           <dt>时长</dt><dd>{{ activeEpisode.duration }}</dd>
           <dt>时间线</dt><dd>{{ timelineFor(activeEpisode)?.version || activeEpisode.timeline || '未关联' }}</dd>
           <dt>质检</dt><dd>{{ qualityResultLabel(activeEpisode.qc) }}<span v-if="activeEpisode.qcAt" class="muted"> · {{ activeEpisode.qcAt }} 的报告</span></dd>
-          <dt>状态</dt><dd>{{ activeEpisode.status }}</dd>
+          <dt>制作状态</dt><dd>{{ activeEpisode.state }}<span v-if="activeEpisode.progress" class="muted"> · 七步中 {{ activeEpisode.progress }} 步有据</span></dd>
+          <dt>内容状态</dt><dd>{{ activeEpisode.contentStatus }}</dd>
           <dt>封面</dt><dd>{{ coverStatusText }}</dd>
         </dl>
         <div
@@ -174,22 +176,30 @@ const columns: Column[] = [
   { key: 'duration', label: '时长' },
   { key: 'timeline', label: '时间线', mono: true, format: (row) => timelineFor(row)?.version || row.timeline || '—' },
   { key: 'qc', label: '质检', pill: true },
-  { key: 'status', label: '状态', pill: true },
+  { key: 'state', label: '制作状态', pill: true },
+  { key: 'progress', label: '七步进度', nowrap: true },
 ]
 
 async function load() {
   loadError.value = ''
   try {
-    const [episodeRows, timelineRows] = await Promise.all([
+    const [episodeRows, timelineRows, stateRows] = await Promise.all([
       postApi.episodes(projectId.value),
       postApi.timelines(projectId.value),
+      // 制作状态要按七步进度派生，不能拿内容审核状态顶替：已交付项目的分集此前显示「筹备中」。
+      postApi.episodeStates(projectId.value),
     ])
+    const stateByNo = new Map(stateRows.rows.map((row) => [Number(row.no ?? 0), row]))
     // 分集接口不回传时长，但时间线里有真实片段终点：能算出来的就写进这一行，
     // 列与统计卡同源，算不出来的继续留「—」。
     episodes.value = episodeRows.rows.map((row, index) => {
       const merged = { ...row, no: row.no ?? index + 1 }
-      const ms = timelineDurationMs(findEpisodeTimeline(merged, timelineRows.rows))
-      return ms === null ? merged : { ...merged, duration: formatDurationText(ms) }
+      const state = stateByNo.get(Number(merged.no))
+      const withState = state
+        ? { ...merged, state: String(state.status ?? ''), progress: String(state.progress ?? ''), outputId: String(state.output ?? '') }
+        : { ...merged, state: '—', progress: '', outputId: '' }
+      const ms = timelineDurationMs(findEpisodeTimeline(withState, timelineRows.rows))
+      return ms === null ? withState : { ...withState, duration: formatDurationText(ms) }
     })
     timelines.value = timelineRows.rows
   } catch (cause) {
@@ -425,7 +435,7 @@ async function outputAll() {
     ui.toast(`批量输出被阻断：${blocked}`, 'bad')
     return
   }
-  const pending = episodes.value.filter((row) => row.status !== '已输出')
+  const pending = episodes.value.filter((row) => !row.outputId)
   if (!pending.length) {
     ui.toast('没有待输出的分集', 'ok')
     return

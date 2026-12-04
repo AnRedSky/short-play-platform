@@ -58,6 +58,9 @@ export const postApi = {
     const page = await http.list<Row>(`/projects/${projectRef(project)}/episodes`, { page_size: limit })
     return { ...page, rows: page.rows.map(toEpisodeRow) }
   },
+  /** 逐集制作状态：七步进度与集状态由真实对象派生，判断「还能不能继续做」要看这份。 */
+  episodeStates: (project: string) =>
+    http.list<Row>(`/projects/${projectRef(project)}/episode-states`),
   /** 改片名与简介：只提交要改的字段，集号与状态不在这一层改。 */
   updateEpisode: (episodeId: string, payload: { title?: string; synopsis?: string }) => {
     const body: Record<string, unknown> = {}
