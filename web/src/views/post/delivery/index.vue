@@ -134,9 +134,11 @@
           <dt>交付包</dt><dd>{{ activeDelivery.id }}</dd>
           <dt>项目</dt><dd>{{ activeDelivery.project }}</dd>
           <dt>版本</dt><dd>{{ activeDelivery.version }}</dd>
-          <dt>集数 / 文件</dt><dd>{{ activeDelivery.episodes }} 集 / {{ activeDelivery.files }} 个文件</dd>
+          <dt>集数</dt><dd>{{ activeDelivery.episodes }} 集</dd>
+          <!-- 解压后比这里显示的多一个文件，是被压进包里的清单，得先说清，否则会被当成丢件。 -->
+          <dt>文件</dt><dd>{{ activeDelivery.files }} 个交付文件，另附包内清单 manifest.json</dd>
           <dt>体积</dt><dd>{{ activeDelivery.size }}</dd>
-          <dt>校验和</dt><dd>{{ activeDelivery.checksum }}</dd>
+          <dt>校验和</dt><dd>{{ activeDelivery.checksum }}（按整包计算，解压前核对）</dd>
           <dt>接收方</dt><dd>{{ activeDelivery.receiver }}</dd>
           <dt>审核人</dt><dd>{{ activeDelivery.reviewer }}</dd>
           <dt>交付时间</dt><dd>{{ activeDelivery.at }}</dd>
