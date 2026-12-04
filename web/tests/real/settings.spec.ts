@@ -78,6 +78,54 @@ test('默认模型分类覆盖推理、图像、视频、音频与嵌入式', as
   }
 })
 
+test('切换设置分类时外框宽高保持不变', async ({ page }) => {
+  await login(page)
+  await page.goto('/home?settings=profile')
+  const dialog = page.locator('.settings-dialog')
+  await expect(dialog).toBeVisible()
+  await page.waitForTimeout(300)
+  const first = await dialog.boundingBox()
+  expect(first).not.toBeNull()
+
+  for (const label of ['模型配置', '外观设置', '账号与安全', '关于平台']) {
+    await page.locator('.nav-item').filter({ hasText: label }).click()
+    await expect(page.locator('.settings-head h2')).toContainText(label)
+    const next = await dialog.boundingBox()
+    expect(next).not.toBeNull()
+    expect(next!.width).toBeCloseTo(first!.width, 0)
+    expect(next!.height).toBeCloseTo(first!.height, 0)
+  }
+})
+
+test('供应商按能力分类，新增后成功提示可收起与展开', async ({ page }) => {
+  await login(page)
+  await page.goto('/home?settings=models')
+  await expect(page.locator('.settings-dialog')).toBeVisible()
+  await expect(page.locator('.provider-group')).toHaveCount(7)
+
+  await page.locator('.provider-group').filter({ hasText: '文本' }).click()
+  await expect(page.locator('.provider-group.is-active')).toContainText('文本')
+
+  await page.getByRole('button', { name: '添加供应商' }).first().click()
+  const dialog = page.getByRole('dialog', { name: '添加供应商' })
+  await expect(dialog).toBeVisible()
+  const name = `验收供应商${Date.now()}`
+  await dialog.getByLabel('供应商名称').fill(name)
+  await dialog.getByLabel('端点地址').fill('https://example.com/v1')
+  await dialog.getByLabel('认证方式').selectOption('none')
+  await dialog.getByRole('button', { name: '添加供应商' }).click()
+
+  const notice = page.locator('.provider-notice')
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText(`供应商「${name}」已添加`)
+  await expect(page.locator('.provider-group.is-active')).toContainText('文本')
+
+  await notice.getByRole('button', { name: '收起' }).click()
+  await expect(notice.locator('#provider-notice-detail')).toBeHidden()
+  await notice.getByRole('button', { name: '展开' }).click()
+  await expect(notice.locator('#provider-notice-detail')).toBeVisible()
+})
+
 test('设置内打开二级弹窗时，弹窗输入不被背景冻结', async ({ page }) => {
   await login(page)
   await page.goto('/home?settings=models')

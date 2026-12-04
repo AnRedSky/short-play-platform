@@ -266,7 +266,48 @@
 
                 <div v-else class="model-pane-wrap">
                   <div v-if="modelTab === 'providers'" id="model-pane-providers" class="model-pane" role="tabpanel" aria-labelledby="model-tab-providers">
-                    <article v-for="provider in providers" :key="provider.code" class="provider-card">
+                    <div class="pane-toolbar">
+                      <div class="pane-title">
+                        <b>供应商连接</b>
+                        <span>{{ activeProviders }} 个启用 · {{ verifiedProviders }} 已验证 · 按能力分类管理</span>
+                      </div>
+                      <div class="pane-actions">
+                        <AppButton v-if="canManageModels" size="sm" variant="secondary" icon="plus" @click="createProvider">添加供应商</AppButton>
+                      </div>
+                    </div>
+
+                    <div class="provider-groups" role="group" aria-label="供应商分类">
+                      <button
+                        v-for="group in providerGroupOptions"
+                        :key="group.key"
+                        type="button"
+                        class="provider-group"
+                        :class="{ 'is-active': providerGroup === group.key }"
+                        :aria-pressed="providerGroup === group.key"
+                        @click="providerGroup = group.key"
+                      >
+                        {{ group.label }}<span>{{ group.count }}</span>
+                      </button>
+                    </div>
+
+                    <div v-if="providerNotice" class="provider-notice" role="status">
+                      <AppIcon name="check" :size="15" />
+                      <div class="provider-notice-copy">
+                        <b>{{ providerNotice.title }}</b>
+                        <p v-show="providerNoticeOpen" id="provider-notice-detail">{{ providerNotice.detail }}</p>
+                      </div>
+                      <button
+                        type="button"
+                        class="inline-link"
+                        :aria-expanded="providerNoticeOpen"
+                        aria-controls="provider-notice-detail"
+                        @click="providerNoticeOpen = !providerNoticeOpen"
+                      >
+                        {{ providerNoticeOpen ? '收起' : '展开' }}
+                      </button>
+                    </div>
+
+                    <article v-for="provider in filteredProviders" :key="provider.code" class="provider-card">
                       <header class="provider-head">
                         <span class="provider-logo" aria-hidden="true">{{ (provider.name || 'M').slice(0, 1) }}</span>
                         <div class="provider-title">
@@ -315,6 +356,10 @@
                           <dt>最近测试</dt>
                           <dd>{{ provider.test }}</dd>
                         </div>
+                        <div class="is-wide">
+                          <dt>能力范围</dt>
+                          <dd :title="provider.capabilities">{{ provider.capabilities || '未声明能力' }}</dd>
+                        </div>
                       </dl>
 
                       <p v-if="provider.lastError && provider.lastError !== '—'" class="provider-alert">
@@ -359,8 +404,15 @@
                     <div v-if="!providers.length" class="model-empty">
                       <span class="empty-ico"><AppIcon name="resource" :size="20" /></span>
                       <b>还没有接入供应商</b>
-                      <p>先登记端点与密钥，通过连通性验证后，才能获取模型并参与能力路由。</p>
-                      <AppButton v-if="canManageModels" size="sm" icon="arrow" @click="openAdvancedModels">去接入供应商</AppButton>
+                      <p>先登记端点与认证信息，通过连通性验证后，才能获取模型并参与能力路由。</p>
+                      <AppButton v-if="canManageModels" size="sm" icon="plus" @click="createProvider">添加供应商</AppButton>
+                    </div>
+
+                    <div v-else-if="!filteredProviders.length" class="model-empty is-compact">
+                      <span class="empty-ico"><AppIcon name="resource" :size="20" /></span>
+                      <b>该分类下暂无供应商</b>
+                      <p>供应商会按登记的能力范围归入一个或多个分类，可切换分类查看，或直接添加新的供应商。</p>
+                      <AppButton v-if="canManageModels" size="sm" variant="secondary" @click="providerGroup = 'all'">查看全部供应商</AppButton>
                     </div>
 
                     <p class="model-footnote">
@@ -553,6 +605,12 @@ import { useUiStore } from '../../stores/ui'
 import type { DialogField } from '../../stores/ui'
 import { modelApi, type CapabilityRow, type ModelProfileRow, type ProviderPatch, type ProviderRow } from '../../services/models'
 import type { SettingsSection } from './sections'
+import {
+  PROVIDER_CATEGORIES,
+  capabilitiesForCategory,
+  filterProvidersByCategory,
+  type ProviderCategoryKey,
+} from './providerGroups'
 import type { IconName } from '../ds/icons'
 import pkg from '../../../package.json'
 
@@ -601,6 +659,9 @@ const providerBusy = ref('')
 const profileBusy = ref('')
 const modelTab = ref<'providers' | 'profiles' | 'routes'>('providers')
 const providerFeedback = ref<Record<string, { tone: 'ok' | 'bad'; text: string }>>({})
+const providerGroup = ref<'all' | ProviderCategoryKey>('all')
+const providerNotice = ref<{ title: string; detail: string } | null>(null)
+const providerNoticeOpen = ref(true)
 const canReadModels = computed(() => session.can(['models.manage', 'models.own']))
 const canManageModels = computed(() => session.can('models.manage'))
 
@@ -672,6 +733,19 @@ const keyCapabilities = computed(() =>
 
 const activeProviders = computed(() => providers.value.filter((item) => item.status === '启用').length)
 const verifiedProviders = computed(() => providers.value.filter((item) => item.status === '启用' && item.verifyStatus === '已验证').length)
+const providerGroupOptions = computed(() => [
+  { key: 'all' as const, label: '全部', count: providers.value.length },
+  ...PROVIDER_CATEGORIES.map((category) => ({
+    key: category.key,
+    label: category.label,
+    count: filterProvidersByCategory(providers.value, category.key).length,
+  })),
+])
+const filteredProviders = computed(() =>
+  providerGroup.value === 'all'
+    ? providers.value
+    : filterProvidersByCategory(providers.value, providerGroup.value),
+)
 const routedCapabilities = computed(() => keyCapabilities.value.filter((item) => item.primary).length)
 const enabledProfiles = computed(() => profiles.value.filter((item) => item.status === '启用').length)
 
@@ -767,6 +841,110 @@ async function loadModels(force = false) {
 
 async function reloadModels() {
   await loadModels(true)
+}
+
+/** 添加供应商：在设置浮层内完成登记，成功后用可折叠提示承接下一步操作。 */
+function createProvider() {
+  const categoryOptions = PROVIDER_CATEGORIES.map((category) => ({
+    value: category.key,
+    label: `${category.label} · ${category.description}`,
+  }))
+  ui.openDialog({
+    title: '添加供应商',
+    subtitle: '登记端点与认证信息后即可测试连接。分类只用于管理视图，能力范围会随供应商一起保存。',
+    wide: true,
+    submitLabel: '添加供应商',
+    fields: [
+      { key: 'name', label: '供应商名称', required: true, placeholder: '例如 本地图形网关', full: true },
+      {
+        key: 'category',
+        label: '供应商分类',
+        type: 'select',
+        required: true,
+        value: 'text',
+        options: categoryOptions,
+        hint: '多模态表示同时覆盖文本、图像、音频等两类以上能力；视频分类会使用帧序列适配器。',
+      },
+      {
+        key: 'base_url',
+        label: '端点地址',
+        required: true,
+        placeholder: 'https://gateway.example.com/v1',
+        hint: '需包含版本段，只允许公开网络地址',
+        full: true,
+      },
+      {
+        key: 'auth_type',
+        label: '认证方式',
+        type: 'select',
+        value: 'bearer',
+        options: [
+          { value: 'bearer', label: '密钥令牌' },
+          { value: 'none', label: '无需认证' },
+        ],
+      },
+      {
+        key: 'api_key',
+        label: '密钥',
+        placeholder: '仅提交一次，保存后只显示掩码',
+        hint: '选择密钥令牌时必填',
+        full: true,
+      },
+      {
+        key: 'timeout_seconds',
+        label: '请求超时',
+        type: 'number',
+        value: 30,
+        hint: '单位秒，允许 1–300',
+      },
+    ],
+    onSubmit: async (values) => {
+      const name = String(values.name ?? '').trim()
+      const endpoint = String(values.base_url ?? '').trim()
+      const category = String(values.category ?? '') as ProviderCategoryKey
+      const authType = String(values.auth_type ?? '')
+      const apiKey = String(values.api_key ?? '').trim()
+      const timeout = Number(values.timeout_seconds)
+      const categoryDef = PROVIDER_CATEGORIES.find((item) => item.key === category)
+
+      if (!name) throw new Error('请填写供应商名称')
+      if (name.length > 120) throw new Error('供应商名称不能超过 120 个字符')
+      if (!categoryDef) throw new Error('请选择供应商分类')
+      if (!endpoint) throw new Error('请填写端点地址')
+      if (!/^https?:\/\/\S+$/i.test(endpoint)) throw new Error('端点地址需以 http:// 或 https:// 开头')
+      if (authType !== 'bearer' && authType !== 'none') throw new Error('请选择认证方式')
+      if (authType === 'bearer' && category !== 'video' && !apiKey) {
+        throw new Error('选择密钥令牌时必须填写密钥，或将认证方式改为无需认证')
+      }
+      if (!Number.isInteger(timeout) || timeout < 1 || timeout > 300) throw new Error('请求超时需为 1–300 的整数')
+
+      const capabilities = capabilitiesForCategory(category)
+      try {
+        const created = await modelApi.createProvider({
+          name,
+          adapter: category === 'video' ? 'frame_sequence' : 'openai_compatible',
+          base_url: endpoint,
+          auth_type: authType,
+          api_key: apiKey || undefined,
+          capabilities,
+          timeout_seconds: timeout,
+        })
+        providerNotice.value = {
+          title: `供应商「${created.name}」已添加`,
+          detail: `编号 ${created.code}，归类为「${categoryDef.label}」，已登记 ${capabilities.length} 项能力。建议先测试连接，再从上游获取模型档案。`,
+        }
+        providerNoticeOpen.value = true
+        providerGroup.value = category
+        modelTab.value = 'providers'
+        ui.toast(`供应商 ${created.name} 已添加`, 'ok')
+        await reloadModels()
+        return true
+      } catch (cause) {
+        ui.toast(`添加失败：${errorText(cause)}`, 'bad')
+        return false
+      }
+    },
+  })
 }
 
 /** 存量的密钥永不回显，只有填写了新值才随保存提交。 */
@@ -1259,7 +1437,7 @@ async function signOut() {
 .settings-shell {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  height: auto;
+  height: 100%;
   min-height: 0;
   max-height: none;
   border: 0;
@@ -1751,6 +1929,104 @@ async function signOut() {
   flex: none;
 }
 
+/* 供应商分组：按钮同时承担筛选与计数，避免分类信息散落在卡片里。 */
+.provider-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.provider-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--radius-pill);
+  background: var(--ds-surface-1);
+  color: var(--ds-text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.provider-group span {
+  min-width: 16px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--ds-surface-3);
+  color: var(--ds-text-muted);
+  font-size: 10px;
+  text-align: center;
+}
+
+.provider-group:hover {
+  border-color: var(--ds-border-strong);
+  color: var(--ds-text-primary);
+}
+
+.provider-group.is-active {
+  border-color: var(--ds-interactive-line);
+  background: var(--ds-interactive-soft);
+  color: var(--accent-ink);
+}
+
+.provider-group.is-active span {
+  background: var(--ds-interactive);
+  color: var(--ds-bg-deep);
+}
+
+.provider-group:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ds-focus-ring);
+}
+
+.provider-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-ok-soft);
+  border-radius: var(--radius-m);
+  background: var(--ds-ok-soft);
+  color: var(--ds-ok);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.provider-notice > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.provider-notice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.provider-notice-copy b {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.provider-notice-copy p {
+  margin: 0;
+  color: var(--ds-text-secondary);
+}
+
+.provider-notice .inline-link {
+  color: var(--ds-ok);
+}
+
+
 .model-note {
   display: flex;
   align-items: center;
@@ -2221,6 +2497,15 @@ async function signOut() {
   color: var(--ds-text-muted);
 }
 
+.model-empty.is-compact {
+  padding: 14px 16px;
+}
+
+.model-empty.is-compact .empty-ico {
+  width: 28px;
+  height: 28px;
+}
+
 .model-empty b {
   font-size: 13px;
   color: var(--ds-text-primary);
@@ -2247,6 +2532,7 @@ async function signOut() {
   gap: 16px;
   padding: 12px 24px 8px;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .setting-section {
@@ -2487,7 +2773,7 @@ async function signOut() {
 @media (max-width: 900px) {
   .settings-shell {
     grid-template-columns: minmax(0, 1fr);
-    height: auto;
+    height: 100%;
     max-height: none;
   }
 

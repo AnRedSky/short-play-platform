@@ -137,9 +137,8 @@ function onNavigate(path: string) {
   display: flex;
   flex-direction: column;
   width: min(1000px, 100%);
-  height: auto;
-  min-height: 520px;
-  max-height: min(760px, calc(100vh - 48px));
+  /* 所有分类共用同一外框，切换菜单时只换内容，不改变窗口宽高。 */
+  height: min(760px, calc(100vh - 48px));
   border: 1px solid var(--ds-border-strong);
   border-radius: var(--radius-l);
   background: var(--ds-surface-1);
@@ -148,11 +147,10 @@ function onNavigate(path: string) {
   outline: none;
 }
 
-/* 面板随内容收缩，超过上限才内部滚动：短内容不留大片空白。 */
 .settings-dialog :deep(.settings-shell) {
   width: 100%;
-  height: auto;
-  max-height: min(760px, calc(100vh - 48px));
+  height: 100%;
+  max-height: none;
 }
 
 .settings-fade-enter-active,

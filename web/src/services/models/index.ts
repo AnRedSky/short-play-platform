@@ -61,6 +61,19 @@ export interface ProviderPatch {
   timeout_seconds?: number
 }
 
+/** 新建供应商：能力范围与分类由设置页按业务分组换算后提交。 */
+export interface ProviderCreatePayload {
+  name: string
+  adapter: 'openai_compatible' | 'frame_sequence' | 'audio_gateway' | 'mock'
+  base_url: string
+  auth_type: 'bearer' | 'header' | 'none'
+  api_key?: string
+  capabilities?: string[]
+  region?: string
+  quota?: string
+  timeout_seconds?: number
+}
+
 export interface ProviderTestResult {
   provider: ProviderRow
   healthy: boolean
@@ -113,6 +126,7 @@ export interface CapabilityRouteUpdate {
 /** 模型域：供应商、能力路由与模型档案，口径与后端模型注册表一致。 */
 export const modelApi = {
   providers: () => http.get<ProviderRow[]>('/providers'),
+  createProvider: (payload: ProviderCreatePayload) => http.post<ProviderRow>('/providers', payload),
   profiles: () => http.get<ModelProfileRow[]>('/model-profiles'),
   capabilities: () => http.get<CapabilityRow[]>('/capabilities'),
   updateProvider: (code: string, patch: ProviderPatch) =>
