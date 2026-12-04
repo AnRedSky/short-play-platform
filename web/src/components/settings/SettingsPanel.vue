@@ -250,7 +250,6 @@
                     <button type="button" class="icon-btn" title="刷新模型配置" aria-label="刷新模型配置" :disabled="modelsLoading" @click="reloadModels">
                       <AppIcon name="state" :size="16" />
                     </button>
-                    <button type="button" class="text-btn" @click="openAdvancedModels">完整管理</button>
                   </div>
                 </div>
 
@@ -490,7 +489,7 @@
                         >
                           自动补齐
                         </button>
-                        <button type="button" class="text-btn" @click="openAdvancedModels">完整路由</button>
+                        <button type="button" class="text-btn" @click="openAdvancedRoutes">完整路由</button>
                       </div>
                     </div>
 
@@ -1193,8 +1192,8 @@ async function toggleProfile(profile: ModelProfileRow) {
   }
 }
 
-function openAdvancedModels() {
-  emit('navigate', '/models/providers')
+function openAdvancedRoutes() {
+  emit('navigate', '/models/routing')
 }
 
 /** 指定默认模型前先读执行中任务数，明确「新任务生效、旧任务不受影响」。 */

@@ -106,7 +106,6 @@ const routes: RouteRecordRaw[] = [
   { path: '/assets/library', name: 'assets-library', component: view('assets') },
 
   { path: '/models/config', name: 'models-config', component: view('SpecPage') },
-  { path: '/models/providers', name: 'models-providers', component: view('SpecPage') },
   { path: '/models/routing', name: 'models-routing', component: view('SpecPage') },
 
   { path: '/cost/ledger', name: 'cost-ledger', component: view('SpecPage') },

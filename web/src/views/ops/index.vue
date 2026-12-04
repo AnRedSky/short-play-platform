@@ -53,7 +53,7 @@
             :error="loadError"
             @retry="load"
             empty-title="还没有提供方"
-            empty-hint="到「供应商与模型」登记供应商并完成一次连通性验证后，这里会显示其队列、SLA 与单价。"
+            empty-hint="到设置中心登记供应商并完成一次连通性验证后，这里会显示其队列、SLA 与单价。"
           />
         </div>
       </div>

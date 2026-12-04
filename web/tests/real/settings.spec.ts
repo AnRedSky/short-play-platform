@@ -238,6 +238,7 @@ test('模型管理按供应商分组展示，分类筛选只保留命中供应�
   await page.goto('/home?settings=models')
   await expect(page.locator('.settings-dialog')).toBeVisible()
   await page.getByRole('tab', { name: /模型管理/ }).click()
+  await expect(page.getByRole('button', { name: '完整管理' })).toHaveCount(0)
   const groups = page.locator('.model-provider-group')
   await expect(groups).toHaveCount(2)
   await expect(groups.nth(0)).toContainText('本地多模态网关')

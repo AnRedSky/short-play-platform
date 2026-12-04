@@ -25,7 +25,6 @@ import {
   taskRetryImpact,
 } from '../composables/taskGate'
 import {
-  providerTestBlockReason,
   routeImpactText,
 } from '../composables/modelGate'
 import { reworkCreateBlockReason } from '../composables/qualityGate'
@@ -1678,33 +1677,6 @@ const modelProfilePanel: SpecRowPanel = {
   ],
 }
 
-const providerPanel: SpecRowPanel = {
-  title: '供应商详情',
-  hint: 'L1 只读；凭据仅展示掩码，轮换与测试结果会写入审计，个人凭据不跨项目复用。',
-  fields: [
-    { key: 'id', label: '编号' },
-    { key: 'name', label: '供应商' },
-    { key: 'owner', label: '归属人' },
-    { key: 'mode', label: '归属方式' },
-    { key: 'kind', label: '适配器' },
-    { key: 'endpoint', label: '端点' },
-    { key: 'auth', label: '认证方式' },
-    { key: 'masked', label: '凭据掩码' },
-    { key: 'capabilities', label: '能力范围' },
-    { key: 'models', label: '已登记模型' },
-    { key: 'upstreamHint', label: '上游变更（待新增 / 待移除）' },
-    { key: 'upstreamCheckedAt', label: '最近巡检时间' },
-    { key: 'upstreamNextCheckAt', label: '下次巡检时间' },
-    { key: 'upstreamDue', label: '是否到期' },
-    { key: 'region', label: '区域' },
-    { key: 'quota', label: '额度' },
-    { key: 'test', label: '连通性' },
-    { key: 'status', label: '状态' },
-    { key: 'defaultFor', label: '默认能力' },
-    { key: 'lastError', label: '最近验证失败原因' },
-  ],
-}
-
 const capabilityPanel: SpecRowPanel = {
   title: '能力路由详情',
   hint: 'L1 只读；路由只影响之后新建的任务，执行中任务按提交时的模型快照完成。调整路由走 L2 表单并留审计。',
@@ -1764,32 +1736,6 @@ async function addModelProfile(ctx: SpecContext) {
     })
   } catch (err) {
     ctx.ui.toast((err as Error).message || '无法加载供应商或能力字典', 'bad')
-  }
-}
-
-async function testProviderRow(row: Row, ctx: SpecContext) {
-  const blocked = providerTestBlockReason(row)
-  if (blocked) {
-    ctx.ui.toast(blocked, 'bad')
-    return
-  }
-  try {
-    await http.post(`/providers/${encodeURIComponent(String(row.id))}/test`)
-    ctx.ui.toast(`供应商 ${row.name} 连通性测试通过`)
-    await ctx.reload()
-  } catch (err) {
-    ctx.ui.toast((err as Error).message || '连通性测试失败', 'bad')
-  }
-}
-
-async function testAllProviders(ctx: SpecContext) {
-  try {
-    const result = await http.post<{ tested: number; skipped: number; skippedNames?: string[] }>('/providers/test-all')
-    const skipped = result.skipped ? `，${result.skipped} 个停用跳过${result.skippedNames?.length ? `（${result.skippedNames.join('、')}）` : ''}` : ''
-    ctx.ui.toast(`已测试 ${result.tested} 个供应商${skipped}`, result.skipped ? 'info' : 'ok')
-    await ctx.reload()
-  } catch (err) {
-    ctx.ui.toast((err as Error).message || '批量测试失败', 'bad')
   }
 }
 
@@ -1868,17 +1814,6 @@ async function openRouteEditor(row: Row, ctx: SpecContext) {
   }
 }
 
-/** 适配器口径来自后端能力字典：界面只选适配器，能力按适配器全集自动登记。 */
-const PROVIDER_ADAPTERS = [
-  { value: 'openai_compatible', label: 'OpenAI 兼容 · 文本 / 推理 / 图像 / 语音合成' },
-  { value: 'frame_sequence', label: '多帧合成 · 关键帧 + 本机 ffmpeg 出 MP4' },
-]
-const PROVIDER_AUTH_TYPES = [
-  { value: 'bearer', label: 'Bearer Token' },
-  { value: 'header', label: 'API Key 头' },
-  { value: 'none', label: '无需认证' },
-]
-
 async function promoteProfile(row: Row, ctx: SpecContext) {
   try {
     const impact = await http.get<Row>(`/model-profiles/${encodeURIComponent(String(row.id))}/route-impact`)
@@ -1921,115 +1856,7 @@ async function promoteProfile(row: Row, ctx: SpecContext) {
   }
 }
 
-async function syncProviderModels(row: Row, ctx: SpecContext) {
-  try {
-    const [preview, capabilities] = await Promise.all([
-      http.get<Row>(`/providers/${encodeURIComponent(String(row.id))}/model-preview`),
-      http.get<Row[]>('/capabilities'),
-    ])
-    const added = (preview.new as string[] | undefined) ?? []
-    const known = (preview.known as string[] | undefined) ?? []
-    if (!added.length) {
-      ctx.ui.toast(`上游没有新模型（已登记 ${known.length} 个），无需保存`)
-      return
-    }
-    const allowed = new Set(((row.capabilityCodes as string[] | undefined) ?? []).map(String))
-    const pool = capabilities
-      .filter((cap) => Boolean(cap.implemented) && (!allowed.size || allowed.has(String(cap.code))))
-      .map((cap) => String(cap.code || cap.cap))
-    const fallback = pool[0] ?? 'text_generation'
-    const pick = (code: string) => (pool.includes(code) ? code : fallback)
-    const guessed = (model: string) => {
-      const name = model.toLowerCase()
-      if (/embed|rerank|bge-|m3e|gte-|e5-/.test(name)) return pick('embedding')
-      if (/whisper|asr|transcri|sensevoice/.test(name)) return pick('asr')
-      if (/tts|voice|speech|cosyvoice/.test(name)) return pick('tts')
-      if (/sd[-_]|stable|diffusion|flux|kolors|image|dall-e|midjourney|seedream/.test(name)) return pick('image_generation')
-      if (/video|wan2|kling|hunyuan|sora|veo|runway/.test(name)) return pick('video_generation')
-      return pick('text_generation')
-    }
-    const groups = new Map<string, string[]>()
-    for (const model of added) {
-      const cap = guessed(model)
-      groups.set(cap, [...(groups.get(cap) ?? []), model])
-    }
-    let created = 0
-    let routes = 0
-    const failures: string[] = []
-    for (const [cap, models] of groups) {
-      try {
-        const result = await http.post<Row>(`/providers/${encodeURIComponent(String(row.id))}/sync-models`, {
-          models,
-          cap,
-          auto_route: true,
-        })
-        created += ((result.created as Row[] | undefined) ?? []).length
-        routes += ((result.routes as string[] | undefined) ?? []).length
-      } catch (err) {
-        failures.push((err as Error).message || cap)
-      }
-    }
-    await ctx.reload()
-    if (failures.length) {
-      ctx.ui.toast(`${created ? `已自动添加 ${created} 个模型；` : ''}${failures.length} 组添加失败：${failures[0]}`, 'bad')
-      return
-    }
-    ctx.ui.toast(`已自动添加 ${created} 个模型，标签按能力与名称自动识别${routes ? `，并补齐 ${routes} 项默认路由` : ''}`)
-  } catch (err) {
-    ctx.ui.toast((err as Error).message || '无法读取上游模型清单', 'bad')
-  }
-}
 
-async function checkUpstream(ctx: SpecContext) {
-  try {
-    const result = await http.post<Row>('/providers/upstream-check', {})
-    const checked = (result.checked as Row[] | undefined) ?? []
-    const failed = (result.failed as Row[] | undefined) ?? []
-    const pending = checked.filter((item) => Number(item.pendingAdd ?? 0) + Number(item.pendingRemove ?? 0) > 0)
-    const parts = [
-      pending.length
-        ? `待处理：${pending.map((item) => `${String(item.name)}（新增 ${Number(item.pendingAdd ?? 0)} / 移除 ${Number(item.pendingRemove ?? 0)}）`).join('、')}`
-        : `已检查 ${checked.length} 家，没有上游变更`,
-    ]
-    if (failed.length) parts.push(`失败 ${failed.length} 家：${failed.map((item) => String(item.name)).join('、')}`)
-    const registered = ((result.registered as Row[] | undefined) ?? []).reduce(
-      (total, item) => total + ((item.created as string[] | undefined)?.length ?? 0),
-      0,
-    )
-    if (registered) parts.push(`自动登记 ${registered} 个待验证档案`)
-    ctx.ui.toast(parts.join('；'), failed.length ? 'bad' : 'ok')
-    await ctx.reload()
-  } catch (err) {
-    ctx.ui.toast((err as Error).message || '巡检上游失败', 'bad')
-  }
-}
-
-async function checkUpstreamDue(ctx: SpecContext) {
-  try {
-    const result = await http.post<Row>('/providers/upstream-check', { only_due: true })
-    const checked = (result.checked as Row[] | undefined) ?? []
-    const failed = (result.failed as Row[] | undefined) ?? []
-    const interval = Number(result.intervalMinutes ?? 0)
-    if (!interval) {
-      ctx.ui.toast('常驻巡检已关闭：请用「巡检上游」手动比对，或配置巡检间隔后重试')
-      return
-    }
-    const parts = [
-      checked.length ? `已巡 ${checked.length} 家到期供应商` : '当前没有到期的供应商',
-      `间隔 ${interval} 分钟`,
-    ]
-    if (failed.length) parts.push(`失败 ${failed.length} 家：${failed.map((item) => String(item.name)).join('、')}`)
-    const registered = ((result.registered as Row[] | undefined) ?? []).reduce(
-      (total, item) => total + ((item.created as string[] | undefined)?.length ?? 0),
-      0,
-    )
-    if (registered) parts.push(`自动登记 ${registered} 个待验证档案`)
-    ctx.ui.toast(parts.join('；'), failed.length ? 'bad' : 'ok')
-    await ctx.reload()
-  } catch (err) {
-    ctx.ui.toast((err as Error).message || '巡检到期供应商失败', 'bad')
-  }
-}
 
 async function showRouteReceipt(row: Row, ctx: SpecContext) {
   try {
@@ -2116,123 +1943,8 @@ async function autoFillRoutes(ctx: SpecContext) {
   }
 }
 
-async function quickConnect(ctx: SpecContext) {
-  try {
-    const capabilities = await http.get<Row[]>('/capabilities')
-    const usable = capabilities.filter((cap) => Boolean(cap.implemented))
-    const options = (usable.length ? usable : capabilities).map((cap) => ({
-      value: String(cap.cap),
-      label: `${String(cap.cap)} · ${String(cap.unit ?? '按次')}`,
-    }))
-    ctx.ui.openDialog({
-      title: '一键接入模型',
-      subtitle: '填地址、密钥和模型名即可：后端会验证连通性、登记模型档案并补齐能力路由，说明与限额按上游缺省。',
-      wide: true,
-      submitLabel: '接入并验证',
-      fields: [
-        { key: 'name', label: '供应商名称', required: true, placeholder: '例如 本地图形网关' },
-        { key: 'base_url', label: '端点地址', required: true, placeholder: '例如 http://127.0.0.1:11435/v1' },
-        { key: 'api_key', label: 'API Key', placeholder: '仅提交一次，保存后只显示掩码' },
-        { key: 'adapter', label: '适配器', type: 'select', value: 'openai_compatible', options: PROVIDER_ADAPTERS },
-        { key: 'auth_type', label: '认证方式', type: 'select', value: 'bearer', options: PROVIDER_AUTH_TYPES },
-        { key: 'cap', label: '能力族', type: 'select', required: true, value: options[0]?.value ?? '文本生成', options },
-        { key: 'models', label: '模型标识', type: 'textarea', required: true, rows: 4, placeholder: '每行一个，例如：\nsd-1.5-ggml', hint: '与上游 /v1/models 返回的标识一致；按上面的能力族统一登记。' },
-        { key: 'timeout_seconds', label: '超时（秒）', type: 'number', value: 60 },
-      ],
-      onSubmit: async (values) => {
-        const models = String(values.models ?? '')
-          .split(/[\n,，]/)
-          .map((item) => item.trim())
-          .filter(Boolean)
-        if (!models.length) throw new Error('请至少填写一个模型标识')
-        await http.post('/providers/quick-connect', {
-          name: String(values.name ?? '').trim(),
-          base_url: String(values.base_url ?? '').trim(),
-          api_key: String(values.api_key ?? ''),
-          adapter: String(values.adapter ?? 'openai_compatible'),
-          auth_type: String(values.auth_type ?? 'bearer'),
-          cap: String(values.cap ?? '文本生成'),
-          timeout_seconds: Number(values.timeout_seconds ?? 60) || 60,
-          models: models.map((model) => ({ model })),
-        })
-        ctx.ui.toast(`已接入 ${models.length} 个模型并补齐能力路由`)
-        await ctx.reload()
-      },
-    })
-  } catch (err) {
-    ctx.ui.toast((err as Error).message || '无法加载能力字典', 'bad')
-  }
-}
 
-function openProviderCreate(ctx: SpecContext) {
-  ctx.ui.openDialog({
-    title: '登记供应商',
-    subtitle: '登记后需先通过连通性验证，才会进入能力路由候选；密钥只提交一次，落库后仅回显掩码。',
-    wide: true,
-    submitLabel: '登记并验证',
-    fields: [
-      { key: 'name', label: '供应商名称', required: true, placeholder: '例如 本地图形网关' },
-      { key: 'adapter', label: '适配器', type: 'select', required: true, value: 'openai_compatible', options: PROVIDER_ADAPTERS },
-      { key: 'base_url', label: '端点地址', required: true, placeholder: '例如 http://127.0.0.1:11435/v1' },
-      { key: 'auth_type', label: '认证方式', type: 'select', required: true, value: 'bearer', options: PROVIDER_AUTH_TYPES },
-      { key: 'api_key', label: 'API Key', placeholder: '仅提交一次，保存后只显示掩码' },
-      { key: 'region', label: '区域', value: '境内' },
-      { key: 'timeout_seconds', label: '超时（秒）', type: 'number', value: 30, hint: '单帧出图较慢时按实际耗时放宽，最大 300。' },
-      { key: 'quota', label: '额度说明', placeholder: '例如 本地算力，按卡时计' },
-    ],
-    onSubmit: async (values) => {
-      const payload = {
-        name: String(values.name ?? '').trim(),
-        adapter: String(values.adapter ?? 'openai_compatible'),
-        base_url: String(values.base_url ?? '').trim(),
-        auth_type: String(values.auth_type ?? 'bearer'),
-        api_key: String(values.api_key ?? ''),
-        region: String(values.region ?? '境内'),
-        timeout_seconds: Number(values.timeout_seconds ?? 30) || 30,
-        quota: String(values.quota ?? ''),
-      }
-      const created = await http.post<Row>('/providers', payload)
-      try {
-        await http.post(`/providers/${encodeURIComponent(String(created.id))}/test`)
-        ctx.ui.toast(`供应商 ${payload.name} 已登记并验证通过，可登记模型档案`)
-      } catch (err) {
-        ctx.ui.toast(`供应商已登记，但连通性验证未通过：${(err as Error).message || '请检查端点与密钥'}`, 'bad')
-      }
-      await ctx.reload()
-    },
-  })
-}
 
-function openProviderEditor(row: Row, ctx: SpecContext) {
-  ctx.ui.openDialog({
-    title: `改配置 · ${row.name}`,
-    subtitle: '端点或密钥变更会把供应商重置为未验证，需重新测试后才会进入能力路由候选。',
-    wide: true,
-    submitLabel: '保存配置',
-    fields: [
-      { key: 'name', label: '供应商名称', required: true, value: String(row.name ?? '') },
-      { key: 'base_url', label: '端点地址', value: String(row.endpoint ?? '') === '—' ? '' : String(row.endpoint ?? '') },
-      { key: 'api_key', label: '轮换密钥', placeholder: '留空表示不改动现有密钥' },
-      { key: 'auth_type', label: '认证方式', type: 'select', value: String(row.auth ?? '').includes('Bearer') ? 'bearer' : undefined, options: PROVIDER_AUTH_TYPES },
-      { key: 'timeout_seconds', label: '超时（秒）', type: 'number', placeholder: '留空表示不改动' },
-      { key: 'quota', label: '额度说明', value: String(row.quota ?? '') },
-      { key: 'status', label: '状态', type: 'select', value: String(row.status ?? '启用'), options: [{ value: '启用', label: '启用' }, { value: '停用', label: '停用' }] },
-    ],
-    onSubmit: async (values) => {
-      const payload: Record<string, unknown> = {}
-      if (String(values.name ?? '').trim()) payload.name = String(values.name).trim()
-      if (String(values.base_url ?? '').trim()) payload.base_url = String(values.base_url).trim()
-      if (String(values.api_key ?? '').trim()) payload.api_key = String(values.api_key).trim()
-      if (values.auth_type) payload.auth_type = String(values.auth_type)
-      if (Number(values.timeout_seconds) > 0) payload.timeout_seconds = Number(values.timeout_seconds)
-      if (values.quota !== undefined) payload.quota = String(values.quota)
-      if (values.status) payload.status = String(values.status)
-      await http.patch(`/providers/${encodeURIComponent(String(row.id))}`, payload)
-      ctx.ui.toast(`供应商 ${row.name} 配置已更新`)
-      await ctx.reload()
-    },
-  })
-}
 
 export const SPECS: Record<string, PageSpec> = {
   /* ---------------- 音频 ---------------- */
@@ -2867,7 +2579,7 @@ export const SPECS: Record<string, PageSpec> = {
     title: '资源配置',
     desc: '模型档案：能力、输入输出、限制与商用条款；详情走 L1，新增档案走 L2，配置变更写入审计。',
     emptyTitle: '还没有模型档案',
-    emptyHint: '模型档案从供应商接入后登记；先到「供应商与模型」一键接入或获取模型。',
+    emptyHint: '模型档案从供应商接入后登记；先到设置中心的模型配置一键接入或获取模型。',
     stats: (rows) => [
       { label: '模型档案', value: rows.length },
       { label: '启用', value: rows.filter((row) => row.status === '启用').length },
@@ -2909,71 +2621,12 @@ export const SPECS: Record<string, PageSpec> = {
     },
   },
 
-  '/models/providers': {
-    kicker: 'MODELS / PROVIDERS',
-    title: '供应商与模型',
-    desc: '接入只要连接信息与模型名：先验证连通、再登记模型、最后按需补路由；说明与限额留空即按能力族填默认值。',
-    emptyTitle: '还没有供应商',
-    emptyHint: '点右上角「一键接入」填地址、密钥与模型名即可登记；登记后再补路由。',
-    stats: (rows) => [
-      { label: '供应商', value: rows.length },
-      { label: '已验证', value: rows.filter((row) => String(row.test ?? '').startsWith('已验证')).length },
-      { label: '已登记模型', value: rows.reduce((sum, row) => sum + Number(row.models ?? 0), 0) },
-      { label: '上游待处理', value: rows.filter((row) => Number(row.pendingAdd ?? 0) + Number(row.pendingRemove ?? 0) > 0).length },
-      { label: '待巡检', value: rows.filter((row) => Boolean(row.upstreamDue)).length },
-    ],
-    table: {
-      endpoint: '/providers',
-      search: true,
-      columns: [
-        col('id', '编号', { mono: true }),
-        col('name', '供应商'),
-        col('mode', '归属'),
-        col('kind', '适配器'),
-        col('endpoint', '端点'),
-        col('models', '模型数'),
-        col('upstreamHint', '上游变更'),
-        col('upstreamNextCheckAt', '下次巡检'),
-        col('test', '连通性'),
-        col('status', '状态', { pill: true }),
-      ],
-    },
-    rowPanel: providerPanel,
-    rowActions: (row) => [
-      { label: '测试', permission: 'models.manage', run: (ctx) => { void testProviderRow(row, ctx) } },
-      { label: '获取模型', permission: 'models.manage', run: (ctx) => { void syncProviderModels(row, ctx) } },
-      { label: '改配置', permission: 'models.manage', run: (ctx) => { void openProviderEditor(row, ctx) } },
-    ],
-    actions: [
-      { label: '一键接入', tone: 'primary', permission: 'models.manage', run: (ctx) => { void quickConnect(ctx) } },
-      { label: '巡检上游', permission: 'models.manage', run: (ctx) => { void checkUpstream(ctx) } },
-      { label: '巡检到期项', permission: 'models.manage', run: (ctx) => { void checkUpstreamDue(ctx) } },
-      { label: '补齐路由', permission: 'models.manage', run: (ctx) => { void autoFillRoutes(ctx) } },
-      { label: '登记供应商', permission: 'models.manage', run: (ctx) => { void openProviderCreate(ctx) } },
-      { label: '新增档案', permission: 'models.manage', run: (ctx) => { void addModelProfile(ctx) } },
-      { label: '全部测试', permission: 'models.manage', run: (ctx) => { void testAllProviders(ctx) } },
-    ],
-    side: (rows) => [
-      { title: '接入方式', type: 'checklist', items: [{ label: '一键接入：地址 + 密钥 + 模型名', on: true }, { label: '获取模型：自动识别能力并全部登记', on: true }, { label: '说明与限额选填，缺省自动填', on: true }] },
-      { title: '凭据规则', type: 'checklist', items: [{ label: '前端只显示掩码', on: true }, { label: '轮换需审计', on: true }, { label: '个人凭据不跨项目复用', on: true }] },
-      {
-        title: '测试概况',
-        type: 'kv',
-        items: [
-          { label: '已验证', value: rows.filter((row) => String(row.test ?? '').startsWith('已验证')).length },
-          { label: '失效 / 未测', value: rows.filter((row) => !String(row.test ?? '').startsWith('已验证')).length },
-          { label: '停用跳过', value: rows.filter((row) => row.status !== '启用').length },
-        ],
-      },
-    ],
-  },
-
   '/models/routing': {
     kicker: 'MODELS / ROUTING',
     title: '能力与路由',
     desc: '能力族到模型的映射、优先级与降级链；路由变更不影响执行中任务。',
     emptyTitle: '还没有能力路由',
-    emptyHint: '能力路由按能力族配置主模型与备选；先在「供应商与模型」接入模型，再用「补齐路由」生成。',
+    emptyHint: '能力路由按能力族配置主模型与备选；先在设置中心接入并登记模型，再用「补齐路由」生成。',
     stats: (rows) => [
       { label: '能力族', value: rows.length },
       { label: '已配主模型', value: rows.filter((row) => Boolean(row.routePrimaryId)).length },
@@ -3031,7 +2684,7 @@ export const SPECS: Record<string, PageSpec> = {
     title: '能力字典与适配器',
     desc: '能力族接入状态与适配器覆盖；未接入能力不得出现在项目可选配置中。',
     emptyTitle: '还没有能力登记',
-    emptyHint: '能力由服务启动时自检登记；确认后端已启动并刷新本页，仍未出现时到「供应商与模型」核对适配器。',
+    emptyHint: '能力由服务启动时自检登记；确认后端已启动并刷新本页，仍未出现时到设置中心核对适配器。',
     table: {
       endpoint: '/video-capabilities',
       rowKey: 'item',
