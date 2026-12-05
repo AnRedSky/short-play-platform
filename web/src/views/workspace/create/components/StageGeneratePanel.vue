@@ -112,6 +112,10 @@
           <span>{{ result.model.label }}</span>
         </header>
         <small>{{ result.model.providerName }} · 用时 {{ (result.latencyMs / 1000).toFixed(1) }} 秒 · 任务 {{ result.taskId.slice(0, 8) }}</small>
+        <small v-if="result.usage" class="sg-usage">
+          本次用量 {{ result.usage.quantity.toLocaleString('zh-CN') }} {{ result.usage.unit === 'token' ? '词元' : result.usage.unit }} ·
+          金额按企业费率进费用台账
+        </small>
 
         <ul v-if="result.warnings.length" class="sg-warnings">
           <li v-for="item in result.warnings" :key="item">{{ item }}</li>
@@ -576,6 +580,7 @@ function discard() {
 .sg-result > header b { font-size: 11.5px; color: var(--ds-text-primary); }
 .sg-result > header span { padding: 1px 6px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
 .sg-result > small { font-size: 9px; color: var(--ds-text-muted); }
+.sg-result > small.sg-usage { color: var(--ds-text-secondary); }
 .sg-warnings { display: grid; gap: 3px; margin: 0; padding-left: 14px; }
 .sg-warnings li { font-size: 9px; line-height: 1.55; color: var(--ds-warning); }
 .sg-blocks, .sg-scenes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -625,5 +630,6 @@ function discard() {
 .sg-candidate-actions button.is-quiet { color: var(--ds-text-muted); }
 .sg-candidate-actions button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
 </style>
+
 
 

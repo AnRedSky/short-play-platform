@@ -96,9 +96,17 @@ export interface AssistResult {
   text: string
   structured: AssistStructured | null
   warnings: string[]
-  usage: Record<string, unknown> | null
+  usage: AssistUsage | null
   latencyMs: number
   error: null
+}
+
+export interface AssistUsage {
+  unit: string
+  quantity: number
+  amount: number
+  currency: string
+  source: string
 }
 
 export interface AssistGeneratePayload {

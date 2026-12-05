@@ -116,6 +116,11 @@ def add_usage_row(
     return record
 
 
+def usage_for_task(db: Session, task_id: UUID) -> UsageRecord | None:
+    """取某次任务落下的用量记录：工作区要回显本次用量，又不能自建第二套口径。"""
+    return db.scalar(select(UsageRecord).where(UsageRecord.task_id == task_id))
+
+
 def claim_due_tasks(db: Session, *, now: datetime, limit: int) -> list[GenerationTask]:
     """Claim queued/retry tasks with row locks; concurrent workers skip locked rows."""
     tasks = list(

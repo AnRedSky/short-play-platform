@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.assist import prompts
 from app.domains.assist.schemas import AssistGenerateRequest
+from app.domains.generation import repository as generation_repo
 from app.domains.generation import service as generation_service
 from app.domains.models import constants as models_constants
 from app.domains.models import repository as models_repo
@@ -224,8 +225,21 @@ def generate(
         "text": text,
         "structured": structured,
         "warnings": warnings,
-        # 用量已由生成域写入费用台账，这里只回报本次耗时，避免两套口径。
-        "usage": None,
+        # 用量与金额直接读生成域落下的用量记录，不在工作区另开一套算法。
+        "usage": _usage_receipt(db, task),
         "latencyMs": latency_ms,
         "error": None,
+    }
+
+
+def _usage_receipt(db: Session, task) -> dict | None:
+    record = generation_repo.usage_for_task(db, task.id)
+    if record is None:
+        return None
+    return {
+        "unit": record.unit,
+        "quantity": int(record.quantity or 0),
+        "amount": float(record.amount or 0),
+        "currency": record.currency,
+        "source": record.billing_basis,
     }

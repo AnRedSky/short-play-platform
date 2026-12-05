@@ -60,6 +60,11 @@ await page.locator('#sg-scene-select').selectOption({ index: 1 }).catch(() => {}
 await page.waitForTimeout(300)
 await shot('91-模型生成面板-切换模型与场次.png')
 
+// 截图要的是「能换模型」，生成要走当前主模型：备用档在本机冷启动很慢，别拿它当生成样本。
+const primaryIndex = options.findIndex((text) => text.includes('（主模型）'))
+if (primaryIndex >= 0) await page.locator('#sg-model-select').selectOption({ index: primaryIndex })
+await page.waitForTimeout(200)
+
 const buttons = page.locator('.sg-buttons button')
 console.log('功能按钮数:', await buttons.count())
 await buttons.first().click()
