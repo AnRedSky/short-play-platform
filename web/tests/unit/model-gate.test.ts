@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Row } from '../../src/services/types.ts'
 import {
-  modelProfileCreateBlockReason,
   providerTestBlockReason,
   routeEditBlockReason,
   routeImpactTasks,
@@ -24,8 +23,6 @@ const models: Row[] = [
   { id: 'MP-06', provider: 'PRV-01', model: 'video-d-1', cap: '视频生成', status: '停用', license: '商用可用' },
 ]
 
-const capabilities: Row[] = [{ cap: '视频生成' }, { cap: '视觉理解' }]
-
 function draft(overrides: Partial<RouteDraft> = {}): RouteDraft {
   return { primaryId: 'MP-01', backupId: '', fallback: '自动降级', reason: '主模型切换', ...overrides }
 }
@@ -34,18 +31,6 @@ describe('modelGate', () => {
   it('停用供应商不能测试连通性', () => {
     expect(providerTestBlockReason(providers[1])).toContain('已停用')
     expect(providerTestBlockReason(providers[0])).toBe('')
-  })
-
-  it('新增模型档案要求供应商已启用且已验证', () => {
-    const body = { provider: 'PRV-09', model: 'video-x', cap: '视频生成', io: '文 → 视频', limits: '≤ 8s', price: '¥3 / 秒', license: '商用可用' }
-    expect(modelProfileCreateBlockReason(body, providers, models, capabilities)).toContain('尚未通过连通性验证')
-    expect(modelProfileCreateBlockReason({ ...body, provider: 'PRV-01', model: 'video-x' }, providers, models, capabilities)).toBe('')
-  })
-
-  it('新增模型档案拒绝重复模型标识与缺失字段', () => {
-    const body = { provider: 'PRV-01', model: 'video-a-2.1', cap: '视频生成', io: '文 → 视频', limits: '≤ 8s', price: '¥3 / 秒', license: '商用可用' }
-    expect(modelProfileCreateBlockReason(body, providers, models, capabilities)).toContain('已存在模型')
-    expect(modelProfileCreateBlockReason({ ...body, model: 'video-new', price: '' }, providers, models, capabilities)).toContain('计费单价')
   })
 
   it('调整路由必须选择主模型', () => {

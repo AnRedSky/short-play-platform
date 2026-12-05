@@ -71,26 +71,6 @@ export function providerTestBlockReason(provider: Row | undefined): string {
   return ''
 }
 
-export function modelProfileCreateBlockReason(body: Row, providers: Row[], models: Row[], capabilities: Row[]): string {
-  const providerId = String(body.provider ?? '').trim()
-  const model = String(body.model ?? '').trim()
-  const cap = String(body.cap ?? '').trim()
-  if (!providerId) return '请选择供应商'
-  const provider = providerOf(providerId, providers)
-  if (!provider) return `供应商 ${providerId} 不存在`
-  const providerReason = providerReadyReason(provider)
-  if (providerReason) return providerReason
-  if (!model) return '请填写模型标识'
-  if (!cap) return '请选择能力族'
-  if (!capabilities.some((item) => String(item.cap) === cap)) return `能力族「${cap}」不在能力字典中`
-  for (const field of ['io', 'limits', 'price', 'license'] as const) {
-    if (!String(body[field] ?? '').trim()) return `请填写${field === 'io' ? '输入输出' : field === 'limits' ? '使用限制' : field === 'price' ? '计费单价' : '许可条款'}`
-  }
-  const duplicate = models.find((item) => String(item.provider) === providerId && String(item.model) === model)
-  if (duplicate) return `供应商 ${provider.name ?? providerId} 下已存在模型 ${model}（${duplicate.id}）`
-  return ''
-}
-
 export function routeEditBlockReason(cap: string, draft: RouteDraft, models: Row[], providers: Row[]): string {
   if (!cap.trim()) return '能力族不能为空'
   if (!String(draft.primaryId ?? '').trim()) return '请选择主模型'

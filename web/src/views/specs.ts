@@ -1666,7 +1666,6 @@ const modelProfilePanel: SpecRowPanel = {
     { key: 'providerName', label: '供应商' },
     { key: 'provider', label: '供应商编号' },
     { key: 'model', label: '模型' },
-    { key: 'cap', label: '能力族' },
     { key: 'io', label: '输入 → 输出' },
     { key: 'limits', label: '使用限制' },
     { key: 'price', label: '计费单价' },
@@ -1704,10 +1703,7 @@ function providerReady(provider: Row | undefined): boolean {
 
 async function addModelProfile(ctx: SpecContext) {
   try {
-    const [providers, capabilities] = await Promise.all([
-      http.get<Row[]>('/providers'),
-      http.get<Row[]>('/capabilities'),
-    ])
+    const providers = await http.get<Row[]>('/providers')
     const usable = providers.filter(providerReady)
     if (!usable.length) {
       ctx.ui.toast('没有已启用且通过连通性验证的供应商，请先测试供应商', 'bad')
@@ -1715,14 +1711,13 @@ async function addModelProfile(ctx: SpecContext) {
     }
     ctx.ui.openDialog({
       title: '新增模型档案',
-      subtitle: 'L2 表单：档案决定模型能否进入能力路由；供应商必须已启用并通过连通性验证。提交后写入模型台账与审计。',
+      subtitle: 'L2 表单：档案决定模型能否进入能力路由；供应商必须已启用并通过连通性验证，模型分类由系统自动识别。',
       wide: true,
       submitLabel: '登记档案',
       fields: [
         { key: 'provider', label: '供应商', type: 'select', required: true, options: usable.map((provider) => ({ value: String(provider.id), label: `${provider.name} · ${provider.mode} · ${provider.masked}` })) },
         { key: 'model', label: '模型标识', required: true, placeholder: '例如 video-a-2.2' },
-        { key: 'cap', label: '能力族', type: 'select', required: true, options: capabilities.map((cap) => ({ value: String(cap.cap), label: String(cap.cap) })) },
-        { key: 'io', label: '输入 → 输出', placeholder: '留空则按能力族自动填写', hint: '例如 文/图 → MP4' },
+        { key: 'io', label: '输入 → 输出', placeholder: '留空则按自动识别分类填写', hint: '例如 文/图 → MP4' },
         { key: 'limits', label: '使用限制', placeholder: '留空则记为「未声明」', hint: '例如 ≤ 12s · ≤ 1080×1920' },
         { key: 'price', label: '计费单价', placeholder: '留空则按上游计费单位自动填写', hint: '例如 ¥6.3 / 秒' },
         { key: 'license', label: '许可条款', placeholder: '留空则记为「遵循上游许可条款」', hint: '例如 商用可用 · 条款已留档' },

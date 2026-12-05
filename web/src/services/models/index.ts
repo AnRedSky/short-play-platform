@@ -85,7 +85,6 @@ export interface ProviderTestResult {
 export interface ProfileCreate {
   provider: string
   model: string
-  cap: string
   status?: '启用' | '待验证' | '停用'
   note?: string
 }
@@ -140,7 +139,7 @@ export const modelApi = {
     http.patch<ModelProfileRow>(`/model-profiles/${encodeURIComponent(id)}`, patch),
   previewProviderModels: (code: string) =>
     http.get<ProviderModelPreview>(`/providers/${encodeURIComponent(code)}/model-preview`),
-  syncProviderModels: (code: string, payload: { models: string[]; cap: string; auto_route: boolean }) =>
+  syncProviderModels: (code: string, payload: { models: string[]; auto_route: boolean }) =>
     http.post<ProviderModelSyncResult>(`/providers/${encodeURIComponent(code)}/sync-models`, payload),
   capabilityImpact: (capability: string) =>
     http.get<CapabilityImpact>(`/capabilities/${encodeURIComponent(capability)}/impact`),

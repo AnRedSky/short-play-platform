@@ -47,14 +47,15 @@
 
 1. `POST /providers` 声明 `adapter=openai_compatible`、`base_url`、`api_key`、`capabilities`（如 `["文本生成","图像生成"]`）。
 2. `POST /providers/{code}/test` → `verifyStatus=已验证`。换端点或换密钥会自动回落 `未验证`。
-3. `POST /model-profiles` 登记模型：`provider`、`model`、`cap`、`io_spec`、`limits`、`price_note`、`license`、可选 `params`（如 `{"voice":"alloy"}`）。
+3. `POST /model-profiles` 登记模型：`provider`、`model`、可选 `status` 与 `note`；分类由后端按供应商能力声明与模型名自动识别，无需提交 `cap`。
 4. `POST /capabilities/{cap}/route` 设主模型/备选/降级策略；备注选填，可写切换原因、验收依据或回滚方式。
 5. 新建生成任务时服务端解析路由并写入不可变 `model_snapshot`（`profile/provider/adapter/model/configVersion/license`）；后续改配置只影响新任务。
 
 ## 5. 校验规则
 
 - 供应商编号唯一且不可用 `mock` 前缀；能力声明必须被所选适配器支持。
-- 档案唯一键 `(组织, 供应商, 模型, 能力族)`；档案的 `provider/model/cap` 不可原地修改，需新建。
+- 同一供应商下模型标识唯一，不把能力族作为重复键；档案的 `provider/model` 不可原地修改，需新建。
+- 模型分类由系统识别：先取供应商声明且适配器可执行的能力范围，再按模型名特征判定嵌入式、语音、图像、视频等；无法命中时回落到文本生成。
 - 主模型必须 `启用`、供应商 `启用` 且 `已验证`，许可含 `不可作主生产` 的模型只能做备选。
 - 备选必须与主模型不同、同能力族且同样启用可用。
 - 路由对所有任务只影响后续新建任务；在途任务保留原快照。

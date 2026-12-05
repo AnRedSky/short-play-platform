@@ -78,7 +78,6 @@
             <div class="model-row-main">
               <div class="model-row-title">
                 <b class="mono">{{ profile.model }}</b>
-                <span class="model-cap">{{ profile.cap || capabilityName(profile.capability) }}</span>
                 <span v-if="primaryIds.includes(profile.id)" class="model-default">默认</span>
                 <span class="tag-mode" :class="modeFor(profile)">{{ modeFor(profile) === 'auto' ? '自动识别' : '手动配置' }}</span>
               </div>
@@ -241,22 +240,6 @@ function clearTags() {
 
 function openEditor(profile: TagProfile) {
   editorModel.value = profile
-}
-
-function capabilityName(code: string) {
-  const names: Record<string, string> = {
-    text_generation: '文本生成',
-    reasoning: '推理',
-    image_generation: '图像生成',
-    image_edit: '图像编辑',
-    video_generation: '视频生成',
-    tts: '语音合成',
-    asr: '语音识别',
-    music_generation: '配乐',
-    sound_effect: '音效',
-    embedding: '嵌入式',
-  }
-  return names[code] || code || '未声明能力'
 }
 </script>
 
@@ -534,14 +517,6 @@ function capabilityName(code: string) {
   color: var(--ds-text-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.model-cap {
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--ds-surface-3);
-  color: var(--ds-text-secondary);
-  font-size: 10px;
 }
 
 .model-default {

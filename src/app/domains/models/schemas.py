@@ -50,7 +50,8 @@ class ModelProfileCreate(BaseModel):
 
     provider: str = Field(min_length=1, max_length=40)
     model: str = Field(min_length=2, max_length=120)
-    cap: str = Field(min_length=1, max_length=40)
+    # 可选兼容字段：不传时由后端按供应商能力范围与模型名自动识别。
+    cap: str = Field(default="", max_length=40)
     io_spec: str = Field(default="", max_length=200)
     limits: str = Field(default="", max_length=200)
     price_note: str = Field(default="", max_length=120)

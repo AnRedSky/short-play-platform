@@ -70,15 +70,16 @@ import {
   type LocalCatalogModel,
 } from '../../services/modelCatalogCache'
 
-const CAPABILITIES = [
-  { value: 'text_generation', label: '文本生成' },
-  { value: 'reasoning', label: '推理' },
-  { value: 'image_generation', label: '图像生成' },
-  { value: 'image_edit', label: '图像编辑' },
-  { value: 'video_generation', label: '视频生成' },
-  { value: 'tts', label: '语音合成' },
-  { value: 'embedding', label: '嵌入式' },
-]
+const CAPABILITY_LABELS: Record<string, string> = {
+  text_generation: '文本生成',
+  reasoning: '推理',
+  image_generation: '图像生成',
+  image_edit: '图像编辑',
+  video_generation: '视频生成',
+  tts: '语音合成',
+  asr: '语音识别',
+  embedding: '嵌入式',
+}
 
 const router = useRouter()
 const session = useSessionStore()
@@ -99,6 +100,18 @@ function formatTime(value: string) {
   return value.replace('T', ' ').slice(0, 16)
 }
 
+/** 本机模型只存在浏览器缓存，按模型名识别分类，和历史标签口径保持一致。 */
+function inferLocalCapability(model: string) {
+  const name = model.toLowerCase()
+  if (/(embed|rerank|bge-|m3e|gte-|e5-)/.test(name)) return 'embedding'
+  if (/(tts|voice|speech|cosyvoice)/.test(name)) return 'tts'
+  if (/(whisper|asr|transcri|sensevoice)/.test(name)) return 'asr'
+  if (/(inpaint|img2img|image-edit|edit-image)/.test(name)) return 'image_edit'
+  if (/(video|sora|veo|kling|hunyuan|wan2|runway)/.test(name)) return 'video_generation'
+  if (/(sd[-_]|stable|diffusion|flux|kolors|image|dall-e|midjourney|seedream)/.test(name)) return 'image_generation'
+  return 'text_generation'
+}
+
 function goBack() {
   void router.push(session.ready ? '/home' : '/login')
 }
@@ -106,28 +119,20 @@ function goBack() {
 function addLocalModel() {
   ui.openDialog({
     title: '添加本机模型',
-    subtitle: '只用于本地标签管理，不会写入后端，也不会参与实际生成路由。',
+    subtitle: '只用于本地标签管理，不会写入后端，也不会参与实际生成路由；分类按模型标识自动识别。',
     submitLabel: '添加本机模型',
     fields: [
       { key: 'provider_name', label: '供应商名称', required: true, placeholder: '例如 本地推理服务', full: true },
       { key: 'model', label: '模型标识', required: true, placeholder: '例如 qwen-vl-max', full: true },
-      {
-        key: 'capability',
-        label: '模型能力',
-        type: 'select',
-        required: true,
-        value: 'text_generation',
-        options: CAPABILITIES,
-        hint: '能力用于自动识别标签，之后仍可手动调整。',
-      },
     ],
     onSubmit: (values) => {
-      const capability = String(values.capability || 'text_generation')
-      const cap = CAPABILITIES.find((item) => item.value === capability)?.label || capability
+      const model = String(values.model || '').trim()
+      const capability = inferLocalCapability(model)
+      const cap = CAPABILITY_LABELS[capability] || capability
       try {
         persistLocalModel({
           providerName: String(values.provider_name || ''),
-          model: String(values.model || ''),
+          model,
           capability,
           cap,
         })

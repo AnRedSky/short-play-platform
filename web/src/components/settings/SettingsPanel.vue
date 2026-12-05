@@ -1124,7 +1124,7 @@ async function toggleProvider(provider: ProviderRow) {
   }
 }
 
-/** 获取模型：上游新增项按名称自动识别能力族并直接登记，不再要求逐项勾选。 */
+/** 获取模型：上游新增项直接交给后端，按供应商能力与模型名自动识别并登记。 */
 async function fetchProviderModels(provider: ProviderRow) {
   if (!canManageModels.value || fetchingModels.value) return
   if (provider.status !== '启用') {
@@ -1144,57 +1144,14 @@ async function fetchProviderModels(provider: ProviderRow) {
       ui.toast(`上游没有新模型：${known.length} 个模型都已登记，无需保存`, 'info')
       return
     }
-    const allowed = new Set(provider.capabilityCodes ?? [])
-    const capOptions = capabilities.value
-      .filter((cap) => cap.implemented && (!allowed.size || allowed.has(cap.code)))
-      .map((cap) => ({ value: cap.code, label: cap.cap }))
-    const capPool = capOptions.length ? capOptions : CAPABILITY_META.map((item) => ({ value: item.code, label: item.name }))
-    const fallback = capPool[0].value
-    const pick = (code: string) => (capPool.some((option) => option.value === code) ? code : fallback)
-    const guessCapability = (model: string) => {
-      const name = model.toLowerCase()
-      if (/embed|rerank|bge-|m3e|gte-|e5-/.test(name)) return pick('embedding')
-      if (/whisper|asr|transcri|sensevoice/.test(name)) return pick('asr')
-      if (/tts|voice|speech|cosyvoice/.test(name)) return pick('tts')
-      if (/sd[-_]|stable|diffusion|flux|kolors|image|dall-e|midjourney|seedream/.test(name)) return pick('image_generation')
-      if (/video|wan2|kling|hunyuan|sora|veo|runway/.test(name)) return pick('video_generation')
-      return pick('text_generation')
-    }
 
-    const groups = new Map<string, string[]>()
-    for (const model of added) {
-      const cap = guessCapability(model)
-      groups.set(cap, [...(groups.get(cap) ?? []), model])
-    }
-
-    let created = 0
-    let routeCount = 0
-    const failures: string[] = []
-    for (const [cap, models] of groups) {
-      try {
-        const result = await modelApi.syncProviderModels(provider.code, {
-          models,
-          cap,
-          auto_route: true,
-        })
-        created += result.created?.length ?? 0
-        routeCount += result.routes?.length ?? 0
-      } catch (cause) {
-        failures.push(`${capabilityLabel(cap)}：${errorText(cause)}`)
-      }
-    }
-
+    const result = await modelApi.syncProviderModels(provider.code, { models: added, auto_route: true })
+    const created = result.created?.length ?? 0
+    const routeCount = result.routes?.length ?? 0
     await reloadModels()
     if (created) modelTab.value = 'profiles'
-    if (failures.length) {
-      ui.toast(
-        `${created ? `已自动添加 ${created} 个模型；` : ''}${failures.length} 组添加失败：${failures[0]}`,
-        'bad',
-      )
-      return
-    }
     ui.toast(
-      `已自动添加 ${created} 个模型，标签按能力与名称自动识别${routeCount ? `，并补齐 ${routeCount} 项默认路由` : ''}`,
+      `已自动添加 ${created} 个模型，分类按供应商能力与模型名自动识别${routeCount ? `，并补齐 ${routeCount} 项默认路由` : ''}`,
       'ok',
     )
   } catch (cause) {
@@ -1355,7 +1312,7 @@ function createProfile() {
   }
   ui.openDialog({
     title: '自定义模型接入',
-    subtitle: '选择供应商并填写与上游一致的模型标识；登记后可在默认模型分类中指定为主模型。',
+    subtitle: '选择供应商并填写与上游一致的模型标识；系统会自动识别分类并纳入默认模型候选。',
     fields: [
       {
         key: 'provider',
@@ -1373,14 +1330,6 @@ function createProfile() {
         placeholder: '例如 qwen2.5-7b-instruct',
         hint: '与上游接口返回的模型名完全一致',
         full: true,
-      },
-      {
-        key: 'cap',
-        label: '能力',
-        type: 'select',
-        value: 'text_generation',
-        options: KEY_CAPABILITIES.map((item) => ({ value: item.code, label: item.name })),
-        required: true,
       },
       {
         key: 'status',
@@ -1404,14 +1353,20 @@ function createProfile() {
     submitLabel: '登记模型',
     onSubmit: async (values) => {
       try {
-        await modelApi.createProfile({
+        const created = await modelApi.createProfile({
           provider: String(values.provider ?? ''),
           model: String(values.model ?? '').trim(),
-          cap: String(values.cap ?? 'text_generation'),
           status: String(values.status ?? '待验证') as '启用' | '待验证' | '停用',
           note: String(values.note ?? '').trim(),
         })
-        ui.toast('模型档案已登记', 'ok')
+        let routeCount = 0
+        try {
+          const result = await modelApi.autoRoute()
+          routeCount = result.filled?.length ?? 0
+        } catch {
+          // 自动路由失败不回滚登记，管理员仍可在默认路由中手动调整。
+        }
+        ui.toast(`模型档案已登记，自动识别为「${created.cap}」${routeCount ? `，并补齐 ${routeCount} 项默认模型` : ''}`, 'ok')
         await reloadModels()
         return true
       } catch (cause) {

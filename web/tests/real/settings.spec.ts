@@ -299,12 +299,18 @@ test('获取模型跳过勾选自动登记，默认模型弹窗按供应商前�
       updatedAt: '2026-12-04 12:00',
     },
   ]
-  const syncPayloads: Array<{ models: string[]; cap: string; auto_route: boolean }> = []
+  const syncPayloads: Array<{ models: string[]; auto_route: boolean }> = []
   const capabilityLabels: Record<string, string> = {
     text_generation: '文本生成',
     image_generation: '图像生成',
     asr: '语音识别',
     embedding: '嵌入式',
+  }
+  const inferCapability = (model: string) => {
+    if (model.includes('flux')) return 'image_generation'
+    if (model.includes('whisper')) return 'asr'
+    if (model.includes('embed')) return 'embedding'
+    return 'text_generation'
   }
 
   await page.route(/\/api\/v1\/providers(\?.*)?$/, async (route) => {
@@ -382,18 +388,21 @@ test('获取模型跳过勾选自动登记，默认模型弹窗按供应商前�
     })
   })
   await page.route(/\/api\/v1\/providers\/PRV-01\/sync-models$/, async (route) => {
-    const payload = route.request().postDataJSON() as { models: string[]; cap: string; auto_route: boolean }
+    const payload = route.request().postDataJSON() as { models: string[]; auto_route: boolean }
     syncPayloads.push(payload)
-    const created = payload.models.map((model, index) => ({
-      id: `MDL-${payload.cap}-${index}`,
-      provider: 'PRV-01',
-      providerName: '本地多模态网关',
-      model,
-      cap: capabilityLabels[payload.cap] || payload.cap,
-      capability: payload.cap,
-      status: '启用',
-      updatedAt: '2026-12-04 20:00',
-    }))
+    const created = payload.models.map((model, index) => {
+      const capability = inferCapability(model)
+      return {
+        id: `MDL-${capability}-${index}`,
+        provider: 'PRV-01',
+        providerName: '本地多模态网关',
+        model,
+        cap: capabilityLabels[capability] || capability,
+        capability,
+        status: '启用',
+        updatedAt: '2026-12-04 20:00',
+      }
+    })
     profiles.push(...created)
     await route.fulfill({
       json: {
@@ -401,7 +410,7 @@ test('获取模型跳过勾选自动登记，默认模型弹窗按供应商前�
           provider: 'PRV-01',
           created,
           skipped: [],
-          routes: payload.cap === 'text_generation' ? ['text_generation'] : [],
+          routes: Array.from(new Set(created.map((profile) => profile.capability))),
         },
       },
     })
@@ -417,16 +426,13 @@ test('获取模型跳过勾选自动登记，默认模型弹窗按供应商前�
   await expect(page.locator('.toast').filter({ hasText: '已自动添加 3 个模型' })).toBeVisible({ timeout: 15000 })
   await expect(page.getByRole('heading', { name: /获取模型 ·/ })).toHaveCount(0)
 
-  expect(syncPayloads).toHaveLength(3)
-  expect(syncPayloads.every((payload) => payload.auto_route)).toBe(true)
-  const byCapability = Object.fromEntries(syncPayloads.map((payload) => [payload.cap, payload.models]))
-  expect(byCapability.text_generation).toEqual(['qwen-vl-max'])
-  expect(byCapability.image_generation).toEqual(['flux-image'])
-  expect(byCapability.asr).toEqual(['whisper-asr'])
+  expect(syncPayloads).toHaveLength(1)
+  expect(syncPayloads[0].auto_route).toBe(true)
+  expect(syncPayloads[0].models).toEqual(['qwen-vl-max', 'flux-image', 'whisper-asr'])
 
   await expect(group.locator('.model-row')).toHaveCount(4)
+  await expect(group.locator('.model-cap')).toHaveCount(0)
   const whisper = group.locator('.model-row').filter({ hasText: 'whisper-asr' })
-  await expect(whisper).toContainText('语音识别')
   await expect(whisper.getByRole('button', { name: '音频' })).toBeVisible()
   const vision = group.locator('.model-row').filter({ hasText: 'qwen-vl-max' })
   await expect(vision.getByRole('button', { name: '多模态' })).toBeVisible()
@@ -503,6 +509,8 @@ test('设置内打开二级弹窗时，弹窗输入不被背景冻结', async ({
   await page.getByRole('button', { name: '自定义模型', exact: true }).first().click()
   const dialog = page.getByRole('dialog', { name: /自定义模型接入/ })
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel('能力', { exact: true })).toHaveCount(0)
+  await expect(dialog.getByLabel('模型标识')).toBeVisible()
 
   const code = dialog.getByLabel('模型标识')
   await code.fill('embedding-test')

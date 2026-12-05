@@ -145,3 +145,31 @@ def test_provider_list_shows_how_many_models_are_registered(client, admin) -> No
     _provider(client, admin, models=["gateway-text-1", "gateway-text-2"])
     providers = client.get("/api/v1/providers", headers=admin["headers"]).json()["data"]
     assert providers[0]["models"] == 2
+
+
+def test_sync_without_cap_infers_model_classification(client, admin) -> None:
+    provider = client.post(
+        "/api/v1/providers",
+        headers=admin["headers"],
+        json={
+            "name": f"多能力网关-{uuid.uuid4().hex[:4]}",
+            "base_url": BASE_URL,
+            "api_key": API_KEY,
+            "capabilities": ["文本生成", "嵌入式"],
+        },
+    ).json()["data"]
+    client.post(f"/api/v1/providers/{provider['code']}/test", headers=admin["headers"])
+    response = client.post(
+        f"/api/v1/providers/{provider['code']}/sync-models",
+        headers=admin["headers"],
+        json={
+            "models": ["gateway-text-1", "text-embedding-3-small"],
+            "auto_route": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    created = {item["model"]: item for item in response.json()["data"]["created"]}
+    assert created["gateway-text-1"]["capability"] == "text_generation"
+    assert created["text-embedding-3-small"]["capability"] == "embedding"
+    assert created["text-embedding-3-small"]["cap"] == "嵌入式"
+    assert sorted(response.json()["data"]["routes"]) == ["embedding", "text_generation"]

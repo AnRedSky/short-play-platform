@@ -39,6 +39,7 @@ from app.domains.models.constants import (
     VERIFY_STATUS_FAILED,
     VERIFY_STATUS_UNVERIFIED,
     VERIFY_STATUS_VERIFIED,
+    CapabilitySpec,
     capability_label,
     capability_spec,
     integrated_capabilities,
@@ -73,6 +74,66 @@ logger = get_logger(__name__)
 
 PROVIDER_CODE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,39}$")
 MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{1,119}$")
+
+# 模型不再要求管理员选择能力：先按供应商可执行范围收口，再按模型名的稳定特征识别。
+_MODEL_CAPABILITY_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("embedding", ("embed", "rerank", "bge-", "m3e", "gte-", "e5-", "text-embedding")),
+    ("tts", ("tts", "voice", "speech", "cosyvoice")),
+    ("asr", ("whisper", "asr", "transcribe", "sensevoice")),
+    ("image_edit", ("inpaint", "img2img", "image-edit", "edit-image")),
+    ("video_generation", ("video", "sora", "veo", "kling", "hunyuan", "wan2", "runway")),
+    (
+        "image_generation",
+        (
+            "sd-",
+            "stable-diffusion",
+            "flux",
+            "kolors",
+            "dall-e",
+            "midjourney",
+            "seedream",
+            "image",
+        ),
+    ),
+)
+
+
+def infer_model_capability(provider: ModelProviderConfig, model_id: str) -> CapabilitySpec:
+    """按供应商可执行能力与模型名识别路由能力，不把该选择交给管理员。"""
+    declared = {str(code) for code in (provider.capabilities or [])}
+    allowed = (
+        declared & set(routable_capabilities(provider.adapter))
+        if declared
+        else set(routable_capabilities(provider.adapter))
+    )
+    if not allowed:
+        raise validation_error("该供应商没有可执行的能力，不能登记模型档案")
+    name = model_id.strip().lower()
+    for capability, patterns in _MODEL_CAPABILITY_HINTS:
+        if capability not in allowed:
+            continue
+        if any(pattern in name for pattern in patterns):
+            spec = capability_spec(capability)
+            if spec is not None:
+                return spec
+    for fallback in (
+        "text_generation",
+        "embedding",
+        "image_generation",
+        "tts",
+        "video_generation",
+        "image_edit",
+    ):
+        if fallback in allowed:
+            spec = capability_spec(fallback)
+            if spec is not None:
+                return spec
+    spec = capability_spec(sorted(allowed)[0])
+    if spec is None:
+        raise validation_error("无法识别模型能力，请检查供应商能力声明")
+    return spec
+
+
 RESERVED_PROVIDER_PREFIXES = ("mock",)
 
 ACTIVE_TASK_STATUSES = ("queued", "running", "retry_wait", "paused", "cancel_requested")
@@ -782,10 +843,10 @@ def sync_provider_models(
     if not wanted:
         raise validation_error("请至少选择一个要登记的上游模型")
 
-    cap = str(payload.cap or "").strip()
-    spec = capability_spec(cap) if cap else None
-    if cap and spec is None:
-        raise validation_error(f"未知能力族 '{cap}'")
+    cap_hint = str(payload.cap or "").strip()
+    spec = capability_spec(cap_hint) if cap_hint else None
+    if cap_hint and spec is None:
+        raise validation_error(f"未知能力族 '{cap_hint}'")
     if spec is not None and (
         spec.provider_capability is None or spec.code not in integrated_capabilities()
     ):
@@ -809,7 +870,7 @@ def sync_provider_models(
             payload=ModelProfileCreate(
                 provider=provider.code,
                 model=model,
-                cap=spec.name if spec is not None else "文本生成",
+                cap=cap_hint,
                 status="启用",
                 source="自定义接入",
                 note=payload.note or "",
@@ -1121,20 +1182,25 @@ def create_profile(
             f"供应商 {provider.name} 尚未通过连通性验证，请先测试",
             {"code": "PROVIDER_NOT_VERIFIED"},
         )
-    spec = capability_spec(str(payload.cap))
-    if spec is None:
-        raise validation_error(f"未知能力族 '{payload.cap}'")
-    if spec.provider_capability is None or spec.code not in routable_capabilities(provider.adapter):
-        raise validation_error(f"能力「{spec.name}」尚未接入，不能登记模型档案")
     model_id = payload.model.strip()
     if not MODEL_ID_PATTERN.match(model_id):
         raise validation_error("模型标识只能由字母、数字、点、下划线、冒号或连字符组成")
-    existing = models_repo.find_profile_for_model(
+    requested_cap = str(getattr(payload, "cap", "") or "").strip()
+    if requested_cap:
+        spec = capability_spec(requested_cap)
+        if spec is None:
+            raise validation_error(f"未知能力族 '{requested_cap}'")
+        if spec.provider_capability is None or spec.code not in routable_capabilities(
+            provider.adapter
+        ):
+            raise validation_error(f"能力「{spec.name}」尚未接入，不能登记模型档案")
+    else:
+        spec = infer_model_capability(provider, model_id)
+    existing = models_repo.find_profile_by_model(
         db,
         organization_id=organization_id,
         provider_id=provider.id,
         model_id=model_id,
-        capability=spec.code,
     )
     if existing is not None:
         raise conflict(

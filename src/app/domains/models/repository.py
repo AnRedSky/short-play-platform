@@ -143,6 +143,19 @@ def get_profile_by_code(db: Session, *, organization_id: UUID, code: str) -> Mod
     )
 
 
+def find_profile_by_model(
+    db: Session, *, organization_id: UUID, provider_id: UUID, model_id: str
+) -> ModelProfile | None:
+    """模型在供应商下的唯一登记：能力只由系统识别，不再作为重复键。"""
+    return db.scalar(
+        select(ModelProfile).where(
+            ModelProfile.organization_id == organization_id,
+            ModelProfile.provider_id == provider_id,
+            ModelProfile.model_id == model_id,
+        )
+    )
+
+
 def find_profile_for_model(
     db: Session, *, organization_id: UUID, provider_id: UUID, model_id: str, capability: str
 ) -> ModelProfile | None:
