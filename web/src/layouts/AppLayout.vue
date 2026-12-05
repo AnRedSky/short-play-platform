@@ -26,7 +26,7 @@
     <a class="skip-link" href="#app-main">跳到主内容</a>
 
     <AppSidebar
-      :collapsed="prefs.navCollapsed"
+      :collapsed="collapsed"
       :open="drawerOpen"
       :compact="compact"
       @toggle="toggleNav"
@@ -105,10 +105,18 @@ const indexOpen = ref(false)
 const settingsOpen = ref(false)
 const settingsSection = ref<SettingsSection>('profile')
 const compact = ref(false)
-const collapsed = computed(() => prefs.navCollapsed && !compact.value)
-
 /** 创作工作台要独占整屏，去掉外壳给普通页面的外边距。 */
 const isStudio = computed(() => route.path === '/workspace/create')
+/**
+ * 写作现场里外壳导航默认收起成图标条：工作台自己有一列流程导航，
+ * 两列并排会吃掉三成屏宽。用户在这里点开只影响本次进入，不改动全局偏好。
+ */
+const studioExpanded = ref(false)
+const collapsed = computed(() => {
+  if (compact.value) return false
+  if (isStudio.value) return !studioExpanded.value
+  return prefs.navCollapsed
+})
 
 const mediaQuery = window.matchMedia('(max-width: 1024px)')
 
@@ -154,6 +162,10 @@ function toggleNav() {
     drawerOpen.value = !drawerOpen.value
     return
   }
+  if (isStudio.value) {
+    studioExpanded.value = !studioExpanded.value
+    return
+  }
   prefs.toggleNav()
 }
 
@@ -173,6 +185,7 @@ watch(
     closeDrawer()
     indexOpen.value = false
     settingsOpen.value = false
+    studioExpanded.value = false
   },
 )
 

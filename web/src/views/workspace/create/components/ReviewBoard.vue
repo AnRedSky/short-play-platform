@@ -26,11 +26,12 @@
       </div>
     </header>
 
-    <div class="rvb-kpis">
-      <article><small>审核范围</small><b>{{ scope === '全剧' ? `全 ${totalEpisodes} 集` : `第 ${ep} 集` }}</b><span>{{ scopeIssues.length }} 条问题</span></article>
-      <article><small>待处理严重问题</small><b :class="{ 'is-bad': severeOpen > 0 }">{{ severeOpen }}<em>条</em></b><span>清零后才能提交</span></article>
-      <article><small>已处理</small><b>{{ handledCount }}<em>条</em></b><span>含采纳建议修改</span></article>
-      <article><small>审核轮次</small><b>{{ rounds.length }}<em>轮</em></b><span>最新 {{ rounds[0] ? roundLabel(rounds[0]) : '尚未发起' }}</span></article>
+    <!-- 页面级概览已在上方给出四张指标卡；这里只补本面板特有的范围与轮次，避免同屏八个等权卡片。 -->
+    <div class="rvb-summary">
+      <span>审核范围 <b>{{ scope === '全剧' ? `全 ${totalEpisodes} 集` : `第 ${ep} 集` }}</b>，覆盖 {{ scopeIssues.length }} 条问题</span>
+      <span>严重待处理 <b :class="{ 'is-bad': severeOpen > 0 }">{{ severeOpen }} 条</b>，清零后才能提交</span>
+      <span>已处理 <b>{{ handledCount }} 条</b>，含采纳建议修改</span>
+      <span>审核轮次 <b>{{ rounds.length }} 轮</b>，{{ rounds[0] ? `最新 ${roundLabel(rounds[0])}` : '尚未发起' }}</span>
     </div>
 
     <div class="rvb-grid">
@@ -569,13 +570,9 @@ function submitRound() {
 .rvb-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .rvb-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .rvb-link { padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
-.rvb-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
-.rvb-kpis article { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.rvb-kpis small { font-size: 9.5px; color: var(--ds-text-muted); }
-.rvb-kpis b { font-size: 16px; color: var(--ds-text-primary); }
-.rvb-kpis b.is-bad { color: var(--ds-danger); }
-.rvb-kpis b em { margin-left: 2px; font-size: 9.5px; font-style: normal; color: var(--ds-text-muted); }
-.rvb-kpis span { font-size: 9.5px; color: var(--ds-text-muted); }
+.rvb-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; font-size: 11.5px; line-height: 1.65; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.rvb-summary b { font-size: 12px; color: var(--ds-text-primary); }
+.rvb-summary b.is-bad { color: var(--ds-danger); }
 .rvb-grid { display: grid; grid-template-columns: 104px minmax(0, 1fr) minmax(228px, 0.86fr); gap: 8px; min-height: 0; }
 .rvb-scope { display: flex; flex-direction: column; gap: 3px; padding: 7px 6px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .rvb-scope > b { font-size: 9.5px; color: var(--ds-text-muted); }

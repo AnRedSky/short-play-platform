@@ -10,7 +10,7 @@
           <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
           <span class="pill">{{ episodeRows.length }} 集</span>
           <span class="pill" title="按已排定的分镜统计：组数取自分镜所属场号，不等于正文已写场次">
-            第 {{ ep }} 集 · 分镜 {{ shots.length }} 镜（{{ epScenes.length }} 组场次）
+            第 {{ ep }} 集 · 分镜 {{ shots.length }} 镜（{{ epScenes.length }} 个镜组）
           </span>
         </div>
         <div v-if="editableSteps.includes(step)" class="sfc-actions">
@@ -422,7 +422,7 @@
           </header>
           <div class="sfc-facts">
             <div><span>本集标题</span><b>{{ activeEpisode?.title || '未命名' }}</b></div>
-            <div><span>分镜</span><b>{{ shots.length }} 镜（分 {{ epScenes.length }} 组场次）</b></div>
+            <div><span>分镜</span><b>{{ shots.length }} 镜 · {{ epScenes.length }} 个镜组</b></div>
             <div><span>台词</span><b>{{ lineCount }} 句</b></div>
             <div><span>时长</span><b>{{ episodeSeconds }} 秒</b></div>
             <div><span>时间线</span><b>{{ timeline?.version || episodeState?.timeline || activeEpisode?.timeline || '未建立' }}</b></div>
@@ -710,7 +710,7 @@
         <article class="sfc-card">
           <header class="sfc-card-head">
             <div><b>第 {{ ep }} 集场次结构</b><small>按场次顺序排布，标出每场的关键动作</small></div>
-            <span class="sfc-tag">{{ epScenes.length }} 组场次</span>
+            <span class="sfc-tag">{{ epScenes.length }} 个镜组</span>
           </header>
           <ol class="sfc-beats">
             <li v-for="(scene, index) in epScenes" :key="scene.no">

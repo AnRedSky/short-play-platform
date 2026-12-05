@@ -312,7 +312,7 @@
         <span class="ss-step">{{ currentStepLabel }}</span>
         <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-ep">第 {{ ep }} 集</span>
-        <span class="ss-muted ss-scale" title="按已排定的分镜统计，不等于正文已写场次">· 分镜 {{ visibleShots.length }} 镜（{{ sceneCount }} 组场次）</span>
+        <span class="ss-muted ss-scale" title="按拍摄单位统计：同一处场景的一组镜头记一个镜组，与正文的「场」不是同一口径">· 分镜 {{ visibleShots.length }} 镜（{{ sceneCount }} 个镜组）</span>
         <span class="ss-selection">{{ selectedLabel }}</span>
         <span class="ss-spacer" />
         <button type="button" class="ss-ai" @click="panelOpen = false">

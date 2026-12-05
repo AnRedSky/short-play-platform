@@ -7,7 +7,7 @@
       </div>
       <div class="canvas-meta">
         <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
-        <span class="pill" title="按分镜所属场号分组统计，不等于正文已写场次">{{ scenes.length }} 组场次 · {{ shots.length }} 镜</span>
+        <span class="pill" title="按拍摄单位统计：同一处场景的一组镜头记一个镜组，与正文的「场」不是同一口径">{{ scenes.length }} 个镜组 · {{ shots.length }} 镜</span>
       </div>
     </header>
 
@@ -20,7 +20,7 @@
     </div>
 
     <div v-else-if="step === 'scenes'" class="script-body">
-      <nav class="scene-rail" aria-label="分场">
+      <nav class="scene-rail" aria-label="镜组目录">
         <button
           v-for="scene in scenes"
           :key="scene.no"
@@ -29,14 +29,14 @@
           :class="{ 'is-active': scene.no === activeScene }"
           @click="activeScene = scene.no"
         >
-          <span class="scene-no">第 {{ scene.no }} 场</span>
+          <span class="scene-no">第 {{ scene.no }} 镜组</span>
           <span class="scene-meta">{{ scene.shots.length }} 镜 · {{ scene.seconds }} 秒</span>
         </button>
       </nav>
 
       <div class="sheet">
         <div class="sheet-head">
-          <span>第 {{ activeScene }} 场</span>
+          <span>第 {{ activeScene }} 镜组</span>
           <span class="sheet-hint">{{ activeShots.length }} 个镜头，点击镜头编辑台词与画面描述</span>
         </div>
 
@@ -81,7 +81,7 @@
     <!-- 台词校对：只保留台词，便于逐句润色 -->
     <div v-else-if="step === 'lines'" class="line-sheet">
       <div class="sheet-head">
-        <span>全 {{ scenes.length }} 组场次 · {{ lineCount }} 句台词</span>
+        <span>全 {{ scenes.length }} 个镜组 · {{ lineCount }} 句台词</span>
         <span class="sheet-hint">点开任意一句即可改写；空白台词以“（无台词）”标记</span>
       </div>
 
@@ -125,7 +125,7 @@
           <div><dt>镜头</dt><dd>{{ script?.shots ?? '—' }} 镜</dd></div>
           <div><dt>台词</dt><dd>{{ script?.lines ?? '—' }} 句</dd></div>
           <div><dt>锁定</dt><dd>{{ lockText }}</dd></div>
-          <div><dt>本集</dt><dd>第 {{ ep }} 集 · {{ scenes.length }} 组场次 {{ shots.length }} 镜</dd></div>
+          <div><dt>本集</dt><dd>第 {{ ep }} 集 · {{ scenes.length }} 个镜组 · {{ shots.length }} 镜</dd></div>
         </dl>
         <p class="version-note">锁定后正文只读；需要改稿先在审核节点解冻，再由下游重新拆解镜头。</p>
       </article>
