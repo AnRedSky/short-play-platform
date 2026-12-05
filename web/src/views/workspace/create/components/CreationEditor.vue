@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="ce-mask" @click.self="emit('close')">
-      <section class="ce-panel" role="dialog" aria-modal="true" :aria-label="panelTitle">
+      <section ref="panelRef" class="ce-panel" role="dialog" aria-modal="true" :aria-label="panelTitle" tabindex="-1">
         <header class="ce-head">
           <div>
             <h3>{{ panelTitle }}</h3>
@@ -54,6 +54,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 
 interface FieldDef {
@@ -94,6 +95,15 @@ const emit = defineEmits<{
 }>()
 
 const source = ref<'manual' | 'ai'>('manual')
+const panelRef = ref<HTMLElement | null>(null)
+
+// 编辑面板打开时焦点进入面板、Tab 不外溢、Esc 关闭并归还焦点到打开它的按钮。
+useModalFocus({
+  open: computed(() => props.open),
+  panel: panelRef,
+  onClose: () => emit('close'),
+  initial: 'textarea',
+})
 const generating = ref(false)
 const targetId = ref('')
 const draft = ref<Record<string, string>>({})

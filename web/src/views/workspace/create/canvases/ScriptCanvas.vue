@@ -12,7 +12,14 @@
     </header>
 
     <!-- 分场目录：左侧场次、右侧逐镜正文 -->
-    <div v-if="step === 'scenes'" class="script-body">
+    <div v-if="step === 'scenes' && !shots.length" class="sheet">
+      <p class="sheet-empty">
+        本集还没有正文场次。回到「结构化正文」用「生成场次结构」按本集大纲排场，或「新增场次」开始写；
+        排完分镜后，这里才会按场次汇总镜头与台词。
+      </p>
+    </div>
+
+    <div v-else-if="step === 'scenes'" class="script-body">
       <nav class="scene-rail" aria-label="分场">
         <button
           v-for="scene in scenes"
@@ -67,7 +74,7 @@
           </div>
         </article>
 
-        <p v-if="!activeShots.length" class="sheet-empty">本集尚未生成剧本正文，先在项目详情推进到分镜阶段。</p>
+        <p v-if="!activeShots.length" class="sheet-empty">本场还没有镜头。分镜阶段排完镜头后，这里会按场次显示逐镜台词与画面描述。</p>
       </div>
     </div>
 
@@ -102,7 +109,7 @@
         </div>
       </article>
 
-      <p v-if="!shots.length" class="sheet-empty">本集还没有镜头，无法校对台词。</p>
+      <p v-if="!shots.length" class="sheet-empty">本集还没有分镜镜头，暂时无法逐句校对台词；先在分镜阶段排出镜头。</p>
     </div>
 
     <!-- 版本与锁稿：剧本台账 -->

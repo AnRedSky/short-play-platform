@@ -3,7 +3,7 @@
     <header class="sde-head">
       <div>
         <b>剧本正文</b>
-        <small>按集 → 场次 → 动作、对白、人物行为、旁白、情境说明与转场组织，改动自动保存到本集内容</small>
+        <small>按集 → 场次 → 动作、对白、人物行为、旁白、情境说明与转场组织；停止输入约一秒自动保存，也可按保存按钮立即落盘</small>
       </div>
       <div class="sde-actions">
         <span class="sde-save" :class="`is-${saveState}`">{{ saveLabel }}</span>
@@ -40,28 +40,33 @@
 
     <div v-if="scenes.length" class="sde-body">
       <nav class="sde-rail" aria-label="场次目录">
-        <button
+        <div
           v-for="(scene, index) in scenes"
           :key="scene.id"
-          type="button"
           class="sde-scene"
           :class="{ 'is-on': scene.id === activeId, 'is-drag': dragIndex === index, 'is-focus': scene.id === focusScene }"
           draggable="true"
-          @click="activeId = scene.id"
           @dragstart="startDrag(index, $event)"
           @dragover.prevent
           @drop="dropAt(index)"
         >
-          <span class="sde-scene-no">{{ scene.no }}</span>
-          <span class="sde-scene-main">
-            <b>{{ scene.location || '未写场景' }}</b>
-            <small>{{ scene.space || '内外景待定' }} · {{ scene.time || '时间待定' }} · {{ scene.blocks.length }} 段</small>
-          </span>
+          <button
+            type="button"
+            class="sde-scene-pick"
+            :aria-current="scene.id === activeId ? 'true' : undefined"
+            @click="activeId = scene.id"
+          >
+            <span class="sde-scene-no">{{ scene.no }}</span>
+            <span class="sde-scene-main">
+              <b>{{ scene.location || '未写场景' }}</b>
+              <small>{{ scene.space || '内外景待定' }} · {{ scene.time || '时间待定' }} · {{ scene.blocks.length }} 段</small>
+            </span>
+          </button>
           <span class="sde-scene-tools">
-            <em role="button" tabindex="0" title="上移场次" @click.stop="moveScene(index, -1)">↑</em>
-            <em role="button" tabindex="0" title="下移场次" @click.stop="moveScene(index, 1)">↓</em>
+            <button type="button" class="sde-tool" title="上移场次" aria-label="上移场次" :disabled="index === 0" @click.stop="moveScene(index, -1)">↑</button>
+            <button type="button" class="sde-tool" title="下移场次" aria-label="下移场次" :disabled="index === scenes.length - 1" @click.stop="moveScene(index, 1)">↓</button>
           </span>
-        </button>
+        </div>
         <p class="sde-rail-note">拖动场次可调整顺序；换地点时会提示补转场说明。</p>
       </nav>
 
@@ -98,7 +103,7 @@
           <span>出场人物</span>
           <em v-for="name in activeScene.chars" :key="name">
             {{ name }}
-            <i role="button" tabindex="0" title="移除人物" @click="removeCast(name)">×</i>
+            <button type="button" class="sde-cast-remove" :aria-label="`移除人物 ${name}`" title="移除人物" @click="removeCast(name)">×</button>
           </em>
           <select :value="''" aria-label="添加人物" @change="addCast($event)">
             <option value="">+ 添加人物</option>
@@ -131,11 +136,11 @@
                 @input="touch"
               />
               <span class="sde-block-tools">
-                <em role="button" tabindex="0" title="AI 扩写" @click="openExpandCandidate(block)">扩写</em>
-                <em role="button" tabindex="0" title="AI 局部重写" @click="openRewriteCandidate(block)">重写</em>
-                <em role="button" tabindex="0" title="上移" @click="moveBlock(index, -1)">↑</em>
-                <em role="button" tabindex="0" title="下移" @click="moveBlock(index, 1)">↓</em>
-                <em role="button" tabindex="0" title="删除" @click="removeBlock(index)">×</em>
+                <button type="button" class="sde-tool" title="AI 扩写本段" @click="openExpandCandidate(block)">扩写</button>
+                <button type="button" class="sde-tool" title="AI 局部重写本段" @click="openRewriteCandidate(block)">重写</button>
+                <button type="button" class="sde-tool" title="上移本段" aria-label="上移本段" :disabled="index === 0" @click="moveBlock(index, -1)">↑</button>
+                <button type="button" class="sde-tool" title="下移本段" aria-label="下移本段" :disabled="index === activeScene.blocks.length - 1" @click="moveBlock(index, 1)">↓</button>
+                <button type="button" class="sde-tool is-danger" title="删除本段" aria-label="删除本段" @click="removeBlock(index)">×</button>
               </span>
             </header>
             <textarea
@@ -163,8 +168,8 @@
     </p>
 
     <div v-if="modal === 'scene'" class="sde-mask" @click.self="modal = ''">
-      <div class="sde-modal" role="dialog" aria-modal="true">
-        <header><b>新增场次</b><button type="button" @click="modal = ''">×</button></header>
+      <div ref="modalPanel" class="sde-modal" role="dialog" aria-modal="true" aria-labelledby="sde-scene-title" tabindex="-1">
+        <header><b id="sde-scene-title">新增场次</b><button type="button" aria-label="关闭" @click="modal = ''">×</button></header>
         <div class="sde-modal-body">
           <div class="sde-form">
             <label><span>场景 / 地点</span><input v-model="draft.location" placeholder="例如 旧城邮局 · 柜台" /></label>
@@ -182,7 +187,7 @@
             <span>出场人物</span>
             <em v-for="name in draft.chars" :key="name">
               {{ name }}
-              <i role="button" tabindex="0" title="移除人物" @click="draft.chars = draft.chars.filter((row) => row !== name)">×</i>
+              <button type="button" class="sde-cast-remove" :aria-label="`移除人物 ${name}`" title="移除人物" @click="draft.chars = draft.chars.filter((row) => row !== name)">×</button>
             </em>
             <select :value="''" aria-label="添加人物" @change="addDraftCast($event)">
               <option value="">+ 添加人物</option>
@@ -198,8 +203,8 @@
     </div>
 
     <div v-if="modal === 'candidate' && candidate" class="sde-mask" @click.self="modal = ''">
-      <div class="sde-modal is-wide" role="dialog" aria-modal="true">
-        <header><b>{{ candidate.title }}</b><button type="button" @click="modal = ''">×</button></header>
+      <div ref="modalPanel" class="sde-modal is-wide" role="dialog" aria-modal="true" aria-labelledby="sde-candidate-title" tabindex="-1">
+        <header><b id="sde-candidate-title">{{ candidate.title }}</b><button type="button" aria-label="关闭" @click="modal = ''">×</button></header>
         <div class="sde-modal-body">
           <p class="sde-note">{{ candidate.note }}</p>
           <div class="sde-diff">
@@ -222,12 +227,18 @@
         </footer>
       </div>
     </div>
+    <div v-if="undoState" class="sde-undo" role="status">
+      <span>{{ undoState.label }}</span>
+      <button type="button" class="sde-undo-run" @click="runUndo">撤销</button>
+      <button type="button" class="sde-tool" title="关闭提示" aria-label="关闭撤销提示" @click="dismissUndo">×</button>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 /** 结构化分集剧本：场次字段、六类内容块、拖动排序、分层生成候选与四态自动保存。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 import {
   SCRIPT_BLOCK_TYPES,
@@ -293,8 +304,12 @@ const candidate = ref<Candidate | null>(null)
 const dragIndex = ref(-1)
 const focusBlock = ref('')
 const focusScene = ref('')
+/** 删除是高频动作，改成即时生效加撤销条，避免为每次删块弹一次确认打断写作。 */
+const undoState = ref<{ label: string; run: () => void } | null>(null)
+const modalPanel = ref<HTMLElement | null>(null)
 const draft = ref({ location: '', space: '内景', time: '日', goal: '', chars: [] as string[] })
 let timer: ReturnType<typeof setTimeout> | undefined
+let undoTimer: ReturnType<typeof setTimeout> | undefined
 let focusTimer: ReturnType<typeof setTimeout> | undefined
 let loadedEp = 0
 
@@ -439,8 +454,18 @@ async function flush(): Promise<boolean> {
 
 defineExpose({ flush })
 
-function openSceneModal() {
-  draft.value = {
+const modalOpen = computed(() => modal.value !== '')
+
+// 两个弹层互斥渲染，共用同一个面板引用：Esc 关闭、焦点循环与归还都走这一份实现。
+useModalFocus({
+  open: modalOpen,
+  panel: modalPanel,
+  onClose: () => {
+    modal.value = ''
+  },
+})
+
+function openSceneModal() {  draft.value = {
     location: props.locations[0] ? String(props.locations[0].name ?? '') : '',
     space: '内景',
     time: '日',
@@ -474,10 +499,39 @@ function createScene() {
   touch()
 }
 
+function pushUndo(label: string, run: () => void) {
+  if (undoTimer) clearTimeout(undoTimer)
+  undoState.value = { label, run }
+  undoTimer = setTimeout(() => {
+    undoState.value = null
+    undoTimer = undefined
+  }, 8000)
+}
+
+function dismissUndo() {
+  if (undoTimer) clearTimeout(undoTimer)
+  undoTimer = undefined
+  undoState.value = null
+}
+
+function runUndo() {
+  const item = undoState.value
+  dismissUndo()
+  item?.run()
+}
+
 function removeScene(id: string) {
+  const removed = scenes.value.find((scene) => scene.id === id)
+  if (!removed) return
+  const snapshot = [...scenes.value]
   scenes.value = scenes.value.filter((scene) => scene.id !== id)
   activeId.value = scenes.value[0]?.id ?? ''
   touch()
+  pushUndo(`已删除第 ${removed.no} 场「${removed.location || '未写场景'}」`, () => {
+    scenes.value = snapshot
+    activeId.value = removed.id
+    touch()
+  })
 }
 
 function startDrag(index: number, event: DragEvent) {
@@ -540,8 +594,17 @@ function addBlock(type: ScriptBlockType) {
 
 function removeBlock(index: number) {
   if (!activeScene.value) return
-  activeScene.value.blocks = activeScene.value.blocks.filter((_row, at) => at !== index)
+  const scene = activeScene.value
+  const removed = scene.blocks[index]
+  if (!removed) return
+  const snapshot = [...scene.blocks]
+  scene.blocks = scene.blocks.filter((_row, at) => at !== index)
   touch()
+  const label = removed.type === 'dialogue' ? '一句对白' : '一段内容'
+  pushUndo(`已删除${label}`, () => {
+    scene.blocks = snapshot
+    touch()
+  })
 }
 
 function moveBlock(index: number, delta: number) {
@@ -755,6 +818,7 @@ function restoreCandidate() {
 
 onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
+  if (undoTimer) clearTimeout(undoTimer)
   if (focusTimer) clearTimeout(focusTimer)
 })
 </script>
@@ -763,56 +827,60 @@ onBeforeUnmount(() => {
 .sde { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .sde-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .sde-head > div:first-child { flex: 1 1 300px; min-width: 0; }
-.sde-head b { display: block; font-size: 13px; color: var(--ds-text-primary); }
-.sde-head small { font-size: 10.5px; color: var(--ds-text-muted); }
+.sde-head b { display: block; font-size: 14px; color: var(--ds-text-primary); }
+.sde-head small { font-size: 11.5px; line-height: 1.6; color: var(--ds-text-muted); }
 .sde-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sde-save { padding: 2px 7px; font-size: 10px; color: var(--ds-success); background: var(--ds-success-soft); border-radius: 999px; }
+.sde-save { padding: 3px 9px; font-size: 11.5px; color: var(--ds-success); background: var(--ds-success-soft); border-radius: 999px; }
 .sde-save.is-dirty { color: var(--ds-warning); background: var(--ds-warning-soft); }
 .sde-save.is-saving { color: var(--ds-info); background: var(--ds-info-soft, var(--ds-surface-2)); }
 .sde-save.is-error { color: var(--ds-danger); background: var(--ds-danger-soft); }
-.sde-btn { height: 26px; padding: 0 9px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
+.sde-btn { height: 32px; padding: 0 11px; font-size: 12px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-radius: 6px; }
 .sde-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .sde-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
-.sde-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 7px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sde-status span { font-size: 10px; color: var(--ds-warning); }
+.sde-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 8px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sde-status span { font-size: 11.5px; color: var(--ds-warning); }
 .sde-status span.is-ok { color: var(--ds-success); }
-.sde-structure { font-size: 10px; font-style: normal; color: var(--ds-warning); }
+.sde-structure { font-size: 11.5px; font-style: normal; color: var(--ds-warning); }
 .sde-structure.is-ok { color: var(--ds-success); }
-.sde-link { margin-left: auto; padding: 0; font-size: 10px; color: var(--ds-text-muted); cursor: pointer; background: transparent; border: 0; }
+.sde-link { margin-left: auto; padding: 4px 0; font-size: 11.5px; color: var(--ds-text-secondary); cursor: pointer; background: transparent; border: 0; }
 .sde-link:hover { color: var(--ds-interactive); }
 .sde-check { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sde-check article { display: flex; flex-direction: column; gap: 2px; padding: 6px 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
-.sde-check b { font-size: 10px; color: var(--ds-warning); }
+.sde-check b { font-size: 11.5px; color: var(--ds-warning); }
 .sde-check article.is-ok b { color: var(--ds-success); }
-.sde-check span { font-size: 9.5px; line-height: 1.45; color: var(--ds-text-muted); }
-.sde-body { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 10px; min-height: 0; }
+.sde-check span { font-size: 11px; line-height: 1.5; color: var(--ds-text-muted); }
+.sde-body { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px; min-height: 0; }
 .sde-rail { display: flex; flex-direction: column; gap: 5px; max-height: 100%; padding: 8px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sde-scene { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 5px; padding: 7px 6px; text-align: left; cursor: grab; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.sde-scene { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; padding: 5px 6px; cursor: grab; background: transparent; border: 1px solid transparent; border-radius: 6px; }
 .sde-scene:hover { background: var(--ds-surface-2); }
 .sde-scene.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .sde-scene.is-drag { opacity: 0.5; }
-.sde-scene-no { display: grid; place-items: center; height: 22px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: 4px; }
+.sde-scene-pick { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px; align-items: center; min-width: 0; padding: 2px; text-align: left; color: inherit; cursor: pointer; background: transparent; border: 0; border-radius: 5px; }
+.sde-scene-no { display: grid; place-items: center; height: 24px; font-size: 11px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: 4px; }
 .sde-scene-main { display: grid; gap: 2px; min-width: 0; }
-.sde-scene-main b { overflow: hidden; font-size: 11px; color: var(--ds-text-primary); text-overflow: ellipsis; white-space: nowrap; }
-.sde-scene-main small { overflow: hidden; font-size: 9.5px; color: var(--ds-text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.sde-scene-tools { display: flex; flex-direction: column; gap: 1px; }
-.sde-scene-tools em, .sde-block-tools em { font-size: 10px; font-style: normal; color: var(--ds-text-muted); cursor: pointer; }
-.sde-scene-tools em:hover, .sde-block-tools em:hover { color: var(--ds-interactive); }
-.sde-rail-note { margin: 4px; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sde-scene-main b { overflow: hidden; font-size: 13px; color: var(--ds-text-primary); text-overflow: ellipsis; white-space: nowrap; }
+.sde-scene-main small { overflow: hidden; font-size: 11px; color: var(--ds-text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.sde-scene-tools { display: flex; flex-direction: column; gap: 2px; }
+/* 工具按钮按规范最小目标尺寸 24×24 起步：原来 10 像素宽的文字箭头既难点也点不准。 */
+.sde-tool { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; font-family: inherit; font-size: 12px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-tool:hover:not(:disabled) { color: var(--ds-interactive); border-color: var(--ds-interactive-line); }
+.sde-tool:disabled { opacity: 0.4; cursor: not-allowed; }
+.sde-tool.is-danger:hover:not(:disabled) { color: var(--ds-danger); border-color: var(--ds-danger); background: var(--ds-danger-soft); }
+.sde-rail-note { margin: 4px; font-size: 11px; line-height: 1.55; color: var(--ds-text-muted); }
 .sde-sheet { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sde-scene-head { display: grid; grid-template-columns: 62px minmax(0, 1fr) 82px 82px auto; gap: 8px; align-items: end; }
-.sde-scene-head label, .sde-goal, .sde-form label { display: grid; gap: 3px; min-width: 0; }
-.sde-scene-head span, .sde-goal span, .sde-form span { font-size: 9.5px; color: var(--ds-text-muted); }
+.sde-scene-head { display: grid; grid-template-columns: 68px minmax(0, 1fr) 88px 88px auto; gap: 8px; align-items: end; }
+.sde-scene-head label, .sde-goal, .sde-form label { display: grid; gap: 4px; min-width: 0; }
+.sde-scene-head span, .sde-goal span, .sde-form span { font-size: 11px; color: var(--ds-text-muted); }
 .sde-scene-head input, .sde-scene-head select, .sde-goal input, .sde-form input, .sde-form select {
-  width: 100%; height: 27px; padding: 0 7px; font-size: 11px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px;
+  width: 100%; height: 32px; padding: 0 8px; font-size: 13px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-radius: 5px;
 }
-.sde-delete { height: 27px; padding: 0 8px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-delete { height: 32px; padding: 0 10px; font-size: 12px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-border); border-radius: 5px; }
 .sde-cast { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.sde-cast > span { font-size: 9.5px; color: var(--ds-text-muted); }
-.sde-cast em { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 10px; font-style: normal; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
-.sde-cast i { font-style: normal; color: var(--ds-text-muted); cursor: pointer; }
-.sde-cast i:hover { color: var(--ds-danger); }
-.sde-cast select, .sde-cast-input { height: 24px; padding: 0 6px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
+.sde-cast > span { font-size: 11px; color: var(--ds-text-muted); }
+.sde-cast em { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 9px; font-size: 12px; font-style: normal; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sde-cast-remove { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; font-size: 13px; font-family: inherit; color: var(--ds-text-muted); cursor: pointer; background: transparent; border: 0; border-radius: 4px; }
+.sde-cast-remove:hover { color: var(--ds-danger); background: var(--ds-danger-soft); }
+.sde-cast select, .sde-cast-input { height: 30px; padding: 0 7px; font-size: 12px; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
 .sde-blocks { display: flex; flex-direction: column; gap: 6px; overflow: auto; }
 .sde-block { display: grid; gap: 5px; padding: 7px 8px; background: var(--ds-surface-2); border-left: 2px solid var(--ds-border-strong); border-radius: 5px; }
 .sde-block.is-focus { outline: 2px solid var(--ds-danger); outline-offset: 1px; box-shadow: 0 0 0 4px var(--ds-danger-soft); }
@@ -824,16 +892,16 @@ onBeforeUnmount(() => {
 .sde-block.is-context { border-left-color: var(--ds-info, var(--ds-border-strong)); }
 .sde-block.is-transition { border-left-color: var(--ds-text-muted); }
 .sde-block header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sde-block select { height: 24px; padding: 0 5px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
-.sde-tone { width: 150px; height: 24px; padding: 0 6px; font-size: 10px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
-.sde-block-tools { display: flex; gap: 8px; margin-left: auto; }
-.sde-block textarea { width: 100%; padding: 6px 8px; font-size: 11.5px; line-height: 1.65; color: var(--ds-text-primary); resize: vertical; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-block select { height: 30px; padding: 0 6px; font-size: 12px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sde-tone { width: 160px; height: 30px; padding: 0 7px; font-size: 12px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sde-block-tools { display: flex; gap: 4px; margin-left: auto; }
+.sde-block textarea { width: 100%; padding: 8px 10px; font-size: 14px; line-height: 1.75; color: var(--ds-text-primary); resize: vertical; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
 .sde-foot { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
-.sde-add { height: 25px; padding: 0 9px; font-size: 10px; color: var(--ds-text-secondary); cursor: pointer; background: transparent; border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
+.sde-add { height: 32px; padding: 0 11px; font-size: 12px; color: var(--ds-text-secondary); cursor: pointer; background: transparent; border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
 .sde-add:hover { color: var(--ds-interactive); border-color: var(--ds-interactive); }
 .sde-add.is-ai { margin-left: auto; color: var(--ds-interactive); border-style: solid; border-color: var(--ds-interactive-line); }
-.sde-empty { padding: 24px; font-size: 11px; color: var(--ds-text-muted); text-align: center; background: var(--ds-surface-1); border: 1px dashed var(--ds-border); border-radius: var(--radius-m); }
-.sde-empty-note { display: block; margin-top: 8px; font-size: 11px; color: var(--ds-text-secondary); }
+.sde-empty { padding: 24px; font-size: 12.5px; line-height: 1.7; color: var(--ds-text-muted); text-align: center; background: var(--ds-surface-1); border: 1px dashed var(--ds-border); border-radius: var(--radius-m); }
+.sde-empty-note { display: block; margin-top: 8px; font-size: 12px; color: var(--ds-text-secondary); }
 .sde-gate { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 16px; padding: 8px 16px; font-size: 11px; line-height: 20px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 3px solid var(--ds-warn); border-radius: var(--radius-m); }
 .sde-gate b { color: var(--ds-text-primary); font-size: 11px; }
 .sde-gate.is-ok { border-left-color: var(--ds-ok); }
@@ -848,17 +916,26 @@ onBeforeUnmount(() => {
 .sde-modal footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--ds-border); }
 .sde-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sde-form .is-wide { grid-column: 1 / -1; }
-.sde-note { margin: 0; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-muted); }
+.sde-note { margin: 0; font-size: 12px; line-height: 1.7; color: var(--ds-text-secondary); }
 .sde-diff { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sde-diff div { font-size: 10.5px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sde-diff div { font-size: 12px; line-height: 1.65; color: var(--ds-text-secondary); }
 .sde-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.sde-preview article { display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
-.sde-preview b { font-size: 11px; color: var(--ds-text-primary); }
-.sde-preview small { font-size: 9.5px; color: var(--ds-text-muted); }
-.sde-preview span { font-size: 10px; line-height: 1.5; color: var(--ds-text-secondary); }
+.sde-preview article { display: flex; flex-direction: column; gap: 3px; padding: 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sde-preview b { font-size: 12.5px; color: var(--ds-text-primary); }
+.sde-preview small { font-size: 11px; color: var(--ds-text-muted); }
+.sde-preview span { font-size: 11.5px; line-height: 1.6; color: var(--ds-text-secondary); }
 @media (max-width: 1100px) {
   .sde-check { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.sde-undo {
+  position: sticky; bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 10px;
+  align-self: flex-start; margin-top: 4px; padding: 8px 10px;
+  font-size: 12px; color: var(--ds-text-secondary);
+  background: var(--ds-surface-3); border: 1px solid var(--ds-border-strong);
+  border-radius: var(--radius-m); box-shadow: var(--shadow-2);
+}
+.sde-undo-run { height: 30px; padding: 0 12px; font-size: 12px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: 5px; }
+.sde-undo-run:hover { background: var(--ds-interactive-soft); }
 @media (max-width: 980px) {
   .sde-head { flex-direction: column; align-items: flex-start; justify-content: flex-start; }
   .sde-head > div:first-child { flex: 0 0 auto; }

@@ -36,21 +36,6 @@
         @migrate="migrateLocalScripts"
       />
 
-      <div v-if="!loading && !error && isDraftProject" class="draft-banner" role="status">
-        <span>
-          <b>项目仍在草稿</b>
-          现在写的内容会照常保存，但项目状态要点「启动创意策划」才会进入创意策划；不启动时，剧本审核与后续生产都走不下去。
-        </span>
-        <button
-          class="btn primary"
-          :disabled="!session.can('project.manage')"
-          :title="session.can('project.manage') ? '打开生命周期与状态机' : permissionHint('project.manage')"
-          @click="openLifecycle"
-        >
-          去生命周期启动
-        </button>
-      </div>
-
       <ScriptFlowNav
         v-if="stage === 'script'"
         class="work-nav is-script-nav"
@@ -71,6 +56,21 @@
       <WorkNav v-else :stage="activeStage" :active-step="step" :percent="stagePercent" @select="switchStep" />
 
       <div class="canvas-area" :class="{ 'is-loading': loading }">
+        <div v-if="!loading && !error && isDraftProject" class="draft-banner" role="status">
+          <span>
+            <b>项目仍在草稿</b>
+            现在写的内容会照常保存，但项目状态要点「启动创意策划」才会进入创意策划；不启动时，剧本审核与后续生产都走不下去。
+          </span>
+          <button
+            class="btn primary"
+            :disabled="!session.can('project.manage')"
+            :title="session.can('project.manage') ? '打开生命周期与状态机' : permissionHint('project.manage')"
+            @click="openLifecycle"
+          >
+            去生命周期启动
+          </button>
+        </div>
+
         <div class="canvas-scroll">
           <p v-if="loading" class="canvas-loading">正在读取 {{ project?.name || '项目' }} 的创作数据…</p>
           <EmptyState v-else-if="error" title="工作台数据没能加载" :desc="error" compact />
@@ -2244,6 +2244,9 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
 }
 
 async function load(id: string) {
+  // 顶栏的项目选择器读的是全局选中项目，工作台读的是路由里的项目参数；
+  // 两边不同源时同屏会显示两个项目名，写稿时容易在错误项目上继续写，这里进场即对齐。
+  if (id && projectStore.currentId !== id) projectStore.select(id)
   loading.value = true
   error.value = ''
   try {
@@ -2449,6 +2452,8 @@ onBeforeUnmount(() => {
 }
 .draft-banner b { margin-right: 6px; color: var(--ds-text-primary); }
 .draft-banner .btn.primary:disabled { cursor: not-allowed; }
+/* 草稿提示落在画布列内，只挤压正文，不再压住左侧流程导航的最后两项。 */
+.canvas-area > .draft-banner { flex: none; margin: var(--space-2) var(--space-3) 0; }
 .canvas-area :deep(.edit-timeline) { height: 176px; border-top: 1px solid var(--ds-border); }
 .canvas-area :deep(.edit-timeline.is-collapsed) { height: 44px; }
 .panel-backdrop { display: none; }
