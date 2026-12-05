@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domains.costs import repository as costs_repo
+from app.domains.costs.billing import capability_unit
 from app.domains.costs.constants import (
     BILLING_STATUS_CONFIRMED,
     BILLING_STATUS_PENDING,
@@ -46,7 +47,7 @@ def _quantity(usage: dict | None) -> tuple[str, int]:
 
 def _rate_values(
     db: Session, *, provider_code: str, model_code: str, capability: str
-) -> tuple[Decimal, Decimal, str, UUID | None]:
+) -> tuple[Decimal, Decimal, str, UUID | None, str]:
     rate = costs_repo.get_rate(
         db,
         provider_code=provider_code,
@@ -55,13 +56,35 @@ def _rate_values(
         at=utcnow(),
     )
     if rate is not None:
-        return _money(rate.unit_price), _money(rate.failure_ratio), rate.currency, rate.id
+        return (
+            _money(rate.unit_price),
+            _money(rate.failure_ratio),
+            rate.currency,
+            rate.id,
+            rate.unit,
+        )
     return (
         DEFAULT_UNIT_PRICES.get(capability, Decimal("0")),
         DEFAULT_FAILURE_RATIO,
         DEFAULT_CURRENCY,
         None,
+        capability_unit(capability),
     )
+
+
+TOKEN_UNITS = {"token", "tokens"}
+THOUSAND_TOKEN_UNITS = {"1k_tokens", "tokens", "千词元"}
+
+
+def _unit_factor(unit: str, rate_unit: str) -> Decimal:
+    """把用量折算到费率单位：用量报词元、费率按千词元计，就得先除以一千。
+
+    单价与用量单位不一致是账单最容易出错的地方：两边都按「原样相乘」算，
+    一次几百词元的调用会被记成上千元。
+    """
+    if unit in TOKEN_UNITS and rate_unit in THOUSAND_TOKEN_UNITS:
+        return Decimal("0.001")
+    return Decimal("1")
 
 
 def refresh_project_totals(db: Session, project_id: UUID) -> Project:
@@ -70,9 +93,7 @@ def refresh_project_totals(db: Session, project_id: UUID) -> Project:
     The row lock serializes two attempts finishing at the same time; totals are
     always a full aggregate, never an increment, so retries cannot drift.
     """
-    project = db.scalar(
-        select(Project).where(Project.id == project_id).with_for_update(of=Project)
-    )
+    project = db.scalar(select(Project).where(Project.id == project_id).with_for_update(of=Project))
     if project is None:
         raise conflict("Project not found for cost rollup", {"project_id": str(project_id)})
     estimated, actual, _ = costs_repo.project_usage_sums(db, project_id)
@@ -100,14 +121,14 @@ def record_attempt_usage(
     if existing is not None:
         return existing
 
-    unit_price, failure_ratio, currency, rate_id = _rate_values(
+    unit_price, failure_ratio, currency, rate_id, rate_unit = _rate_values(
         db,
         provider_code=task.provider_code,
         model_code=task.model_code,
         capability=task.capability,
     )
     unit, quantity = _quantity(usage)
-    estimate = _money(unit_price * quantity)
+    estimate = _money(unit_price * quantity * _unit_factor(unit, rate_unit))
     amount = _money(estimate * failure_ratio) if failure else estimate
     payload = task.request_payload or {}
     parameters = payload.get("parameters") or {}

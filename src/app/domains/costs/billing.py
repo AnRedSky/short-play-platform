@@ -44,7 +44,7 @@ UNIT_ALIASES: dict[str, str] = {
 }
 
 UNIT_TEXT: dict[str, str] = {
-    "tokens": "千词元",
+    "tokens": "词元",
     "张": "张",
     "秒": "秒",
     "千字符": "千字符",

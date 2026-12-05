@@ -114,7 +114,7 @@
         <small>{{ result.model.providerName }} · 用时 {{ (result.latencyMs / 1000).toFixed(1) }} 秒 · 任务 {{ result.taskId.slice(0, 8) }}</small>
         <small v-if="result.usage" class="sg-usage">
           本次用量 {{ result.usage.quantity.toLocaleString('zh-CN') }} {{ result.usage.unit === 'token' ? '词元' : result.usage.unit }} ·
-          金额按企业费率进费用台账
+          计费 {{ result.usage.currency === 'CNY' ? '￥' : result.usage.currency }}{{ result.usage.amount.toFixed(2) }}
         </small>
 
         <ul v-if="result.warnings.length" class="sg-warnings">
