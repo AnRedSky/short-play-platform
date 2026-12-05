@@ -11,6 +11,7 @@
       class="create-body"
       :class="{
         'is-panel-open': panelOpen,
+        'is-assistant-closed': !assistantOpen,
         'is-script': stage === 'script',
         'is-story-mode': stage === 'script' && storyCreationSteps.includes(step),
       }"
@@ -265,7 +266,8 @@
       </div>
 
       <StageAssistant
-        v-if="!panelOpen"
+        v-if="assistantOpen && !panelOpen"
+        id="stage-assistant"
         :stage="activeStage"
         :step="step"
         :project="project"
@@ -280,7 +282,7 @@
         @keep="keepAssistant"
       />
       <ResourcePanel
-        v-else
+        v-else-if="panelOpen"
         :active-tab="resourceTab"
         :visible="panelOpen"
         :characters="characters"
@@ -298,6 +300,18 @@
         @update:ai="updateAi"
         @update:shot="updateField"
       />
+      <aside v-else class="assistant-rail" aria-label="助手收起区">
+        <button
+          type="button"
+          class="assistant-rail-btn"
+          :aria-expanded="false"
+          aria-controls="stage-assistant"
+          title="展开 AI 助手"
+          @click="toggleAssistant"
+        >
+          <span>AI 助手</span>
+        </button>
+      </aside>
 
       <div v-if="panelOpen" class="panel-backdrop" @click="panelOpen = false" />
 
@@ -315,9 +329,9 @@
         <span class="ss-muted ss-scale" title="按拍摄单位统计：同一处场景的一组镜头记一个镜组，与正文的「场」不是同一口径">· 分镜 {{ visibleShots.length }} 镜（{{ sceneCount }} 个镜组）</span>
         <span class="ss-selection">{{ selectedLabel }}</span>
         <span class="ss-spacer" />
-        <button type="button" class="ss-ai" @click="panelOpen = false">
+        <button type="button" class="ss-ai" :aria-pressed="assistantOpen" @click="toggleAssistant">
           <i aria-hidden="true" />
-          {{ assistantName }} · 已连接
+          {{ assistantName }} · {{ assistantOpen ? '已展开' : '已收起' }}
         </button>
         <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-muted">{{ project?.code || project?.id || '—' }}</span>
@@ -477,6 +491,24 @@ const lastSteps = ref<Record<StageKey, string>>(
 lastSteps.value[stage.value] = step.value
 const resourceTab = ref<ResourceTab>('prop')
 const panelOpen = ref(false)
+/** 右侧助手默认收起：1600 宽下收起后正文可多出约 280 像素，需要时再展开。 */
+const ASSISTANT_KEY = 'sp-create-assistant-open'
+const assistantOpen = ref(false)
+try {
+  if (localStorage.getItem(ASSISTANT_KEY) === '1') assistantOpen.value = true
+} catch {
+  // 记不住偏好时按默认收起处理。
+}
+
+function toggleAssistant() {
+  assistantOpen.value = !assistantOpen.value
+  if (assistantOpen.value) panelOpen.value = false
+  try {
+    localStorage.setItem(ASSISTANT_KEY, assistantOpen.value ? '1' : '0')
+  } catch {
+    // 偏好写入失败不影响本次展开。
+  }
+}
 const timelineCollapsed = ref(false)
 const previewOpen = ref(false)
 
@@ -2371,6 +2403,14 @@ onBeforeUnmount(() => {
   grid-template-rows: auto minmax(0, 1fr) 32px;
 }
 .create-body.is-script { grid-template-columns: 264px minmax(0, 1fr) 320px; }
+/* 助手收起时右列只留一条 44 像素的操作条，画布列自动吃掉这部分宽度。 */
+.create-body.is-assistant-closed { grid-template-columns: 200px minmax(0, 1fr) 44px; }
+.create-body.is-script.is-assistant-closed { grid-template-columns: 264px minmax(0, 1fr) 44px; }
+.create-body.is-story-mode.is-assistant-closed { grid-template-columns: minmax(0, 1fr) 44px; }
+.assistant-rail { grid-column: 3; grid-row: 2; display: flex; justify-content: center; padding-top: 12px; background: var(--ds-surface-1); border-left: 1px solid var(--ds-border); }
+.create-body.is-story-mode .assistant-rail { grid-column: 2; grid-row: 3; }
+.assistant-rail-btn { align-self: flex-start; width: 26px; padding: 12px 0; font-size: 11.5px; color: var(--ds-text-secondary); letter-spacing: 2px; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; writing-mode: vertical-rl; }
+.assistant-rail-btn:hover { color: var(--ds-text-primary); border-color: var(--ds-interactive-line); }
 /* 故事创作的三栏：六区导航收为顶部横条，左七项目录、中央编辑、右侧助手。 */
 .create-body.is-story-mode { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto auto minmax(0, 1fr) 32px; }
 .create-body.is-story-mode .work-nav { display: block; grid-column: 1 / -1; grid-row: 2; }

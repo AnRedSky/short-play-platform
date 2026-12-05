@@ -184,9 +184,11 @@
             </header>
             <textarea
               v-model="block.text"
+              :data-block-id="block.id"
               :rows="block.type === 'dialogue' ? 2 : 3"
               :placeholder="hintOf(block.type)"
               @input="touch"
+              @keydown.enter="onBlockEnter(index, $event)"
             />
           </div>
           <p v-if="!activeScene.blocks.length" class="sde-empty">本场还没有内容，先新增动作、对白、人物行为、旁白、情境说明或转场。</p>
@@ -196,7 +198,18 @@
           <button v-for="type in SCRIPT_BLOCK_TYPES" :key="type.key" type="button" class="sde-add" @click="addBlock(type.key)">
             + {{ type.label }}
           </button>
-          <button v-if="activeScene.blocks.length" type="button" class="sde-add is-ai" @click="openDialogueCandidate">AI 补一句对白</button>
+          <span class="sde-foot-end">
+            <button v-if="activeScene.blocks.length" type="button" class="sde-add is-ai" @click="openDialogueCandidate">AI 补一句对白</button>
+            <button
+              type="button"
+              class="sde-enter"
+              :aria-pressed="enterBlock"
+              :title="enterBlock ? '回车在当前段之后新建同类型段落；换档键加回车才是换行' : '回车只换行，不新建段落'"
+              @click="toggleEnterBlock"
+            >
+              回车新建段落 · {{ enterBlock ? '开' : '关' }}
+            </button>
+          </span>
         </footer>
       </article>
     </div>
@@ -813,6 +826,42 @@ function addBlock(type: ScriptBlockType) {
   touch()
 }
 
+/* ---------------- 回车新建下一段 ---------------- */
+
+const ENTER_BLOCK_KEY = 'sp-script-enter-block'
+/** 剧本是一段一段往前推的，回车建段默认开启；关掉后回车只换行，偏好按浏览器记住。 */
+const enterBlock = ref(true)
+try {
+  if (localStorage.getItem(ENTER_BLOCK_KEY) === '0') enterBlock.value = false
+} catch {
+  // 本地存储不可用时按默认开启处理。
+}
+
+function toggleEnterBlock() {
+  enterBlock.value = !enterBlock.value
+  try {
+    localStorage.setItem(ENTER_BLOCK_KEY, enterBlock.value ? '1' : '0')
+  } catch {
+    // 记不住偏好不影响本次写作，沿用当前开关状态。
+  }
+}
+
+/** 输入法组合中的回车是选词，不是建段，必须放过；换档键加回车保留为换行。 */
+function onBlockEnter(index: number, event: KeyboardEvent) {
+  if (!enterBlock.value || event.shiftKey) return
+  if (event.isComposing || event.keyCode === 229) return
+  const scene = activeScene.value
+  const row = scene?.blocks[index]
+  if (!scene || !row) return
+  event.preventDefault()
+  const next = blockOf(row.type, '', row.speaker ?? '', '')
+  scene.blocks = [...scene.blocks.slice(0, index + 1), next, ...scene.blocks.slice(index + 1)]
+  touch()
+  void nextTick(() => {
+    document.querySelector<HTMLTextAreaElement>(`[data-block-id="${next.id}"]`)?.focus()
+  })
+}
+
 function removeBlock(index: number) {
   if (!activeScene.value) return
   const scene = activeScene.value
@@ -1133,6 +1182,12 @@ onBeforeUnmount(() => {
 .sde-add { height: 32px; padding: 0 11px; font-size: 12px; color: var(--ds-text-secondary); cursor: pointer; background: transparent; border: 1px dashed var(--ds-border-strong); border-radius: 5px; }
 .sde-add:hover { color: var(--ds-interactive); border-color: var(--ds-interactive); }
 .sde-add.is-ai { margin-left: auto; color: var(--ds-interactive); border-style: solid; border-color: var(--ds-interactive-line); }
+/* 右侧写作开关：与新增段落按钮同高，但用文字按钮，避免再抢一个主按钮位置。 */
+.sde-foot-end { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.sde-foot-end .sde-add.is-ai { margin-left: 0; }
+.sde-enter { height: 32px; padding: 0 6px; font-size: 11.5px; color: var(--ds-text-muted); cursor: pointer; background: none; border: 0; border-radius: 5px; }
+.sde-enter:hover { color: var(--ds-text-primary); background: var(--ds-surface-2); }
+.sde-enter[aria-pressed='true'] { color: var(--ds-success); }
 .sde-empty { padding: 24px; font-size: 12.5px; line-height: 1.7; color: var(--ds-text-muted); text-align: center; background: var(--ds-surface-1); border: 1px dashed var(--ds-border); border-radius: var(--radius-m); }
 .sde-empty-note { display: block; margin-top: 8px; font-size: 12px; color: var(--ds-text-secondary); }
 .sde-gate {

@@ -185,7 +185,7 @@ export function runAssistant(input: {
         lead: '当前集还没有场次，先生成场次再改写。',
         contextNote,
         findings: [],
-        steps: ['切到结构化正文新增一个场次'],
+        steps: ['切到「正文」新增一个场次'],
         candidate: null,
       }
     }

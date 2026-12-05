@@ -18,7 +18,7 @@
           <button type="button" class="sfc-action is-primary" @click="openEditor('ai')">智能生成</button>
         </div>
         <div v-else-if="step === 'script'" class="sfc-actions">
-          <span class="sfc-hint">在下方分场正文中直接编辑台词；停止输入后自动保存，也可按顶部保存按钮立即落盘</span>
+          <span class="sfc-hint">在「正文」页签直接写场次与对白；停止输入后自动保存，也可按顶部保存按钮立即落盘</span>
         </div>
         <div v-else-if="step === 'review' && script && !script.locked" class="sfc-actions">
           <button type="button" class="sfc-action is-primary" :disabled="!reviewGate.ok" :title="reviewGate.blockers.join('；')" @click="emit('review')">发起审核</button>
@@ -887,8 +887,36 @@
             @structure-confirm="emit('structure-confirm')"
           />
         </div>
-        <div v-else-if="scriptTab === 'state'" id="script-panel-state" class="sfc-tabpanel" role="tabpanel" aria-labelledby="script-tab-state" tabindex="0">
+        <div v-else-if="scriptTab === 'proof'" id="script-panel-proof" class="sfc-tabpanel" role="tabpanel" aria-labelledby="script-tab-proof" tabindex="0">
+          <div class="sfc-switch" role="group" aria-label="校对视图">
+            <button type="button" :class="{ 'is-on': proofMode === 'scenes' }" :aria-pressed="proofMode === 'scenes'" @click="proofMode = 'scenes'">
+              按场校对
+            </button>
+            <button type="button" :class="{ 'is-on': proofMode === 'lines' }" :aria-pressed="proofMode === 'lines'" @click="proofMode = 'lines'">
+              按句校对
+            </button>
+          </div>
+          <ScriptCanvas
+            :shots="shots"
+            :script="script"
+            :ep="ep"
+            :selected-id="selectedId"
+            :step="proofMode"
+            @select="emit('select-shot', $event)"
+            @update="emit('update', $event)"
+          />
+        </div>
+        <div v-else id="script-panel-ledger" class="sfc-tabpanel" role="tabpanel" aria-labelledby="script-tab-ledger" tabindex="0">
+          <div class="sfc-switch" role="group" aria-label="版本与连续性视图">
+            <button type="button" :class="{ 'is-on': ledgerMode === 'version' }" :aria-pressed="ledgerMode === 'version'" @click="ledgerMode = 'version'">
+              版本台账
+            </button>
+            <button type="button" :class="{ 'is-on': ledgerMode === 'state' }" :aria-pressed="ledgerMode === 'state'" @click="ledgerMode = 'state'">
+              连续性检查
+            </button>
+          </div>
           <ContinuityBoard
+            v-if="ledgerMode === 'state'"
             :content="content"
             :ep="ep"
             :total-episodes="totalEpisodes"
@@ -899,14 +927,13 @@
             @apply="emit('apply', $event)"
             @select="emit('episode', $event)"
           />
-        </div>
-        <div v-else id="script-panel-body" class="sfc-tabpanel" role="tabpanel" :aria-labelledby="`script-tab-${scriptTab}`" tabindex="0">
           <ScriptCanvas
+            v-else
             :shots="shots"
             :script="script"
             :ep="ep"
             :selected-id="selectedId"
-            :step="scriptTab"
+            step="version"
             @select="emit('select-shot', $event)"
             @update="emit('update', $event)"
           />
@@ -1093,15 +1120,16 @@ const emit = defineEmits<{
   (event: 'structure-confirm'): void
 }>()
 
-const scriptTab = ref<'doc' | 'scenes' | 'lines' | 'version' | 'state'>('doc')
+const scriptTab = ref<'doc' | 'proof' | 'ledger'>('doc')
+/** 页签从五个收到三个：写作、校对、版本台账三类场景互不重叠，页内再用分段开关细化视图。 */
+const proofMode = ref<'scenes' | 'lines'>('scenes')
+const ledgerMode = ref<'version' | 'state'>('version')
 
-/** 五个视图页签：面板编号固定，页签才有稳定的控制目标，读屏不至于读到一个空标签页列表。 */
-const SCRIPT_TABS: Array<{ key: 'doc' | 'scenes' | 'lines' | 'version' | 'state'; label: string; panel: string }> = [
-  { key: 'doc', label: '结构化正文', panel: 'script-panel-doc' },
-  { key: 'scenes', label: '分场正文', panel: 'script-panel-body' },
-  { key: 'lines', label: '台词校对', panel: 'script-panel-body' },
-  { key: 'version', label: '版本与锁稿', panel: 'script-panel-body' },
-  { key: 'state', label: '连续性与状态', panel: 'script-panel-state' },
+/** 三个视图页签：面板编号固定，页签才有稳定的控制目标，读屏不至于读到一个空标签页列表。 */
+const SCRIPT_TABS: Array<{ key: 'doc' | 'proof' | 'ledger'; label: string; panel: string }> = [
+  { key: 'doc', label: '正文', panel: 'script-panel-doc' },
+  { key: 'proof', label: '校对', panel: 'script-panel-proof' },
+  { key: 'ledger', label: '版本与连续性', panel: 'script-panel-ledger' },
 ]
 
 /** 左右方向键在页签间移动，符合标签页控件的键盘习惯。 */
@@ -2120,6 +2148,11 @@ function removeRelation(index: number) {
 .sfc-tabs button { padding: 6px 12px; font-size: 12px; color: var(--ds-text-muted); cursor: pointer; background: none; border: 0; border-radius: 4px; }
 .sfc-tabs button:hover { color: var(--ds-text-secondary); }
 .sfc-tabs button.is-on { color: var(--ds-text-primary); background: var(--ds-surface-1); box-shadow: var(--shadow-1); }
+/* 页签合并后的页内分段开关：位置固定在面板顶部，切换不改变列表滚动位置。 */
+.sfc-switch { display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; margin-bottom: 8px; padding: 2px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-switch button { padding: 4px 10px; font-size: 11.5px; color: var(--ds-text-muted); cursor: pointer; background: none; border: 0; border-radius: 4px; }
+.sfc-switch button:hover { color: var(--ds-text-secondary); }
+.sfc-switch button.is-on { color: var(--ds-text-primary); background: var(--ds-surface-1); box-shadow: var(--shadow-1); }
 /* 面板只承担语义，不改变原有排版：去掉这层容器会让组件的 flex 高度塌陷。 */
 .sfc-tabpanel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .sfc-tabpanel:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; border-radius: var(--radius-m); }

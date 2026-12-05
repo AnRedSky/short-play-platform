@@ -30,7 +30,7 @@
             <em>{{ row.location || '地点待定' }}</em>
             <i v-if="issueCount(row)">{{ issueCount(row) }}</i>
           </button>
-          <p v-if="!rows.length" class="ctb-empty">还没有场次正文，先到结构化正文写本集场次。</p>
+          <p v-if="!rows.length" class="ctb-empty">还没有场次正文，先到「正文」写本集场次。</p>
         </div>
       </article>
 
