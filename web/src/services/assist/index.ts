@@ -29,8 +29,19 @@ export interface AssistTaskDef {
   stage?: string
 }
 
+/** 登记在册但不会出现在下拉里的档案，附带原因：能力不对口、已停用或供应商未验证。 */
+export interface AssistExcludedModel {
+  profile: string
+  modelId: string
+  capability: string
+  capabilityLabel: string
+  reason: string
+}
+
 export interface AssistModels {
   models: AssistModel[]
+  /** 不出现的档案与原因，页面上直接说明，避免被当成「模型丢了」。 */
+  excluded: AssistExcludedModel[]
   defaultProfile: string
   routeVersion: number | null
   routeUpdatedAt: string

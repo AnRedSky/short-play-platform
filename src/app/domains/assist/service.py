@@ -37,25 +37,63 @@ NO_MODEL_HINT = (
 )
 
 
+def _usable(profile) -> bool:
+    """一条档案能不能出现在工作区：能力对口、档案启用、供应商启用且已验证。"""
+    provider = profile.provider
+    if profile.capability != _TEXT_SPEC_CODE:
+        return False
+    if profile.status != models_constants.PROFILE_STATUS_ENABLED:
+        return False
+    if provider is None or provider.status != models_constants.PROVIDER_STATUS_ENABLED:
+        return False
+    return provider.verify_status == models_constants.VERIFY_STATUS_VERIFIED
+
+
+def _exclusion_reason(profile) -> str:
+    """说不出现的具体原因：先讲能力，再讲状态，最后讲供应商。
+
+    顺序不能反：图像、语音、嵌入式模型即使全部启用也不该进文本清单，
+    先讲能力才不会让人误以为是「登记失效」。
+    """
+    provider = profile.provider
+    if profile.capability != _TEXT_SPEC_CODE:
+        label = models_constants.capability_label(profile.capability)
+        return f"登记能力是「{label}」，不参与文本生成"
+    if profile.status != models_constants.PROFILE_STATUS_ENABLED:
+        return "档案已停用，重新启用后会回到这里"
+    if provider is None:
+        return "没有关联供应商，无法发起调用"
+    if provider.status != models_constants.PROVIDER_STATUS_ENABLED:
+        return f"所属供应商「{provider.name}」已停用"
+    if provider.verify_status != models_constants.VERIFY_STATUS_VERIFIED:
+        return f"所属供应商「{provider.name}」还没通过连通性验证"
+    return ""
+
+
+def _classify(db: Session, organization_id: UUID) -> tuple[list, list[dict]]:
+    """一次取全量档案，分成「可选中」与「不出现但给出原因」两路。"""
+    rows = models_repo.list_profiles(db, organization_id=organization_id)
+    usable: list = []
+    excluded: list[dict] = []
+    for profile in rows:
+        if _usable(profile):
+            usable.append(profile)
+            continue
+        excluded.append(
+            {
+                "profile": profile.code,
+                "modelId": profile.model_id,
+                "capability": profile.capability,
+                "capabilityLabel": models_constants.capability_label(profile.capability),
+                "reason": _exclusion_reason(profile),
+            }
+        )
+    return usable, excluded
+
+
 def _text_profiles(db: Session, organization_id: UUID) -> list:
     """可被工作区选中的模型：档案启用、供应商启用且已验证、能力属文本生成。"""
-    rows = models_repo.list_profiles(
-        db,
-        organization_id=organization_id,
-        capability=_TEXT_SPEC_CODE,
-        status=models_constants.PROFILE_STATUS_ENABLED,
-    )
-    usable = []
-    for profile in rows:
-        provider = profile.provider
-        if provider is None:
-            continue
-        if provider.status != models_constants.PROVIDER_STATUS_ENABLED:
-            continue
-        if provider.verify_status != models_constants.VERIFY_STATUS_VERIFIED:
-            continue
-        usable.append(profile)
-    return usable
+    return _classify(db, organization_id)[0]
 
 
 def _route_of(db: Session, organization_id: UUID):
@@ -66,8 +104,13 @@ def _route_of(db: Session, organization_id: UUID):
 
 
 def list_models(db: Session, *, project) -> dict:
-    """模型清单：只暴露能真正跑通的文本模型，并标明哪一个是主路由。"""
-    profiles = _text_profiles(db, project.organization_id)
+    """模型清单：列出可选的文本模型，并把没进清单的档案连同原因一并交出去。
+
+    只给可选清单会让人以为「登记过的模型丢了」：模型管理页按能力登记了图像、语音、
+    嵌入式档案，它们同样显示「启用」，却不该出现在文本生成的下拉里。把原因带上，
+    这个疑问在界面上就能自答，不必再去查设置。
+    """
+    profiles, excluded = _classify(db, project.organization_id)
     route = _route_of(db, project.organization_id)
     primary_id = getattr(route, "primary_profile_id", None)
     backup_id = getattr(route, "backup_profile_id", None)
@@ -96,6 +139,7 @@ def list_models(db: Session, *, project) -> dict:
         default_profile = rows[0]["profile"]
     return {
         "models": rows,
+        "excluded": excluded,
         "defaultProfile": default_profile,
         "routeVersion": getattr(route, "version", None),
         "routeUpdatedAt": getattr(getattr(route, "updated_at", None), "isoformat", lambda: "")(),

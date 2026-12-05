@@ -149,8 +149,41 @@ def test_disabled_profile_disappears_from_models(client, admin):
     listing = client.get(
         f"/api/v1/projects/{project['record_id']}/assist/models", headers=admin["headers"]
     )
-    codes = [row["profile"] for row in listing.json()["data"]["models"]]
+    data = listing.json()["data"]
+    codes = [row["profile"] for row in data["models"]]
     assert profile["id"] not in codes
+    # 光是不出现会让人以为模型丢了：必须同时给出原因。
+    excluded = next(row for row in data["excluded"] if row["profile"] == profile["id"])
+    assert "已停用" in excluded["reason"]
+
+
+def test_excluded_list_explains_capability_mismatch(client, admin):
+    """模型管理里同样「启用」的图像模型不进文本清单，但要说清楚是能力不对口。"""
+    project = _project(client, admin)
+    response = client.post(
+        "/api/v1/providers/quick-connect",
+        headers=admin["headers"],
+        json={
+            "name": f"混合网关-{uuid.uuid4().hex[:4]}",
+            "base_url": BASE_URL,
+            "api_key": API_KEY,
+            "models": [
+                {"model": "gateway-text-1", "cap": "文本生成"},
+                {"model": "gateway-image-1", "cap": "图像生成"},
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    listing = client.get(
+        f"/api/v1/projects/{project['record_id']}/assist/models", headers=admin["headers"]
+    )
+    assert listing.status_code == 200, listing.text
+    data = listing.json()["data"]
+    assert [row["modelId"] for row in data["models"]] == ["gateway-text-1"]
+    excluded = next(row for row in data["excluded"] if row["modelId"] == "gateway-image-1")
+    assert excluded["capabilityLabel"] == "图像生成"
+    assert "不参与文本生成" in excluded["reason"]
 
 
 def test_submit_returns_task_id_then_poll_returns_structured_blocks(client, admin):

@@ -53,6 +53,17 @@ await page.locator('.stage-generate').waitFor({ timeout: 20000 })
 await page.waitForTimeout(600)
 await shot('90-模型生成面板-默认模型.png')
 
+// 模型管理里同样「启用」的图像、语音模型为什么不在下拉里：点开看它自己怎么解释。
+const excludedToggle = page.locator('.sg-excluded-toggle')
+if (await excludedToggle.count()) {
+  console.log('不出现的模型:', (await excludedToggle.innerText()).replace(/\s+/g, ' '))
+  await excludedToggle.click()
+  await page.waitForTimeout(300)
+  await shot('101-模型生成面板-未列出模型的原因.png')
+  await excludedToggle.click()
+  await page.waitForTimeout(200)
+}
+
 const options = await page.locator('#sg-model-select option').allInnerTexts()
 console.log('模型选项:', options.join(' | '))
 await page.locator('#sg-model-select').selectOption({ index: options.length > 1 ? 1 : 0 })

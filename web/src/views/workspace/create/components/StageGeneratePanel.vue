@@ -40,6 +40,24 @@
         还没有读到模型清单
         <button type="button" @click="loadModels">重新读取</button>
       </p>
+      <div v-if="excluded.length" class="sg-excluded">
+        <button
+          type="button"
+          class="sg-excluded-toggle"
+          :aria-expanded="showExcluded"
+          aria-controls="sg-excluded-list"
+          @click="showExcluded = !showExcluded"
+        >
+          <span>另有 {{ excluded.length }} 个登记模型不在本列表</span>
+          <span class="sg-excluded-mark" aria-hidden="true">{{ showExcluded ? '收起' : '查看原因' }}</span>
+        </button>
+        <ul v-show="showExcluded" id="sg-excluded-list" class="sg-excluded-list">
+          <li v-for="row in excluded" :key="row.profile">
+            <b>{{ row.modelId }}</b>
+            <small>{{ row.reason }}</small>
+          </li>
+        </ul>
+      </div>
     </section>
 
     <section v-if="stageTasks.length" class="sg-actions" aria-labelledby="sg-actions-label">
@@ -195,7 +213,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '../../../../api'
 import type { Row } from '../../../../services/types.ts'
-import { assistApi, type AssistModel, type AssistResult, type AssistTaskDef } from '../../../../services/assist'
+import {
+  assistApi,
+  type AssistExcludedModel,
+  type AssistModel,
+  type AssistResult,
+  type AssistTaskDef,
+} from '../../../../services/assist'
 import type { StageDef } from '../helpers'
 import type { ContentStore } from '../model'
 import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
@@ -255,6 +279,8 @@ const currentStep = computed(() => props.stage.steps.find((item) => item.key ===
 const contentStore = computed<ContentStore>(() => props.content ?? {})
 
 const models = ref<AssistModel[]>([])
+const excluded = ref<AssistExcludedModel[]>([])
+const showExcluded = ref(false)
 const tasks = ref<AssistTaskDef[]>([])
 const modelsHint = ref('')
 const modelsError = ref('')
@@ -351,12 +377,14 @@ const applyLabel = computed(() => {
 
 function loadModels() {
   const projectId = String(props.project?.id ?? '')
-  if (!projectId) return  loadingModels.value = true
+  if (!projectId) return
+  loadingModels.value = true
   modelsError.value = ''
   assistApi
     .models(projectId)
     .then((data) => {
       models.value = data.models ?? []
+      excluded.value = data.excluded ?? []
       tasks.value = data.tasks ?? []
       modelsHint.value = data.hint ?? ''
       const stored = window.localStorage.getItem(PROFILE_KEY) ?? ''
@@ -365,6 +393,7 @@ function loadModels() {
     })
     .catch((error: unknown) => {
       models.value = []
+      excluded.value = []
       tasks.value = []
       modelsError.value = error instanceof Error ? error.message : '模型清单读取失败'
     })
@@ -640,6 +669,24 @@ function discard() {
   background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px;
 }
 .sg-model small { font-size: 9.5px; color: var(--ds-text-muted); }
+/* 登记了却不出现的原因：默认收成一行，点开逐条看，不占住面板高度。 */
+.sg-excluded { display: grid; gap: 4px; margin-top: 2px; }
+.sg-excluded-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; min-height: 24px; padding: 2px 6px;
+  font-family: inherit; font-size: 10.5px; text-align: left; cursor: pointer;
+  color: var(--ds-text-secondary);
+  background: transparent; border: 1px dashed var(--ds-border); border-radius: 5px;
+}
+.sg-excluded-toggle:hover { color: var(--ds-text-primary); border-color: var(--ds-interactive-line); }
+.sg-excluded-mark { font-size: 10px; color: var(--ds-text-muted); }
+.sg-excluded-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.sg-excluded-list li {
+  display: grid; gap: 1px; padding: 4px 6px;
+  background: var(--ds-surface-2); border-radius: 4px;
+}
+.sg-excluded-list b { font-size: 10px; font-weight: 600; color: var(--ds-text-secondary); word-break: break-all; }
+.sg-excluded-list small { font-size: 9.5px; line-height: 1.45; color: var(--ds-text-muted); }
 .sg-section-title {
   margin: 0 0 5px; font-size: 9.5px; font-weight: 600; letter-spacing: .08em;
   color: var(--ds-text-muted); text-transform: uppercase;
