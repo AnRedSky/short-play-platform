@@ -869,6 +869,39 @@
         <button type="button" class="sfc-action is-primary" @click="emit('select', 'episode')">去确认分集规划</button>
       </article>
       <template v-else>
+        <div class="sfc-ep-track" role="group" aria-label="分集剧本推进">
+          <div class="sfc-ep-track-now">
+            <b>第 {{ ep }} 集</b>
+            <small>{{ epTrackNow }}</small>
+          </div>
+          <div class="sfc-ep-track-mid">
+            <span
+              class="sfc-ep-track-bar"
+              role="progressbar"
+              aria-valuemin="0"
+              :aria-valuemax="track.total"
+              :aria-valuenow="track.writtenCount"
+              :aria-label="`全剧已写 ${track.writtenCount} 集，共 ${track.total} 集`"
+            >
+              <i :style="{ width: `${trackPercent}%` }" />
+            </span>
+            <small>{{ epTrackNote }}</small>
+          </div>
+          <div class="sfc-ep-track-actions">
+            <button type="button" :disabled="ep <= 1" @click="goEpisode(ep - 1)">上一集</button>
+            <button type="button" :disabled="ep >= track.total" @click="goEpisode(ep + 1)">下一集</button>
+            <button
+              type="button"
+              class="is-primary"
+              :disabled="track.complete || track.nextNo === ep"
+              :title="track.complete ? '全剧正文已写完' : `第一个还没写正文的集：第 ${track.nextNo} 集`"
+              @click="goEpisode(track.nextNo)"
+            >
+              {{ nextTrackLabel }}
+            </button>
+          </div>
+        </div>
+
         <div
           class="sfc-tabs"
           role="tablist"
@@ -1060,7 +1093,8 @@ import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, typ
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import type { ReviewRound } from '../domain/review-center'
 import { readEpisodeBoard } from '../domain/episode-plan'
-import { parseScriptDoc, type ScriptOutline } from '../domain/episode-script'
+import { parseScriptDoc, readScriptDoc, type ScriptOutline } from '../domain/episode-script'
+import { scriptTrack, scriptTrackNextLabel } from '../domain/script-progress'
 import type { FinalRecord } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
@@ -1869,6 +1903,49 @@ const reviewedEpisodes = computed(() => reviewedEpisodeSet(props.reviews, totalE
 const writtenEpisodes = computed(() =>
   writtenEpisodeSet({ episodes: props.episodeRows, content: props.content }).length,
 )
+
+/**
+ * 分集剧本推进轨道：本集体量、全剧已写几集、下一待写集。
+ * 二十集逐集写作时，这一页只知道自己停在第几集，看不到全剧还剩哪些集没写。
+ */
+/**
+ * 轨道集数取「项目集数 / 创作规划目标 / 集纲目标 / 已排集纲行数」最大值：
+ * 项目记录常常还是草稿集数（4 集），而创作规划已经定到 20 集，只按项目记录算会显示 4 集。
+ */
+const trackTotal = computed(() => {
+  const digits = (value: unknown) => Number(String(value ?? '').replace(/[^\d]/g, '')) || 0
+  const board = readEpisodeBoard(props.content, props.episodeRows, Number(props.project?.episodes ?? 0))
+  return Math.max(totalEpisodes.value, digits(props.content.story?.targetEpisodes), digits(props.content['episode.board']?.targetCount), board.length)
+})
+const track = computed(() =>
+  scriptTrack({
+    total: trackTotal.value,
+    written: writtenEpisodeSet({ episodes: props.episodeRows, content: props.content }),
+    ep: props.ep,
+  }),
+)
+const trackPercent = computed(() => Math.round((track.value.writtenCount / Math.max(1, track.value.total)) * 100))
+const nextTrackLabel = computed(() => scriptTrackNextLabel(track.value, props.ep))
+const epTrackNow = computed(() => {
+  const doc = readScriptDoc(props.content, props.ep)
+  if (!doc.scenes.length) return '本集还没写正文'
+  const lines = doc.scenes.reduce(
+    (sum, scene) => sum + scene.blocks.filter((block) => block.type === 'dialogue' && block.text.trim()).length,
+    0,
+  )
+  const scenes = doc.scenes.filter((scene) => scene.blocks.some((block) => block.text.trim())).length
+  return `已写 ${scenes} 场 · ${lines} 句台词`
+})
+const epTrackNote = computed(() => {
+  if (track.value.complete) return `全剧 ${track.value.total} 集正文已写完，可以进入剧本审核`
+  return `全剧 ${track.value.total} 集，已写 ${track.value.writtenCount} 集 · 下一待写：第 ${track.value.nextNo} 集`
+})
+
+function goEpisode(no: number) {
+  const target = Math.trunc(Number(no) || 0)
+  if (target < 1 || target > track.value.total || target === props.ep) return
+  emit('episode', target)
+}
 const severeOpen = computed(() => openIssueCount(reviewIssues.value, '严重'))
 const allOpen = computed(() => openIssueCount(reviewIssues.value))
 const passedReviews = computed(() =>
@@ -2235,6 +2312,21 @@ function removeRelation(index: number) {
 .sfc-ep-card small { font-size: 10px; color: var(--ds-text-muted); }
 .sfc-ep-status { margin-top: auto; font-size: 9.5px; color: var(--ds-text-muted); }
 .sfc-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); align-self: flex-start; }
+.sfc-ep-track { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-ep-track-now { display: grid; gap: 2px; flex: none; }
+.sfc-ep-track-now b { font-size: 12px; color: var(--ds-text-primary); }
+.sfc-ep-track-now small { font-size: 10px; color: var(--ds-text-secondary); }
+.sfc-ep-track-mid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; flex: 1; min-width: 0; }
+.sfc-ep-track-bar { display: block; width: 100%; height: 4px; background: var(--ds-surface-3); border-radius: 999px; overflow: hidden; }
+.sfc-ep-track-bar i { display: block; height: 100%; background: var(--ds-interactive); border-radius: inherit; transition: width 160ms ease; }
+.sfc-ep-track-mid small { font-size: 10.5px; color: var(--ds-text-secondary); }
+.sfc-ep-track-actions { display: flex; gap: 4px; flex: none; }
+.sfc-ep-track-actions button { padding: 5px 9px; font-size: 11px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-ep-track-actions button:hover:not(:disabled) { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sfc-ep-track-actions button.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.sfc-ep-track-actions button.is-primary:hover:not(:disabled) { filter: brightness(1.06); }
+.sfc-ep-track-actions button:disabled { cursor: not-allowed; opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .sfc-ep-track-bar i { transition: none; } }
 .sfc-tabs button { padding: 6px 12px; font-size: 12px; color: var(--ds-text-muted); cursor: pointer; background: none; border: 0; border-radius: 4px; }
 .sfc-tabs button:hover { color: var(--ds-text-secondary); }
 .sfc-tabs button.is-on { color: var(--ds-text-primary); background: var(--ds-surface-1); box-shadow: var(--shadow-1); }
