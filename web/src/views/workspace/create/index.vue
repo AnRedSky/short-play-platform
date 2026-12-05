@@ -839,14 +839,15 @@ function currentProjectId(): string {
   return String(project.value?.id ?? route.query.project ?? '')
 }
 
-function persistWorkspace() {
+/** 传入 next 时写入的是尚未提交的新内容：写盘失败即抛出，调用方据此保留旧内容并让编辑区判定失败。 */
+function persistWorkspace(next?: ContentStore) {
   const projectId = currentProjectId()
   if (!projectId) return
   saveWorkspace({
     projectId,
     entry: entry.value,
     choice: entryChoice.value,
-    content: content.value,
+    content: next ?? content.value,
   })
   versions.value = loadVersions(projectId)
 }
@@ -1220,8 +1221,13 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
       ep: payload.scope.split('.')[1] ?? '',
     }
   }
+  /** 先写盘再提交内存：写不进去就保持旧正文，正文编辑器会停在“保存失败”并留一份本地草稿。 */
+  try {
+    persistWorkspace(current)
+  } catch {
+    return
+  }
   content.value = current
-  persistWorkspace()
   savedAt.value = '刚刚'
   /** 正文改动双写：本地已落盘，紧接着推一份整篇到云端。 */
   if (payload.scope.startsWith('script.') && payload.values.doc) {

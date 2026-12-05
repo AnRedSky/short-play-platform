@@ -92,6 +92,7 @@
           <div v-for="row in versions.slice(0, 3)" :key="row.id">
             <b>{{ row.name }}</b>
             <small>{{ row.at }} · {{ row.by }}</small>
+            <button type="button" class="fin-link" @click="openCompare(row.id)">对比</button>
             <button type="button" class="fin-link" @click="emit('version-restore', row.id)">恢复</button>
           </div>
         </div>
@@ -196,6 +197,59 @@
         </footer>
       </div>
     </div>
+    <div v-if="compareOpen && compareVersion" class="fin-mask" @click.self="compareOpen = false">
+      <div ref="comparePanel" class="fin-modal is-wide" role="dialog" aria-modal="true" aria-labelledby="fin-compare-title" tabindex="-1">
+        <header>
+          <b id="fin-compare-title">版本对比 · {{ compareVersion.name }} → 当前正文</b>
+          <button type="button" aria-label="关闭" @click="compareOpen = false">×</button>
+        </header>
+        <div class="fin-modal-body">
+          <div class="fin-compare-bar">
+            <label>
+              <span>对比集</span>
+              <select v-model.number="compareEp">
+                <option v-for="no in totalEpisodes" :key="no" :value="no">第 {{ no }} 集</option>
+              </select>
+            </label>
+            <span>{{ compareVersion.at }} 保存；右侧为当前正文，不改变任何数据</span>
+          </div>
+
+          <div class="fin-compare-sum">
+            <span>场次新增 <b>{{ compareSummary.场次新增 }}</b></span>
+            <span>场次删除 <b>{{ compareSummary.场次删除 }}</b></span>
+            <span>场次改动 <b>{{ compareSummary.场次改动 }}</b></span>
+            <span>新增句子 <b class="is-add">{{ compareSummary.新增句子 }}</b></span>
+            <span>删去句子 <b class="is-del">{{ compareSummary.删去句子 }}</b></span>
+          </div>
+
+          <p v-if="compareEmpty" class="fin-empty-text">这一集与所选版本逐句一致，没有差异。</p>
+
+          <div v-else class="fin-compare-list">
+            <article v-for="row in compareRows" :key="row.no">
+              <header>
+                <b>第 {{ row.no }} 场 · {{ row.title }}</b>
+                <span v-if="row.state === 'added'" class="is-add">整场新增</span>
+                <span v-else-if="row.state === 'removed'" class="is-del">整场删除</span>
+                <span v-else>有改动</span>
+              </header>
+              <div v-for="field in row.fields" :key="field.label" class="fin-compare-field">
+                <span>{{ field.label }}</span>
+                <em class="is-del">{{ field.before }}</em>
+                <em class="is-add">{{ field.after }}</em>
+              </div>
+              <ul v-if="row.lines.length">
+                <li v-for="(line, at) in row.lines" :key="`${row.no}-${at}`" :class="line.kind === 'add' ? 'is-add' : 'is-del'">
+                  {{ line.kind === 'add' ? '+ ' : '− ' }}{{ line.text }}
+                </li>
+              </ul>
+            </article>
+          </div>
+        </div>
+        <footer>
+          <button type="button" class="fin-btn" @click="compareOpen = false">关闭</button>
+        </footer>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -220,7 +274,7 @@ import {
   type NeedKey,
   type NeedGroup,
 } from '../domain/final-cut'
-import { SCRIPT_BLOCK_TYPES, type ScriptBlockType } from '../domain/episode-script'
+import { SCRIPT_BLOCK_TYPES, parseScriptDoc, type ScriptBlockType, type ScriptScene } from '../domain/episode-script'
 import type { ScriptVersionRecord } from '../versions'
 
 const props = defineProps<{
@@ -260,6 +314,152 @@ const activeNeed = ref<NeedKey>('人物')
 const finalOpen = ref(false)
 const handoffOpen = ref(false)
 const modalPanel = ref<HTMLElement | null>(null)
+
+/* ---------------- 版本逐句对比 ---------------- */
+
+const compareOpen = ref(false)
+const compareId = ref('')
+const compareEp = ref(props.ep)
+const comparePanel = ref<HTMLElement | null>(null)
+
+const compareVersion = computed(() => props.versions.find((row) => row.id === compareId.value) ?? null)
+
+function scenesOf(content: ContentStore | undefined, ep: number): ScriptScene[] {
+  return parseScriptDoc(content?.[`script.${ep}`]?.doc).scenes
+}
+
+const comparePair = computed(() => ({
+  before: scenesOf(compareVersion.value?.content, compareEp.value),
+  after: scenesOf(props.content, compareEp.value),
+}))
+
+interface SentenceLine {
+  kind: 'add' | 'remove'
+  text: string
+}
+
+interface SceneDiff {
+  no: string
+  title: string
+  state: 'added' | 'removed' | 'changed' | 'same'
+  fields: Array<{ label: string; before: string; after: string }>
+  lines: SentenceLine[]
+}
+
+/** 按句号类标点断句：编剧改动通常以句子为单位，逐字对比反而看不清重点。 */
+function sentencesOf(scene: ScriptScene): string[] {
+  const out: string[] = []
+  scene.blocks.forEach((block) => {
+    String(block.text ?? '')
+      .split(/(?<=[。！？!?；;\n])/)
+      .map((row) => row.trim())
+      .filter(Boolean)
+      .forEach((row) => out.push(row))
+  })
+  return out
+}
+
+/** 用多重集合差标记新增与删去，保留的句子不再列出，差异列表才不会淹没重点。 */
+function diffSentences(before: string[], after: string[]): SentenceLine[] {
+  const remains = new Map<string, number>()
+  before.forEach((row) => remains.set(row, (remains.get(row) ?? 0) + 1))
+  const lines: SentenceLine[] = []
+  after.forEach((row) => {
+    const left = remains.get(row) ?? 0
+    if (left > 0) remains.set(row, left - 1)
+    else lines.push({ kind: 'add', text: row })
+  })
+  const removed: SentenceLine[] = []
+  remains.forEach((left, row) => {
+    for (let i = 0; i < left; i += 1) removed.push({ kind: 'remove', text: row })
+  })
+  return [...removed, ...lines]
+}
+
+const compareDiffs = computed<SceneDiff[]>(() => {
+  const { before, after } = comparePair.value
+  const map = new Map<string, { before?: ScriptScene; after?: ScriptScene }>()
+  before.forEach((scene) => map.set(scene.no, { before: scene }))
+  after.forEach((scene) => {
+    const entry = map.get(scene.no) ?? {}
+    entry.after = scene
+    map.set(scene.no, entry)
+  })
+
+  return [...map.entries()]
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    .map(([no, entry]) => {
+      const beforeScene = entry.before
+      const afterScene = entry.after
+      if (!beforeScene && afterScene) {
+        return {
+          no,
+          title: afterScene.location || '未写场景',
+          state: 'added' as const,
+          fields: [],
+          lines: sentencesOf(afterScene).map((text) => ({ kind: 'add' as const, text })),
+        }
+      }
+      if (beforeScene && !afterScene) {
+        return {
+          no,
+          title: beforeScene.location || '未写场景',
+          state: 'removed' as const,
+          fields: [],
+          lines: sentencesOf(beforeScene).map((text) => ({ kind: 'remove' as const, text })),
+        }
+      }
+      if (!beforeScene || !afterScene) {
+        return { no, title: '—', state: 'same' as const, fields: [], lines: [] }
+      }
+      const fields: Array<{ label: string; before: string; after: string }> = []
+      const pairs: Array<[string, string | undefined, string | undefined]> = [
+        ['地点', beforeScene.location, afterScene.location],
+        ['内外景', beforeScene.space, afterScene.space],
+        ['时间', beforeScene.time, afterScene.time],
+        ['场次目标', beforeScene.goal, afterScene.goal],
+      ]
+      pairs.forEach(([label, left, right]) => {
+        if ((left ?? '') !== (right ?? '')) fields.push({ label, before: left || '未填', after: right || '未填' })
+      })
+      const lines = diffSentences(sentencesOf(beforeScene), sentencesOf(afterScene))
+      return {
+        no,
+        title: afterScene.location || beforeScene.location || '未写场景',
+        state: fields.length || lines.length ? ('changed' as const) : ('same' as const),
+        fields,
+        lines,
+      }
+    })
+})
+
+const compareSummary = computed(() => {
+  const rows = compareDiffs.value
+  return {
+    场次新增: rows.filter((row) => row.state === 'added').length,
+    场次删除: rows.filter((row) => row.state === 'removed').length,
+    场次改动: rows.filter((row) => row.state === 'changed').length,
+    新增句子: rows.reduce((sum, row) => sum + row.lines.filter((line) => line.kind === 'add').length, 0),
+    删去句子: rows.reduce((sum, row) => sum + row.lines.filter((line) => line.kind === 'remove').length, 0),
+  }
+})
+
+const compareEmpty = computed(() => compareDiffs.value.every((row) => row.state === 'same'))
+const compareRows = computed(() => compareDiffs.value.filter((row) => row.state !== 'same'))
+
+function openCompare(id: string) {
+  compareId.value = id
+  compareEp.value = props.ep
+  compareOpen.value = true
+}
+
+useModalFocus({
+  open: compareOpen,
+  panel: comparePanel,
+  onClose: () => {
+    compareOpen.value = false
+  },
+})
 
 // 定稿确认与生产交接两个弹层共用一份焦点管理。
 useModalFocus({
@@ -515,6 +715,24 @@ function submitHandoff() {
 .fin-next ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding-left: 16px; }
 .fin-next li { font-size: 10px; line-height: 1.6; color: var(--ds-text-secondary); }
 .fin-modal > footer { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--ds-border); }
+/* 版本对比：先给数量摘要，再按场次列句级差异；保留的句子不列，免得看不清改动。 */
+.fin-modal.is-wide { width: min(760px, 100%); }
+.fin-compare-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.fin-compare-bar label { display: grid; gap: 4px; }
+.fin-compare-bar span { font-size: 11px; color: var(--ds-text-muted); }
+.fin-compare-bar select { height: 30px; padding: 0 7px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-radius: 5px; }
+.fin-compare-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 10px; font-size: 11.5px; line-height: 1.6; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.fin-compare-sum b { color: var(--ds-text-primary); }
+.fin-compare-list { display: grid; gap: 8px; }
+.fin-compare-list article { padding: 8px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.fin-compare-list header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; color: var(--ds-text-secondary); }
+.fin-compare-list ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; font-size: 12px; line-height: 1.65; list-style: none; }
+.fin-compare-field { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; font-size: 11.5px; }
+.fin-compare-field span { color: var(--ds-text-muted); }
+.fin-compare-field em { font-style: normal; }
+.fin-compare-sum .is-add, .fin-compare-list .is-add { color: var(--ds-success); }
+.fin-compare-sum .is-del, .fin-compare-list .is-del { color: var(--ds-danger); }
+.fin-compare-field em.is-del, .fin-compare-list li.is-del { text-decoration: line-through; opacity: 0.85; }
 @media (max-width: 1280px) {
   .fin-grid { grid-template-columns: minmax(0, 1fr); }
   .fin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }

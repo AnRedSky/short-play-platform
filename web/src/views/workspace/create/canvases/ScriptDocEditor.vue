@@ -7,12 +7,38 @@
       </div>
       <div class="sde-actions">
         <span class="sde-save" :class="`is-${saveState}`">{{ saveLabel }}</span>
+        <button v-if="saveState === 'error'" type="button" class="sde-btn is-primary" @click="saveNow">重试保存</button>
+        <button type="button" class="sde-btn" @click="findOpen = !findOpen">{{ findOpen ? '收起查找' : '查找替换' }}</button>
         <button type="button" class="sde-btn" @click="openSceneModal">新增场次</button>
         <button type="button" class="sde-btn" @click="openStructureCandidate">生成场次结构</button>
         <button type="button" class="sde-btn" :disabled="!activeScene" @click="openContentCandidate">逐场生成</button>
         <button type="button" class="sde-btn is-primary" :disabled="!activeScene" @click="openContinueCandidate">续写本场</button>
       </div>
     </header>
+
+    <p v-if="localDraft" class="sde-status is-draft" role="status">
+      <span>本地还有一份没同步到服务器的正文，可能是上次保存失败留下的</span>
+      <button type="button" class="sde-link" @click="restoreLocalDraft">恢复这份草稿</button>
+      <button type="button" class="sde-link" @click="dropLocalDraft">丢弃</button>
+    </p>
+
+    <div v-if="findOpen" class="sde-find" role="search">
+      <input
+        v-model="findText"
+        placeholder="查找台词或动作；组合键加 F 可随时唤起"
+        aria-label="查找内容"
+        @keydown.enter.prevent="gotoHit(1)"
+      />
+      <span class="sde-find-count">
+        {{ findText.trim() ? `${findHits.length ? findIndex + 1 : 0} / ${findHits.length}` : '输入关键词' }}
+      </span>
+      <button type="button" class="sde-tool" aria-label="上一个命中" title="上一个" :disabled="!findHits.length" @click="gotoHit(-1)">↑</button>
+      <button type="button" class="sde-tool" aria-label="下一个命中" title="下一个" :disabled="!findHits.length" @click="gotoHit(1)">↓</button>
+      <input v-model="replaceText" placeholder="替换为" aria-label="替换为" />
+      <button type="button" class="sde-btn" :disabled="!findHits.length" @click="replaceAll">全部替换</button>
+      <span v-if="findMessage" class="sde-find-msg">{{ findMessage }}</span>
+      <button type="button" class="sde-tool" aria-label="关闭查找" title="关闭" @click="findOpen = false">×</button>
+    </div>
 
     <!-- 准入状态：检查项与交付门禁合成一条，先给结论，展开才看明细，避免两条横幅叠在正文上方。 -->
     <div class="sde-gate" :class="{ 'is-ok': gate?.ok && !checksPending.length && scriptDoc.structureConfirmed }" role="status">
@@ -251,6 +277,7 @@
 <script setup lang="ts">
 /** 结构化分集剧本：场次字段、六类内容块、拖动排序、分层生成候选与四态自动保存。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 import {
@@ -323,6 +350,13 @@ const focusScene = ref('')
 /** 删除是高频动作，改成即时生效加撤销条，避免为每次删块弹一次确认打断写作。 */
 const undoState = ref<{ label: string; run: () => void } | null>(null)
 const modalPanel = ref<HTMLElement | null>(null)
+/** 保存失败时留在本地的一份正文，重进这一集可以恢复，避免网络抖动直接吞掉一屏字。 */
+const route = useRoute()
+const localDraft = ref('')
+const draftKey = computed(() => {
+  const project = String(route.query.project ?? '')
+  return project ? `sp-script-draft:${project}:${props.ep}` : ''
+})
 const draft = ref({ location: '', space: '内景', time: '日', goal: '', chars: [] as string[] })
 let timer: ReturnType<typeof setTimeout> | undefined
 let undoTimer: ReturnType<typeof setTimeout> | undefined
@@ -378,6 +412,63 @@ function load() {
   activeId.value = scenes.value[0]?.id ?? ''
   saveState.value = 'saved'
   emit('dirty', false)
+  const saved = readDraft()
+  localDraft.value = saved && saved !== (props.doc ?? '') ? saved : ''
+}
+
+function readDraft(): string {
+  if (!draftKey.value) return ''
+  try {
+    return localStorage.getItem(draftKey.value) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeDraft(payload: string) {
+  if (!draftKey.value) return
+  try {
+    localStorage.setItem(draftKey.value, payload)
+  } catch {
+    // 本地存储不可用时只保留错误状态，正文仍在内存里，重试仍可继续。
+  }
+}
+
+function clearDraft() {
+  localDraft.value = ''
+  if (!draftKey.value) return
+  try {
+    localStorage.removeItem(draftKey.value)
+  } catch {
+    // 忽略清理失败，下次保存成功会再清一次。
+  }
+}
+
+/** 恢复本地草稿属于可逆操作，给撤销条，避免一按就把服务器上的版本盖掉。 */
+function restoreLocalDraft() {
+  if (!localDraft.value) return
+  const parsed = parseScriptDoc(localDraft.value)
+  if (!parsed.scenes.length) {
+    dropLocalDraft()
+    return
+  }
+  const snapshot = serializeScriptDoc(scriptDoc.value)
+  const snapshotConfirmed = structureConfirmed.value
+  scenes.value = parsed.scenes
+  structureConfirmed.value = parsed.structureConfirmed
+  activeId.value = scenes.value[0]?.id ?? ''
+  localDraft.value = ''
+  touch()
+  pushUndo('已恢复本地草稿', () => {
+    scenes.value = parseScriptDoc(snapshot).scenes
+    structureConfirmed.value = snapshotConfirmed
+    activeId.value = scenes.value[0]?.id ?? ''
+    touch()
+  })
+}
+
+function dropLocalDraft() {
+  clearDraft()
 }
 
 watch(() => props.ep, load, { immediate: true })
@@ -448,7 +539,8 @@ watch(
 async function saveNow(): Promise<boolean> {
   if (timer) clearTimeout(timer)
   timer = undefined
-  if (saveState.value !== 'dirty') return saveState.value !== 'error'
+  /** 失败态也要放行，重试保存才能真的再写一次；只有已保存且无改动时才直接返回。 */
+  if (saveState.value !== 'dirty' && saveState.value !== 'error') return true
   const payload = serializeScriptDoc(scriptDoc.value)
   saveState.value = 'saving'
   try {
@@ -457,10 +549,12 @@ async function saveNow(): Promise<boolean> {
     if (props.doc !== payload) throw new Error('正文没有写回工作区')
     saveState.value = 'saved'
     emit('dirty', false)
+    clearDraft()
     return true
   } catch {
     saveState.value = 'error'
     emit('dirty', true)
+    writeDraft(payload)
     return false
   }
 }
@@ -471,6 +565,98 @@ async function flush(): Promise<boolean> {
 }
 
 defineExpose({ flush })
+
+/* ---------------- 当集查找与替换 ---------------- */
+
+const findOpen = ref(false)
+const findText = ref('')
+const replaceText = ref('')
+const findIndex = ref(0)
+const findMessage = ref('')
+
+interface FindHit {
+  sceneId: string
+  sceneNo: string
+  blockId: string
+}
+
+/** 只查内容块正文：场次字段量少，混进来反而让命中数虚高、跳转落点不明。 */
+const findHits = computed<FindHit[]>(() => {
+  const keyword = findText.value.trim()
+  if (!keyword) return []
+  const hits: FindHit[] = []
+  scenes.value.forEach((scene) => {
+    scene.blocks.forEach((block) => {
+      if (!block.text || !block.text.includes(keyword)) return
+      hits.push({ sceneId: scene.id, sceneNo: scene.no, blockId: block.id })
+    })
+  })
+  return hits
+})
+
+watch(findText, () => {
+  findIndex.value = 0
+  findMessage.value = ''
+})
+
+function gotoHit(delta: number) {  if (!findHits.value.length) return
+  const size = findHits.value.length
+  findIndex.value = (findIndex.value + delta + size) % size
+  const hit = findHits.value[findIndex.value]
+  activeId.value = hit.sceneId
+  focusScene.value = hit.sceneId
+  focusBlock.value = hit.blockId
+  void nextTick(() => {
+    document.querySelector<HTMLElement>('.sde-block.is-focus')?.scrollIntoView({ block: 'center' })
+  })
+  if (focusTimer) clearTimeout(focusTimer)
+  focusTimer = setTimeout(() => {
+    focusBlock.value = ''
+    focusScene.value = ''
+  }, 3600)
+}
+
+function replaceAll() {
+  const keyword = findText.value.trim()
+  if (!keyword) return
+  const snapshot = serializeScriptDoc(scriptDoc.value)
+  const snapshotConfirmed = structureConfirmed.value
+  let count = 0
+  scenes.value = scenes.value.map((scene) => ({
+    ...scene,
+    blocks: scene.blocks.map((block) => {
+      if (!block.text || !block.text.includes(keyword)) return block
+      const parts = block.text.split(keyword)
+      count += parts.length - 1
+      return { ...block, text: parts.join(replaceText.value) }
+    }),
+  }))
+  if (!count) {
+    findMessage.value = `正文里没有找到「${keyword}」`
+    return
+  }
+  touch()
+  findMessage.value = `已替换 ${count} 处`
+  pushUndo(`已替换 ${count} 处「${keyword}」`, () => {
+    scenes.value = parseScriptDoc(snapshot).scenes
+    structureConfirmed.value = snapshotConfirmed
+    activeId.value = scenes.value[0]?.id ?? ''
+    touch()
+  })
+}
+
+/** 组合键加 F 打开查找，遮罩类弹层打开时由弹层自己接管取消键，不会互相抢。 */
+function onFindKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    findOpen.value = true
+    void nextTick(() => document.querySelector<HTMLInputElement>('.sde-find input')?.focus())
+    return
+  }
+  if (event.key === 'Escape' && findOpen.value) findOpen.value = false
+}
+
+window.addEventListener('keydown', onFindKeydown)
 
 const modalOpen = computed(() => modal.value !== '')
 
@@ -855,6 +1041,7 @@ onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
   if (undoTimer) clearTimeout(undoTimer)
   if (focusTimer) clearTimeout(focusTimer)
+  window.removeEventListener('keydown', onFindKeydown)
 })
 </script>
 
@@ -875,6 +1062,12 @@ onBeforeUnmount(() => {
 .sde-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 8px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sde-status span { font-size: 11.5px; color: var(--ds-warning); }
 .sde-status span.is-ok { color: var(--ds-success); }
+.sde-status.is-draft { align-items: center; }
+.sde-status.is-draft span { color: var(--ds-text-secondary); }
+.sde-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sde-find input { flex: 1 1 180px; min-width: 150px; height: 30px; padding: 0 8px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-radius: 5px; }
+.sde-find-count { font-size: 11.5px; color: var(--ds-text-muted); }
+.sde-find-msg { font-size: 11.5px; color: var(--ds-success); }
 .sde-structure { font-size: 11.5px; font-style: normal; color: var(--ds-warning); }
 .sde-structure.is-ok { color: var(--ds-success); }
 .sde-link { margin-left: auto; padding: 4px 0; font-size: 11.5px; color: var(--ds-text-secondary); cursor: pointer; background: transparent; border: 0; }
