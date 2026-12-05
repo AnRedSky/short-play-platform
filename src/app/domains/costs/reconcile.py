@@ -12,9 +12,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domains.audit import service as audit_service
+from app.domains.costs import service as costs_service
 from app.domains.costs.billing import capability_text
 from app.domains.costs.constants import DEFAULT_CURRENCY, DEFAULT_FAILURE_RATIO
 from app.domains.generation.models import UsageRecord
+from app.domains.projects.models import Project
 from app.utils.datetime import format_display, utcnow
 
 MONEY = Decimal("0.0001")
@@ -53,6 +56,15 @@ def _is_mismatch(row: UsageRecord) -> bool:
     return abs(booked - _target_of(row)) > TOLERANCE
 
 
+def _rows_of(
+    db: Session, *, project_ids: list[UUID], project_id: UUID | None
+) -> list[UsageRecord]:
+    query = select(UsageRecord).where(UsageRecord.project_id.in_(project_ids))
+    if project_id is not None:
+        query = query.where(UsageRecord.project_id == project_id)
+    return list(db.scalars(query.order_by(UsageRecord.created_at)).all())
+
+
 def check_ledger(
     db: Session,
     *,
@@ -61,10 +73,7 @@ def check_ledger(
     sample_limit: int = SAMPLE_LIMIT,
 ) -> dict:
     """整台账自检：条数、账面与复算合计、差额，以及可供逐行核对的样本。"""
-    query = select(UsageRecord).where(UsageRecord.project_id.in_(project_ids))
-    if project_id is not None:
-        query = query.where(UsageRecord.project_id == project_id)
-    rows = list(db.scalars(query.order_by(UsageRecord.created_at)).all())
+    rows = _rows_of(db, project_ids=project_ids, project_id=project_id)
 
     booked_total = Decimal("0")
     expected_total = Decimal("0")
@@ -114,4 +123,95 @@ def check_ledger(
         "gap": float(gap),
         "samples": samples,
         "hints": hints,
+    }
+
+
+def repair_ledger(
+    db: Session,
+    *,
+    project_ids: list[UUID],
+    project_id: UUID | None = None,
+    actor_user_id: UUID | None = None,
+    request_id: str | None = None,
+    dry_run: bool = False,
+) -> dict:
+    """按复算值回填历史行：可预演、可重复执行，原始金额进审计。
+
+    三条保护：复算为零的行不动（单价缺失不等于免费）；预演只算不写；
+    回填后按项目重算累计，避免项目成本仍停在旧值。
+    """
+    rows = _rows_of(db, project_ids=project_ids, project_id=project_id)
+    changes: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    touched: dict[UUID, float] = {}
+
+    for row in rows:
+        booked = Decimal(str(row.amount or 0)).quantize(MONEY)
+        target = _target_of(row)
+        if abs(booked - target) <= TOLERANCE:
+            continue
+        label = row.code or f"CR-{row.id.hex[:6].upper()}"
+        if target <= 0:
+            skipped.append(
+                {"id": label, "booked": float(booked), "reason": "复算为零，需人工确认单价"}
+            )
+            continue
+        changes.append(
+            {
+                "id": label,
+                "project": row.project.code if row.project is not None else "—",
+                "booked": float(booked),
+                "expected": float(target),
+                "gap": float(booked - target),
+            }
+        )
+        if row.project_id is not None and row.project_id not in touched:
+            project = db.get(Project, row.project_id)
+            touched[row.project_id] = float(project.actual or 0) if project is not None else 0.0
+        if dry_run:
+            continue
+        row.amount = target
+        row.estimated_amount = target
+        row.updated_at = utcnow()
+
+    projects: list[dict[str, Any]] = []
+    if not dry_run and changes:
+        db.flush()
+        for touched_id, before in touched.items():
+            project = costs_service.refresh_project_totals(db, touched_id)
+            projects.append(
+                {
+                    "project": project.code,
+                    "from": before,
+                    "to": float(project.actual or 0),
+                }
+            )
+        audit_service.record(
+            db,
+            actor_user_id=actor_user_id,
+            action="costs.ledger.repaired",
+            resource_type="usage_record",
+            resource_id="ledger",
+            request_id=request_id,
+            details={
+                "rows": len(changes),
+                "skipped": len(skipped),
+                "changes": changes,
+            },
+        )
+        db.commit()
+
+    booked_total = sum((Decimal(str(item["booked"])) for item in changes), Decimal("0"))
+    expected_total = sum((Decimal(str(item["expected"])) for item in changes), Decimal("0"))
+    return {
+        "currency": DEFAULT_CURRENCY,
+        "dry_run": dry_run,
+        "repaired": len(changes),
+        "skipped": len(skipped),
+        "booked": float(booked_total.quantize(MONEY)),
+        "expected": float(expected_total.quantize(MONEY)),
+        "gap": float((booked_total - expected_total).quantize(MONEY)),
+        "changes": changes,
+        "skipped_rows": skipped,
+        "projects": projects,
     }

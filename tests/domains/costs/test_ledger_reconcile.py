@@ -117,3 +117,72 @@ def test_ledger_check_route_respects_project_scope(client, admin, db_session):
     data = response.json()["data"]
     assert data["mismatched"] == 1
     assert data["samples"][0]["project"] != "—"
+
+
+def test_repair_preview_writes_nothing(client, admin, db_session):
+    project = _project(client, admin, code_prefix="ledger-dry")
+    project_id = project["record_id"]
+    row = _usage(db_session, project_id, quantity=1171, unit_price="3.5", amount="4098.5")
+
+    response = client.post(
+        "/api/v1/costs/ledger-repair",
+        headers=admin["headers"],
+        json={"dryRun": True},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["dry_run"] is True
+    assert data["repaired"] == 1
+    assert data["expected"] == 4.0985
+    assert data["changes"][0]["id"].startswith("CR-")
+
+    db_session.refresh(row)
+    assert row.amount == Decimal("4098.5000")
+
+
+def test_repair_backfills_rows_and_is_idempotent(client, admin, db_session):
+    project = _project(client, admin, code_prefix="ledger-fix")
+    project_id = project["record_id"]
+    row = _usage(db_session, project_id, quantity=2000, unit_price="3.5", amount="7000")
+    clean = _usage(db_session, project_id, quantity=1000, unit_price="3.5", amount="3.5")
+
+    first = client.post(
+        "/api/v1/costs/ledger-repair", headers=admin["headers"], json={"dryRun": False}
+    )
+    assert first.status_code == 200, first.text
+    payload = first.json()["data"]
+    assert payload["repaired"] == 1
+    assert payload["skipped"] == 0
+    # 项目累计从重算前的 0 变成回填后的 10.5
+    assert payload["projects"][0]["from"] == 0.0
+    assert payload["projects"][0]["to"] == 10.5
+
+    db_session.refresh(row)
+    db_session.refresh(clean)
+    assert row.amount == Decimal("7.0000")
+    assert row.estimated_amount == Decimal("7.0000")
+    # 口径正确的行不动
+    assert clean.amount == Decimal("3.5000")
+
+    # 项目累计跟着重算：7.0 + 3.5
+    projects = client.get("/api/v1/projects", headers=admin["headers"]).json()["data"]
+    target = next(item for item in projects if item["record_id"] == project_id)
+    assert float(target["actual"]) == 10.5
+
+    second = client.post(
+        "/api/v1/costs/ledger-repair", headers=admin["headers"], json={"dryRun": False}
+    )
+    assert second.json()["data"]["repaired"] == 0
+
+
+def test_repair_skips_rows_whose_expected_amount_is_zero(client, admin, db_session):
+    project = _project(client, admin, code_prefix="ledger-zero")
+    project_id = project["record_id"]
+    _usage(db_session, project_id, quantity=500, unit_price="0", amount="120")
+
+    data = client.post(
+        "/api/v1/costs/ledger-repair", headers=admin["headers"], json={"dryRun": False}
+    ).json()["data"]
+    assert data["repaired"] == 0
+    assert data["skipped"] == 1
+    assert "需人工确认单价" in data["skipped_rows"][0]["reason"]

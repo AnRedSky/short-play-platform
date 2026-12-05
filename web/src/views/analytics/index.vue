@@ -92,6 +92,15 @@
       <div class="card-head">
         <h3 class="card-title">台账自检</h3>
         <span class="card-sub">{{ ledgerSummary }}</span>
+        <button
+          v-if="ledgerMismatched"
+          class="btn"
+          :disabled="!session.can('cost.manage') || repairing"
+          :title="session.can('cost.manage') ? '按单价折算的复算值回填历史行，原始金额进审计' : permissionHint('cost.manage')"
+          @click="repairLedger"
+        >
+          {{ repairing ? '正在回填…' : '按复算回填' }}
+        </button>
       </div>
       <p class="table-note" role="note">{{ ledgerNote }}</p>
       <DataTable
@@ -245,6 +254,42 @@ async function loadLedgerCheck() {
   } catch (cause) {
     ledger.value = {}
     ledgerError.value = describeError(cause)
+  }
+}
+
+/** 回填历史行：先预演拿到准确影响面，再让用户确认；确认后才写库并写审计。 */
+const repairing = ref(false)
+async function repairLedger() {
+  if (repairing.value) return
+  repairing.value = true
+  try {
+    const preview = await costsApi.ledgerRepair(true)
+    const rows = Number(preview.repaired || 0)
+    if (!rows) {
+      ui.toast('没有需要回填的行，台账已与当前口径一致', 'info')
+      await loadLedgerCheck()
+      return
+    }
+    const booked = Number(preview.booked || 0).toFixed(2)
+    const expected = Number(preview.expected || 0).toFixed(2)
+    const projectCount = new Set((preview.changes as Row[]).map((row) => row.project)).size
+    const ok = await ui.confirm(
+      '按复算回填台账',
+      `将把 ${rows} 行金额改为按单价折算的复算值，合计从 ¥${booked} 变为 ¥${expected}，并重算 ${projectCount} 个项目的累计成本。原始金额写入审计记录，之后可追溯；口径正确的行不会改动。`,
+      true,
+    )
+    if (!ok) return
+    const result = await costsApi.ledgerRepair(false)
+    const skipped = Number(result.skipped || 0)
+    ui.toast(
+      `已回填 ${Number(result.repaired || 0)} 行台账${skipped ? `，${skipped} 行因单价为零未动` : ''}`,
+      skipped ? 'info' : 'ok',
+    )
+    await load()
+  } catch (error) {
+    ui.toast(error instanceof Error ? error.message : '回填没有成功，台账未改动', 'bad')
+  } finally {
+    repairing.value = false
   }
 }
 

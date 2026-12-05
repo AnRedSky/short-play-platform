@@ -18,6 +18,9 @@ export const costsApi = {
     http.get<Row>('/costs/ledger-check', {
       ...(project ? { project: projectRef(project) } : {}),
     }),
+  /** 台账回填：预演只算不写；执行后重算项目累计并把改动写进审计，可重复调用。 */
+  ledgerRepair: (dryRun: boolean) =>
+    http.post<Row>('/costs/ledger-repair', { dryRun }),
   /** 账单导出：表格文件，走受保护下载，不解析为正文。 */
   exportStatement: (project?: string, signal?: AbortSignal) =>
     apiDownload(

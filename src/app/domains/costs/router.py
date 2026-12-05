@@ -41,6 +41,12 @@ class BudgetUpdate(BaseModel):
         return round(value, 2)
 
 
+class LedgerRepair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dryRun: bool = False
+
+
 def _accessible_ids(db: Session, principal: Principal) -> list[UUID]:
     return projects_repo.list_accessible_project_ids(
         db,
@@ -117,6 +123,27 @@ def cost_ledger_check(
     project_id = _project_id_filter(db, principal, project)
     data = reconcile_service.check_ledger(
         db, project_ids=_accessible_ids(db, principal), project_id=project_id
+    )
+    return envelope(data)
+
+
+@router.post("/costs/ledger-repair")
+def repair_cost_ledger(
+    payload: LedgerRepair,
+    request: Request,
+    principal: Principal = Depends(require_permission("cost.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按复算值回填历史行：预演只算不写，执行后重算项目累计并把改动写进审计。
+
+    只处理「复算不为零且与账面差额超过一分钱」的行；同一份台账重复执行不会二次改动。
+    """
+    data = reconcile_service.repair_ledger(
+        db,
+        project_ids=_accessible_ids(db, principal),
+        actor_user_id=principal.user.id,
+        request_id=getattr(request.state, "request_id", None),
+        dry_run=payload.dryRun,
     )
     return envelope(data)
 
