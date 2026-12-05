@@ -86,6 +86,26 @@
         {{ statementHints.join('；') }}
       </p>
     </div>
+
+    <!-- 台账自检：单位口径修复前写入的行会把几百词元记成上千元，这里把对不上的行摆出来，不自动改数。 -->
+    <div class="card" style="margin-top: 18px">
+      <div class="card-head">
+        <h3 class="card-title">台账自检</h3>
+        <span class="card-sub">{{ ledgerSummary }}</span>
+      </div>
+      <p class="table-note" role="note">{{ ledgerNote }}</p>
+      <DataTable
+        v-if="ledgerRows.length"
+        :columns="ledgerColumns"
+        :rows="ledgerRows"
+        row-key="id"
+        wide
+        :error="ledgerError"
+        @retry="loadLedgerCheck"
+        empty-title="没有需要核对的行"
+        empty-hint="台账每一行的金额都与按单位折算的复算结果一致。"
+      />
+    </div>
   </section>
 </template>
 
@@ -181,6 +201,53 @@ async function loadStatement() {
   }
 }
 
+/** 台账自检：与账单同一份可见范围，只读比对；取不到时说清原因，不假装一致。 */
+const ledger = ref<Row>({})
+const ledgerError = ref('')
+const ledgerRows = computed<Row[]>(() => (ledger.value.samples as Row[]) || [])
+const ledgerChecked = computed(() => Number(ledger.value.checked ?? 0))
+const ledgerMismatched = computed(() => Number(ledger.value.mismatched ?? 0))
+const ledgerSummary = computed(() => {
+  if (ledgerError.value) return '自检没取到'
+  if (!ledgerChecked.value) return '台账里还没有计费流水'
+  if (!ledgerMismatched.value) return `${ledgerChecked.value} 行口径一致`
+  return `${ledgerChecked.value} 行中 ${ledgerMismatched.value} 行待核对`
+})
+const ledgerNote = computed(() => {
+  if (ledgerError.value) return `自检没取到：${ledgerError.value}`
+  if (!ledgerChecked.value) return '跑过一次生成后，这里会按单位折算逐行复算，把与账面对不上的行列出来。'
+  if (!ledgerMismatched.value) {
+    return '每一行的金额都与「单价 × 数量 ÷ 单位折算」的复算结果一致，账单可以直接对外。'
+  }
+  const booked = Number(ledger.value.booked || 0).toFixed(2)
+  const expected = Number(ledger.value.expected || 0).toFixed(2)
+  const gap = Number(ledger.value.gap || 0).toFixed(2)
+  return `账面合计 ¥${booked}，按当前单价复算应为 ¥${expected}，差 ¥${gap}。多为单位口径修复前写入，系统不自动改数，请逐行核对后处置；下表只列前 ${ledgerRows.value.length} 行。`
+})
+const ledgerColumns: Column[] = [
+  { key: 'id', label: '流水号' },
+  { key: 'project', label: '项目' },
+  { key: 'capability_text', label: '能力' },
+  { key: 'quantity', label: '数量' },
+  { key: 'unit', label: '单位' },
+  { key: 'unit_price', label: '单价' },
+  { key: 'booked', label: '账面金额', format: (row) => `¥${Number(row.booked || 0).toFixed(2)}` },
+  { key: 'expected', label: '复算金额', format: (row) => `¥${Number(row.expected || 0).toFixed(2)}` },
+  { key: 'gap', label: '差额', format: (row) => `¥${Number(row.gap || 0).toFixed(2)}` },
+  { key: 'at', label: '记账时间' },
+]
+
+async function loadLedgerCheck() {
+  if (!session.can('cost.read')) return
+  ledgerError.value = ''
+  try {
+    ledger.value = await costsApi.ledgerCheck()
+  } catch (cause) {
+    ledger.value = {}
+    ledgerError.value = describeError(cause)
+  }
+}
+
 /** 导出账单：口径与页面同一份，导出后不回写任何数据。 */
 async function exportStatement() {
   try {
@@ -210,6 +277,7 @@ async function load() {
     loadError.value = describeError(cause)
   }
   await loadStatement()
+  await loadLedgerCheck()
 }
 
 watch(scope, load)

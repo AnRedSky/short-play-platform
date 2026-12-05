@@ -13,6 +13,11 @@ export const costsApi = {
       ...(project ? { project: projectRef(project) } : {}),
       ...(cap ? { cap } : {}),
     }),
+  /** 台账自检：按单位折算复算，点出与账面不符的行；只读，不改金额。 */
+  ledgerCheck: (project?: string) =>
+    http.get<Row>('/costs/ledger-check', {
+      ...(project ? { project: projectRef(project) } : {}),
+    }),
   /** 账单导出：表格文件，走受保护下载，不解析为正文。 */
   exportStatement: (project?: string, signal?: AbortSignal) =>
     apiDownload(

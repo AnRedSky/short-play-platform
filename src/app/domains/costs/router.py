@@ -11,6 +11,7 @@ from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
 from app.domains.costs import billing as billing_service
+from app.domains.costs import reconcile as reconcile_service
 from app.domains.costs import repository as costs_repo
 from app.domains.costs import service as costs_service
 from app.domains.costs.constants import (
@@ -98,6 +99,23 @@ def cost_summary(
 ) -> dict:
     project_id = _project_id_filter(db, principal, project)
     data = costs_repo.summary(
+        db, project_ids=_accessible_ids(db, principal), project_id=project_id
+    )
+    return envelope(data)
+
+
+@router.get("/costs/ledger-check")
+def cost_ledger_check(
+    project: str | None = None,
+    principal: Principal = Depends(require_permission("cost.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """台账自检：按单位折算复算每行金额，点出与账面不符的行，供对账人核对。
+
+    只读，不改任何金额；历史行属于钱数，由人确认后再处置。
+    """
+    project_id = _project_id_filter(db, principal, project)
+    data = reconcile_service.check_ledger(
         db, project_ids=_accessible_ids(db, principal), project_id=project_id
     )
     return envelope(data)
