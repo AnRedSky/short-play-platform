@@ -227,5 +227,55 @@ if (await breakdown.count()) {
   console.log('拆分故事主线按钮未出现')
 }
 
+// 生成关键事件：顺着刚写入的主线四项排出事件链，采用后写入故事关键事件。
+const eventBtn = page.locator('.sg-buttons button').filter({ hasText: '生成关键事件' })
+if (await eventBtn.count()) {
+  await eventBtn.first().click()
+  await page.locator('.sg-running').waitFor({ timeout: 10000 })
+  const eventOutcome = await Promise.race([
+    page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+    page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+  ]).catch(() => 'timeout')
+
+  if (eventOutcome === 'result') {
+    await page.waitForTimeout(300)
+    await page.locator('.sg-result').scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await shot('105-模型生成面板-关键事件结果.png')
+    const text = await page.locator('.sg-result').innerText()
+    console.log('事件结果:', text.replace(/\n/g, ' / ').slice(0, 400))
+    const applyEvents = page.locator('.sg-result-actions button.is-primary')
+    if (await applyEvents.count()) {
+      await applyEvents.first().click()
+      await page.waitForTimeout(1600)
+      await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=plot`)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1000)
+      const storedEvents = await page.evaluate(() => {
+        const all = JSON.parse(localStorage.getItem('sp_script_workspace_v2') || '{}')
+        const first = Object.values(all).find((row) => row?.content?.story?.oneLine)
+        return String(first?.content?.story?.events || '')
+          .split('\n')
+          .filter(Boolean).length
+      })
+      console.log('落盘关键事件条数:', storedEvents)
+      const eventCard = page.locator('.sfc-card-head', { hasText: '关键事件' }).first()
+      if (await eventCard.count()) {
+        await eventCard.scrollIntoViewIfNeeded()
+        await page.waitForTimeout(500)
+      }
+      await shot('106-关键事件页-写入后的事件链.png')
+    }
+  } else if (eventOutcome === 'error') {
+    await page.waitForTimeout(300)
+    await shot('105-模型生成面板-关键事件失败.png')
+    console.log('事件失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
+  } else {
+    console.log('生成关键事件等待超时，未拿到结果')
+  }
+} else {
+  console.log('生成关键事件按钮未出现')
+}
+
 console.log('console errors:', errors.length ? errors.join(' | ') : '无')
 await browser.close()

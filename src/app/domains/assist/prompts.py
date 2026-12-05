@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -12,6 +13,7 @@ BLOCK_TYPES = {"action", "dialogue", "behavior", "narration", "transition"}
 MAX_BLOCKS = 40
 MAX_SCENES = 12
 MAX_CHARACTERS = 12
+MAX_EVENTS = 10
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,11 @@ def _context_lines(payload: dict) -> list[str]:
         _line("主题", payload.get("theme"), limit=80),
         _line("主要人物", _cast_digest(payload)),
         _line("本集已有场次", _scene_digest(payload)),
+        # 旧稿里的人物与题材常与新方案不一致，只拿来避免重复，不能把旧设定带回新故事。
+        (
+            "注意：本集已有场次可能是旧稿，只用来避免重复写同一场；"
+            "若其中的人物、题材与上面的故事方案不一致，一律以故事方案为准，不要沿用旧设定。"
+        ),
         _line("第几集", payload.get("episodeNo")),
         _line("本集标题", payload.get("episodeTitle")),
         _line("本集目标", payload.get("episodeGoal")),
@@ -458,6 +465,78 @@ def _parse_storyline(text: str) -> tuple[dict | None, list[str]]:
     return fields, warnings
 
 
+def _story_events_prompt(payload: dict) -> str:
+    existing = "；".join(
+        str(item).strip() for item in payload.get("events") or [] if str(item).strip()
+    )
+    backbone = []
+    if str(payload.get("mainline") or "").strip():
+        backbone.append(f"主线：{str(payload.get('mainline')).strip()}")
+    if str(payload.get("ending") or "").strip():
+        backbone.append(f"结局方向：{str(payload.get('ending')).strip()}")
+    missing = []
+    if not backbone:
+        missing.append("故事主线与结局方向")
+    if not str(payload.get("synopsis") or "").strip() and not str(
+        payload.get("logline") or ""
+    ).strip():
+        missing.append("故事方案")
+    lines = [
+        "你是短剧策划，请按因果与升级顺序列出本剧的关键事件。",
+        *_context_lines(payload),
+        _line("已有主线与结局", "；".join(backbone)),
+        _line("已有事件", existing, fallback="（暂无，请从开场写起）"),
+        _line("用户的额外要求", payload.get("instruction")),
+        '只输出一个 JSON 对象，形如 {"events":["事件一","事件二"]}。',
+        "不要输出 JSON 以外的任何文字。写 5 到 8 件，按时间顺序，每件一句话："
+        "谁做了什么、因此什么变了。",
+        "事件之间要逐级升级，至少有一次反转，最后一件要接得住结局；不要写成分集大纲，不要标第几集。",
+    ]
+    if missing:
+        lines.append(
+            f"注意：项目还缺{'、'.join(missing)}，请按已有故事方案与人物先立能往前推的事件，"
+            "不要另起一套故事，也不要写没有当事人的抽象概括。"
+        )
+    return "\n".join(lines)
+
+
+def _parse_events(text: str) -> tuple[dict | None, list[str]]:
+    """关键事件按条返回：模型给了数组就直接用，给了纯文本就按行降级。"""
+    payload = _extract_json(text)
+    rows: object = None
+    if payload:
+        for key in ("events", "key_events", "beats"):
+            if payload.get(key) is not None:
+                rows = payload[key]
+                break
+    if rows is None:
+        # 没有结构化字段就按纯文本降级，但要两行以上：模型回一句「这段没有事件」时
+        # 不该被当成一件事件写进故事主线。
+        rows = text
+    plain = isinstance(rows, str)
+    if isinstance(rows, str):
+        rows = [row for row in re.split(r"[\n；;]", rows)]
+    if not isinstance(rows, list):
+        return None, ["模型没有返回可解析的事件清单，本次只能查看原文"]
+    events: list[str] = []
+    for row in rows:
+        if isinstance(row, dict):
+            row = row.get("event") or row.get("text") or row.get("summary") or ""
+        item = _clean_text(row, limit=120)
+        item = re.sub(r"^\s*(?:[-–—•*·]|\(?\d+[.、)）])\s*", "", item).strip()
+        if item and item not in events:
+            events.append(item)
+    events = events[:MAX_EVENTS]
+    if not events or (plain and len(events) < 2):
+        return None, ["模型没有按条返回事件，本次只能查看原文"]
+    warnings: list[str] = []
+    if len(events) < 2:
+        warnings.append("只拆出 1 件关键事件，因果链可能接不上，可再生成一次或手动补")
+    if len(events) < 5:
+        warnings.append(f"本次只给出 {len(events)} 件事件，通常写到 5 到 8 件才够撑起升级")
+    return {"events": events}, warnings
+
+
 TASK_SPECS: dict[str, TaskSpec] = {
     "scene_blocks": TaskSpec(
         code="scene_blocks",
@@ -521,6 +600,15 @@ TASK_SPECS: dict[str, TaskSpec] = {
         build_prompt=_storyline_prompt,
         parse=_parse_storyline,
         max_tokens=1200,
+        stage="story",
+    ),
+    "story_events": TaskSpec(
+        code="story_events",
+        label="生成关键事件",
+        hint="按因果与升级顺序列出 5 到 8 件关键事件",
+        build_prompt=_story_events_prompt,
+        parse=_parse_events,
+        max_tokens=1000,
         stage="story",
     ),
 }

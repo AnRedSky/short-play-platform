@@ -1372,7 +1372,7 @@ type GeneratedLine = { background: string; mainline: string; conflict: string; e
 
 /** 生成面板采用：正文写进指定场次，场次清单追加到本集，故事与人物写进各自档案。 */
 async function applyGenerated(payload: {
-  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'cast'
+  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'cast'
   task: string
   ep: number
   sceneId: string
@@ -1382,6 +1382,7 @@ async function applyGenerated(payload: {
   beats: string[]
   story: { logline: string; synopsis: string; theme: string }
   line: GeneratedLine
+  events: string[]
   cast: GeneratedCast[]
 }) {
   if (payload.kind === 'story') {
@@ -1409,6 +1410,16 @@ async function applyGenerated(payload: {
     }
     await applyContent({ scope: 'story', source: 'auto', values })
     ui.toast(`已写入故事主线：${Object.keys(values).length} 项，故事方案与正文未改`, 'ok')
+    return
+  }
+  if (payload.kind === 'events') {
+    const rows = payload.events.map((row) => row.trim()).filter(Boolean)
+    if (!rows.length) {
+      ui.toast('这次没有可写入的关键事件，请改用复制原文', 'bad')
+      return
+    }
+    await applyContent({ scope: 'story', source: 'auto', values: { events: rows.join('\n') } })
+    ui.toast(`已写入 ${rows.length} 件关键事件，故事方案与正文未改`, 'ok')
     return
   }
   if (payload.kind === 'cast') {

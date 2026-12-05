@@ -14,6 +14,7 @@ AssistTaskCode = Literal[
     "story_outline",
     "cast_bios",
     "story_breakdown",
+    "story_events",
 ]
 
 
@@ -48,6 +49,11 @@ class AssistGenerateInput(BaseModel):
     synopsis: str = Field(default="", max_length=1200)
     theme: str = Field(default="", max_length=200)
     premise: str = Field(default="", max_length=600)
+    background: str = Field(default="", max_length=1200)
+    mainline: str = Field(default="", max_length=1200)
+    conflict: str = Field(default="", max_length=900)
+    ending: str = Field(default="", max_length=900)
+    events: list[str] = Field(default_factory=list, max_length=20)
     style: str = Field(default="", max_length=120)
     characters: list[str] = Field(default_factory=list, max_length=20)
     castProfiles: list[AssistCastProfile] = Field(default_factory=list, max_length=12)

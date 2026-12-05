@@ -115,11 +115,12 @@ def test_parse_blocks_ignores_broken_fragment_before_valid_object():
 
 def test_story_tasks_are_declared_under_story_stage():
     story_tasks = {code for code, spec in prompts.TASK_SPECS.items() if spec.stage == "story"}
-    assert story_tasks == {"story_outline", "cast_bios", "story_breakdown"}
+    assert story_tasks == {"story_outline", "cast_bios", "story_breakdown", "story_events"}
     catalog = {row["task"]: row["stage"] for row in prompts.catalog()}
     assert catalog["story_outline"] == "story"
     assert catalog["cast_bios"] == "story"
     assert catalog["story_breakdown"] == "story"
+    assert catalog["story_events"] == "story"
     assert catalog["scene_blocks"] == "script"
 
 
@@ -268,3 +269,75 @@ def test_catalog_exposes_story_breakdown_in_story_stage():
     rows = {row["task"]: row for row in prompts.catalog()}
     assert rows["story_breakdown"]["stage"] == "story"
     assert rows["story_breakdown"]["label"] == "拆分故事主线"
+
+
+def test_story_events_prompt_keeps_backbone_and_existing_events():
+    """生成事件要顺着已有主线和结局，并把已有事件列出来，避免重复生成同一批。"""
+    text = prompts.TASK_SPECS["story_events"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "mainline": "顾沉要找回三十年前寄信的人",
+            "ending": "顾沉把最后一封信交给长大的自己",
+            "events": ["顾沉收到旧信"],
+            "castProfiles": [{"name": "顾沉", "identity": "代笔人", "goal": "找出写信人"}],
+        }
+    )
+    assert "顾沉要找回三十年前寄信的人" in text
+    assert "顾沉把最后一封信交给长大的自己" in text
+    assert "顾沉收到旧信" in text
+    assert '"events"' in text
+    assert "不要写成分集大纲" in text
+
+
+def test_story_events_prompt_flags_missing_backbone():
+    text = prompts.TASK_SPECS["story_events"].build_prompt({"projectName": "空白"})
+    assert "故事主线与结局方向" in text
+    assert "故事方案" in text
+    assert "不要另起一套故事" in text
+
+
+def test_parse_events_strips_numbering_and_dedupes():
+    data, warnings = prompts.TASK_SPECS["story_events"].parse(
+        '{"events":["1. 顾沉收到旧信","2、顾沉认出字迹","顾沉认出字迹","(3) 顾沉决定回信"]}'
+    )
+    assert data["events"] == ["顾沉收到旧信", "顾沉认出字迹", "顾沉决定回信"]
+    assert any("只给出 3 件" in item for item in warnings)
+
+
+def test_parse_events_falls_back_to_plain_lines():
+    data, warnings = prompts.TASK_SPECS["story_events"].parse(
+        "顾沉收到旧信\n顾沉认出字迹\n顾沉决定回信\n写信人现身\n顾沉交出真相"
+    )
+    assert len(data["events"]) == 5
+    assert warnings == []
+
+
+def test_parse_events_caps_and_reports_single_item():
+    rows = [f"第 {index} 件事件" for index in range(15)]
+    quoted = ",".join(f'"{row}"' for row in rows)
+    data, warnings = prompts.TASK_SPECS["story_events"].parse(f'{{"events":[{quoted}]}}')
+    assert len(data["events"]) == prompts.MAX_EVENTS
+    single, single_warnings = prompts.TASK_SPECS["story_events"].parse(
+        '{"events":["顾沉收到旧信"]}'
+    )
+    assert single["events"] == ["顾沉收到旧信"]
+    assert any("因果链" in item for item in single_warnings)
+
+
+def test_parse_events_reports_unusable_output():
+    data, warnings = prompts.TASK_SPECS["story_events"].parse("这一段没有事件。")
+    assert data is None
+    assert "只能查看原文" in warnings[0]
+
+
+def test_context_warns_old_scenes_must_not_override_story_plan():
+    """旧场次只用来避免重复：人物与题材以故事方案为准，不把旧稿设定带回新故事。"""
+    text = prompts.TASK_SPECS["scene_blocks"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "logline": "顾沉要找三十年前寄信的人",
+            "episodeScenes": [{"title": "第 1 场 阁楼", "summary": "金光上人出场"}],
+        }
+    )
+    assert "阁楼" in text
+    assert "若其中的人物、题材与上面的故事方案不一致" in text

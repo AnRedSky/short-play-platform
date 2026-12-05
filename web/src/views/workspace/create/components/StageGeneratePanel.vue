@@ -166,6 +166,13 @@
           </article>
         </div>
 
+        <ol v-else-if="result.structured?.events?.length" class="sg-events">
+          <li v-for="(event, index) in result.structured.events" :key="index">
+            <span>{{ String(index + 1).padStart(2, '0') }}</span>
+            <p>{{ event }}</p>
+          </li>
+        </ol>
+
         <div v-else-if="result.structured?.background || result.structured?.mainline" class="sg-story">
           <article v-if="result.structured.background">
             <b>世界观与背景</b>
@@ -259,7 +266,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'collapse'): void
   (event: 'apply', payload: {
-    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'cast'
+    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'cast'
     task: string
     ep: number
     sceneId: string
@@ -269,6 +276,7 @@ const emit = defineEmits<{
     beats: string[]
     story: { logline: string; synopsis: string; theme: string }
     line: { background: string; mainline: string; conflict: string; ending: string }
+    events: string[]
     cast: Array<{ name: string; identity: string; personality: string; goal: string }>
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
@@ -367,6 +375,7 @@ const canApply = computed(() => {
   if (data.blocks?.length) return Boolean(sceneId.value)
   if (data.scenes?.length) return true
   if (data.characters?.length) return true
+  if (data.events?.length) return true
   if (data.background || data.mainline || data.conflict || data.ending) return true
   if (data.logline || data.synopsis || data.theme) return true
   return false
@@ -378,6 +387,7 @@ const applyHint = computed(() => {
   if (data.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
   if (data.summary || data.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
   if (data.characters?.length) return '采用后写入人物档案，没有的人物会按小传先建档'
+  if (data.events?.length) return '采用后按顺序写入关键事件，故事方案与正文不受影响'
   if (data.background || data.mainline || data.conflict || data.ending) return '采用后写入故事主线四项，故事方案与正文不受影响'
   if (data.logline || data.synopsis || data.theme) return '采用后写入故事方案，正文不受影响'
   return ''
@@ -393,6 +403,7 @@ const applyLabel = computed(() => {
   }
   if (data.scenes?.length) return `追加 ${data.scenes.length} 场`
   if (data.characters?.length) return '写入人物档案'
+  if (data.events?.length) return `写入 ${data.events.length} 件关键事件`
   if (data.background || data.mainline || data.conflict || data.ending) return '写入故事主线'
   if (data.logline || data.synopsis || data.theme) return '写入故事方案'
   return '采用'
@@ -521,6 +532,15 @@ function buildInput() {
     synopsis: String(story.synopsis ?? ''),
     theme: String(story.theme ?? idea.theme ?? ''),
     premise: String(idea.premise ?? ''),
+    background: String(story.background ?? ''),
+    mainline: String(story.mainline ?? ''),
+    conflict: String(story.conflict ?? ''),
+    ending: String(story.ending ?? ''),
+    events: String(story.events ?? '')
+      .split(/\n|；|;/)
+      .map((row) => row.trim())
+      .filter(Boolean)
+      .slice(0, 10),
     style: String(props.project?.style ?? ''),
     characters: (props.characters ?? []).map((item) => String(item.name ?? '')).filter(Boolean).slice(0, 12),
     castProfiles: castProfiles(),
@@ -630,11 +650,13 @@ function apply() {
       ? 'scenes'
       : data.characters?.length
         ? 'cast'
-        : data.background || data.mainline || data.conflict || data.ending
-          ? 'storyline'
-          : data.logline || data.synopsis || data.theme
-            ? 'story'
-            : 'outline'
+        : data.events?.length
+          ? 'events'
+          : data.background || data.mainline || data.conflict || data.ending
+            ? 'storyline'
+            : data.logline || data.synopsis || data.theme
+              ? 'story'
+              : 'outline'
   emit('apply', {
     kind,
     task: result.value.task,
@@ -655,6 +677,7 @@ function apply() {
       conflict: data.conflict ?? '',
       ending: data.ending ?? '',
     },
+    events: data.events ?? [],
     cast: data.characters ?? [],
   })
   result.value = null
@@ -826,6 +849,10 @@ function discard() {
 .sg-scenes li b { font-size: 10px; color: var(--ds-text-primary); }
 .sg-scenes li small { font-size: 8.5px; color: var(--ds-text-muted); }
 .sg-scenes li p { margin: 1px 0 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sg-events { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sg-events li { display: grid; grid-template-columns: 16px 1fr; gap: 6px; align-items: start; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sg-events li span { font-size: 9px; font-variant-numeric: tabular-nums; color: var(--ds-text-muted); }
+.sg-events li p { margin: 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
 .sg-outline { display: grid; gap: 4px; }
 .sg-story { display: grid; gap: 5px; }
 .sg-story article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }

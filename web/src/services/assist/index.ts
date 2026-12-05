@@ -70,6 +70,13 @@ export interface AssistGenerateInput {
   theme?: string
   /** 用户在工作区写的一句话灵感。 */
   premise?: string
+  /** 故事主线与结局：写关键事件时要顺着已有的骨架，不另起一套。 */
+  background?: string
+  mainline?: string
+  conflict?: string
+  ending?: string
+  /** 已有关键事件，避免重复生成同一批。 */
+  events?: string[]
   style?: string
   characters?: string[]
   /** 主要人物的身份、性格与目标，只给名字模型就得自己编。 */
@@ -130,6 +137,8 @@ export interface AssistStructured {
   mainline?: string
   conflict?: string
   ending?: string
+  /** 关键事件，story_events 任务返回，按时间顺序。 */
+  events?: string[]
 }
 
 export interface AssistResult {

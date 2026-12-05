@@ -715,37 +715,42 @@
       </article>
     </div>
 
-    <!-- 05 剧情设计 -->
+    <!-- 05 关键事件 -->
     <div v-else-if="step === 'plot'" class="sfc-board is-story">
+      <article class="sfc-card is-focus">
+        <header class="sfc-card-head">
+          <div><b>关键事件链</b><small>按时间顺序排：谁做了什么、因此什么变了</small></div>
+          <span class="sfc-tag">{{ storyEvents.length }} 件</span>
+        </header>
+        <ol v-if="storyEvents.length" class="sfc-beats">
+          <li v-for="(event, index) in storyEvents" :key="event">
+            <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
+            <div><b>{{ event }}</b></div>
+          </li>
+        </ol>
+        <p v-else class="sfc-empty">
+          还没有关键事件。在右栏点「生成关键事件」，它会顺着故事主线与结局排出 5 到 8 件；也可以先手动写两件，再用模型补。
+        </p>
+      </article>
+
       <div class="sfc-cols">
         <article class="sfc-card">
-          <header class="sfc-card-head">
-            <div><b>第 {{ ep }} 集场次结构</b><small>按场次顺序排布，标出每场的关键动作</small></div>
-            <span class="sfc-tag">{{ epScenes.length }} 个镜组</span>
-          </header>
-          <ol class="sfc-beats">
-            <li v-for="(scene, index) in epScenes" :key="scene.no">
-              <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
-              <div>
-                <b>第 {{ scene.no }} 场 · {{ scene.slug }}</b>
-                <p>{{ scene.keyAction }}</p>
-                <p v-if="scene.turn" class="sfc-turn">转折：{{ scene.turn }}</p>
-                <small>{{ scene.shots.length }} 镜 · {{ scene.seconds }} 秒</small>
-              </div>
-            </li>
-          </ol>
-          <p v-if="!epScenes.length" class="sfc-empty">本集还没有场次数据。</p>
+          <header class="sfc-card-head"><div><b>事件接得住结局吗</b><small>最后一件要落在结局方向上</small></div></header>
+          <div class="sfc-facts">
+            <div class="is-wide"><span>结局方向</span><b>{{ storyValues.ending || '尚未写定结局，事件链先按主线推进。' }}</b></div>
+            <div><span>事件条数</span><b>{{ storyEvents.length }} 件</b></div>
+            <div>
+              <span>判定</span>
+              <b>{{ storyEvents.length >= 2 ? '够排：看得出升级与反转' : '偏少：至少两件才看得出因果' }}</b>
+            </div>
+          </div>
         </article>
 
         <article class="sfc-card">
-          <header class="sfc-card-head"><div><b>悬念与转折</b><small>从场次收尾和台词里提取</small></div></header>
-          <div class="sfc-turns">
-            <div v-for="(scene, index) in epScenes" :key="scene.no">
-              <span>{{ String(index + 1).padStart(2, '0') }}</span>
-              <div><b>{{ scene.ending || scene.slug }}</b><small>{{ scene.chars.length ? scene.chars.join('、') : '无人物' }}</small></div>
-            </div>
-            <p v-if="!epScenes.length" class="sfc-empty">暂无悬念信息。</p>
-          </div>
+          <header class="sfc-card-head"><div><b>这一页只管故事层</b><small>场次、镜组与时长在分集剧本里排</small></div></header>
+          <p class="sfc-empty">
+            关键事件回答「故事怎么往前走」；本集的场次、镜组与时长到「04 分集剧本」处理，同一件事不在两处各写一遍。
+          </p>
         </article>
       </div>
     </div>
@@ -1792,7 +1797,7 @@ const pending = computed(() => {
   if (!props.script) list.push({ key: 'script', title: '还没有剧本版本', note: '先在分集剧本建立正文，再进入审核。', level: '高', step: 'script' })
   if (props.characters.length === 0) list.push({ key: 'cast', title: '人物档案缺失', note: '没有人物档案，后续分镜与生成无法锁定外观。', level: '高', step: 'cast' })
   if (props.reviews.length === 0) list.push({ key: 'review', title: '尚未发起剧本审核', note: '正式版本需要审核通过后才能作为下游基准。', level: '中', step: 'review' })
-  if (epScenes.value.length === 0) list.push({ key: 'plot', title: `第 ${props.ep} 集没有场次正文`, note: '本集镜头未建立，先补场次与动作。', level: '中', step: 'plot' })
+  if (epScenes.value.length === 0) list.push({ key: 'plot', title: `第 ${props.ep} 集没有场次正文`, note: '本集镜头未建立，先补场次与动作。', level: '中', step: 'script' })
   return list.slice(0, 3)
 })
 
