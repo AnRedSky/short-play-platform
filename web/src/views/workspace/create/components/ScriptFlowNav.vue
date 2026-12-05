@@ -3,7 +3,7 @@
     <header class="sf-head">
       <span class="sf-kicker">剧本创作工作台</span>
       <b class="sf-title">{{ project?.name || '当前作品' }}</b>
-      <small class="sf-sub">{{ project?.code || '—' }} · {{ episodeRows.length }} 集 · 六区创作</small>
+      <small class="sf-sub">{{ project?.code || '—' }} · {{ episodeCount ?? episodeRows.length }} 集 · 六区创作</small>
     </header>
 
     <div class="sf-progress">
@@ -82,6 +82,8 @@ const props = defineProps<{
   reviews: Row[]
   ep: number
   audit?: FlowAudit
+  /** 集数口径由父级统一给出：分集记录为空但正文已有场次时按正文兜底。 */
+  episodeCount?: number
 }>()
 
 const emit = defineEmits<{

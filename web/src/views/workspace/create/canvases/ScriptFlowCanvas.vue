@@ -8,7 +8,7 @@
       <div class="sfc-head-tools">
         <div class="sfc-meta">
           <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
-          <span class="pill">{{ episodeRows.length }} 集</span>
+          <span class="pill" :title="episodeCountHint">{{ episodeCount }} 集</span>
           <span class="pill" title="按已排定的分镜统计：组数取自分镜所属场号，不等于正文已写场次">
             第 {{ ep }} 集 · 分镜 {{ shots.length }} 镜（{{ epScenes.length }} 个镜组）
           </span>
@@ -307,6 +307,16 @@
                   第一场：{{ analysisResult.drafts[0].scenes[0]?.location }} · {{ analysisResult.drafts[0].scenes[0]?.time }} · {{ analysisResult.drafts[0].scenes[0]?.chars }}。
                 </p>
                 <p class="sfc-structured-note">确认后按以上集、场、对白创建分集稿，直接进入分集剧本续写。</p>
+
+                <fieldset v-if="episodeMismatch" class="sfc-import-mode">
+                  <legend>项目已有 {{ episodeMismatch.existing }} 集，本次识别出 {{ episodeMismatch.planned }} 集，选一种落法</legend>
+                  <label v-for="option in IMPORT_MODES" :key="option.key" :class="{ 'is-on': importMode === option.key }">
+                    <input v-model="importMode" type="radio" name="sfc-import-mode" :value="option.key" />
+                    <b>{{ option.label }}</b>
+                    <small>{{ option.hint }}</small>
+                  </label>
+                </fieldset>
+                <p v-else-if="episodeMismatchNote" class="sfc-structured-note">{{ episodeMismatchNote }}</p>
               </div>
 
               <dl v-else-if="importStoryPlan" class="sfc-plan-fields">
@@ -1040,7 +1050,7 @@ import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, typ
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import type { ReviewRound } from '../domain/review-center'
 import { readEpisodeBoard } from '../domain/episode-plan'
-import type { ScriptOutline } from '../domain/episode-script'
+import { parseScriptDoc, type ScriptOutline } from '../domain/episode-script'
 import type { FinalRecord } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
@@ -1054,6 +1064,7 @@ import {
   type EntryStoryPlan,
   type EntrySubmitPayload,
   type IdeaProposal,
+  type ImportMode,
 } from '../entry'
 import {
   creationEntries,
@@ -1213,6 +1224,29 @@ const importSource = ref<'model' | 'rule'>('rule')
 const importNote = ref('')
 const importPhase = ref<'analysis' | 'confirm' | 'plan'>('analysis')
 const importPlan = ref<EntryStoryPlan | null>(null)
+/** 导入落在哪一集由用户选，默认重排，避免集数不一致时静默覆盖。 */
+const importMode = ref<ImportMode>('replace')
+const IMPORT_MODES: Array<{ key: ImportMode; label: string; hint: string }> = [
+  { key: 'replace', label: '按方案重排', hint: '清空原有正文，按本次识别的集号重新建稿，适合整本小说重新导入。' },
+  { key: 'merge', label: '合并进现有集', hint: '同集号用导入内容替换，方案多出来的集追加在后面，原有其它集不动。' },
+  { key: 'plan-only', label: '仅存方案', hint: '只留下分析结果与分集方案，正文一集都不写，进工作区后自己决定什么时候落。' },
+]
+const episodeMismatch = computed(() => {
+  const analysis = analysisResult.value
+  if (!analysis || analysis.target !== 'script' || !analysis.drafts.length) return null
+  const existing = props.episodeRows.length
+  if (!existing || existing === analysis.stats.episodes) return null
+  return { existing, planned: analysis.stats.episodes }
+})
+/** 集数对得上时也要说清会动到哪些集，避免用户以为只是“看看分析”。 */
+const episodeMismatchNote = computed(() => {
+  const analysis = analysisResult.value
+  if (!analysis || analysis.target !== 'script' || !analysis.drafts.length) return ''
+  if (!props.episodeRows.length) {
+    return `项目还没有分集记录，确认后按方案新建 ${analysis.drafts.length} 集正文。`
+  }
+  return `项目现有 ${props.episodeRows.length} 集，与方案 ${analysis.stats.episodes} 集一致，确认后直接覆盖这 ${analysis.drafts.length} 集的正文。`
+})
 const fileInput = ref<HTMLInputElement>()
 const resultRef = ref<HTMLElement>()
 const directionRef = ref<HTMLElement>()
@@ -1528,6 +1562,7 @@ function submitImport() {
     fileSize: fileSize.value,
     analysis: analysisResult.value,
     storyPlan: importPlan.value ?? importStoryPlan.value ?? undefined,
+    importMode: importMode.value,
   })
 }
 
@@ -1667,6 +1702,23 @@ const activeEpisode = computed(() => {
 })
 const storyBackground = computed(() => storyValues.value.background || String(props.briefs[0]?.note ?? '尚未写定故事背景。'))
 const storyConflict = computed(() => storyValues.value.conflict || String(chosenPlan.value?.risk ?? '待补充核心矛盾。'))
+
+/** 正文写到第几集：分集记录为空但正文已有场次时，页头不能还显示 0 集。 */
+const writtenThrough = computed(() => {
+  let last = 0
+  for (const [key, value] of Object.entries(props.content ?? {})) {
+    const matched = /^script\.(\d+)$/.exec(key)
+    if (!matched) continue
+    if (parseScriptDoc(value?.doc).scenes.length) last = Math.max(last, Number(matched[1]))
+  }
+  return last
+})
+const episodeCount = computed(() => Math.max(props.episodeRows.length, writtenThrough.value))
+const episodeCountHint = computed(() =>
+  props.episodeRows.length >= writtenThrough.value
+    ? `按项目分集记录统计，共 ${props.episodeRows.length} 集`
+    : `分集记录 ${props.episodeRows.length} 集，正文已写到第 ${writtenThrough.value} 集，按正文口径显示`,
+)
 
 const epScenes = computed(() => {
   const groups = new Map<string, Row[]>()
@@ -2028,6 +2080,15 @@ function removeRelation(index: number) {
 .sfc-structured-grid span { font-size: 9px; color: var(--ds-text-muted); }
 .sfc-structured p { margin: 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); }
 .sfc-structured-note { color: var(--ds-interactive) !important; }
+/* 集数不一致时的三选一：整块可点，选中态靠边框与底色区分，键盘仍走原生单选。 */
+.sfc-import-mode { display: grid; gap: 6px; margin: 4px 0 0; padding: 9px 10px; border: 1px solid var(--ds-border); border-radius: var(--radius-s); background: var(--ds-surface-2); }
+.sfc-import-mode legend { padding: 0 4px; font-size: 11.5px; color: var(--ds-text-secondary); }
+.sfc-import-mode label { display: grid; grid-template-columns: 16px 1fr; grid-template-rows: auto auto; gap: 1px 7px; align-items: start; padding: 6px 8px; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-s); }
+.sfc-import-mode label:hover { background: var(--ds-surface-3); }
+.sfc-import-mode label.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-import-mode label input { grid-row: span 2; margin: 3px 0 0; accent-color: var(--ds-interactive); }
+.sfc-import-mode label b { font-size: 12px; font-weight: 580; color: var(--ds-text-primary); }
+.sfc-import-mode label small { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-flow { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
 .sfc-flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .sfc-flow-head b { font-size: 12px; color: var(--ds-text-primary); }

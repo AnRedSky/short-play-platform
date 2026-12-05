@@ -60,6 +60,38 @@ export interface ImportedEvent {
   summary: string
 }
 
+/** 导入草稿的三种落库方式：重排覆盖、并入现有集、只留方案不动正文。 */
+export type ImportMode = 'replace' | 'merge' | 'plan-only'
+
+/** 导入草稿转正文快照：动作写成动作描述，对白逐条写成人物对白，正文页签直接可读。 */
+export function draftToScriptDoc(draft: ImportedDraft): string {
+  const scenes = draft.scenes.map((scene, index) => {
+    const prefix = `imp-${draft.no}-${index + 1}`
+    return {
+      id: prefix,
+      no: String(index + 1).padStart(2, '0'),
+      location: scene.location,
+      space: '内外景',
+      time: scene.time || '日',
+      chars: scene.chars.split('、').map((row) => row.trim()).filter(Boolean),
+      goal: draft.logline || draft.title || '',
+      blocks: [
+        ...(scene.action
+          ? [{ id: `${prefix}-a`, type: 'action', speaker: '', tone: '', text: scene.action }]
+          : []),
+        ...scene.lines.map((line, lineIndex) => ({
+          id: `${prefix}-l${lineIndex + 1}`,
+          type: line.char === '旁白' ? 'narration' : 'dialogue',
+          speaker: line.char === '旁白' ? '' : line.char,
+          tone: '',
+          text: line.text,
+        })),
+      ],
+    }
+  })
+  return JSON.stringify({ scenes, structureConfirmed: '' })
+}
+
 export interface IdeaProposal {
   title: string
   premise: string
@@ -89,6 +121,8 @@ export interface EntrySubmitPayload {
   analysis?: EntryAnalysis
   planId?: string
   storyPlan?: EntryStoryPlan
+  /** 导入落库方式：按方案重排、合并进现有集、仅存方案。 */
+  importMode?: ImportMode
 }
 
 const TARGET_LABEL: Record<EntryAnalysis['target'], string> = {
@@ -190,6 +224,14 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
         ? 'episode'
         : 'story'
   const target = level
+  const drafts = level === 'story' ? [] : parseDrafts(body, episodeMarkers, level, markerKind)
+  /** 说话人按最终草稿里的对白统计，引号对白里认出来的名字也算，避免“0 个说话人”和识别人物打架。 */
+  const draftSpeakers = new Set(
+    drafts.flatMap((draft) =>
+      draft.scenes.flatMap((scene) => scene.lines.map((line) => line.char).filter((name) => name && name !== '旁白')),
+    ),
+  )
+  const speakerCount = draftSpeakers.size || speakers.size
   const evidence = [
     `正文 ${chars.toLocaleString('zh-CN')} 字`,
     episodes
@@ -199,14 +241,12 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
       : '未识别到集次标记',
     scenes ? `识别 ${scenes} 个场次${sceneMatches.length ? '标记' : '（按叙事段落估算）'}` : '未识别到场次标记',
     lines
-      ? `识别 ${lines} 条人物对白 · ${speakers.size + (quoteMatches.length ? 1 : 0)} 个说话人${
+      ? `识别 ${lines} 条人物对白 · ${speakerCount} 个说话人${
           quoteMatches.length ? `（其中 ${quoteMatches.length} 条引号对白）` : ''
         }`
       : '未识别到人物对白',
     chapters ? `识别 ${chapters} 个章节标记` : '未识别到章节标记',
   ]
-
-  const drafts = level === 'story' ? [] : parseDrafts(body, episodeMarkers, level, markerKind)
   const characters = extractCharacters(dialogueMatches, body)
   const events = buildEvents(body, drafts)
   const excerpt = body.slice(0, 180).replace(/\n/g, ' ')
@@ -222,7 +262,7 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
     summary,
     excerpt,
     evidence,
-    stats: { chars, episodes: episodes || 1, scenes, lines, characters: speakers.size, chapters },
+    stats: { chars, episodes: episodes || 1, scenes, lines, characters: speakerCount, chapters },
     drafts,
     characters,
     events,

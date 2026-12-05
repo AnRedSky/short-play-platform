@@ -11,8 +11,29 @@
         <button type="button" class="sde-btn" @click="findOpen = !findOpen">{{ findOpen ? '收起查找' : '查找替换' }}</button>
         <button type="button" class="sde-btn" @click="openSceneModal">新增场次</button>
         <button type="button" class="sde-btn" @click="openStructureCandidate">生成场次结构</button>
-        <button type="button" class="sde-btn" :disabled="!activeScene" @click="openContentCandidate">逐场生成</button>
-        <button type="button" class="sde-btn is-primary" :disabled="!activeScene" @click="openContinueCandidate">续写本场</button>
+        <!-- 两个按场生成的动作收进“更多”，把标题说明从折行里放出来；菜单可键盘进出、点外关闭。 -->
+        <div ref="moreRef" class="sde-more" :class="{ 'is-open': moreOpen }">
+          <button
+            type="button"
+            class="sde-btn is-more"
+            aria-haspopup="menu"
+            :aria-expanded="moreOpen"
+            @click="toggleMore"
+            @keydown.esc.stop="closeMore"
+          >
+            更多<span aria-hidden="true">▾</span>
+          </button>
+          <div v-if="moreOpen" class="sde-more-menu" role="menu" aria-label="按场生成">
+            <button type="button" role="menuitem" :disabled="!activeScene" @click="pickMore('content')">
+              <b>逐场生成</b>
+              <small>按当前场次的地点、人物与目标生成动作和对白候选</small>
+            </button>
+            <button type="button" role="menuitem" :disabled="!activeScene" @click="pickMore('continue')">
+              <b>续写本场</b>
+              <small>接着本场最后一段往下写，不改动已有内容</small>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -363,6 +384,35 @@ const focusScene = ref('')
 /** 删除是高频动作，改成即时生效加撤销条，避免为每次删块弹一次确认打断写作。 */
 const undoState = ref<{ label: string; run: () => void } | null>(null)
 const modalPanel = ref<HTMLElement | null>(null)
+/** “更多”菜单：两个按场生成动作收在这里，点外或按 Esc 关闭。 */
+const moreOpen = ref(false)
+const moreRef = ref<HTMLElement | null>(null)
+
+function toggleMore() {
+  moreOpen.value = !moreOpen.value
+  if (!moreOpen.value) return
+  /** 等菜单真正进 DOM 再落焦点，键盘用户按一次就能选。 */
+  void nextTick(() => {
+    void nextTick(() => moreRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus())
+  })
+}
+
+function closeMore() {
+  moreOpen.value = false
+}
+
+function onMoreOutside(event: MouseEvent) {
+  if (!moreOpen.value) return
+  if (moreRef.value?.contains(event.target as Node)) return
+  moreOpen.value = false
+}
+
+/** 选中菜单项后先收起再执行，避免候选弹层压在菜单上。 */
+function pickMore(kind: 'content' | 'continue') {
+  moreOpen.value = false
+  if (kind === 'content') openContentCandidate()
+  else openContinueCandidate()
+}
 /** 保存失败时留在本地的一份正文，重进这一集可以恢复，避免网络抖动直接吞掉一屏字。 */
 const route = useRoute()
 const localDraft = ref('')
@@ -670,6 +720,7 @@ function onFindKeydown(event: KeyboardEvent) {
 }
 
 window.addEventListener('keydown', onFindKeydown)
+document.addEventListener('mousedown', onMoreOutside)
 
 const modalOpen = computed(() => modal.value !== '')
 
@@ -1091,6 +1142,7 @@ onBeforeUnmount(() => {
   if (undoTimer) clearTimeout(undoTimer)
   if (focusTimer) clearTimeout(focusTimer)
   window.removeEventListener('keydown', onFindKeydown)
+  document.removeEventListener('mousedown', onMoreOutside)
 })
 </script>
 
@@ -1108,6 +1160,16 @@ onBeforeUnmount(() => {
 .sde-btn { height: 32px; padding: 0 11px; font-size: 12px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-radius: 6px; }
 .sde-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .sde-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
+/* 更多菜单：面板浮在按钮下方，不挤压标题行。 */
+.sde-more { position: relative; }
+.sde-btn.is-more { display: inline-flex; align-items: center; gap: 4px; }
+.sde-more.is-open .sde-btn.is-more { border-color: var(--ds-interactive-line); color: var(--ds-interactive); }
+.sde-more-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: grid; gap: 2px; width: 258px; padding: 5px; background: var(--ds-surface-1); border: 1px solid var(--ds-border-strong); border-radius: var(--radius-s); box-shadow: var(--ds-shadow-pop, 0 12px 28px rgba(0, 0, 0, 0.28)); }
+.sde-more-menu button { display: grid; gap: 2px; padding: 7px 9px; text-align: left; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 5px; }
+.sde-more-menu button:hover, .sde-more-menu button:focus-visible { background: var(--ds-surface-2); border-color: var(--ds-border); outline: none; }
+.sde-more-menu button:disabled { cursor: not-allowed; opacity: 0.5; }
+.sde-more-menu b { font-size: 12px; font-weight: 580; color: var(--ds-text-primary); }
+.sde-more-menu small { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sde-status { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 8px 10px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sde-status span { font-size: 11.5px; color: var(--ds-warning); }
 .sde-status span.is-ok { color: var(--ds-success); }

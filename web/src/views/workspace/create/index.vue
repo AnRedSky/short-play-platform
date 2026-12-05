@@ -44,6 +44,7 @@
         :project="project"
         :script="script"
         :episode-rows="episodeRows"
+        :episode-count="episodeCount"
         :creative-plans="creativePlans"
         :characters="characters"
         :shots="allShots"
@@ -430,11 +431,12 @@ import {
   type ResourceTab,
   type StageKey,
 } from './helpers'
-import type { EntrySubmitPayload } from './entry'
+import type { EntrySubmitPayload, ImportMode } from './entry'
+import { draftToScriptDoc } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
-import { readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
+import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
 import type { AssistantCandidate } from './domain/assistant'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
@@ -574,6 +576,17 @@ const flowAudit = computed(() =>
 
 const allShots = computed<Row[]>(() => workflow.value?.shots ?? [])
 const totalEpisodes = computed(() => Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 1)))
+/** 正文写到第几集：分集记录为空但正文已有场次时，页头与导航按正文口径显示。 */
+const writtenEpisodes = computed(() => {
+  let last = 0
+  for (const [key, value] of Object.entries(content.value)) {
+    const matched = /^script\.(\d+)$/.exec(key)
+    if (!matched) continue
+    if (parseScriptDoc(value?.doc).scenes.length) last = Math.max(last, Number(matched[1]))
+  }
+  return last
+})
+const episodeCount = computed(() => Math.max(episodeRows.value.length, writtenEpisodes.value))
 const activePlanEpisode = computed(() => plannedEpisodes.value.find((row) => row.no === ep.value))
 const activeSourceNos = computed(() => {
   const list = activePlanEpisode.value?.sourceNos ?? []
@@ -1155,22 +1168,48 @@ async function submitEntry(payload: EntrySubmitPayload) {
       mode: payload.choice === 'script' ? '导入剧本' : '导入故事',
       status: '已导入',
     })
-    if (analysis.target === 'script' && analysis.drafts.length) {
-      await workbenchApi.createBlankScript({
-        project: projectId,
-        note: `${payload.fileName || '粘贴内容'} · 系统识别 ${analysis.stats.episodes} 集 ${analysis.stats.scenes} 场 ${analysis.stats.lines} 条对白`,
-        source: {
-          kind: 'import',
-          label: payload.choice === 'script' ? '导入剧本' : '导入故事',
-          fileName: payload.fileName ?? '',
-        },
-        episodeDrafts: analysis.drafts,
-      })
+    /** 导入正文按用户选的方式落：重排先清旧正文，合并只换同号集，仅存方案一集都不写。 */
+    const importMode = (payload.importMode ?? 'replace') as ImportMode
+    let importedEpisodes = 0
+    if (analysis.target === 'script' && analysis.drafts.length && importMode !== 'plan-only') {
+      const next: ContentStore = { ...content.value }
+      if (importMode === 'replace') {
+        for (const key of Object.keys(next)) {
+          if (/^script\.\d+$/.test(key)) delete next[key]
+        }
+      }
+      for (const draft of analysis.drafts) {
+        next[`script.${draft.no}`] = {
+          ...(importMode === 'merge' ? next[`script.${draft.no}`] ?? {} : {}),
+          doc: draftToScriptDoc(draft),
+        }
+      }
+      content.value = next
+      persistWorkspace(next)
+      importedEpisodes = analysis.drafts.length
+      /** 只给还没有分集记录的集建稿，重复导入不会把同一集建出两套。 */
+      for (const draft of analysis.drafts) {
+        if (episodeRows.value.some((row) => Number(row.no) === draft.no)) continue
+        await workbenchApi.createBlankScript({
+          project: projectId,
+          episode: draft.no,
+          title: draft.title,
+          note: `${payload.fileName || '粘贴内容'} · 系统识别 ${analysis.stats.episodes} 集 ${analysis.stats.scenes} 场 ${analysis.stats.lines} 条对白`,
+          source: {
+            kind: 'import',
+            label: payload.choice === 'script' ? '导入剧本' : '导入故事',
+            fileName: payload.fileName ?? '',
+          },
+        })
+      }
     }
     await refreshWorkflow()
     const stepKey = analysis.target === 'story' ? 'story' : analysis.target
     switchStep(stepKey)
-    ui.toast(`已分析 ${payload.fileName || '粘贴内容'}，判定完整度 ${analysis.score}%，进入「${analysis.label}」`, 'ok')
+    const importTail = analysis.target === 'script' && analysis.drafts.length
+      ? (importMode === 'plan-only' ? '，方案已存好，正文未落' : `，正文已落 ${importedEpisodes} 集`)
+      : ''
+    ui.toast(`已分析 ${payload.fileName || '粘贴内容'}，判定完整度 ${analysis.score}%，进入「${analysis.label}」${importTail}`, 'ok')
   } catch (err) {
     ui.toast(err instanceof Error ? err.message : '入口内容保存失败', 'bad')
   } finally {
