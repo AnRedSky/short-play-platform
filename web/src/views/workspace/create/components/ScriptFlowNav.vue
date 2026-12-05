@@ -11,8 +11,21 @@
         <span>当前作品进度</span>
         <b>{{ percent }}%</b>
       </div>
-      <div class="sf-bar" aria-hidden="true"><span :style="{ width: `${percent}%` }" /></div>
-      <small>{{ doneCount }}/6 个工作区已完整 · {{ nextGroup ? `下一步：${nextGroup.label}` : '创作主线已全部完成' }}</small>
+      <div
+        class="sf-bar"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="percent"
+        :aria-label="`作品进度 ${percent}%，${doneCount} 个工作区已定稿`"
+      >
+        <span :style="{ width: `${percent}%` }" />
+      </div>
+      <small class="sf-progress-line">
+        {{ doneCount }}/6 个工作区已定稿
+        <template v-if="awaitingCount"> · {{ awaitingCount }} 区内容已写齐、等你确认</template>
+      </small>
+      <small>{{ nextGroup ? `下一步：${nextGroup.label}` : '创作主线已全部完成' }}</small>
     </div>
 
     <div class="sf-flow-scroll">
@@ -134,7 +147,11 @@ function groupDone(group: ScriptNavGroup): boolean {
 
 function groupState(group: ScriptNavGroup): string {
   const audited = props.audit?.items.find((row) => row.key === group.key)
-  if (audited) return audited.state === 'done' ? '已成稿' : audited.state === 'empty' ? '待开始' : '待完善'
+  if (audited) {
+    if (audited.state === 'done') return '已成稿'
+    if (audited.state === 'review') return '待确认'
+    return audited.state === 'empty' ? '待开始' : '待完善'
+  }
   const done = group.steps.filter((key) => isDone(key)).length
   if (done === group.steps.length) return '已成稿'
   if (group.key === activeGroup.value.key) return '进行中'
@@ -148,6 +165,7 @@ function pickGroup(group: ScriptNavGroup) {
 
 const doneCount = computed(() => scriptNavGroups.filter((group) => groupDone(group)).length)
 const percent = computed(() => props.audit?.percent ?? Math.round((doneCount.value / scriptNavGroups.length) * 100))
+const awaitingCount = computed(() => props.audit?.awaiting ?? 0)
 const nextGroup = computed(() => {
   const target = props.audit?.next?.key
   return scriptNavGroups.find((item) => item.key === target) ?? scriptNavGroups.find((item) => !groupDone(item))
@@ -177,6 +195,7 @@ function pickEpisode(no: number) {
 .sf-bar { height: 4px; border-radius: 4px; background: var(--ds-surface-3); overflow: hidden; }
 .sf-bar span { display: block; height: 100%; background: var(--ds-interactive); }
 .sf-progress small { font-size: 10.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.sf-progress .sf-progress-line { color: var(--ds-text-secondary); }
 .sf-flow-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -2px 0; padding: 0 2px; }
 .sf-flow-main { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; }
 .sf-step { display: flex; align-items: stretch; border-left: 2px solid transparent; border-radius: var(--radius-s); }

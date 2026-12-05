@@ -378,7 +378,7 @@
           <div class="sfc-guide-score">
             <b>{{ audit.percent }}<em>%</em></b>
             <span class="sfc-guide-bar"><i :style="{ width: `${audit.percent}%` }" /></span>
-            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/6 个工作区已完整</small>
+            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/6 个工作区已定稿<template v-if="audit.awaiting"> · {{ audit.awaiting }} 区内容已写齐、等你确认</template></small>
           </div>
           <div class="sfc-guide-next">
             <small>下一步建议</small>
@@ -404,11 +404,12 @@
             :key="row.key"
             type="button"
             :class="`is-${row.state}`"
+            :title="zoneTitle(row)"
             @click="emit('select', row.target)"
           >
             <span>{{ row.label }}</span>
             <b>{{ row.score }}/{{ row.total }}</b>
-            <small>{{ row.state === 'done' ? '已完成' : row.missing[0] || '待补充' }}</small>
+            <small>{{ row.state === 'done' ? '已完成' : row.state === 'review' ? '待确认' : row.missing[0] || '待补充' }}</small>
           </button>
         </div>
       </article>
@@ -1575,6 +1576,13 @@ function submitImport() {
   })
 }
 
+/** 六区格子里只放得下第一条缺项，完整清单挂到提示上，避免「待完善」三个字没有下文。 */
+function zoneTitle(row: { label: string; state: string; missing: string[] }): string {
+  if (row.state === 'done') return `${row.label}：已完成`
+  if (row.state === 'review') return `${row.label}：内容已写齐，等你确认 ${row.missing.join('、')}`
+  return `${row.label}：还缺 ${row.missing.join('、')}`
+}
+
 /** 故事创作二级页签按自己的字段判状态：六区的 key 与页签 key 不是一套，直接查会全落到「待开始」。 */
 function storyTabState(key: string): string {
   const step = storySteps.value[key]
@@ -1585,6 +1593,7 @@ function storyTabState(key: string): string {
   const item = audit.value.items.find((row) => row.key === key)
   if (!item) return '待开始'
   if (item.state === 'done') return '已成稿'
+  if (item.state === 'review') return '待确认'
   return item.state === 'partial' ? '待完善' : '待开始'
 }
 
@@ -2296,10 +2305,12 @@ function removeRelation(index: number) {
 .sfc-zone-progress button { display: grid; gap: 2px; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-zone-progress button:hover { border-color: var(--ds-border-strong); }
 .sfc-zone-progress button.is-done { border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
+.sfc-zone-progress button.is-review { border-color: color-mix(in srgb, var(--ds-warning) 40%, var(--ds-border)); }
 .sfc-zone-progress span { font-size: 10.5px; color: var(--ds-text-secondary); }
 .sfc-zone-progress b { font-size: 12px; color: var(--ds-text-primary); }
 .sfc-zone-progress small { font-size: 9px; line-height: 1.4; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfc-zone-progress button.is-done small { color: var(--ds-success); }
+.sfc-zone-progress button.is-review small { color: var(--ds-warning); }
 
 @media (max-width: 1100px) {
   /* 中等宽度把七项目录收回横向，中央编辑区优先保留可读宽度。 */

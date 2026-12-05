@@ -3,11 +3,19 @@ import { readStoryRelations } from './domain/contracts'
 import { readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 
-export type AuditState = 'done' | 'partial' | 'empty'
+/**
+ * 区级状态。
+ *
+ * `review` 是这一轮补的一档：内容都写齐了、只差用户点「确认」。以前这种区也算 partial，
+ * 于是「故事七页签全成稿」和「0/6 个工作区已完成」同时出现在页面上，看着像坏掉了。
+ */
+export type AuditState = 'done' | 'review' | 'partial' | 'empty'
 
 export interface AuditCheck {
   label: string
   done: boolean
+  /** 标记「要点按钮确认」的条目：缺它不代表内容没写，代表还没人拍板。 */
+  confirm?: boolean
 }
 
 export interface AuditItem {
@@ -18,6 +26,8 @@ export interface AuditItem {
   score: number
   total: number
   missing: string[]
+  /** 缺失项里属于「等你确认」的那几条。 */
+  awaiting: string[]
   action: string
 }
 
@@ -28,6 +38,10 @@ export interface FlowAudit {
   percent: number
   next?: AuditItem
   blocking: number
+  /** 内容写齐、只差确认的区数。 */
+  awaiting: number
+  /** 内容已备（含已定稿）的区数，用来解释「为什么 0/6」。 */
+  contentReady: number
 }
 
 export interface StepAudit {
@@ -128,9 +142,13 @@ interface AuditInput {
 function item(key: string, label: string, target: string, checks: AuditCheck[], action = '去处理'): AuditItem {
   const score = checks.filter((check) => check.done).length
   const total = checks.length
-  const missing = checks.filter((check) => !check.done).map((check) => check.label)
-  const state: AuditState = score === 0 ? 'empty' : score === total ? 'done' : 'partial'
-  return { key, label, target, state, score, total, missing, action }
+  const open = checks.filter((check) => !check.done)
+  const missing = open.map((check) => check.label)
+  const awaiting = open.filter((check) => check.confirm).map((check) => check.label)
+  // 只剩确认项时不算「待完善」：内容没缺，缺的是拍板。
+  const state: AuditState =
+    score === 0 ? 'empty' : open.length === 0 ? 'done' : awaiting.length === open.length ? 'review' : 'partial'
+  return { key, label, target, state, score, total, missing, awaiting, action }
 }
 
 function present(value: unknown): boolean {
@@ -207,7 +225,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: '核心冲突', done: present(story.conflict) },
         { label: '结局方向', done: present(story.ending) },
         { label: '关键事件不少于两件', done: lines(story.events) >= 2 },
-        { label: '故事方案已由用户确认', done: present(input.content['story.confirm']?.confirmed) },
+        { label: '故事方案已由用户确认', done: present(input.content['story.confirm']?.confirmed), confirm: true },
         {
           label: `核心人物至少两人（当前 ${input.characters.length} 人）`,
           done: input.characters.length >= 2,
@@ -233,7 +251,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: `单集八项字段完整（${boardFields}/${board.length}）`, done: board.length > 0 && boardFields === board.length },
         { label: `全剧结构覆盖（${boardStages.size} 阶段）`, done: board.length > 0 && boardStages.size >= stageGoal && board.some((row) => /结局/.test(row.stage)) },
         { label: `时间线无冲突（${boardConflicts.length} 条）`, done: board.length > 0 && boardConflicts.length === 0 },
-        { label: '分集大纲已由用户确认', done: episodeConfirmed },
+        { label: '分集大纲已由用户确认', done: episodeConfirmed, confirm: true },
       ],
       '智能生成',
     ),
@@ -268,8 +286,8 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: '全剧审核已覆盖', done: reviewed.length >= total },
         { label: '没有待处理严重问题', done: severeOpen === 0 },
         { label: '正式版本已锁定', done: input.script?.locked === true },
-        { label: '用户已确认定稿', done: present(input.content['final.confirm']?.confirmed) },
-        { label: '生产需求已交接', done: present(input.content['final.handoff']?.confirmed) },
+        { label: '用户已确认定稿', done: present(input.content['final.confirm']?.confirmed), confirm: true },
+        { label: '生产需求已交接', done: present(input.content['final.handoff']?.confirmed), confirm: true },
       ],
     ),
   ]
@@ -279,6 +297,9 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
   const percent = Math.round(items.reduce((sum, row) => sum + (row.score / row.total), 0) * (100 / items.length))
   const next = items.find((row) => row.state !== 'done')
   const blocking = items.filter((row) => row.state === 'empty').length
+  // 「内容已备」把待确认算进去：用户要能看懂为什么页签全成稿、进度却还是个位数。
+  const awaiting = items.filter((row) => row.state === 'review').length
+  const contentReady = items.filter((row) => row.state === 'done' || row.state === 'review').length
 
-  return { items, score, total: checkTotal, percent, next, blocking }
+  return { items, score, total: checkTotal, percent, next, blocking, awaiting, contentReady }
 }

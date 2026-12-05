@@ -119,7 +119,7 @@ describe('剧本创作六区审计', () => {
     expect(audit.items.every((row) => row.state === 'done')).toBe(true)
   })
 
-  it('分集规划未确认时，分集区与分集剧本同时阻塞', () => {
+  it('分集规划未确认时，分集区转为待确认、分集剧本仍然阻塞', () => {
     const audit = auditScriptFlow({
       ...complete,
       content: {
@@ -129,10 +129,29 @@ describe('剧本创作六区审计', () => {
     })
     const episode = audit.items.find((row) => row.key === 'episode')
     const script = audit.items.find((row) => row.key === 'script')
-    expect(episode?.state).toBe('partial')
-    expect(episode?.missing).toContain('分集大纲已由用户确认')
+    // 集纲四项内容都齐，只差用户点确认：这一档要和「内容没写完」分开显示。
+    expect(episode?.state).toBe('review')
+    expect(episode?.awaiting).toEqual(['分集大纲已由用户确认'])
     expect(script?.state).toBe('partial')
     expect(script?.missing).toContain('分集规划已确认')
+  })
+
+  it('故事内容写齐但未点确认时算待确认，并计入内容已备', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'story.confirm': {},
+      },
+    })
+    const story = audit.items.find((row) => row.key === 'story')
+    expect(story?.state).toBe('review')
+    expect(story?.awaiting).toEqual(['故事方案已由用户确认'])
+    expect(story?.missing).toEqual(['故事方案已由用户确认'])
+    expect(audit.awaiting).toBe(1)
+    expect(audit.contentReady).toBe(6)
+    // 数字口径不变：确认项缺失仍然扣分，进度条不会因为改了标签而跳变。
+    expect(audit.percent).toBeLessThan(100)
   })
 
   it('空项目从创作首页开始，而不是直接指向定稿', () => {
