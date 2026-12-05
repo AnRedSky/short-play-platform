@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkEpisodePlanGate,
+  episodePlanProgress,
   generateEpisodePlan,
   mergePlan,
   readEpisodeBoard,
@@ -96,6 +97,24 @@ describe('分集规划领域逻辑', () => {
 
     const ready = checkEpisodePlanGate({ items: basePlan(24), targetCount: 24, story })
     expect(ready.ok).toBe(true)
+  })
+
+  it('字段缺失时点名缺哪几项，而不是只说缺少必填项', () => {
+    const plan = basePlan(3)
+    const missing = plan.map((row, index) => (index === 1 ? { ...row, hook: '', result: '' } : row))
+    const blocked = checkEpisodePlanGate({ items: missing, targetCount: 3, story })
+    expect(blocked.checks.find((row) => row.key === 'fields')?.note).toContain('第 2 集缺剧情推进结果、结尾悬念')
+  })
+
+  it('集纲进度区分已排初稿与八项齐备，并给出未排集次', () => {
+    const plan = basePlan(6)
+    const partial = plan.map((row, index) => (index === 5 ? { ...row, hook: '', result: '' } : row))
+    const progress = episodePlanProgress(partial, 20)
+    expect(progress.total).toBe(20)
+    expect(progress.drafted).toBe(6)
+    expect(progress.complete).toBe(5)
+    expect(progress.missingNos).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
+    expect(progress.gaps.map((row) => row.label)).toEqual(['剧情推进结果', '结尾悬念'])
   })
 
   it('本地规划优先读取已存条目，缺失时按项目剧集建立默认规划', () => {

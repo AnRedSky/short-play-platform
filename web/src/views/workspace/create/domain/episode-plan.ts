@@ -408,11 +408,25 @@ export function timelineConflicts(items: EpisodePlanItem[]): string[] {
 /** 单集字段、全剧阶段、目标集数与时间线四项齐备，才允许确认分集规划。 */
 export function checkEpisodePlanGate(input: EpisodePlanGateInput): GateResult {
   const missing = input.items
-    .filter((row) => EPISODE_FIELDS.some((field) => !row[field.key]))
-    .map((row) => `第 ${row.no} 集`)
+    .map((row) => ({
+      no: row.no,
+      gaps: EPISODE_FIELDS.filter((field) => !String(row[field.key] ?? '').trim()).map((field) => field.label),
+    }))
+    .filter((entry) => entry.gaps.length)
   const stages = new Set(input.items.map((row) => row.stage).filter(Boolean))
   const stageGoal = Math.min(5, input.items.length)
   const conflicts = timelineConflicts(input.items)
+  const fieldNote = missing.length
+    ? [
+        missing
+          .slice(0, 3)
+          .map((entry) => `第 ${entry.no} 集缺${entry.gaps.join('、')}`)
+          .join('；'),
+        missing.length > 3 ? `等 ${missing.length} 集` : '',
+      ]
+        .filter(Boolean)
+        .join('；')
+    : '八项单集字段已齐备'
   const checks: GateCheck[] = [
     {
       key: 'total',
@@ -424,7 +438,7 @@ export function checkEpisodePlanGate(input: EpisodePlanGateInput): GateResult {
       key: 'fields',
       label: '单集字段完整',
       ok: missing.length === 0,
-      note: missing.length ? `${missing.slice(0, 4).join('、')}缺少必填项` : '八项单集字段已齐备',
+      note: fieldNote,
     },
     {
       key: 'structure',
@@ -441,4 +455,26 @@ export function checkEpisodePlanGate(input: EpisodePlanGateInput): GateResult {
   ]
   const blockers = checks.filter((check) => !check.ok).map((check) => `${check.label}：${check.note}`)
   return { ok: blockers.length === 0, checks, blockers }
+}
+
+/** 集纲进度：排到哪一集、字段齐不齐，决定「接着排下一段」从第几集起。 */
+export interface EpisodePlanProgress {
+  total: number
+  drafted: number
+  complete: number
+  missingNos: number[]
+  gaps: Array<{ label: string; count: number }>
+}
+
+export function episodePlanProgress(items: EpisodePlanItem[], targetCount: number): EpisodePlanProgress {
+  const total = Math.max(items.length, Math.max(1, Math.round(targetCount)))
+  const draftedRows = items.filter((row) => String(row.goal ?? '').trim())
+  const completeRows = items.filter((row) => EPISODE_FIELDS.every((field) => String(row[field.key] ?? '').trim()))
+  const draftedNos = new Set(draftedRows.map((row) => row.no))
+  const missingNos = Array.from({ length: total }, (_, index) => index + 1).filter((no) => !draftedNos.has(no))
+  const gaps = EPISODE_FIELDS.map((field) => ({
+    label: field.label,
+    count: items.filter((row) => !String(row[field.key] ?? '').trim()).length,
+  })).filter((row) => row.count > 0)
+  return { total, drafted: draftedRows.length, complete: completeRows.length, missingNos, gaps }
 }

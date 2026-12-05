@@ -69,6 +69,12 @@
           <option v-for="row in scenes" :key="row.id" :value="row.id">第 {{ row.no }} 场 · {{ row.location || '地点待定' }}</option>
         </select>
       </div>
+      <div v-if="episodeStage" class="sg-scene">
+        <label for="sg-plan-from">从第几集起</label>
+        <select id="sg-plan-from" v-model.number="planStart" :disabled="Boolean(running)">
+          <option v-for="no in planStartOptions" :key="no" :value="no">第 {{ no }} 集</option>
+        </select>
+      </div>
       <p v-if="episodeStage" class="sg-scope">
         本次范围：{{ planRange }}，共 {{ planCount }} 集<template v-if="planScale"> · 目标 {{ planScale }} 集</template>
       </p>
@@ -404,14 +410,26 @@ const targetScene = computed(() => scenes.value.find((row) => row.id === sceneId
 const canUseInstruction = computed(() => !running.value)
 
 /**
- * 分集大纲按区间排：从当前集起一次 6 集，最多 8 集，且不越过创作规划的目标集数。
- * 一次排 20 集既装不进本地模型的上下文，也让人没法逐段复核。
+ * 分集大纲按区间排：一次 6 集，最多 8 集，且不越过创作规划的目标集数。
+ * 起点默认落在「已有集纲的下一集」，让人点一次就能接着排，不必手动找断点。
  */
 const planScale = computed(() => {
   const raw = String(contentStore.value.story?.targetEpisodes ?? '').replace(/[^\d]/g, '')
   return Number(raw) || Number(props.project?.episodes ?? 0) || 0
 })
-const planStart = computed(() => Math.max(1, Number(props.ep) || 1))
+/** 已排到第几集：以「写了剧情目标」为准，只有集名的占位不算排过。 */
+function resumePoint(): number {
+  const board = readEpisodeBoard(contentStore.value, props.episodes ?? [], planScale.value || 1)
+  const drafted = board.filter((row) => String(row.goal ?? '').trim())
+  const last = drafted.length ? Math.max(...drafted.map((row) => row.no)) : 0
+  const cap = planScale.value || last + 1 || 1
+  return Math.min(Math.max(1, last + 1), Math.max(1, cap))
+}
+const planStart = ref(1)
+const planStartOptions = computed(() => {
+  const size = Math.min(120, planScale.value || 12)
+  return Array.from({ length: size }, (_, index) => index + 1)
+})
 const planCount = computed(() => {
   const room = planScale.value ? planScale.value - planStart.value + 1 : 8
   return Math.max(1, Math.min(6, 8, room))
@@ -544,12 +562,15 @@ watch(
 )
 
 watch(
-  () => [props.project?.id, props.ep],
+  // 集纲写入后 board 会变长：起点随之落到下一段，点一次就能接着排。
+  () => [props.project?.id, props.ep, String(props.content?.['episode.board']?.items ?? '').length],
   () => {
     sceneId.value = ''
     result.value = null
     failure.value = null
+    planStart.value = resumePoint()
   },
+  { immediate: true },
 )
 
 watch(profile, (next) => {

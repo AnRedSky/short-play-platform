@@ -37,6 +37,19 @@
           <button type="button" class="epb-btn is-primary" :disabled="saving" @click="generateCandidate">按模板铺全剧骨架</button>
           <button type="button" class="epb-btn" @click="openCount">调整目标集数</button>
         </div>
+        <div class="epb-progress">
+          <div class="epb-progress-bar" role="progressbar" :aria-valuenow="progress.drafted" aria-valuemin="0" :aria-valuemax="progress.total" :aria-label="`集纲已排 ${progress.drafted} 集，共 ${progress.total} 集`">
+            <i :style="{ width: `${progressPercent}%` }" aria-hidden="true"></i>
+          </div>
+          <p>
+            已排初稿 <b>{{ progress.drafted }}</b> / {{ progress.total }} 集，八项齐备 <b>{{ progress.complete }}</b> 集
+            <span v-if="progress.missingNos.length">· 未排：{{ missingText }}</span>
+            <span v-else>· 全部集次已排初稿</span>
+          </p>
+          <p v-if="progress.gaps.length" class="epb-progress-gaps">
+            缺项汇总：{{ progress.gaps.map((row) => `${row.label} ${row.count} 集`).join('、') }}
+          </p>
+        </div>
       </article>
 
       <article class="epb-card">
@@ -221,6 +234,7 @@ import { readStoryPlan } from '../domain/contracts'
 import {
   changePreview,
   checkEpisodePlanGate,
+  episodePlanProgress,
   generateEpisodePlan,
   mergePlan,
   readEpisodeBoard,
@@ -274,6 +288,17 @@ const conflicts = computed(() => timelineConflicts(board.value))
 const gate = computed(() => checkEpisodePlanGate({ items: board.value, targetCount: targetCount.value, story: story.value }))
 const canEnterScript = computed(() => confirmed.value)
 const candidate = computed(() => readEpisodeCandidate(props.content))
+const progress = computed(() => episodePlanProgress(board.value, targetCount.value))
+const progressPercent = computed(() =>
+  progress.value.total ? Math.min(100, Math.round((progress.value.drafted / progress.value.total) * 100)) : 0,
+)
+/** 未排集次最多列六个，再多就报数量，避免把一段话铺满整行。 */
+const missingText = computed(() => {
+  const nos = progress.value.missingNos
+  if (!nos.length) return ''
+  const head = nos.slice(0, 6).join('、')
+  return nos.length > 6 ? `第 ${head} 集起，共 ${nos.length} 集` : `第 ${head} 集`
+})
 const impact = computed(() => changePreview(board.value, draftCount.value, secondsOf(props.project?.duration, 90)))
 const active = computed(() => board.value.find((row) => row.no === props.ep) ?? board.value[0])
 
@@ -492,6 +517,15 @@ watch(confirmed, (value) => {
 .epb-main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .epb-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .epb-head { display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.epb-progress { flex-basis: 100%; display: grid; gap: 5px; padding-top: 8px; border-top: 1px solid var(--ds-border); }
+.epb-progress-bar { height: 4px; overflow: hidden; background: var(--ds-surface-2); border-radius: 999px; }
+.epb-progress-bar i { display: block; height: 100%; background: var(--ds-interactive); border-radius: 999px; transition: width .2s ease; }
+.epb-progress p { margin: 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); }
+.epb-progress p b { font-variant-numeric: tabular-nums; color: var(--ds-text-primary); }
+.epb-progress-gaps { color: var(--ds-warning); }
+@media (prefers-reduced-motion: reduce) {
+  .epb-progress-bar i { transition: none; }
+}
 .epb-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .epb-title-row b { font-size: 15px; color: var(--ds-text-primary); }
 .epb-head small, .epb-card-head small { display: block; margin-top: 3px; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-muted); }
