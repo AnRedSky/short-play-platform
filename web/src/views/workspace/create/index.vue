@@ -280,6 +280,7 @@
         @collapse="toggleAssistant"
         @apply="applyGenerated"
         @keep="keepGenerated"
+        @drop="dropGenerated"
       />
       <ResourcePanel
         v-else-if="panelOpen"
@@ -1423,25 +1424,42 @@ async function applyGenerated(payload: {
   }
 }
 
-/** 保留为候选：只记在作品数据里，正文不变，之后可在同一入口找回。 */
-function keepGenerated(payload: { title: string; model: string; text: string; at: string }) {
+type AssistCandidate = { title: string; model: string; text: string; at: string }
+
+/** 候选结果存在内容仓的 assist.recent 里，最多 12 条，正文不受影响。 */
+function readCandidates(): AssistCandidate[] {
   const raw = content.value['assist.recent']?.items
-  let rows: Array<{ title: string; model: string; text: string; at: string }> = []
+  if (!raw) return []
   try {
-    rows = raw ? (JSON.parse(String(raw)) as Array<{ title: string; model: string; text: string; at: string }>) : []
+    const rows = JSON.parse(String(raw)) as AssistCandidate[]
+    return Array.isArray(rows) ? rows : []
   } catch {
-    rows = []
+    return []
   }
-  const next = [...rows, payload].slice(-12)
+}
+
+function writeCandidates(rows: AssistCandidate[], at: string) {
   content.value = {
     ...content.value,
     'assist.recent': {
-      items: JSON.stringify(next),
-      at: payload.at,
+      items: JSON.stringify(rows.slice(-12)),
+      at,
     },
   }
   persistWorkspace()
+}
+
+/** 保留为候选：只记在作品数据里，正文不变，之后可在同一入口找回。 */
+function keepGenerated(payload: AssistCandidate) {
+  writeCandidates([...readCandidates(), payload], payload.at)
   ui.toast(`已保留「${payload.title}」为候选，正文未改`, 'info')
+}
+
+/** 删除候选：按标题与保留时间定位，只动候选记录。 */
+function dropGenerated(payload: { title: string; at: string }) {
+  const rows = readCandidates().filter((row) => !(row.at === payload.at && row.title === payload.title))
+  writeCandidates(rows, new Date().toLocaleString('zh-CN', { hour12: false }))
+  ui.toast(`已删除候选「${payload.title}」`, 'info')
 }
 
 /** 影响报告确认：记录确认动作与原报告结论，下游内容保持原样，由用户逐项复核。 */

@@ -67,10 +67,34 @@ await page.locator('.sg-running').waitFor({ timeout: 10000 })
 await page.waitForTimeout(1200)
 await shot('92-模型生成面板-生成中.png')
 
-await page.locator('.sg-error').waitFor({ timeout: 120000 })
-await page.waitForTimeout(300)
-await shot('93-模型生成面板-失败可解释.png')
-console.log('失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n/g, ' / '))
+// 真实模型可用时走成功分支；上游不可用时回落到失败分支，两条都要留证据。
+const outcome = await Promise.race([
+  page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+  page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+]).catch(() => 'timeout')
+
+if (outcome === 'result') {
+  await page.waitForTimeout(300)
+  await shot('93-模型生成面板-生成成功.png')
+  console.log('生成结果:', (await page.locator('.sg-result').innerText()).replace(/\n/g, ' / ').slice(0, 400))
+
+  await page.locator('.sg-result-actions button', { hasText: '保留为候选' }).click()
+  await page.waitForTimeout(2600)
+  const candidate = page.locator('.sg-candidate-head').first()
+  if (await candidate.count()) {
+    await candidate.click()
+    await page.waitForTimeout(600)
+    await shot('94-模型生成面板-候选结果库.png')
+    console.log('候选条数:', await page.locator('.sg-candidates li').count())
+  }
+} else if (outcome === 'error') {
+  await page.waitForTimeout(300)
+  await shot('93-模型生成面板-失败可解释.png')
+  console.log('失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n/g, ' / '))
+} else {
+  await shot('93-模型生成面板-等待超时.png')
+  console.log('生成本次没有在 180 秒内给出结果')
+}
 
 console.log('console errors:', errors.length ? errors.join(' | ') : '无')
 await browser.close()

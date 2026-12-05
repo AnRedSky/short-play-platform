@@ -86,6 +86,33 @@ def test_text_generation_maps_choice_and_token_usage() -> None:
     assert result.provider_task_id == "chatcmpl-9"
 
 
+def test_text_generation_can_disable_thinking_and_cap_output() -> None:
+    """本机推理型模型：关思考与输出上限要真的进请求体，否则正文会被思考挤空。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = __import__("json").loads(request.content)
+        assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+        assert payload["max_tokens"] == 1800
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"scenes":[]}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15},
+            },
+        )
+
+    result = _provider(handler).generate(
+        GenerationRequest(
+            capability=Capability.TEXT_GENERATION,
+            prompt="拆场。",
+            model_code="local-text-1",
+            parameters={"disable_thinking": True, "max_tokens": 1800},
+        )
+    )
+    assert result.succeeded
+    assert result.output["text"] == '{"scenes":[]}'
+
+
 def test_image_generation_returns_inline_bytes() -> None:
     png = base64.b64encode(b"fake-png-bytes").decode("ascii")
 

@@ -20,6 +20,7 @@ class TaskSpec:
     hint: str
     build_prompt: Callable[[dict], str]
     parse: Callable[[str], tuple[dict | None, list[str]]]
+    max_tokens: int = 1200
 
 
 def _line(label: str, value: object, *, fallback: str = "未提供") -> str:
@@ -239,6 +240,7 @@ TASK_SPECS: dict[str, TaskSpec] = {
         hint="按本集目标与场面目标写这一场的动作与对白",
         build_prompt=_scene_blocks_prompt,
         parse=_parse_blocks,
+        max_tokens=1800,
     ),
     "continue_scene": TaskSpec(
         code="continue_scene",
@@ -246,6 +248,7 @@ TASK_SPECS: dict[str, TaskSpec] = {
         hint="顺着本场已有内容往下写，不重述前文",
         build_prompt=_continue_scene_prompt,
         parse=_parse_blocks,
+        max_tokens=1400,
     ),
     "script_polish": TaskSpec(
         code="script_polish",
@@ -276,3 +279,4 @@ def catalog() -> list[dict]:
     return [
         {"task": spec.code, "label": spec.label, "hint": spec.hint} for spec in TASK_SPECS.values()
     ]
+

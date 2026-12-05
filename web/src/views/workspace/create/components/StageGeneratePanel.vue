@@ -72,6 +72,24 @@
     </p>
 
     <div class="sg-scroll">
+      <section v-if="candidates.length" class="sg-candidates" aria-labelledby="sg-candidates-label">
+        <h3 id="sg-candidates-label" class="sg-section-title">候选结果 · {{ candidates.length }} 条</h3>
+        <ul>
+          <li v-for="(row, index) in candidates" :key="row.at + row.title">
+            <button type="button" class="sg-candidate-head" :aria-expanded="openCandidate === index" @click="toggleCandidate(index)">
+              <b>{{ row.title }}</b>
+              <small>{{ row.model }} · {{ row.at }}</small>
+            </button>
+            <div v-if="openCandidate === index" class="sg-candidate-body">
+              <pre>{{ row.text }}</pre>
+              <div class="sg-candidate-actions">
+                <button type="button" @click="copyText(row.text)">复制原文</button>
+                <button type="button" class="is-quiet" @click="dropCandidate(row)">删除这条</button>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </section>
       <div v-if="running" class="sg-running" role="status" aria-live="polite">
         <b>正在生成：{{ runningLabel }}</b>
         <small>已等待 {{ elapsed }} 秒 · 本机模型首次装载较慢，单次最长 {{ timeoutHint }} 秒</small>
@@ -135,6 +153,8 @@
       <p v-if="!running && !result && !failure" class="sg-idle">
         选好模型后点上面的按钮开始生成。这个面板不做对话——按钮本身就是指令。
       </p>
+
+
     </div>
   </aside>
 </template>
@@ -173,6 +193,7 @@ const emit = defineEmits<{
     beats: string[]
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
+  (event: 'drop', payload: { title: string; at: string }): void
 }>()
 
 const PROFILE_KEY = 'sp-create-generate-profile'
@@ -201,6 +222,7 @@ const running = ref<AssistTaskDef | null>(null)
 const elapsed = ref(0)
 const failure = ref<{ message: string; hint: string } | null>(null)
 const result = ref<AssistResult | null>(null)
+const openCandidate = ref(-1)
 
 let timer: number | undefined
 let seq = 0
@@ -211,6 +233,20 @@ const runningLabel = computed(() => running.value?.label ?? '')
 const scenes = computed<ScriptScene[]>(() => readScriptDoc(contentStore.value, props.ep).scenes)
 const targetScene = computed(() => scenes.value.find((row) => row.id === sceneId.value) ?? null)
 const canUseInstruction = computed(() => ['scene_blocks', 'continue_scene', 'script_polish', 'scene_structure'].includes(running.value?.task ?? '') || !running.value)
+
+type Candidate = { title: string; model: string; text: string; at: string }
+
+/** 候选结果存在内容仓里（最多 12 条），面板按最新在前展示，可展开看原文、复制或删除。 */
+const candidates = computed<Candidate[]>(() => {
+  const raw = contentStore.value['assist.recent']?.items
+  if (!raw) return []
+  try {
+    const rows = JSON.parse(String(raw)) as Candidate[]
+    return Array.isArray(rows) ? [...rows].reverse() : []
+  } catch {
+    return []
+  }
+})
 
 /** 场次相关按钮的前置条件写在这里，按钮上直接显示「缺什么」，不只做灰化。 */
 function blockedReason(task: string): string {
@@ -420,7 +456,20 @@ function keep() {
 
 function copy() {
   if (!result.value) return
-  void navigator.clipboard?.writeText(result.value.text)
+  copyText(result.value.text)
+}
+
+function copyText(text: string) {
+  if (text) void navigator.clipboard?.writeText(text)
+}
+
+function toggleCandidate(index: number) {
+  openCandidate.value = openCandidate.value === index ? -1 : index
+}
+
+function dropCandidate(row: Candidate) {
+  openCandidate.value = -1
+  emit('drop', { title: row.title, at: row.at })
 }
 
 function discard() {
@@ -550,4 +599,31 @@ function discard() {
 .sg-result-actions button.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; }
 .sg-result-actions button.is-quiet { color: var(--ds-text-muted); }
 .sg-result-actions button:disabled { cursor: not-allowed; opacity: .5; }
+.sg-candidates { display: grid; gap: 5px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
+.sg-candidates ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sg-candidates li { background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
+.sg-candidate-head {
+  display: grid; gap: 1px; width: 100%; min-height: 40px; padding: 6px 8px;
+  text-align: left; cursor: pointer; background: transparent; border: 0; border-radius: 5px;
+}
+.sg-candidate-head b { font-size: 10.5px; color: var(--ds-text-primary); }
+.sg-candidate-head small { font-size: 9px; color: var(--ds-text-muted); }
+.sg-candidate-head:hover { background: var(--ds-interactive-soft); }
+.sg-candidate-head:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: -1px; }
+.sg-candidate-body { display: grid; gap: 5px; padding: 0 8px 8px; }
+.sg-candidate-body pre {
+  max-height: 180px; margin: 0; overflow: auto; padding: 6px 7px;
+  font-family: inherit; font-size: 9.5px; line-height: 1.6; color: var(--ds-text-secondary);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px;
+}
+.sg-candidate-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.sg-candidate-actions button {
+  height: 24px; padding: 0 9px; font-size: 9.5px; color: var(--ds-text-secondary); cursor: pointer;
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px;
+}
+.sg-candidate-actions button.is-quiet { color: var(--ds-text-muted); }
+.sg-candidate-actions button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
 </style>
+
+

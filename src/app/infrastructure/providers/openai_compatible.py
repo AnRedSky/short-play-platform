@@ -249,6 +249,13 @@ class OpenAICompatibleProvider:
         }
         if "temperature" in request.parameters:
             body["temperature"] = request.parameters["temperature"]
+        # 本机推理型小模型默认先输出思考再给正文：只要结构化结果时必须能关掉，
+        # 否则正文会被思考挤空、解析只能降级成原文。
+        if request.parameters.get("disable_thinking"):
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        max_tokens = request.parameters.get("max_tokens")
+        if isinstance(max_tokens, int) and max_tokens > 0:
+            body["max_tokens"] = max_tokens
         response, error = self._request("POST", "chat", json_body=body)
         if error is not None or response is None:
             return GenerationResult(status="failed", error=error or ProviderError.unavailable())

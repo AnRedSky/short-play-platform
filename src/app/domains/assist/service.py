@@ -166,7 +166,12 @@ def generate(
     route = _route_of(db, project.organization_id)
     primary = getattr(route, "primary_profile_id", None) == profile.id
     prompt = spec.build_prompt(payload.input.model_dump())
-    parameters: dict = {}
+    parameters: dict = {
+        # 本机小模型默认会先输出一段思考再给正文，正文常被截断成空；
+        # 生成 JSON 只需要结论，关掉思考并给足输出上限。
+        "disable_thinking": True,
+        "max_tokens": spec.max_tokens,
+    }
     if payload.temperature is not None:
         parameters["temperature"] = payload.temperature
 
