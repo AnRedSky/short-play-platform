@@ -76,3 +76,39 @@ export function reviewTrackSummary(track: ReviewTrack): string {
   ]
   return parts.join(' · ')
 }
+
+/**
+ * 审核结论条数：后端审核记录与本机轮次各算各的，页头指标不能再只数后端那份。
+ * 本机轮次存在内容仓里（`review.round`），后端记录只统计正式发起过的审核，
+ * 两边都不重叠时直接相加；同一集既在本机轮次又在后端记录里出现时仍算两条不同轮次。
+ */
+export interface ReviewConclusionCount {
+  total: number
+  passed: number
+  returned: number
+  fromServer: number
+  fromLocal: number
+}
+
+const PASSED_WORDS = /通过|交付/
+const RETURNED_WORDS = /退回|不通过|返工/
+
+export function countReviewConclusions(
+  serverResults: Array<string | null | undefined>,
+  localResults: Array<string | null | undefined>,
+): ReviewConclusionCount {
+  const clean = (rows: Array<string | null | undefined>) =>
+    rows.map((text) => String(text ?? '').trim()).filter((text) => text.length > 0)
+  const server = clean(serverResults)
+  const local = clean(localResults)
+  const judged = [...server, ...local]
+  const returned = judged.filter((text) => RETURNED_WORDS.test(text)).length
+  const passed = judged.filter((text) => !RETURNED_WORDS.test(text) && PASSED_WORDS.test(text)).length
+  return {
+    total: judged.length,
+    passed,
+    returned,
+    fromServer: server.length,
+    fromLocal: local.length,
+  }
+}

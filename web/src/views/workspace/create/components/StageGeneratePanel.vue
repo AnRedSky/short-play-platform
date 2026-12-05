@@ -103,7 +103,11 @@
 
     <div class="sg-scroll">
       <section v-if="candidates.length" class="sg-candidates" aria-labelledby="sg-candidates-label">
-        <h3 id="sg-candidates-label" class="sg-section-title">候选结果 · {{ candidates.length }} 条</h3>
+        <header class="sg-candidates-head">
+          <h3 id="sg-candidates-label" class="sg-section-title">候选结果 · {{ candidates.length }} 条</h3>
+          <button type="button" class="sg-candidates-export" @click="emit('export-candidates')">导出全部</button>
+        </header>
+        <p class="sg-candidates-note">{{ shelfNote }}</p>
         <ul>
           <li v-for="(row, index) in candidates" :key="row.at + row.title">
             <button type="button" class="sg-candidate-head" :aria-expanded="openCandidate === index" @click="toggleCandidate(index)">
@@ -300,6 +304,7 @@ import type { ContentStore } from '../model'
 import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import { clearPending, elapsedSince, readPending, savePending } from '../domain/assist-task-store'
+import { candidateShelfNote } from '../domain/candidate-shelf'
 
 const props = defineProps<{
   stage: StageDef
@@ -346,6 +351,7 @@ const emit = defineEmits<{
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
   (event: 'drop', payload: { title: string; at: string }): void
+  (event: 'export-candidates'): void
 }>()
 
 const PROFILE_KEY = 'sp-create-generate-profile'
@@ -447,7 +453,7 @@ const planRange = computed(() => {
 
 type Candidate = { title: string; model: string; text: string; at: string }
 
-/** 候选结果存在内容仓里（最多 12 条），面板按最新在前展示，可展开看原文、复制或删除。 */
+/** 候选结果存在内容仓里（上限见候选库领域），面板按最新在前展示，可展开看原文、复制或删除。 */
 const candidates = computed<Candidate[]>(() => {
   const raw = contentStore.value['assist.recent']?.items
   if (!raw) return []
@@ -458,6 +464,7 @@ const candidates = computed<Candidate[]>(() => {
     return []
   }
 })
+const shelfNote = computed(() => candidateShelfNote(candidates.value.length))
 
 /** 场次相关按钮的前置条件写在这里，按钮上直接显示「缺什么」，不只做灰化。 */
 function blockedReason(task: string): string {
@@ -1147,6 +1154,14 @@ function discard() {
 .sg-result-actions button.is-quiet { color: var(--ds-text-muted); }
 .sg-result-actions button:disabled { cursor: not-allowed; opacity: .5; }
 .sg-candidates { display: grid; gap: 5px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
+.sg-candidates-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sg-candidates-export {
+  flex: none; padding: 2px 6px; font: inherit; font-size: 10px; color: var(--ds-text-secondary);
+  cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px;
+}
+.sg-candidates-export:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sg-candidates-export:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.sg-candidates-note { margin: 0; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .sg-candidates ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sg-candidates li { background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
 .sg-candidate-head {

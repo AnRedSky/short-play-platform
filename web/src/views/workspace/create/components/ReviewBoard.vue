@@ -31,7 +31,9 @@
       <span>审核范围 <b>{{ scope === '全剧' ? `全 ${totalEpisodes} 集` : `第 ${ep} 集` }}</b>，覆盖 {{ scopeIssues.length }} 条问题</span>
       <span>严重待处理 <b :class="{ 'is-bad': severeOpen > 0 }">{{ severeOpen }} 条</b>，清零后才能提交</span>
       <span>已处理 <b>{{ handledCount }} 条</b>，含采纳建议修改</span>
-      <span>审核轮次 <b>{{ rounds.length }} 轮</b>，{{ rounds[0] ? `最新 ${roundLabel(rounds[0])}` : '尚未发起' }}</span>
+      <span>
+        审核轮次 <b>{{ rounds.length }} 轮</b>（后端 {{ reviews.length }} · 本机 {{ rounds.length }}），{{ rounds[0] ? `最新 ${roundLabel(rounds[0])}` : '尚未发起' }}
+      </span>
     </div>
 
     <!-- 二十集逐集结论：一格格看状态，点格子直接切到该集，不用一集集翻。 -->

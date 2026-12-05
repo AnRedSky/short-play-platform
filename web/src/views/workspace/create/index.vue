@@ -282,6 +282,7 @@
         @apply="applyGenerated"
         @keep="keepGenerated"
         @drop="dropGenerated"
+        @export-candidates="exportCandidates"
       />
       <ResourcePanel
         v-else-if="panelOpen"
@@ -469,6 +470,7 @@ import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { clockLabel, cloudSyncLabel, hydrateDecision } from './domain/cloud-sync'
+import { CANDIDATE_LIMIT, appendCandidate, candidatesFileName, candidatesToJson, exportStamp } from './domain/candidate-shelf'
 import { workspaceApi } from '../../../services/workspace'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -1464,7 +1466,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
     return
   }
 
-  if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
+  if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '模板草稿已应用，可继续手动修改' : '修改已应用', 'ok')
 }
 
 type GeneratedBlock = { type: ScriptBlock['type']; speaker: string; text: string }
@@ -1769,7 +1771,7 @@ async function applyGenerated(payload: {
 
 type AssistCandidate = { title: string; model: string; text: string; at: string }
 
-/** 候选结果存在内容仓的 assist.recent 里，最多 12 条，正文不受影响。 */
+/** 候选结果存在内容仓的 assist.recent 里，上限见候选库领域，正文不受影响。 */
 function readCandidates(): AssistCandidate[] {
   const raw = content.value['assist.recent']?.items
   if (!raw) return []
@@ -1785,17 +1787,44 @@ function writeCandidates(rows: AssistCandidate[], at: string) {
   content.value = {
     ...content.value,
     'assist.recent': {
-      items: JSON.stringify(rows.slice(-12)),
+      items: JSON.stringify(rows.slice(-CANDIDATE_LIMIT)),
       at,
     },
   }
   persistWorkspace()
 }
 
-/** 保留为候选：只记在作品数据里，正文不变，之后可在同一入口找回。 */
+/** 保留为候选：只记在作品数据里，正文不变，之后可在同一入口找回；满了会说明挤掉了哪条。 */
 function keepGenerated(payload: AssistCandidate) {
-  writeCandidates([...readCandidates(), payload], payload.at)
+  const result = appendCandidate(readCandidates(), payload)
+  writeCandidates(result.rows, payload.at)
+  if (result.dropped.length) {
+    ui.toast(`已保留「${payload.title}」；候选库已满，挤掉了「${result.dropped[0].title}」，需要留存请先导出`, 'info')
+    return
+  }
   ui.toast(`已保留「${payload.title}」为候选，正文未改`, 'info')
+}
+
+/** 导出整库：下载一份可回读的文本，换设备或清缓存前先把候选留底。 */
+function exportCandidates() {
+  const rows = readCandidates()
+  if (!rows.length) {
+    ui.toast('候选库是空的，暂时没有可导出的内容', 'info')
+    return
+  }
+  const at = new Date().toLocaleString('zh-CN', { hour12: false })
+  const text = candidatesToJson(rows, {
+    projectId: workspaceKey(),
+    projectName: String(project.value?.name ?? ''),
+    exportedAt: at,
+  })
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = candidatesFileName(String(project.value?.code || project.value?.id || ''), exportStamp(new Date()))
+  link.click()
+  URL.revokeObjectURL(url)
+  ui.toast(`已导出 ${rows.length} 条候选结果`, 'ok')
 }
 
 /** 删除候选：按标题与保留时间定位，只动候选记录。 */

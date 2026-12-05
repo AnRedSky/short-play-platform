@@ -15,7 +15,14 @@
         </div>
         <div v-if="editableSteps.includes(step)" class="sfc-actions">
           <button type="button" class="sfc-action" @click="openEditor('manual')">手动编辑</button>
-          <button type="button" class="sfc-action is-primary" @click="openEditor('ai')">{{ step === 'episode' ? '按模板补全' : '智能生成' }}</button>
+          <button
+            type="button"
+            class="sfc-action is-primary"
+            title="按当前项目信息与已有内容拼一份草稿，不调用模型；要模型生成请用右侧「模型生成」"
+            @click="openEditor('ai')"
+          >
+            {{ step === 'episode' ? '按模板补全' : '按模板起草' }}
+          </button>
         </div>
         <div v-else-if="step === 'script'" class="sfc-actions">
           <span class="sfc-hint">在「正文」页签直接写场次与对白；停止输入后自动保存，也可按顶部保存按钮立即落盘</span>
@@ -504,7 +511,7 @@
           <p v-else-if="storyValues.oneLine || storyValues.synopsis" class="sfc-empty">
             这个故事已经有方案（右栏生成或手动编辑），往下看「故事方案」卡即可；这里补一段创作简报，只是把创作初衷也留档。
           </p>
-          <p v-else class="sfc-empty">还没有创作简报，点上方「手动编辑」写一段文字创意，或用「智能生成」起草。</p>
+          <p v-else class="sfc-empty">还没有创作简报，点上方「手动编辑」写一段文字创意，或用「按模板起草」拼一份草稿。</p>
         </article>
 
         <article class="sfc-card">
@@ -999,7 +1006,7 @@
       <div class="sfc-kpis">
         <article class="sfc-kpi"><small>全剧覆盖</small><b>{{ reviewedEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>有效审核范围</span></article>
         <article class="sfc-kpi"><small>待处理问题</small><b>{{ allOpen }}<em>条</em></b><span>其中严重 {{ severeOpen }} 条</span></article>
-        <article class="sfc-kpi"><small>审核记录</small><b>{{ reviews.length }}<em>条</em></b><span>通过 {{ passedReviews }} 条</span></article>
+        <article class="sfc-kpi"><small>审核结论</small><b>{{ conclusions.total }}<em>条</em></b><span>通过 {{ conclusions.passed }} 条 · 退回 {{ conclusions.returned }} 条</span></article>
         <article class="sfc-kpi"><small>正文覆盖</small><b>{{ writtenEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>已写场次与台词</span></article>
       </div>
 
@@ -1091,7 +1098,8 @@ import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
-import type { ReviewRound } from '../domain/review-center'
+import { readReviewRounds, type ReviewRound } from '../domain/review-center'
+import { countReviewConclusions } from '../domain/review-track'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import { parseScriptDoc, readScriptDoc, type ScriptOutline } from '../domain/episode-script'
 import { scriptTrack, scriptTrackNextLabel } from '../domain/script-progress'
@@ -1685,7 +1693,7 @@ function startEntryFlow() {
   if (target) emit('start', resolveFlowTarget(target.target))
 }
 
-/** 手动编辑与智能生成共用同一个右侧面板。 */
+/** 手动编辑与按模板起草共用同一个右侧面板。 */
 const editorOpen = ref(false)
 const editorMode = ref<'manual' | 'ai'>('manual')
 const editorStep = ref('')
@@ -1832,14 +1840,14 @@ const taskKpis = computed(() => [
   { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
   { label: '分镜场次', value: epScenes.value.length, unit: '组', note: `${props.shots.length} 镜 · ${episodeSeconds.value} 秒` },
   { label: '全剧台词', value: props.script?.lines ?? '—', unit: '句', note: `本集 ${lineCount.value} 句已写` },
-  { label: '审核记录', value: props.reviews.length, unit: '条', note: `${props.script?.version ?? '—'} · ${props.script?.status ?? '草稿'}` },
+  { label: '审核结论', value: conclusions.value.total, unit: '条', note: `通过 ${conclusions.value.passed} · 退回 ${conclusions.value.returned}` },
 ])
 
 const pending = computed(() => {
   const list: Array<{ key: string; title: string; note: string; level: '高' | '中' | '低'; step: string }> = []
   if (!props.script) list.push({ key: 'script', title: '还没有剧本版本', note: '先在分集剧本建立正文，再进入审核。', level: '高', step: 'script' })
   if (props.characters.length === 0) list.push({ key: 'cast', title: '人物档案缺失', note: '没有人物档案，后续分镜与生成无法锁定外观。', level: '高', step: 'cast' })
-  if (props.reviews.length === 0) list.push({ key: 'review', title: '尚未发起剧本审核', note: '正式版本需要审核通过后才能作为下游基准。', level: '中', step: 'review' })
+  if (conclusions.value.total === 0) list.push({ key: 'review', title: '尚未发起剧本审核', note: '正式版本需要审核通过后才能作为下游基准。', level: '中', step: 'review' })
   if (epScenes.value.length === 0) list.push({ key: 'plot', title: `第 ${props.ep} 集没有场次正文`, note: '本集镜头未建立，先补场次与动作。', level: '中', step: 'script' })
   return list.slice(0, 3)
 })
@@ -1961,6 +1969,14 @@ const severeOpen = computed(() => openIssueCount(reviewIssues.value, '严重'))
 const allOpen = computed(() => openIssueCount(reviewIssues.value))
 const passedReviews = computed(() =>
   props.reviews.filter((row) => /通过|交付/.test(String(row.result ?? '')) && !/退回|不通过|返工/.test(String(row.result ?? ''))).length,
+)
+/** 审核结论：后端记录与本机轮次合并，页头与面板不再各说各的。 */
+const localRounds = computed(() => readReviewRounds(props.content))
+const conclusions = computed(() =>
+  countReviewConclusions(
+    props.reviews.map((row) => row.result as string | undefined),
+    localRounds.value.map((row) => row.result),
+  ),
 )
 const reviewGate = computed(() =>
   checkReviewGate({
