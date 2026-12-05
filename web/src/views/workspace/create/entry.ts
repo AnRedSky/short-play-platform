@@ -158,10 +158,17 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
   const chapterMatches = [...body.matchAll(/第\s*([0-9一二三四五六七八九十百]+)\s*[章回节]|序章|楔子/g)]
   const sceneMatches = [...body.matchAll(/^\s*(?:第\s*\d+\s*场|场\s*\d+|\d+[.、]\s*(?:内景|外景)?|(?:内景|外景|INT|EXT)[.．:：\s])/gm)]
   const dialogueMatches = [...body.matchAll(/^\s*([\u4e00-\u9fa5A-Za-z0-9·]{1,10})\s*[：:]\s*(.{1,120})$/gm)]
+  const quoteMatches = [...body.matchAll(/[“"][^”"]{1,200}[”"]/g)]
   const speakers = new Set(dialogueMatches.map((item) => item[1].trim()))
-  const episodes = episodeMatches.length
-  const scenes = sceneMatches.length
-  const lines = dialogueMatches.length
+  /** 小说没有集次标记时按章节切集，章节就是长篇最稳定的分集单位。 */
+  const episodeMarkers = episodeMatches.length ? episodeMatches : chapterMatches
+  const markerKind: 'episode' | 'chapter' = episodeMatches.length ? 'episode' : 'chapter'
+  const episodes = episodeMarkers.length
+  const paragraphCount = paragraphsOf(body).length
+  /** 没有场次标记但段落足够多时，按每四段一场估算，长篇才能被判成剧本而不是故事。 */
+  const estimatedScenes = paragraphCount >= 6 ? Math.min(8, Math.ceil(paragraphCount / 4)) : 0
+  const scenes = sceneMatches.length || estimatedScenes
+  const lines = dialogueMatches.length + quoteMatches.length
   const chapters = chapterMatches.length
 
   let score = 24
@@ -185,14 +192,22 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
   const target = level
   const evidence = [
     `正文 ${chars.toLocaleString('zh-CN')} 字`,
-    episodes ? `识别 ${episodes} 个集次标记` : '未识别到集次标记',
-    scenes ? `识别 ${scenes} 个场次标记` : '未识别到场次标记',
-    lines ? `识别 ${lines} 条人物对白 · ${speakers.size} 个说话人` : '未识别到人物对白',
+    episodes
+      ? markerKind === 'episode'
+        ? `识别 ${episodes} 个集次标记`
+        : `识别 ${episodes} 个章节标记，按章切集`
+      : '未识别到集次标记',
+    scenes ? `识别 ${scenes} 个场次${sceneMatches.length ? '标记' : '（按叙事段落估算）'}` : '未识别到场次标记',
+    lines
+      ? `识别 ${lines} 条人物对白 · ${speakers.size + (quoteMatches.length ? 1 : 0)} 个说话人${
+          quoteMatches.length ? `（其中 ${quoteMatches.length} 条引号对白）` : ''
+        }`
+      : '未识别到人物对白',
     chapters ? `识别 ${chapters} 个章节标记` : '未识别到章节标记',
   ]
 
-  const drafts = level === 'story' ? [] : parseDrafts(body, episodeMatches, level)
-  const characters = extractCharacters(dialogueMatches)
+  const drafts = level === 'story' ? [] : parseDrafts(body, episodeMarkers, level, markerKind)
+  const characters = extractCharacters(dialogueMatches, body)
   const events = buildEvents(body, drafts)
   const excerpt = body.slice(0, 180).replace(/\n/g, ' ')
   const summary = kind === 'script'
@@ -216,12 +231,17 @@ export function analyzeImport(text: string, kind: 'story' | 'script'): EntryAnal
   }
 }
 
-function extractCharacters(matches: RegExpMatchArray[]): ImportedCharacter[] {
+function extractCharacters(matches: RegExpMatchArray[], body = ''): ImportedCharacter[] {
   const counts = new Map<string, number>()
   for (const match of matches) {
     const name = match[1]?.trim()
     if (!name || name === '旁白') continue
     counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  /** 小说对白只有引号，说话人藏在引号前后的叙述里，这里一并统计，人物条目才不会是空的。 */
+  for (const line of quotedLines(body.slice(0, 40000))) {
+    if (!line.char || line.char === '旁白') continue
+    counts.set(line.char, (counts.get(line.char) ?? 0) + 1)
   }
   return [...counts.entries()]
     .sort((left, right) => right[1] - left[1])
@@ -251,14 +271,15 @@ function buildEvents(body: string, drafts: ImportedDraft[]): ImportedEvent[] {
 
 function parseDrafts(
   body: string,
-  episodeMatches: RegExpMatchArray[],
+  markers: RegExpMatchArray[],
   level: EntryAnalysis['level'],
+  kind: 'episode' | 'chapter' = 'episode',
 ): ImportedDraft[] {
-  const episodeSegments = splitByMatches(body, episodeMatches, 'episode')
+  const episodeSegments = splitByMatches(body, markers, kind)
   const total = level === 'script' ? episodeSegments.length : 1
   return Array.from({ length: Math.max(1, total) }, (_, index) => {
     const segment = episodeSegments[index] ?? { title: '', text: body }
-    const scenes = buildScenes(segment.text, index)
+    const scenes = buildScenes(segment.text, index, segment.title)
     const firstAction = scenes.find((scene) => scene.action)?.action ?? segment.text.replace(/\s+/g, ' ').trim()
     return {
       no: index + 1,
@@ -283,41 +304,145 @@ function splitByMatches(
     const header = body.slice(start, headEnd === -1 ? start + 40 : headEnd).trim()
     const title = kind === 'episode'
       ? header.replace(/^第\s*[0-9一二三四五六七八九十百]+\s*集\s*[：:]?/, '').trim()
-      : header
+      : header.replace(/^第\s*[0-9一二三四五六七八九十百]+\s*[章回节]\s*[：:]?/, '').trim() || `第 ${index + 1} 集`
     return { title, text: body.slice(start, end).trim() }
   })
+}
+
+/** 段落切分：优先按空行，只有单换行时按行切；小说排版两种都有。 */
+function paragraphsOf(text: string): string[] {
+  const blocks = text.split(/\n{2,}/).map((row) => row.trim()).filter(Boolean)
+  if (blocks.length >= 3) return blocks
+  const lines = text.split('\n').map((row) => row.trim()).filter(Boolean)
+  return lines.length > blocks.length ? lines : blocks
+}
+
+/** 常见空间词：小说很少有场次标题，只能靠这些词判断“换地方了”。 */
+const LOCATION_WORDS = [
+  '阁楼', '庭院', '山门', '大殿', '山谷', '街头', '街市', '酒楼', '客栈', '书房', '屋内', '屋外',
+  '林间', '密室', '广场', '码头', '城门', '巷口', '洞府', '药园', '演武场', '集市', '山顶', '河边',
+  '廊下', '船舱', '马车', '厢房', '偏殿', '后山', '灵田', '牢房',
+]
+/** 时间跳转词：出现即视为可以另起一场，短剧一场不宜跨昼夜。 */
+const TURN_CUES = /^(?:次日|翌日|三日后|数日后|半个时辰后|与此同时|另一边|夜里|深夜|清晨|傍晚|天亮|入夜)/
+
+/** 从引号前后的叙述里找说话人：优先“名字＋说/道”紧贴引号的一侧，找不到按旁白处理。 */
+function guessSpeaker(fragment: string): string {
+  if (!fragment) return ''
+  const verbs = ['低声道', '沉声道', '冷声道', '说道', '问道', '答道', '笑道', '喊道', '开口', '回话', '喃喃', '说', '道', '问', '答', '喊', '叹']
+  for (const verb of verbs) {
+    const at = fragment.lastIndexOf(verb)
+    if (at <= 0) continue
+    const name = candidateName(fragment.slice(0, at))
+    if (name) return name
+  }
+  return ''
+}
+
+/** 叙述里的主语常带定语与副词，先截到最后一个标点之后再取短名，避免把“心翼翼的”当成人物。 */
+function candidateName(segment: string): string {
+  let text = segment.replace(/^.*[，。！？；：、\n“”"'（）()\s]/, '')
+  text = text.replace(/^(一个|一名|一位|那个|这个|这人|那人|只见|那|这)/, '')
+  text = text.replace(/([的地得了着儿])+$/, '')
+  /** 名字后面常紧跟状语，先剥掉再截长，否则“小和尚激动的”会被截成“小和尚激”。 */
+  const adverbs = ['小心翼翼', '淡淡', '微微', '冷冷', '慢慢', '缓缓', '轻轻', '激动', '显然', '竟然', '忽然', '猛地', '顿时', '连忙', '轻声', '低声', '冷声', '沉声']
+  let stripped = true
+  while (stripped) {
+    stripped = false
+    for (const adverb of adverbs) {
+      if (text.endsWith(adverb) && text.length > adverb.length) {
+        text = text.slice(0, -adverb.length)
+        stripped = true
+      }
+    }
+  }
+  if (text.length > 4) text = text.slice(0, 4)
+  if (text.length >= 2 && /[显居竟正也都便就又却还在不没忽猛顿忙微看想知说问答道喊叹的]$/.test(text)) {
+    text = text.slice(0, -1)
+  }
+  return /^[\u4e00-\u9fa5]{2,4}$/.test(text) ? text : ''
+}
+
+/** 解析中文引号对白：小说与散文都靠这一层才能变成可拍的对白行。 */
+export function quotedLines(text: string): ImportedLine[] {
+  const out: ImportedLine[] = []
+  const regex = /[“"]([^”"\n]{1,200})[”"]/g
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(text))) {
+    const before = text.slice(Math.max(0, match.index - 26), match.index)
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20)
+    const speaker = guessSpeaker(before) || guessSpeaker(after) || '旁白'
+    const line = match[1].replace(/\s+/g, ' ').trim()
+    if (line) out.push({ char: speaker, text: line })
+    if (out.length >= 120) break
+  }
+  return out
+}
+
+function detectLocation(text: string): string {
+  return LOCATION_WORDS.find((word) => text.includes(word)) ?? ''
+}
+
+/** 按叙事段落切场：满四段、换地点或出现时间跳转就另起一场，长篇小说才不会只剩一场。 */
+function narrativeChunks(text: string): string[] {
+  const paragraphs = paragraphsOf(text)
+  if (paragraphs.length < 2) return text.trim() ? [text.trim()] : []
+  const chunks: string[] = []
+  let current: string[] = []
+  let location = ''
+  for (const paragraph of paragraphs) {
+    const nextLocation = detectLocation(paragraph)
+    const shouldBreak =
+      current.length >= 4 ||
+      (current.length >= 2 && ((nextLocation && location && nextLocation !== location) || TURN_CUES.test(paragraph)))
+    if (shouldBreak) {
+      chunks.push(current.join('\n\n'))
+      current = []
+      location = ''
+      if (chunks.length >= 8) break
+    }
+    current.push(paragraph)
+    if (!location && nextLocation) location = nextLocation
+  }
+  if (current.length && chunks.length < 8) chunks.push(current.join('\n\n'))
+  return chunks
 }
 
 function buildScenes(
   text: string,
   episodeIndex: number,
+  episodeTitle = '',
 ): ImportedScene[] {
   const sceneChunks = splitScenes(text)
-  const chunks = sceneChunks.length >= 2
-    ? sceneChunks.slice(0, 8)
-    : text.split(/\n{2,}/).map((item) => item.trim()).filter(Boolean).slice(0, 3)
+  const chunks = sceneChunks.length >= 2 ? sceneChunks.slice(0, 8) : narrativeChunks(text).slice(0, 8)
   if (!chunks.length) chunks.push(text || `第 ${episodeIndex + 1} 集正文待补`)
 
   return chunks.map((chunk, index) => {
-    const header = chunk.split('\n').find((line) => /内景|外景|INT|EXT|场/.test(line)) ?? ''
-    const dialogLines = [...chunk.matchAll(/^\s*([\u4e00-\u9fa5A-Za-z0-9·]{1,10})\s*[：:]\s*(.{1,120})$/gm)]
+    /** 章节标题不是画面内容，先摘掉，否则第一场的动作会从“第一章”开始。 */
+    const sceneText = chunk.replace(/^\s*第\s*[0-9一二三四五六七八九十百]+\s*[章回节集][^\n]*\n?/, '').trim() || chunk
+    const header = sceneText.split('\n').find((line) => /内景|外景|INT|EXT|场/.test(line)) ?? ''
+    const colonLines = [...chunk.matchAll(/^\s*([\u4e00-\u9fa5A-Za-z0-9·]{1,10})\s*[：:]\s*(.{1,120})$/gm)]
       .map((match) => ({ char: match[1].trim(), text: match[2].trim() }))
       .slice(0, 12)
-    const names = new Set(dialogLines.map((line) => line.char))
-    const action = chunk
+    const lines = colonLines.length ? colonLines : quotedLines(sceneText).slice(0, 12)
+    const names = new Set(lines.map((line) => line.char).filter((name) => name && name !== '旁白'))
+    const action = sceneText
       .split('\n')
       .filter((line) => line.trim() && !/^\s*[\u4e00-\u9fa5A-Za-z0-9·]{1,10}\s*[：:]/.test(line))
-      .slice(0, 4)
+      .slice(0, 3)
       .join(' ')
+      .replace(/[“"][^”"]{1,200}[”"]/g, '')
       .replace(/^.*?(?:内景|外景|INT|EXT)[^\n]*/, '')
+      .replace(/\s+/g, ' ')
       .trim()
+    const location = header.match(/(?:内景|外景)[\s·:：-]*([^·\n]+)/)?.[1]?.trim() || detectLocation(sceneText) || '未标注场景'
     return {
       no: `${episodeIndex + 1}-${index + 1}`,
-      location: header.match(/(?:内景|外景)[\s·:：-]*([^·\n]+)/)?.[1]?.trim() || '未标注场景',
-      time: header.match(/(日|夜|晨|昏|清晨|傍晚|深夜)/)?.[1] ?? '日',
-      chars: [...names].slice(0, 5).join('、') || '待补人物',
-      action: action.slice(0, 120) || '人物进入场景，冲突开始。',
-      lines: dialogLines.length ? dialogLines : [{ char: '旁白', text: action.slice(0, 90) || '待补台词' }],
+      location,
+      time: header.match(/(日|夜|晨|昏|清晨|傍晚|深夜)/)?.[1] ?? (TURN_CUES.test(sceneText) ? '夜' : '日'),
+      chars: [...names].slice(0, 5).join('、') || (lines.length ? '旁白' : '待补人物'),
+      action: action.slice(0, 120) || `${episodeTitle || `第 ${episodeIndex + 1} 集`}第 ${index + 1} 场：人物进入场景，冲突开始。`,
+      lines: lines.length ? lines : [{ char: '旁白', text: action.slice(0, 90) || '待补台词' }],
     }
   })
 }
