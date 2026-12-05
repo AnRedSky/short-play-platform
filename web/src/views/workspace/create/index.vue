@@ -908,7 +908,8 @@ let hydratingScript = false
 
 function episodeIdOf(no: number): string {
   const row = episodeRows.value.find((item) => Number(item.no) === no)
-  return String(row?.id ?? '')
+  /** 摘要接口给的是 record_id，工作流接口给的是 id，两处都要认，否则正文永远推不上云端。 */
+  return String(row?.record_id ?? row?.id ?? '')
 }
 
 /** 正文改动推云端：失败只提示，不回滚本地，用户写的字不丢。 */
@@ -1204,10 +1205,26 @@ async function submitEntry(payload: EntrySubmitPayload) {
       }
     }
     await refreshWorkflow()
+    /** 正文双写：本地工作区即时可用，同时推到云端，换个浏览器打开也还在。 */
+    let syncedEpisodes = 0
+    if (importedEpisodes) {
+      for (const draft of analysis.drafts) {
+        const episodeId = String(
+          episodeRows.value.find((row) => Number(row.no) === draft.no)?.record_id
+            ?? episodeRows.value.find((row) => Number(row.no) === draft.no)?.id
+            ?? '',
+        )
+        if (!episodeId) continue
+        const saved = await saveEpisodeDoc(episodeDeps, episodeId, draftToScriptDoc(draft)).catch(() => null)
+        if (saved?.ok) syncedEpisodes += 1
+      }
+    }
     const stepKey = analysis.target === 'story' ? 'story' : analysis.target
     switchStep(stepKey)
     const importTail = analysis.target === 'script' && analysis.drafts.length
-      ? (importMode === 'plan-only' ? '，方案已存好，正文未落' : `，正文已落 ${importedEpisodes} 集`)
+      ? importMode === 'plan-only'
+        ? '，方案已存好，正文未落'
+        : `，正文已落 ${importedEpisodes} 集${syncedEpisodes < importedEpisodes ? `（云端同步 ${syncedEpisodes} 集，其余留本地）` : ''}`
       : ''
     ui.toast(`已分析 ${payload.fileName || '粘贴内容'}，判定完整度 ${analysis.score}%，进入「${analysis.label}」${importTail}`, 'ok')
   } catch (err) {

@@ -19,11 +19,11 @@
             aria-haspopup="menu"
             :aria-expanded="moreOpen"
             @click="toggleMore"
-            @keydown.esc.stop="closeMore"
+            @keydown.esc.stop="closeMore()"
           >
             更多<span aria-hidden="true">▾</span>
           </button>
-          <div v-if="moreOpen" class="sde-more-menu" role="menu" aria-label="按场生成">
+          <div v-if="moreOpen" class="sde-more-menu" role="menu" aria-label="按场生成" @keydown.esc.stop="closeMore(true)">
             <button type="button" role="menuitem" :disabled="!activeScene" @click="pickMore('content')">
               <b>逐场生成</b>
               <small>按当前场次的地点、人物与目标生成动作和对白候选</small>
@@ -391,14 +391,13 @@ const moreRef = ref<HTMLElement | null>(null)
 function toggleMore() {
   moreOpen.value = !moreOpen.value
   if (!moreOpen.value) return
-  /** 等菜单真正进 DOM 再落焦点，键盘用户按一次就能选。 */
-  void nextTick(() => {
-    void nextTick(() => moreRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus())
-  })
+  /** 点按默认会把焦点留在按钮上，等这一拍过去再把焦点交给第一项，键盘用户按一次就能选。 */
+  setTimeout(() => moreRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(), 30)
 }
 
-function closeMore() {
+function closeMore(refocus = false) {
   moreOpen.value = false
+  if (refocus) moreRef.value?.querySelector<HTMLElement>('.sde-btn.is-more')?.focus()
 }
 
 function onMoreOutside(event: MouseEvent) {
