@@ -111,7 +111,7 @@
     </main>
 
     <div v-if="modal === 'count'" class="epb-mask" @click.self="modal = ''">
-      <div class="epb-modal" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="epb-modal" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>调整目标集数</b><button type="button" @click="modal = ''">×</button></header>
         <div class="epb-modal-body">
           <label class="epb-count-input"><span>目标集数</span><input v-model.number="draftCount" type="number" min="1" max="120" /></label>
@@ -131,7 +131,7 @@
     </div>
 
     <div v-if="modal === 'candidate' && candidate" class="epb-mask" @click.self="modal = ''">
-      <div class="epb-modal is-wide" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="epb-modal is-wide" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>全剧分集规划候选</b><button type="button" @click="modal = ''">×</button></header>
         <div class="epb-modal-body">
           <p class="epb-note">{{ candidate.generatedAt }} · {{ candidate.range }} · {{ candidate.items.length }} 集。应用候选后，原确认状态会失效，需要重新确认。</p>
@@ -156,7 +156,7 @@
     </div>
 
     <div v-if="modal === 'change' && pending" class="epb-mask" @click.self="modal = ''">
-      <div class="epb-modal" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="epb-modal" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>{{ pending.preview.title }}</b><button type="button" @click="modal = ''">×</button></header>
         <div class="epb-modal-body">
           <p v-if="pending.conflicts.length" class="epb-conflict">时间线冲突：{{ pending.conflicts.join('；') }}</p>
@@ -175,7 +175,7 @@
     </div>
 
     <div v-if="modal === 'confirm'" class="epb-mask" @click.self="modal = ''">
-      <div class="epb-modal is-wide" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="epb-modal is-wide" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>确认分集规划</b><button type="button" @click="modal = ''">×</button></header>
         <div class="epb-modal-body">
           <div class="epb-confirm-summary">
@@ -212,6 +212,7 @@
 <script setup lang="ts">
 /** 分集规划工作区：全剧结构、逐集列表、单集编辑与候选/拆并/确认弹窗。 */
 import { computed, nextTick, ref, watch } from 'vue'
+import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { secondsOf } from '../helpers'
@@ -249,6 +250,16 @@ const emit = defineEmits<{
 }>()
 
 const modal = ref<'count' | 'candidate' | 'change' | 'confirm' | ''>('')
+const modalPanel = ref<HTMLElement | null>(null)
+
+// 四个弹层互斥渲染，共用一份焦点管理：Esc 关闭、Tab 不跑到背景、关闭后归还焦点。
+useModalFocus({
+  open: computed(() => modal.value !== ''),
+  panel: modalPanel,
+  onClose: () => {
+    modal.value = ''
+  },
+})
 const draftCount = ref(1)
 const dragIndex = ref(-1)
 const editor = ref<HTMLElement | null>(null)

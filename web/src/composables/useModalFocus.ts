@@ -65,18 +65,23 @@ export function useModalFocus({ open, panel, onClose, initial }: ModalFocusOptio
     previous = null
   }
 
-  watch(open, async (value) => {
-    if (value) {
-      previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      await nextTick()
-      const preferred = initial ? panel.value?.querySelector<HTMLElement>(initial) : null
-      const target = preferred ?? focusables()[0] ?? panel.value
-      target?.focus()
-      window.addEventListener('keydown', onKeydown, true)
-      return
-    }
-    release()
-  })
+  watch(
+    open,
+    async (value) => {
+      if (value) {
+        previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        await nextTick()
+        const preferred = initial ? panel.value?.querySelector<HTMLElement>(initial) : null
+        const target = preferred ?? focusables()[0] ?? panel.value
+        target?.focus()
+        window.addEventListener('keydown', onKeydown, true)
+        return
+      }
+      release()
+    },
+    // 有些弹层由父级用 v-if 控制，组件挂载时就已经是打开状态，必须立即接一次。
+    { immediate: true },
+  )
 
   onBeforeUnmount(release)
 }

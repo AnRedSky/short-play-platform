@@ -334,8 +334,8 @@
     />
 
     <div v-if="pendingEpisode !== null" class="guard-mask" @click.self="pendingEpisode = null">
-      <div class="guard" role="dialog" aria-modal="true">
-        <header><b>第 {{ ep }} 集还有未保存修改</b></header>
+      <div ref="guardPanel" class="guard" role="dialog" aria-modal="true" aria-labelledby="guard-title" tabindex="-1">
+        <header><b id="guard-title">第 {{ ep }} 集还有未保存修改</b></header>
         <p>切换剧集前可以先把本集正文写回工作区，也可以放弃这次改动。取消则留在本集继续编辑。</p>
         <footer>
           <button type="button" class="guard-btn" @click="pendingEpisode = null">取消</button>
@@ -380,6 +380,7 @@ import {
   toBaselineRows,
 } from '../../../composables/visualBaseline'
 import { useProjectStore } from '../../../stores/project'
+import { useModalFocus } from '../../../composables/useModalFocus'
 import { useSessionStore } from '../../../stores/session'
 import { permissionHint } from '../../../config/permissions'
 import { useUiStore } from '../../../stores/ui'
@@ -552,6 +553,16 @@ const episodePlanLocked = computed(() => episodePlanHasBoard.value && !episodePl
 /** 分集剧本正文是否有未保存修改；切集、离开页面前都读这一份状态。 */
 const scriptDraftDirty = ref(false)
 const pendingEpisode = ref<number | null>(null)
+const guardPanel = ref<HTMLElement | null>(null)
+
+// 切集守卫是阻断式弹层，必须让键盘用户一眼看到、Esc 能退出，关闭后回到原来那集。
+useModalFocus({
+  open: computed(() => pendingEpisode.value !== null),
+  panel: guardPanel,
+  onClose: () => {
+    pendingEpisode.value = null
+  },
+})
 const scriptCanvas = ref<{ flushScript?: () => Promise<boolean> } | null>(null)
 /** 审核问题定位到正文后，把命中的场次与内容块交给编辑器高亮。 */
 const scriptFocus = ref<{ ep: number; scene?: string; block?: string; at: number } | null>(null)

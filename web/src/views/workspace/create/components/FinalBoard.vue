@@ -146,7 +146,7 @@
     </article>
 
     <div v-if="finalOpen" class="fin-mask" @click.self="finalOpen = false">
-      <div class="fin-modal" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="fin-modal" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>确认剧本定稿</b><button type="button" @click="finalOpen = false">×</button></header>
         <div class="fin-modal-body">
           <dl class="fin-facts">
@@ -178,7 +178,7 @@
     </div>
 
     <div v-if="handoffOpen" class="fin-mask" @click.self="handoffOpen = false">
-      <div class="fin-modal" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="fin-modal" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>确认生产交接</b><button type="button" @click="handoffOpen = false">×</button></header>
         <div class="fin-modal-body">
           <ul class="fin-checks">
@@ -202,6 +202,7 @@
 <script setup lang="ts">
 /** 剧本定稿：全剧预览、定稿前六项检查、版本与定稿记录、六类生产需求与交接。 */
 import { computed, ref } from 'vue'
+import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
@@ -258,6 +259,17 @@ const openEp = ref(0)
 const activeNeed = ref<NeedKey>('人物')
 const finalOpen = ref(false)
 const handoffOpen = ref(false)
+const modalPanel = ref<HTMLElement | null>(null)
+
+// 定稿确认与生产交接两个弹层共用一份焦点管理。
+useModalFocus({
+  open: computed(() => finalOpen.value || handoffOpen.value),
+  panel: modalPanel,
+  onClose: () => {
+    finalOpen.value = false
+    handoffOpen.value = false
+  },
+})
 const finalNote = ref('')
 const recordAt = new Date().toLocaleString('zh-CN', { hour12: false })
 

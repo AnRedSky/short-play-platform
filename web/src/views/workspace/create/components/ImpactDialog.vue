@@ -1,6 +1,6 @@
 <template>
   <div class="impact-mask" @click.self="emit('close')">
-    <section class="impact" role="dialog" aria-modal="true" aria-label="上游修改影响报告">
+    <section ref="modalPanel" class="impact" role="dialog" aria-modal="true" aria-label="上游修改影响报告" tabindex="-1">
       <header class="impact-head">
         <div>
           <span class="impact-kicker">上游修改影响分析</span>
@@ -55,6 +55,7 @@
 <script setup lang="ts">
 /** 上游修改影响报告弹窗：四类分级、明细开关与两种后续操作。 */
 import { computed, ref } from 'vue'
+import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { ImpactClass, ImpactReport } from '../domain/continuity'
 
 const props = defineProps<{ report: ImpactReport }>()
@@ -63,6 +64,14 @@ const emit = defineEmits<{
   (event: 'defer'): void
   (event: 'close'): void
 }>()
+
+const modalPanel = ref<HTMLElement | null>(null)
+// 这个弹层由父级用 v-if 控制，挂载即是打开状态：进场即接管焦点，关闭时归还触发按钮。
+useModalFocus({
+  open: ref(true),
+  panel: modalPanel,
+  onClose: () => emit('close'),
+})
 
 const detail = ref(false)
 const notes: Record<ImpactClass, string> = {

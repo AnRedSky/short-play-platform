@@ -46,17 +46,28 @@
           v-for="(scene, index) in scenes"
           :key="scene.id"
           class="sde-scene"
-          :class="{ 'is-on': scene.id === activeId, 'is-drag': dragIndex === index, 'is-focus': scene.id === focusScene }"
+          :class="{
+            'is-on': scene.id === activeId,
+            'is-drag': dragIndex === index,
+            'is-focus': scene.id === focusScene,
+            'is-over-top': dragOver === index && dragOverEdge === 'top',
+            'is-over-bottom': dragOver === index && dragOverEdge === 'bottom',
+          }"
           draggable="true"
           @dragstart="startDrag(index, $event)"
-          @dragover.prevent
-          @drop="dropAt(index)"
+          @dragover="overScene(index, $event)"
+          @dragleave="clearDragOver"
+          @drop.prevent="dropAt(index)"
+          @dragend="clearDragOver"
         >
           <button
             type="button"
             class="sde-scene-pick"
+            :data-scene-id="scene.id"
             :aria-current="scene.id === activeId ? 'true' : undefined"
             @click="activeId = scene.id"
+            @keydown.alt.up.prevent="moveScene(index, -1)"
+            @keydown.alt.down.prevent="moveScene(index, 1)"
           >
             <span class="sde-scene-no">{{ scene.no }}</span>
             <span class="sde-scene-main">
@@ -304,6 +315,9 @@ const checkOpen = ref(false)
 const modal = ref<'' | 'scene' | 'candidate'>('')
 const candidate = ref<Candidate | null>(null)
 const dragIndex = ref(-1)
+/** 拖拽经过的场次与落点边缘：没有这条指示，用户看不清会插到哪两场之间。 */
+const dragOver = ref(-1)
+const dragOverEdge = ref<'top' | 'bottom'>('top')
 const focusBlock = ref('')
 const focusScene = ref('')
 /** 删除是高频动作，改成即时生效加撤销条，避免为每次删块弹一次确认打断写作。 */
@@ -541,18 +555,33 @@ function removeScene(id: string) {
 function startDrag(index: number, event: DragEvent) {
   dragIndex.value = index
   event.dataTransfer?.setData('text/plain', String(index))
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+
+function overScene(index: number, event: DragEvent) {
+  if (dragIndex.value < 0) return
+  event.preventDefault()
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  dragOver.value = index
+  dragOverEdge.value = event.clientY - rect.top > rect.height / 2 ? 'bottom' : 'top'
+}
+
+function clearDragOver() {
+  dragOver.value = -1
 }
 
 function dropAt(index: number) {
-  if (dragIndex.value < 0 || dragIndex.value === index) {
-    dragIndex.value = -1
-    return
-  }
-  const list = [...scenes.value]
-  const [row] = list.splice(dragIndex.value, 1)
-  list.splice(index, 0, row)
-  scenes.value = list.map((scene, at) => ({ ...scene, no: String(at + 1).padStart(2, '0') }))
+  const from = dragIndex.value
   dragIndex.value = -1
+  dragOver.value = -1
+  if (from < 0) return
+  let to = dragOverEdge.value === 'bottom' ? index + 1 : index
+  if (from < to) to -= 1
+  if (to === from) return
+  const list = [...scenes.value]
+  const [row] = list.splice(from, 1)
+  list.splice(to, 0, row)
+  scenes.value = list.map((scene, at) => ({ ...scene, no: String(at + 1).padStart(2, '0') }))
   checkOpen.value = true
   touch()
 }
@@ -565,6 +594,8 @@ function moveScene(index: number, delta: number) {
   list.splice(next, 0, row)
   scenes.value = list.map((scene, at) => ({ ...scene, no: String(at + 1).padStart(2, '0') }))
   touch()
+  // 重排后把焦点送回同一场，键盘连续调整不会跑丢。
+  void nextTick(() => document.querySelector<HTMLElement>(`[data-scene-id="${row.id}"]`)?.focus())
 }
 
 function addCast(event: Event) {
@@ -855,10 +886,15 @@ onBeforeUnmount(() => {
 .sde-check span { font-size: 11px; line-height: 1.5; color: var(--ds-text-muted); }
 .sde-body { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px; min-height: 0; }
 .sde-rail { display: flex; flex-direction: column; gap: 5px; max-height: 100%; padding: 8px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sde-scene { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; padding: 5px 6px; cursor: grab; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.sde-scene { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; padding: 5px 6px; cursor: grab; background: transparent; border: 1px solid transparent; border-radius: 6px; }
 .sde-scene:hover { background: var(--ds-surface-2); }
 .sde-scene.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .sde-scene.is-drag { opacity: 0.5; }
+/* 拖拽落点提示：两像素的插入线，明确会插在这两场之间。 */
+.sde-scene.is-over-top::before,
+.sde-scene.is-over-bottom::after { content: ''; position: absolute; right: 2px; left: 2px; height: 2px; background: var(--ds-interactive); border-radius: 2px; }
+.sde-scene.is-over-top::before { top: -3px; }
+.sde-scene.is-over-bottom::after { bottom: -3px; }
 .sde-scene-pick { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px; align-items: center; min-width: 0; padding: 2px; text-align: left; color: inherit; cursor: pointer; background: transparent; border: 0; border-radius: 5px; }
 .sde-scene-no { display: grid; place-items: center; height: 24px; font-size: 11px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: 4px; }
 .sde-scene-main { display: grid; gap: 2px; min-width: 0; }

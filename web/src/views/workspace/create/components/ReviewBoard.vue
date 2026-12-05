@@ -202,7 +202,7 @@
     </article>
 
     <div v-if="submitOpen" class="rvb-mask" @click.self="submitOpen = false">
-      <div class="rvb-modal" role="dialog" aria-modal="true">
+      <div ref="modalPanel" class="rvb-modal" role="dialog" aria-modal="true" tabindex="-1">
         <header><b>发起{{ scope === '全剧' ? '全剧' : '单集' }}审核</b><button type="button" @click="submitOpen = false">×</button></header>
         <div class="rvb-modal-body">
           <p class="rvb-note">
@@ -241,6 +241,7 @@
 <script setup lang="ts">
 /** 剧本审核：全剧与单集分开、问题定位到场次与内容块、建议先出候选、审核记录与退回复审。 */
 import { computed, ref, watch } from 'vue'
+import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type IssueLayer, type ReviewIssue } from '../review'
@@ -293,6 +294,16 @@ const listFilters = ['全部', '待处理', '仅严重'] as const
 const listLimit = ref(12)
 const candidate = ref<FixCandidate | null>(null)
 const submitOpen = ref(false)
+const modalPanel = ref<HTMLElement | null>(null)
+
+// 发起审核弹层：打开时焦点进入，Esc 关闭并回到触发按钮。
+useModalFocus({
+  open: submitOpen,
+  panel: modalPanel,
+  onClose: () => {
+    submitOpen.value = false
+  },
+})
 const draft = ref<{ result: ReviewResult; note: string }>({ result: '通过', note: '' })
 
 watch(() => props.ep, (value) => {

@@ -53,57 +53,54 @@
     <div v-if="step === 'task'" class="sfc-board">
       <article class="sfc-card sfc-entry-panel">
         <header class="sfc-card-head">
-          <div><b>创作入口</b><small>先选入口，再选具体方式；已有内容不会清空</small></div>
-          <span class="sfc-tag">当前：{{ currentEntry.label }}</span>
+          <div><b>从这里开始</b><small>选好入口与方式即可动笔；已有内容不会被清空</small></div>
+          <button type="button" class="sfc-link" @click="startEntryFlow">直接开始 →</button>
         </header>
-        <div class="sfc-entry-grid sfc-entry-grid--two">
-          <button
-            v-for="mode in creationEntries"
-            :key="mode.key"
-            type="button"
-            class="sfc-entry-item"
-            :class="{ 'is-on': mode.key === entry }"
-            :title="mode.note"
-            @click="chooseEntry(mode.key)"
-          >
-            <span class="sfc-entry-icon"><AppIcon :name="mode.icon" :size="16" /></span>
-            <span class="sfc-entry-text">
-              <b>{{ mode.label }}</b>
-              <small>{{ mode.badge }}</small>
-            </span>
-            <span class="sfc-entry-go" aria-hidden="true">→</span>
-          </button>
-        </div>
-        <footer class="sfc-card-foot">
-          <span>{{ currentEntry.note }}</span>
-          <button type="button" class="sfc-link" @click="startEntryFlow">按此入口开始 →</button>
-        </footer>
 
-        <section class="sfc-entry-choice">
-          <header class="sfc-choice-head">
-            <div>
-              <b>{{ currentEntry.label }} · 选择一种方式</b>
-              <small>两种方式最终落到同一份创作数据</small>
+        <!-- 入口与方式并排：原来上下两段各占一行，把输入区推到了首屏之外。 -->
+        <div class="sfc-entry-row">
+          <div class="sfc-entry-col">
+            <span class="sfc-col-label">入口</span>
+            <div class="sfc-entry-grid sfc-entry-grid--two">
+              <button
+                v-for="mode in creationEntries"
+                :key="mode.key"
+                type="button"
+                class="sfc-entry-item"
+                :class="{ 'is-on': mode.key === entry }"
+                :title="mode.note"
+                @click="chooseEntry(mode.key)"
+              >
+                <span class="sfc-entry-icon"><AppIcon :name="mode.icon" :size="16" /></span>
+                <span class="sfc-entry-text">
+                  <b>{{ mode.label }}</b>
+                  <small>{{ mode.badge }}</small>
+                </span>
+                <span class="sfc-entry-go" aria-hidden="true">→</span>
+              </button>
             </div>
-            <span class="sfc-tag">{{ currentEntry.choices.length }} 种</span>
-          </header>
-          <div class="sfc-choice-grid">
-            <button
-              v-for="item in currentEntry.choices"
-              :key="item.key"
-              type="button"
-              class="sfc-choice-item"
-              :class="{ 'is-on': item.key === choiceKey }"
-              @click="chooseChoice(item.key)"
-            >
-              <span class="sfc-choice-icon"><AppIcon :name="item.kind === 'upload' ? 'story' : 'spark'" :size="15" /></span>
-              <span class="sfc-choice-text">
-                <b>{{ item.label }}</b>
-                <small>{{ item.badge }}</small>
-              </span>
-            </button>
           </div>
-        </section>
+
+          <div class="sfc-entry-col">
+            <span class="sfc-col-label">方式</span>
+            <div class="sfc-choice-grid">
+              <button
+                v-for="item in currentEntry.choices"
+                :key="item.key"
+                type="button"
+                class="sfc-choice-item"
+                :class="{ 'is-on': item.key === choiceKey }"
+                @click="chooseChoice(item.key)"
+              >
+                <span class="sfc-choice-icon"><AppIcon :name="item.kind === 'upload' ? 'story' : 'spark'" :size="15" /></span>
+                <span class="sfc-choice-text">
+                  <b>{{ item.label }}</b>
+                  <small>{{ item.badge }}</small>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <section v-if="activeChoice" class="sfc-entry-input">
           <header class="sfc-entry-input-head">
@@ -1905,7 +1902,11 @@ function removeRelation(index: number) {
 .sfc-entry-go { flex: none; margin-left: auto; font-size: 11px; color: var(--ds-text-muted); }
 .sfc-entry-item.is-on .sfc-entry-go { color: var(--ds-interactive); }
 .sfc-entry-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.sfc-entry-choice { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
+/* 入口与方式并排，输入区紧跟其后，提交按钮才能落在首屏。 */
+.sfc-entry-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
+.sfc-entry-col { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.sfc-col-label { font-size: 11px; color: var(--ds-text-muted); }
+@media (max-width: 1100px) { .sfc-entry-row { grid-template-columns: minmax(0, 1fr); } }
 .sfc-choice-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .sfc-choice-head b { font-size: 12px; color: var(--ds-text-primary); }
 .sfc-choice-head small { margin-left: 8px; font-size: 10px; color: var(--ds-text-muted); }
