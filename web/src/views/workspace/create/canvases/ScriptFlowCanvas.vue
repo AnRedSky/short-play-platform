@@ -1884,9 +1884,20 @@ const storyGate = computed(() =>
 
 const blockedEpisodes = computed(() => props.states.filter((row) => row.blocked).length)
 
-const totalEpisodes = computed(() =>
-  Math.max(1, Number(props.project?.episodes ?? props.script?.episodes ?? props.episodeRows.length ?? 1)),
-)
+const totalEpisodes = computed(() => {
+  // 草稿态项目记录常还是 4 集，创作规划与集纲已定到 20 集：取最大值，审核页才看得到全剧的集。
+  const digits = (value: unknown) => Number(String(value ?? '').replace(/[^\d]/g, '')) || 0
+  const board = readEpisodeBoard(props.content, props.episodeRows, Number(props.project?.episodes ?? 0))
+  return Math.max(
+    1,
+    Number(props.project?.episodes ?? 0),
+    Number(props.script?.episodes ?? 0),
+    props.episodeRows.length,
+    digits(props.content.story?.targetEpisodes),
+    digits(props.content['episode.board']?.targetCount),
+    board.length,
+  )
+})
 const reviewIssues = computed(() =>
   buildReviewIssues({
     project: props.project,

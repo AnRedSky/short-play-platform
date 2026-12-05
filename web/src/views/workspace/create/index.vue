@@ -20,7 +20,7 @@
         class="work-topbar"
         :project="project"
         :ep="ep"
-        :episodes="episodes"
+        :episodes="projectEpisodes"
         :script="script"
         :timeline="timeline"
         :dirty="dirty"
@@ -576,6 +576,12 @@ function openLifecycle() {
 const episodeRows = computed<Row[]>(() => (workflow.value?.episodes ?? []) as Row[])
 const plannedEpisodes = computed(() => readEpisodeBoard(content.value, episodeRows.value, Number(project.value?.episodes ?? 0)))
 const episodes = computed<number[]>(() => plannedEpisodes.value.map((row) => row.no))
+/** 页头集数下拉：规划里还没有的集（例如审核页跳到第 7 集）也要能选中，否则下拉会显示空白。 */
+const projectEpisodes = computed<number[]>(() => {
+  const list = new Set(episodes.value)
+  list.add(Math.max(1, ep.value))
+  return [...list].sort((left, right) => left - right)
+})
 const script = computed<Row | undefined>(() => (workflow.value?.scripts ?? [])[0])
 const characters = computed<Row[]>(() => workflow.value?.characters ?? [])
 const locations = computed<Row[]>(() => workflow.value?.locations ?? [])

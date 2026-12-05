@@ -8,6 +8,7 @@ import {
   readReviewRounds,
   resultLabel,
   reviewedFromRounds,
+  returnedEpisodeSet,
   roundScopeLabel,
   scopeEpisodes,
   type ReviewRound,
@@ -80,6 +81,23 @@ function round(partial: Partial<ReviewRound> = {}): ReviewRound {
     ...partial,
   }
 }
+
+describe('被退回且仍未通过的集', () => {
+  it('单集退回只记该集，之后的通过会把它划掉', () => {
+    const rounds = [round({ round: 3, episodes: [2], result: '退回' }), round({ round: 4, episodes: [2], result: '通过' })]
+    expect(returnedEpisodeSet(rounds, 4)).toEqual([])
+  })
+
+  it('全剧退回覆盖全部集，只留还没改完的那些', () => {
+    const rounds = [round({ round: 1, scope: '全剧', episodes: [], result: '退回' }), round({ round: 2, episodes: [1], result: '通过' })]
+    expect(returnedEpisodeSet(rounds, 4)).toEqual([2, 3, 4])
+  })
+
+  it('越界集号不算，全无退回时返回空', () => {
+    expect(returnedEpisodeSet([round({ episodes: [9], result: '退回' })], 4)).toEqual([])
+    expect(returnedEpisodeSet([], 4)).toEqual([])
+  })
+})
 
 describe('剧本审核领域', () => {
   it('全剧范围覆盖全部集数，单集范围只取当前集', () => {

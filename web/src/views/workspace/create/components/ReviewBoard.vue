@@ -34,6 +34,30 @@
       <span>审核轮次 <b>{{ rounds.length }} 轮</b>，{{ rounds[0] ? `最新 ${roundLabel(rounds[0])}` : '尚未发起' }}</span>
     </div>
 
+    <!-- 二十集逐集结论：一格格看状态，点格子直接切到该集，不用一集集翻。 -->
+    <div class="rvb-track" role="group" aria-label="逐集审核进度">
+      <div class="rvb-track-head">
+        <span class="rvb-track-sum">{{ reviewTrackSummary(track) }}</span>
+        <span class="rvb-track-next">{{ trackNote }}</span>
+        <button v-if="track.next !== null" type="button" class="rvb-link" @click="jumpNextReview">
+          去第 {{ track.next }} 集
+        </button>
+      </div>
+      <div class="rvb-track-cells">
+        <button
+          v-for="cell in track.cells"
+          :key="cell.no"
+          type="button"
+          :class="[`is-${cell.state}`, { 'is-on': cell.no === focusEp }]"
+          :title="`第 ${cell.no} 集 · ${reviewStateLabel(cell.state)}`"
+          :aria-label="`第 ${cell.no} 集，${reviewStateLabel(cell.state)}，点此切到该集`"
+          @click="openEpisode(cell.no)"
+        >
+          {{ cell.no }}
+        </button>
+      </div>
+    </div>
+
     <div class="rvb-grid">
       <aside class="rvb-scope">
         <b>问题范围</b>
@@ -57,7 +81,7 @@
             @click="openEpisode(row.no)"
           >
             <span>第 {{ row.no }} 集</span>
-            <em>{{ row.open }} 待处理 · {{ row.reviewed ? '已审' : '未审' }}</em>
+            <em>{{ row.open }} 待处理 · {{ navState(row.no) }}</em>
           </button>
         </div>
       </aside>
@@ -253,6 +277,7 @@ import {
   nextRoundNo,
   readReviewRounds,
   roundScopeLabel,
+  returnedEpisodeSet,
   scopeEpisodes,
   type FixCandidate,
   type ReviewRound,
@@ -260,6 +285,7 @@ import {
   type ReviewScope,
 } from '../domain/review-center'
 import { docFromShots, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
+import { reviewStateLabel, reviewTrack, reviewTrackSummary } from '../domain/review-track'
 
 const props = defineProps<{
   content: ContentStore
@@ -358,6 +384,34 @@ const layerCounts = computed(() => {
 })
 
 const episodeOptions = computed(() => Array.from({ length: Math.max(1, props.totalEpisodes) }, (_, index) => index + 1))
+
+/** 逐集审核结论：已通过、退回待改、待审、未写正文四种，二十集一眼看完，不用一集集点开。 */
+const track = computed(() =>
+  reviewTrack({
+    total: props.totalEpisodes,
+    written: written.value,
+    passed: reviewed.value,
+    returned: returnedEpisodeSet(rounds.value, props.totalEpisodes),
+  }),
+)
+const trackNote = computed(() => {
+  const next = track.value.next
+  if (next === null) return track.value.returned.length ? '退回的集已全部改完' : '全部集已通过审核'
+  const state = track.value.cells.find((cell) => cell.no === next)?.state
+  return `下一待审：第 ${next} 集${state === 'returned' ? '（退回待改）' : ''}`
+})
+
+function jumpNextReview() {
+  const next = track.value.next
+  if (next !== null) openEpisode(next)
+}
+
+/** 剧集导航沿用逐集进度里的状态词，两处口径一致。 */
+function navState(no: number): string {
+  const cell = track.value.cells.find((row) => row.no === no)
+  return cell ? reviewStateLabel(cell.state) : '未写正文'
+}
+
 const episodeNav = computed(() =>
   episodeOptions.value.map((no) => {
     const rows = allIssues.value.filter((row) => row.episode === no)
@@ -584,6 +638,22 @@ function submitRound() {
 .rvb-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; font-size: 11.5px; line-height: 1.65; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .rvb-summary b { font-size: 12px; color: var(--ds-text-primary); }
 .rvb-summary b.is-bad { color: var(--ds-danger); }
+.rvb-track { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.rvb-track-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 11px; color: var(--ds-text-muted); }
+.rvb-track-sum { color: var(--ds-text-secondary); }
+.rvb-track-cells { display: flex; flex-wrap: wrap; gap: 3px; }
+.rvb-track-cells button {
+  min-width: 26px; padding: 3px 5px; font-size: 10.5px; font-variant-numeric: tabular-nums;
+  color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-2);
+  border: 1px solid var(--ds-border); border-radius: 4px;
+}
+.rvb-track-cells button:hover { border-color: var(--ds-border-strong); color: var(--ds-text-primary); }
+.rvb-track-cells button.is-passed { color: var(--ds-success); background: color-mix(in srgb, var(--ds-success) 12%, transparent); border-color: color-mix(in srgb, var(--ds-success) 38%, transparent); }
+.rvb-track-cells button.is-returned { color: var(--ds-warning); background: color-mix(in srgb, var(--ds-warning) 14%, transparent); border-color: color-mix(in srgb, var(--ds-warning) 42%, transparent); }
+.rvb-track-cells button.is-waiting { color: var(--ds-text-secondary); }
+.rvb-track-cells button.is-blank { color: var(--ds-text-muted); border-style: dashed; }
+.rvb-track-cells button.is-on { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.rvb-track-cells button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
 .rvb-grid { display: grid; grid-template-columns: 104px minmax(0, 1fr) minmax(228px, 0.86fr); gap: 8px; min-height: 0; }
 .rvb-scope { display: flex; flex-direction: column; gap: 3px; padding: 7px 6px; overflow: auto; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .rvb-scope > b { font-size: 9.5px; color: var(--ds-text-muted); }

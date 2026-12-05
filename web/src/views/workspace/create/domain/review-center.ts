@@ -78,6 +78,26 @@ export function reviewedFromRounds(content: ContentStore, total: number): number
   return passedEpisodeSet(readReviewRounds(content), total)
 }
 
+/**
+ * 被退回、且到目前仍没通过的集：按时间正序走一遍轮次，
+ * 单集退回只记该集，全剧退回记全部；之后任何一次通过都把对应集划掉。
+ */
+export function returnedEpisodeSet(rounds: ReviewRound[], total: number): number[] {
+  const limit = Math.max(1, total)
+  const all = Array.from({ length: limit }, (_, index) => index + 1)
+  const returned = new Set<number>()
+  const ordered = [...rounds].sort((left, right) => Number(left.round) - Number(right.round))
+  for (const round of ordered) {
+    const hits = round.scope === '全剧' ? all : round.episodes.filter((no) => no >= 1 && no <= limit)
+    if (round.result === '退回') {
+      for (const no of hits) returned.add(no)
+      continue
+    }
+    for (const no of hits) returned.delete(no)
+  }
+  return [...returned].sort((left, right) => left - right)
+}
+
 export function scopeEpisodes(scope: ReviewScope, ep: number, total: number): number[] {
   if (scope === '单集') return [Math.min(Math.max(1, ep), Math.max(1, total))]
   return Array.from({ length: Math.max(1, total) }, (_, index) => index + 1)
