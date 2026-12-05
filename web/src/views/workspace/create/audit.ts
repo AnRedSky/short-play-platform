@@ -240,7 +240,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
           done: present(story.targetEpisodes ?? input.project?.episodes) && present(story.targetDuration ?? input.project?.duration),
         },
       ],
-      '智能生成',
+      '按模板起草',
     ),
     item(
       'episode',
@@ -253,7 +253,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: `时间线无冲突（${boardConflicts.length} 条）`, done: board.length > 0 && boardConflicts.length === 0 },
         { label: '分集大纲已由用户确认', done: episodeConfirmed, confirm: true },
       ],
-      '智能生成',
+      '按模板起草',
     ),
     item(
       'script',

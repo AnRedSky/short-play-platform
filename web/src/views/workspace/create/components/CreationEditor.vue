@@ -11,7 +11,7 @@
         </header>
 
         <div class="ce-source">
-          <span class="ce-source-badge" :class="{ 'is-ai': source === 'ai' }">{{ source === 'ai' ? (step === 'episode' ? '模板骨架' : '智能草稿') : '手动编辑' }}</span>
+          <span class="ce-source-badge" :class="{ 'is-ai': source === 'ai' }">{{ source === 'ai' ? (step === 'episode' ? '模板骨架' : '模板草稿') : '手动编辑' }}</span>
           <small v-if="step === 'episode'">{{ source === 'ai' ? '本地模板按故事阶段铺开，不调用模型；需要真实集纲请用右栏「生成分集大纲」' : '修改只作用于当前项目，应用后立即刷新本页内容' }}</small>
           <small v-else>{{ source === 'ai' ? '已按当前项目上下文生成，可继续修改后应用' : '修改只作用于当前项目，应用后立即刷新本页内容' }}</small>
         </div>
@@ -40,8 +40,8 @@
         <p v-if="step === 'idea' && source === 'ai'" class="ce-note">应用后会写入创作简报并生成三套方向，需回到创作首页手动确认一套，再生成故事方案。</p>
 
         <footer class="ce-foot">
-          <button type="button" class="ce-btn" :disabled="generating" @click="generateDraft">
-            {{ generating ? '正在生成…' : step === 'episode' ? '按模板补全' : '智能生成' }}
+          <button type="button" class="ce-btn" :disabled="generating" @click="generateDraft" title="按当前项目信息与已有内容拼一份草稿，不调用模型">
+            {{ generating ? '正在起草…' : step === 'episode' ? '按模板补全' : '按模板起草' }}
           </button>
           <div>
             <button type="button" class="ce-btn" @click="emit('close')">取消</button>

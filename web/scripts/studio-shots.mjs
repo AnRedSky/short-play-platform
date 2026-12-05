@@ -106,9 +106,9 @@ await page.waitForTimeout(400)
 await shot(page, '41-项目工作台-剧本手动编辑.png')
 await page.locator('.ce-close').click()
 
-await page.locator('.sfc-action', { hasText: '智能生成' }).click()
+await page.locator('.sfc-action', { hasText: '按模板起草' }).click()
 await page.waitForTimeout(500)
-await shot(page, '42-项目工作台-剧本智能生成草稿.png')
+await shot(page, '42-项目工作台-剧本模板草稿.png')
 await page.locator('.ce-close').click()
 
 await page.setViewportSize({ width: 1440, height: 900 })
