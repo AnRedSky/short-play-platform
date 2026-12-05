@@ -69,6 +69,9 @@
           <option v-for="row in scenes" :key="row.id" :value="row.id">第 {{ row.no }} 场 · {{ row.location || '地点待定' }}</option>
         </select>
       </div>
+      <p v-if="episodeStage" class="sg-scope">
+        本次范围：{{ planRange }}，共 {{ planCount }} 集<template v-if="planScale"> · 目标 {{ planScale }} 集</template>
+      </p>
       <div class="sg-buttons" role="group" aria-label="生成功能">
         <button
           v-for="row in stageTasks"
@@ -154,6 +157,19 @@
             <b>第 {{ index + 1 }} 场 · {{ scene.title }}</b>
             <small>{{ scene.space }} · {{ scene.location }} · {{ scene.time }}{{ scene.chars.length ? ' · ' + scene.chars.join('、') : '' }}</small>
             <p>{{ scene.summary || '（无场次概要）' }}</p>
+          </li>
+        </ol>
+
+        <ol v-else-if="result.structured?.episodes?.length" class="sg-episodes">
+          <li v-for="(row, index) in result.structured.episodes" :key="index">
+            <header>
+              <b>第 {{ planStart + index }} 集 · {{ row.title }}</b>
+              <small v-if="row.stage">{{ row.stage }}</small>
+            </header>
+            <p>{{ row.goal }}</p>
+            <small v-if="row.conflict">冲突：{{ row.conflict }}</small>
+            <small v-if="row.events">事件：{{ row.events.replace(/\n/g, '；') }}</small>
+            <small v-if="row.hook">悬念：{{ row.hook }}</small>
           </li>
         </ol>
 
@@ -275,6 +291,7 @@ import {
 import type { StageDef } from '../helpers'
 import type { ContentStore } from '../model'
 import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
+import { readEpisodeBoard } from '../domain/episode-plan'
 
 const props = defineProps<{
   stage: StageDef
@@ -292,7 +309,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'collapse'): void
   (event: 'apply', payload: {
-    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'relations' | 'plan' | 'cast'
+    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'relations' | 'plan' | 'episodePlans' | 'cast'
     task: string
     ep: number
     sceneId: string
@@ -305,6 +322,18 @@ const emit = defineEmits<{
     events: string[]
     relations: Array<{ from: string; to: string; type: string; startEp: string; change: string }>
     plan: { targetEpisodes: string; targetDuration: string; pace: string; castArc: string; nodes: string }
+    episodePlans: Array<{
+      no: number
+      title: string
+      stage: string
+      goal: string
+      conflict: string
+      events: string
+      characters: string
+      development: string
+      result: string
+      hook: string
+    }>
     cast: Array<{ name: string; identity: string; personality: string; goal: string }>
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
@@ -321,14 +350,17 @@ const BLOCK_LABELS: Record<string, string> = {
 }
 
 /**
- * 按钮归属：剧本创作这个阶段内部还分了「故事创作 / 分集剧本」等分区，
- * 故事方案与人物小传只属于故事创作，场次与正文只属于分集剧本，两边不混。
+ * 按钮归属：剧本创作这个阶段内部还分了「故事创作 / 分集规划 / 分集剧本」等分区，
+ * 故事方案只属于故事创作，分集大纲只属于分集规划，场次与正文只属于分集剧本，三边不混。
  */
 const bucket = computed(() => {
   if (props.stage.key !== 'script') return props.stage.key
-  return props.group === 'story' ? 'story' : 'script'
+  if (props.group === 'story') return 'story'
+  if (props.group === 'episode') return 'episode'
+  return 'script'
 })
 const scriptStage = computed(() => bucket.value === 'script')
+const episodeStage = computed(() => bucket.value === 'episode')
 // 按钮目录由后端下发，这里只按当前归属取自己那几颗，剧本动作不会跑到故事页。
 const stageTasks = computed(() => tasks.value.filter((row) => (row.stage || 'script') === bucket.value))
 const currentStep = computed(() => props.stage.steps.find((item) => item.key === props.step))
@@ -371,6 +403,24 @@ const scenes = computed<ScriptScene[]>(() => readScriptDoc(contentStore.value, p
 const targetScene = computed(() => scenes.value.find((row) => row.id === sceneId.value) ?? null)
 const canUseInstruction = computed(() => !running.value)
 
+/**
+ * 分集大纲按区间排：从当前集起一次 6 集，最多 8 集，且不越过创作规划的目标集数。
+ * 一次排 20 集既装不进本地模型的上下文，也让人没法逐段复核。
+ */
+const planScale = computed(() => {
+  const raw = String(contentStore.value.story?.targetEpisodes ?? '').replace(/[^\d]/g, '')
+  return Number(raw) || Number(props.project?.episodes ?? 0) || 0
+})
+const planStart = computed(() => Math.max(1, Number(props.ep) || 1))
+const planCount = computed(() => {
+  const room = planScale.value ? planScale.value - planStart.value + 1 : 8
+  return Math.max(1, Math.min(6, 8, room))
+})
+const planRange = computed(() => {
+  const end = planStart.value + planCount.value - 1
+  return planStart.value === end ? `第 ${planStart.value} 集` : `第 ${planStart.value}–${end} 集`
+})
+
 type Candidate = { title: string; model: string; text: string; at: string }
 
 /** 候选结果存在内容仓里（最多 12 条），面板按最新在前展示，可展开看原文、复制或删除。 */
@@ -388,7 +438,18 @@ const candidates = computed<Candidate[]>(() => {
 /** 场次相关按钮的前置条件写在这里，按钮上直接显示「缺什么」，不只做灰化。 */
 function blockedReason(task: string): string {
   if (!models.value.length) return '暂无可用模型：请先在企业设置里配置文本模型'
-  if (!scriptStage.value) return ''
+  if (!scriptStage.value) {
+    if (task !== 'episode_plans') return ''
+    // 排集纲要先有骨架：只有一句话故事时排出来的是另一条主线。
+    const story = contentStore.value.story ?? {}
+    if (!String(story.mainline ?? '').trim() && !String(story.oneLine ?? '').trim()) {
+      return '还缺故事主线：先在故事创作拆分主线'
+    }
+    if (planScale.value && planStart.value > planScale.value) {
+      return `第 ${planStart.value} 集已超出创作规划的目标 ${planScale.value} 集`
+    }
+    return ''
+  }
   if (task === 'scene_structure') return scenes.value.length ? '本集已有场次，生成后会追加到末尾' : ''
   if (!scenes.value.length) return '本集还没有场次：先用「生成场次清单」建场'
   if (!sceneId.value) return '先在上方选择作用场次'
@@ -402,6 +463,7 @@ const canApply = computed(() => {
   if (!data) return false
   if (data.blocks?.length) return Boolean(sceneId.value)
   if (data.scenes?.length) return true
+  if (data.episodes?.length) return true
   if (data.characters?.length) return true
   if (data.events?.length) return true
   if (data.relations?.length) return true
@@ -415,6 +477,7 @@ const applyHint = computed(() => {
   const data = result.value?.structured
   if (!data) return '这次没有可解析的结构化内容，只能复制原文'
   if (data.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
+  if (data.episodes?.length) return `采用后写入${planRange.value}大纲，已有这几集的大纲会被这次结果覆盖，分集规划需要重新确认`
   if (data.summary || data.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
   if (data.characters?.length) return '采用后写入人物档案，没有的人物会按小传先建档'
   if (data.events?.length) return '采用后按顺序写入关键事件，故事方案与正文不受影响'
@@ -434,6 +497,7 @@ const applyLabel = computed(() => {
     return scene ? `采用到第 ${scene.no} 场` : '采用到本场'
   }
   if (data.scenes?.length) return `追加 ${data.scenes.length} 场`
+  if (data.episodes?.length) return `写入 ${data.episodes.length} 集大纲`
   if (data.characters?.length) return '写入人物档案'
   if (data.events?.length) return `写入 ${data.events.length} 件关键事件`
   if (data.relations?.length) return `写入 ${data.relations.length} 条关系`
@@ -576,6 +640,15 @@ function existingRelations() {
   }
 }
 
+/** 已有集纲只带这一段之前的三集：够承接上一段的结果，又不把上下文撑爆。 */
+function previousPlans() {
+  const board = readEpisodeBoard(contentStore.value, props.episodes ?? [], planScale.value)
+  return board
+    .filter((row) => row.no < planStart.value)
+    .slice(-3)
+    .map((row) => ({ no: String(row.no), title: row.title, goal: row.goal }))
+}
+
 function buildInput() {
   const story = contentStore.value.story ?? {}
   const idea = contentStore.value.idea ?? {}
@@ -600,6 +673,12 @@ function buildInput() {
     targetEpisodes: String(story.targetEpisodes ?? ''),
     targetDuration: String(story.targetDuration ?? ''),
     pace: String(story.pace ?? ''),
+    castArc: String(story.castArc ?? ''),
+    nodes: String(story.nodes ?? ''),
+    // 排分集大纲只带上一段的三集：够承接，又不把上下文撑爆。
+    planFrom: planStart.value,
+    planCount: planCount.value,
+    existingPlans: previousPlans(),
     style: String(props.project?.style ?? ''),
     characters: (props.characters ?? []).map((item) => String(item.name ?? '')).filter(Boolean).slice(0, 12),
     castProfiles: castProfiles(),
@@ -707,19 +786,21 @@ function apply() {
     ? 'blocks'
     : data.scenes?.length
       ? 'scenes'
-      : data.characters?.length
-        ? 'cast'
-        : data.events?.length
-          ? 'events'
-          : data.relations?.length
-            ? 'relations'
-            : data.targetEpisodes || data.targetDuration || data.pace
-              ? 'plan'
-              : data.background || data.mainline || data.conflict || data.ending
-                ? 'storyline'
-                : data.logline || data.synopsis || data.theme
-                  ? 'story'
-                  : 'outline'
+      : data.episodes?.length
+        ? 'episodePlans'
+        : data.characters?.length
+          ? 'cast'
+          : data.events?.length
+            ? 'events'
+            : data.relations?.length
+              ? 'relations'
+              : data.targetEpisodes || data.targetDuration || data.pace
+                ? 'plan'
+                : data.background || data.mainline || data.conflict || data.ending
+                  ? 'storyline'
+                  : data.logline || data.synopsis || data.theme
+                    ? 'story'
+                    : 'outline'
   emit('apply', {
     kind,
     task: result.value.task,
@@ -749,6 +830,11 @@ function apply() {
       castArc: data.castArc ?? '',
       nodes: data.nodes ?? '',
     },
+    episodePlans: (data.episodes ?? []).map((row, index) => ({
+      ...row,
+      // 模型只保证顺序，真实集号按这次请求的起点换算。
+      no: planStart.value + index,
+    })),
     cast: data.characters ?? [],
   })
   result.value = null
@@ -934,6 +1020,14 @@ function discard() {
 .sg-plan article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }
 .sg-plan small { font-size: 9px; color: var(--ds-text-muted); }
 .sg-plan p { margin: 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
+.sg-scope { margin: 0; padding: 4px 7px; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sg-episodes { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sg-episodes li { display: grid; gap: 1px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }
+.sg-episodes li header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
+.sg-episodes li b { font-size: 10px; color: var(--ds-text-primary); }
+.sg-episodes li header small { padding: 0 4px; font-size: 8.5px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: 999px; }
+.sg-episodes li p { margin: 1px 0 0; overflow-wrap: anywhere; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sg-episodes li small { overflow-wrap: anywhere; font-size: 9px; line-height: 1.5; color: var(--ds-text-muted); }
 .sg-outline { display: grid; gap: 4px; }
 .sg-story { display: grid; gap: 5px; }
 .sg-story article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }

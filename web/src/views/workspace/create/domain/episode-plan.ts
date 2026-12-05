@@ -94,7 +94,8 @@ function sourceList(value: unknown, fallback: number): number[] {
   return fallback >= 1 ? [fallback] : []
 }
 
-function stageFor(no: number, total: number): StageBand {
+/** 阶段按集次在**全剧目标集数**中的位置算：按当前已排集数算会把前几集误判成中后段。 */
+export function stageFor(no: number, total: number): StageBand {
   const at = total <= 1 ? 0 : (no - 1) / (total - 1)
   return STORY_BANDS.find((band) => at <= band.to || band.to === 1) ?? STORY_BANDS[0]
 }

@@ -19,6 +19,8 @@ MIN_EPISODES = 6
 MAX_EPISODES = 120
 MIN_SECONDS = 15
 MAX_SECONDS = 600
+MIN_PLAN_EPISODES = 3
+MAX_PLAN_EPISODES = 8
 
 
 @dataclass(frozen=True)
@@ -735,6 +737,147 @@ def _parse_story_plan(text: str) -> tuple[dict | None, list[str]]:
     return fields, warnings
 
 
+# 阶段名的七段口径与前端分集规划板一致：同一条大纲在两处看到的是同一套阶段。
+_EPISODE_STAGES: tuple[tuple[float, str], ...] = (
+    (0.14, "故事开端"),
+    (0.29, "主要矛盾形成"),
+    (0.43, "人物关系发展"),
+    (0.58, "剧情冲突升级"),
+    (0.71, "中段关键转折"),
+    (0.86, "故事高潮"),
+    (1.0, "最终结局"),
+)
+
+
+def _stage_of(no: int, total: int) -> str:
+    """按集次在全剧中的位置给阶段名，末集一定落在「最终结局」。"""
+    if total <= 1:
+        return _EPISODE_STAGES[-1][1]
+    at = (no - 1) / (total - 1)
+    for edge, label in _EPISODE_STAGES:
+        if at <= edge:
+            return label
+    return _EPISODE_STAGES[-1][1]
+
+
+def _plan_digest(payload: dict) -> str:
+    """已有集纲只给集次、集名与一句目标：够用来承接，又不会把上下文撑爆。"""
+    rows = payload.get("existingPlans") or []
+    parts: list[str] = []
+    if isinstance(rows, list):
+        for row in rows[:6]:
+            if not isinstance(row, dict):
+                continue
+            no = re.sub(r"[^\d]", "", str(row.get("no") or ""))[:3]
+            title = str(row.get("title") or "").strip()[:24]
+            goal = str(row.get("goal") or "").strip()[:60]
+            if not (no or title):
+                continue
+            parts.append(f"第 {no or '?'} 集《{title or '未命名'}》：{goal or '目标未写'}")
+    return "；".join(parts)
+
+
+def _name_list(value: object, limit: int = 120) -> str:
+    """人物字段常被模型写成一整个数组字符串（"['苏晴', '陈总']"），这里统一成顿号分隔。"""
+    text = str(value or "").strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    names = [re.sub(r"^[\s'\"“”]+|[\s'\"“”]+$", "", item) for item in re.split(r"[,，、]", text)]
+    return "、".join(name for name in names if name)[:limit]
+
+
+def _episode_plans_prompt(payload: dict) -> str:
+    total = int(re.sub(r"[^\d]", "", str(payload.get("targetEpisodes") or ""))[:3] or 0)
+    start = max(1, int(payload.get("planFrom") or 1))
+    count = max(1, min(MAX_PLAN_EPISODES, int(payload.get("planCount") or 6)))
+    if total:
+        # 目标集数是硬边界：不让模型把大纲排到规划之外。
+        count = max(1, min(count, max(0, total - start + 1) or 1))
+    end = start + count - 1
+    events = [str(item).strip() for item in payload.get("events") or [] if str(item).strip()]
+    lines = [
+        f"你是短剧策划，请排第 {start} 到 {end} 集的分集大纲，共 {count} 集。",
+        *_context_lines(payload),
+        _line("全剧规模", f"{total} 集" if total else ""),
+        _line("关键事件链", "；".join(events[:MAX_EVENTS])),
+        _line("整体节奏", payload.get("pace")),
+        _line("人物发展节点", payload.get("castArc")),
+        _line("阶段节点", payload.get("nodes")),
+        _line("已有集纲", _plan_digest(payload)),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"episodes":[{"no":'
+            f'{start},"title":"集名","stage":"故事开端","goal":"这一集的剧情目标",'
+            '"conflict":"核心冲突","events":["关键事件一","关键事件二"],'
+            '"characters":"主要人物","development":"人物发展","result":"剧情推进结果",'
+            '"hook":"结尾悬念"}]}。'
+        ),
+        "不要输出 JSON 以外的任何文字。",
+        (
+            f"必须正好 {count} 集，no 从 {start} 连续编到 {end}，不要跳号、不要重号。"
+            "每集只推进一件事：goal 一句话讲清这一集要解决什么，conflict 写双方各要什么，"
+            "events 给 2 到 3 条按顺序发生的事，hook 是这一集最后抛出的问题。"
+            "stage 只能取：故事开端、主要矛盾形成、人物关系发展、剧情冲突升级、"
+            "中段关键转折、故事高潮、最终结局。"
+        ),
+    ]
+    if start > 1:
+        lines.append(f"第 {start} 集要承接第 {start - 1} 集的结果，不要重讲已经解决的冲突。")
+    if total and end < total:
+        lines.append(f"后面还有第 {end + 1} 到 {total} 集，这一段只铺到转折前，不要提前写掉结局。")
+    if not events and not str(payload.get("mainline") or "").strip():
+        lines.append("注意：项目还没有关键事件与故事主线，请按一句话故事与梗概排，不要另造一条新主线。")
+    return "\n".join(lines)
+
+
+def _parse_episode_plans(text: str) -> tuple[dict | None, list[str]]:
+    """分集大纲：集号由写入侧按区间起点换算，这里只保证条数与顺序。"""
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的分集大纲，本次只能查看原文"]
+    rows = payload.get("episodes")
+    if not isinstance(rows, list) or not rows:
+        return None, ["模型返回里没有 episodes 数组，本次只能查看原文"]
+    episodes: list[dict] = []
+    for row in rows[:MAX_PLAN_EPISODES]:
+        if not isinstance(row, dict):
+            continue
+        title = _clean_text(row.get("title"), limit=60)
+        goal = _clean_text(row.get("goal"), limit=300)
+        if not (title or goal):
+            continue
+        raw_events = row.get("events")
+        if isinstance(raw_events, list):
+            events = "\n".join(str(item).strip() for item in raw_events if str(item).strip())[:400]
+        else:
+            events = _clean_text(raw_events, limit=400)
+        episodes.append(
+            {
+                "no": len(episodes) + 1,
+                "title": title or f"第 {len(episodes) + 1} 集",
+                "stage": _clean_text(row.get("stage"), limit=20),
+                "goal": goal,
+                "conflict": _clean_text(row.get("conflict"), limit=200),
+                "events": events,
+                "characters": _name_list(row.get("characters")),
+                "development": _clean_text(row.get("development"), limit=200),
+                "result": _clean_text(row.get("result"), limit=200),
+                "hook": _clean_text(row.get("hook"), limit=200),
+            }
+        )
+    if not episodes:
+        return None, ["模型返回的每一集都没写集名与目标，本次只能查看原文"]
+    if not any(row["goal"] for row in episodes):
+        return None, ["模型只给了集名、没写剧情目标，排不出可确认的大纲，本次只能查看原文"]
+    warnings: list[str] = []
+    if len(episodes) < 2:
+        warnings.append("这次只排出 1 集，通常一次排 3 集以上才看得出前后承接")
+    lacking = [f"第 {index + 1} 集" for index, row in enumerate(episodes) if not row["hook"]]
+    if lacking:
+        warnings.append(f"{'、'.join(lacking[:3])}没有写结尾悬念，采用后需要补")
+    return {"episodes": episodes}, warnings
+
+
 TASK_SPECS: dict[str, TaskSpec] = {
     "scene_blocks": TaskSpec(
         code="scene_blocks",
@@ -772,6 +915,15 @@ TASK_SPECS: dict[str, TaskSpec] = {
         hint="给出本集概述与 4 到 8 条节拍",
         build_prompt=_episode_outline_prompt,
         parse=_parse_outline,
+    ),
+    "episode_plans": TaskSpec(
+        code="episode_plans",
+        label="生成分集大纲",
+        hint="从当前集起一次排 3 到 8 集的集名、目标、冲突与悬念",
+        build_prompt=_episode_plans_prompt,
+        parse=_parse_episode_plans,
+        max_tokens=2200,
+        stage="episode",
     ),
     "story_outline": TaskSpec(
         code="story_outline",

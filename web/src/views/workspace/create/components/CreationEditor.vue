@@ -11,8 +11,9 @@
         </header>
 
         <div class="ce-source">
-          <span class="ce-source-badge" :class="{ 'is-ai': source === 'ai' }">{{ source === 'ai' ? '智能草稿' : '手动编辑' }}</span>
-          <small>{{ source === 'ai' ? '已按当前项目上下文生成，可继续修改后应用' : '修改只作用于当前项目，应用后立即刷新本页内容' }}</small>
+          <span class="ce-source-badge" :class="{ 'is-ai': source === 'ai' }">{{ source === 'ai' ? (step === 'episode' ? '模板骨架' : '智能草稿') : '手动编辑' }}</span>
+          <small v-if="step === 'episode'">{{ source === 'ai' ? '本地模板按故事阶段铺开，不调用模型；需要真实集纲请用右栏「生成分集大纲」' : '修改只作用于当前项目，应用后立即刷新本页内容' }}</small>
+          <small v-else>{{ source === 'ai' ? '已按当前项目上下文生成，可继续修改后应用' : '修改只作用于当前项目，应用后立即刷新本页内容' }}</small>
         </div>
 
         <div v-if="step === 'cast'" class="ce-picker">
@@ -40,7 +41,7 @@
 
         <footer class="ce-foot">
           <button type="button" class="ce-btn" :disabled="generating" @click="generateDraft">
-            {{ generating ? '正在生成…' : '智能生成' }}
+            {{ generating ? '正在生成…' : step === 'episode' ? '按模板补全' : '智能生成' }}
           </button>
           <div>
             <button type="button" class="ce-btn" @click="emit('close')">取消</button>

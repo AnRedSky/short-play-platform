@@ -61,6 +61,13 @@ export interface AssistSceneDigest {
   summary?: string
 }
 
+/** 已有集纲摘要：接着往后排，不把上一段已经解决的冲突再写一遍。 */
+export interface AssistPlanDigest {
+  no: string
+  title?: string
+  goal?: string
+}
+
 export interface AssistGenerateInput {
   projectName?: string
   genre?: string
@@ -83,6 +90,13 @@ export interface AssistGenerateInput {
   targetEpisodes?: string
   targetDuration?: string
   pace?: string
+  /** 创作规划的人物发展与阶段节点，排分集大纲时按它落节点。 */
+  castArc?: string
+  nodes?: string
+  /** 分集大纲按区间排：从第几集起、一次几集，目标集数是硬边界。 */
+  planFrom?: number
+  planCount?: number
+  existingPlans?: AssistPlanDigest[]
   style?: string
   characters?: string[]
   /** 主要人物的身份、性格与目标，只给名字模型就得自己编。 */
@@ -153,6 +167,22 @@ export interface AssistStructured {
   pace?: string
   castArc?: string
   nodes?: string
+  /** 分集大纲，episode_plans 任务返回：一次 3 到 8 集，按集次顺序。 */
+  episodes?: AssistEpisodePlanRow[]
+}
+
+/** 一集大纲：八项字段与分集规划板一致，写入后可直接参与确认校验。 */
+export interface AssistEpisodePlanRow {
+  no: number
+  title: string
+  stage: string
+  goal: string
+  conflict: string
+  events: string
+  characters: string
+  development: string
+  result: string
+  hook: string
 }
 
 /** 一条人物关系：甲乙、关系类型、起始集次与变化节点，与工作区关系表字段一致。 */

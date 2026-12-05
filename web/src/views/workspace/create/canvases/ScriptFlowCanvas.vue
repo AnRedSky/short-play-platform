@@ -15,7 +15,7 @@
         </div>
         <div v-if="editableSteps.includes(step)" class="sfc-actions">
           <button type="button" class="sfc-action" @click="openEditor('manual')">手动编辑</button>
-          <button type="button" class="sfc-action is-primary" @click="openEditor('ai')">智能生成</button>
+          <button type="button" class="sfc-action is-primary" @click="openEditor('ai')">{{ step === 'episode' ? '按模板补全' : '智能生成' }}</button>
         </div>
         <div v-else-if="step === 'script'" class="sfc-actions">
           <span class="sfc-hint">在「正文」页签直接写场次与对白；停止输入后自动保存，也可按顶部保存按钮立即落盘</span>

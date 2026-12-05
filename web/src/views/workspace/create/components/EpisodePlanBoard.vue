@@ -34,7 +34,7 @@
           <small>左侧是全剧结构，中央逐集调整；顺序、拆并集都只改规划与来源绑定，不改写已生产场次。</small>
         </div>
         <div class="epb-actions">
-          <button type="button" class="epb-btn is-primary" :disabled="saving" @click="generateCandidate">AI 生成全剧分集规划</button>
+          <button type="button" class="epb-btn is-primary" :disabled="saving" @click="generateCandidate">按模板铺全剧骨架</button>
           <button type="button" class="epb-btn" @click="openCount">调整目标集数</button>
         </div>
       </article>
@@ -135,6 +135,7 @@
         <header><b>全剧分集规划候选</b><button type="button" @click="modal = ''">×</button></header>
         <div class="epb-modal-body">
           <p class="epb-note">{{ candidate.generatedAt }} · {{ candidate.range }} · {{ candidate.items.length }} 集。应用候选后，原确认状态会失效，需要重新确认。</p>
+          <p class="epb-note">这份骨架由本地模板按故事阶段铺开，没有调用模型：集名与目标是占位写法，需要真实内容请用右栏「生成分集大纲」。</p>
           <div class="epb-compare">
             <article v-for="row in candidate.items.slice(0, 10)" :key="row.no">
               <span>{{ String(row.no).padStart(2, '0') }}</span>
@@ -340,7 +341,7 @@ function generateCandidate() {
       items: JSON.stringify(next),
       generatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
       range: '全剧',
-      source: `按故事方案与 ${next.length} 集目标生成`,
+      source: '本地模板骨架，未调用模型',
     },
   })
   modal.value = 'candidate'

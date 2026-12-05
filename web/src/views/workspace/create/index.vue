@@ -439,7 +439,7 @@ import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './revi
 import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
 import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
-import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
+import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
@@ -1372,6 +1372,20 @@ type GeneratedLine = { background: string; mainline: string; conflict: string; e
 
 type GeneratedRelation = { from: string; to: string; type: string; startEp: string; change: string }
 
+/** 一集大纲：与分集规划板的字段一一对应，写入后直接参与确认校验。 */
+type GeneratedEpisodePlan = {
+  no: number
+  title: string
+  stage: string
+  goal: string
+  conflict: string
+  events: string
+  characters: string
+  development: string
+  result: string
+  hook: string
+}
+
 type GeneratedPlan = {
   targetEpisodes: string
   targetDuration: string
@@ -1382,7 +1396,7 @@ type GeneratedPlan = {
 
 /** 生成面板采用：正文写进指定场次，场次清单追加到本集，故事与人物写进各自档案。 */
 async function applyGenerated(payload: {
-  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'relations' | 'plan' | 'cast'
+  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'relations' | 'plan' | 'episodePlans' | 'cast'
   task: string
   ep: number
   sceneId: string
@@ -1395,6 +1409,7 @@ async function applyGenerated(payload: {
   events: string[]
   relations: GeneratedRelation[]
   plan: GeneratedPlan
+  episodePlans: GeneratedEpisodePlan[]
   cast: GeneratedCast[]
 }) {
   if (payload.kind === 'story') {
@@ -1482,6 +1497,56 @@ async function applyGenerated(payload: {
       ? `${payload.plan.targetEpisodes} 集 · 单集 ${payload.plan.targetDuration || '时长待定'}`
       : `已写入 ${Object.keys(values).length} 项规划`
     ui.toast(`创作规划已写入：${scale}，正文未改`, 'ok')
+    return
+  }
+  if (payload.kind === 'episodePlans') {
+    const rows = payload.episodePlans.filter((row) => row.title || row.goal)
+    if (!rows.length) {
+      ui.toast('这次没有可写入的分集大纲，请改用复制原文', 'bad')
+      return
+    }
+    const from = Math.min(...rows.map((row) => row.no))
+    const to = Math.max(...rows.map((row) => row.no))
+    // 目标集数取三处最大值：这次排到的集数、创作规划的目标集数、原规划目标，进度不被压低。
+    const target = Math.max(
+      to,
+      Number(content.value['episode.board']?.targetCount ?? 0),
+      Number(String(content.value.story?.targetEpisodes ?? '').replace(/[^\d]/g, '')) || 0,
+    )
+    // 先补到区间末尾再覆盖：中间空出来的集留成「待规划」，不重编已经写过的集号。
+    const base = resizeEpisodePlan(plannedEpisodes.value, Math.max(plannedEpisodes.value.length, to)).items
+    const byNo = new Map(rows.map((row) => [row.no, row]))
+    const merged = base.map((row) => {
+      const next = byNo.get(row.no)
+      if (!next) return row
+      return {
+        ...row,
+        title: next.title || row.title,
+        // 阶段按全剧目标集数重算：只按已排的几集算，前几集会跳到中后段。
+        stage: stageFor(row.no, target).label,
+        goal: next.goal || row.goal,
+        conflict: next.conflict || row.conflict,
+        events: next.events || row.events,
+        characters: next.characters || row.characters,
+        development: next.development || row.development,
+        result: next.result || row.result,
+        hook: next.hook || row.hook,
+        status: '待确认',
+      }
+    })
+    await applyContent({
+      scope: 'episode.board',
+      source: 'auto',
+      values: {
+        items: JSON.stringify(merged),
+        targetCount: String(target),
+        updatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      },
+    })
+    ui.toast(
+      `已写入第 ${from}–${to} 集大纲，规划共 ${merged.length} 集（目标 ${target} 集），需在分集规划重新确认`,
+      'ok',
+    )
     return
   }
   if (payload.kind === 'cast') {

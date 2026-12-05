@@ -471,3 +471,60 @@ def test_parse_story_plan_reports_nothing_writable():
     data, warnings = prompts.TASK_SPECS["story_plan"].parse('{"targetEpisodes":"","pace":""}')
     assert data is None
     assert "只能查看原文" in warnings[-1]
+
+
+def test_episode_plans_prompt_bounds_range_and_carries_previous_plan():
+    text = prompts.TASK_SPECS["episode_plans"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "mainline": "顾沉要找回三十年前寄信的人",
+            "targetEpisodes": "12",
+            "planFrom": 7,
+            "planCount": 6,
+            "existingPlans": [{"no": "6", "title": "对不上的门牌", "goal": "确认信封来源"}],
+        }
+    )
+    # 12 集从第 7 集起只剩 6 集：区间收到 7 到 12，不排到规划之外。
+    assert "第 7 到 12 集" in text
+    assert "正好 6 集" in text
+    assert "第 6 集《对不上的门牌》" in text
+    assert "承接第 6 集" in text
+
+
+def test_parse_episode_plans_keeps_order_and_flags_missing_hook():
+    data, warnings = prompts.TASK_SPECS["episode_plans"].parse(
+        '{"episodes":['
+        '{"no":9,"title":"旧信","goal":"确认寄信人","conflict":"顾沉与馆长各要一份原件",'
+        '"events":["拿到信封","认出字迹"],"hook":"信封背面还有第二个地址"},'
+        '{"no":10,"title":"门牌","goal":"找到地址","conflict":""}'
+        "]}"
+    )
+    # 集号由写入侧按区间起点换算，解析只保证顺序不跳号。
+    assert [row["no"] for row in data["episodes"]] == [1, 2]
+    assert "拿到信封" in data["episodes"][0]["events"]
+    assert any("结尾悬念" in item for item in warnings)
+
+
+def test_parse_episode_plans_flattens_python_list_characters():
+    """实测模型把人物写成一整个数组字符串，直接落盘会显示成 ['苏晴', '陈总']。"""
+    data, _ = prompts.TASK_SPECS["episode_plans"].parse(
+        '{"episodes":[{"title":"旧信","goal":"确认寄信人","characters":"[\'苏晴\', \'陈总\']"}]}'
+    )
+    assert data["episodes"][0]["characters"] == "苏晴、陈总"
+
+
+def test_parse_episode_plans_caps_rows_and_rejects_title_only():
+    rows = ",".join(
+        f'{{"title":"第 {index} 集","goal":"第 {index} 集的目标"}}' for index in range(1, 12)
+    )
+    data, _ = prompts.TASK_SPECS["episode_plans"].parse(f'{{"episodes":[{rows}]}}')
+    assert len(data["episodes"]) == prompts.MAX_PLAN_EPISODES
+    only, notes = prompts.TASK_SPECS["episode_plans"].parse('{"episodes":[{"title":"只有集名"}]}')
+    assert only is None
+    assert "只能查看原文" in notes[-1]
+
+
+def test_catalog_exposes_episode_plans_in_episode_stage():
+    rows = {row["task"]: row for row in prompts.catalog()}
+    assert rows["episode_plans"]["stage"] == "episode"
+    assert rows["episode_plans"]["label"] == "生成分集大纲"

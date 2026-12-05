@@ -10,6 +10,7 @@ AssistTaskCode = Literal[
     "scene_blocks",
     "continue_scene",
     "episode_outline",
+    "episode_plans",
     "script_polish",
     "story_outline",
     "cast_bios",
@@ -52,6 +53,16 @@ class AssistSceneDigest(BaseModel):
     summary: str = Field(default="", max_length=200)
 
 
+class AssistPlanDigest(BaseModel):
+    """已有集纲的摘要：接着往后排，不能把上一段已经发生的冲突再写一遍。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    no: str = Field(default="", max_length=8)
+    title: str = Field(default="", max_length=80)
+    goal: str = Field(default="", max_length=300)
+
+
 class AssistGenerateInput(BaseModel):
     """一次生成需要的上下文；缺什么由提示词层写成「情况不详」，不在这里强校验。"""
 
@@ -72,6 +83,12 @@ class AssistGenerateInput(BaseModel):
     targetEpisodes: str = Field(default="", max_length=8)
     targetDuration: str = Field(default="", max_length=20)
     pace: str = Field(default="", max_length=600)
+    castArc: str = Field(default="", max_length=600)
+    nodes: str = Field(default="", max_length=600)
+    # 分集大纲按区间排：一次 3 到 8 集，目标集数是硬边界。
+    planFrom: int = Field(default=1, ge=1, le=999)
+    planCount: int = Field(default=6, ge=1, le=8)
+    existingPlans: list[AssistPlanDigest] = Field(default_factory=list, max_length=8)
     style: str = Field(default="", max_length=120)
     characters: list[str] = Field(default_factory=list, max_length=20)
     castProfiles: list[AssistCastProfile] = Field(default_factory=list, max_length=12)

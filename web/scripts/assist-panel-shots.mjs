@@ -369,5 +369,62 @@ if (await planBtn.count()) {
   console.log('生成创作规划按钮未出现')
 }
 
+// 生成分集大纲：分集规划页只出面集大纲按钮，一次排当前集起的若干集，采用后落到分集规划板。
+await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=episode`)
+await page.waitForLoadState('networkidle')
+await page.waitForTimeout(1200)
+const episodeButtons = await page.locator('.sg-buttons button').allInnerTexts()
+console.log('分集规划按钮:', episodeButtons.map((row) => row.split('\n')[0]).join(' / '))
+const scopeNote = page.locator('.sg-scope')
+if (await scopeNote.count()) console.log('本次范围:', (await scopeNote.first().innerText()).replace(/\n/g, ' '))
+await shot('111-模型生成面板-分集规划.png')
+
+const plansBtn = page.locator('.sg-buttons button').filter({ hasText: '生成分集大纲' })
+if (await plansBtn.count()) {
+  await plansBtn.first().click()
+  await page.locator('.sg-running').waitFor({ timeout: 10000 })
+  const plansOutcome = await Promise.race([
+    page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+    page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+  ]).catch(() => 'timeout')
+
+  if (plansOutcome === 'result') {
+    await page.waitForTimeout(300)
+    await page.locator('.sg-result').scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await shot('112-模型生成面板-分集大纲结果.png')
+    const text = await page.locator('.sg-result').innerText()
+    console.log('分集大纲结果:', text.replace(/\n/g, ' / ').slice(0, 500))
+    const applyPlans = page.locator('.sg-result-actions button.is-primary')
+    if (await applyPlans.count()) {
+      await applyPlans.first().click()
+      await page.waitForTimeout(1600)
+      await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=episode`)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1200)
+      const storedPlans = await page.evaluate(() => {
+        const all = JSON.parse(localStorage.getItem('sp_script_workspace_v2') || '{}')
+        const first = Object.values(all).find((row) => row?.content?.story?.oneLine)
+        const rows = JSON.parse(first?.content?.['episode.board']?.items || '[]')
+        return {
+          items: Array.isArray(rows) ? rows.length : 0,
+          first: rows?.[0]?.title || '',
+          target: first?.content?.['episode.board']?.targetCount || '',
+        }
+      })
+      console.log('落盘分集规划:', JSON.stringify(storedPlans))
+      await shot('113-分集规划页-写入后的集纲.png')
+    }
+  } else if (plansOutcome === 'error') {
+    await page.waitForTimeout(300)
+    await shot('112-模型生成面板-分集大纲失败.png')
+    console.log('分集大纲失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
+  } else {
+    console.log('生成分集大纲等待超时，未拿到结果')
+  }
+} else {
+  console.log('生成分集大纲按钮未出现')
+}
+
 console.log('console errors:', errors.length ? errors.join(' | ') : '无')
 await browser.close()
