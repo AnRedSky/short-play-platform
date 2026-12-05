@@ -123,6 +123,7 @@
       <div v-if="running" class="sg-running" role="status" aria-live="polite">
         <b>正在生成：{{ runningLabel }}</b>
         <small>已等待 {{ elapsed }} 秒 · 本机模型首次装载较慢，单次最长 {{ timeoutHint }} 秒</small>
+        <small v-if="resumed" class="sg-running-resumed">{{ resumed }}</small>
         <button type="button" @click="abandon">不再等待</button>
       </div>
 
@@ -284,7 +285,7 @@
 
 <script setup lang="ts">
 /** 右栏生成面板：功能按钮触发模型调用，调用前可选任意可用模型，结果先预览、采用后才落正文。 */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError } from '../../../../api'
 import type { Row } from '../../../../services/types.ts'
 import {
@@ -298,6 +299,7 @@ import type { StageDef } from '../helpers'
 import type { ContentStore } from '../model'
 import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
 import { readEpisodeBoard } from '../domain/episode-plan'
+import { clearPending, elapsedSince, readPending, savePending } from '../domain/assist-task-store'
 
 const props = defineProps<{
   stage: StageDef
@@ -388,12 +390,16 @@ const elapsed = ref(0)
 const failure = ref<{ message: string; hint: string } | null>(null)
 const result = ref<AssistResult | null>(null)
 const openCandidate = ref(-1)
+/** 恢复上次未完成任务时的一句说明，任务结束后自动收起。 */
+const resumed = ref('')
 
 let timer: number | undefined
 let seq = 0
 // 每点一次按钮就换一个令牌：迟到的轮询结果不会覆盖新一轮的界面。
 let runToken = 0
 let activeTaskId = ''
+// 恢复只跑一份：项目信息与挂载时机都会触发一次尝试。
+let resuming = false
 
 const currentModel = computed(() => models.value.find((row) => row.profile === profile.value) ?? null)
 
@@ -553,10 +559,13 @@ function loadModels() {
 }
 
 // 项目信息可能比面板晚一步就绪：就绪后再读模型清单，避免面板停在「暂无可用模型」。
+// 恢复上次任务也挂在这里：刷新后面板先挂载、项目后到，只在挂载时试一次会漏掉。
 watch(
   () => props.project?.id,
   (next) => {
-    if (next) loadModels()
+    if (!next) return
+    loadModels()
+    void resumePending()
   },
   { immediate: true },
 )
@@ -577,16 +586,71 @@ watch(profile, (next) => {
   if (next) window.localStorage.setItem(PROFILE_KEY, next)
 })
 
-onBeforeUnmount(stopTimer)
+onBeforeUnmount(() => {
+  stopTimer()
+  // 面板被卸载时让旧轮询失效：重新挂载后由恢复逻辑接一条新的，避免两边同时拉同一个任务。
+  runToken += 1
+})
+
+/**
+ * 接回上次未完成的任务。
+ *
+ * 生成跑在后端，切分区、切集或刷新都会让面板重新挂载；接回任务号继续等，比重新点一次省时省钱。
+ * 任务已经不在服务端（超时、服务重启）时清掉记录并说明，不让人对着空面板等。
+ */
+async function resumePending() {
+  const projectId = String(props.project?.id ?? '')
+  if (!projectId || running.value || resuming) return
+  const pending = readPending(projectId)
+  if (!pending) return
+  if (failure.value) return
+  resuming = true
+  const known = tasks.value.find((item) => item.task === pending.task)
+  running.value = known ?? {
+    task: pending.task,
+    label: pending.taskLabel,
+    hint: '',
+    stage: pending.stageKey,
+  }
+  planningRestore(pending)
+  resumed.value = `接着等上次的任务：${pending.taskLabel}（${pending.submittedAt.slice(11, 16)} 提交）`
+  const token = ++runToken
+  startTimer(elapsedSince(pending.submittedAt))
+  try {
+    result.value = await waitForResult(projectId, pending.taskId, token)
+  } catch (error) {
+    if (token !== runToken) return
+    const detail = error instanceof ApiError ? (error.details as Record<string, unknown> | undefined) : undefined
+    failure.value = {
+      message: error instanceof Error ? error.message : '生成失败',
+      hint: String(detail?.hint ?? '上次的任务已经接不上了，可能需要重新生成'),
+    }
+  } finally {
+    resuming = false
+    if (token === runToken) {
+      running.value = null
+      activeTaskId = ''
+      stopTimer()
+      resumed.value = ''
+      clearPending()
+    }
+  }
+}
+
+/** 恢复时把集纲起点与场次沿用提交时的取值，采用结果才不会把集号写错位。 */
+function planningRestore(pending: { planStart: number; sceneId: string }) {
+  planStart.value = Math.max(1, Number(pending.planStart) || 1)
+  sceneId.value = String(pending.sceneId ?? '')
+}
 
 function stopTimer() {
   if (timer) window.clearInterval(timer)
   timer = undefined
 }
 
-function startTimer() {
+function startTimer(baseSeconds = 0) {
   stopTimer()
-  elapsed.value = 0
+  elapsed.value = Math.max(0, Math.trunc(baseSeconds))
   timer = window.setInterval(() => {
     elapsed.value += 1
   }, 1000)
@@ -736,6 +800,7 @@ async function run(row: AssistTaskDef) {
   running.value = row
   failure.value = null
   result.value = null
+  resumed.value = ''
   const token = ++runToken
   startTimer()
   try {
@@ -746,6 +811,19 @@ async function run(row: AssistTaskDef) {
     )
     if (token !== runToken) return
     activeTaskId = submission.taskId
+    // 记下任务号与还原界面所需的上下文：切分区、切集或刷新后还能接回这条任务。
+    savePending({
+      projectId,
+      taskId: submission.taskId,
+      task: row.task,
+      taskLabel: submission.taskLabel || row.label,
+      stageKey: String(props.stage.key ?? ''),
+      ep: props.ep,
+      planStart: planStart.value,
+      sceneId: sceneId.value,
+      submittedAt: submission.submittedAt || new Date().toISOString(),
+      modelLabel: submission.model?.label ?? '',
+    })
     result.value = await waitForResult(projectId, submission.taskId, token)
   } catch (error) {
     if (token !== runToken) return
@@ -759,6 +837,7 @@ async function run(row: AssistTaskDef) {
       running.value = null
       activeTaskId = ''
       stopTimer()
+      clearPending()
     }
   }
 }
@@ -793,6 +872,8 @@ function abandon() {
   activeTaskId = ''
   running.value = null
   stopTimer()
+  resumed.value = ''
+  clearPending()
   failure.value = {
     message: '已停止等待',
     hint: '任务已取消，不会再给出结果；取消前上游已经发生的调用仍会计费',
@@ -1002,6 +1083,7 @@ function discard() {
 .sg-running { display: grid; gap: 5px; padding: 9px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-interactive-line); border-radius: 7px; }
 .sg-running b { font-size: 11px; color: var(--ds-text-primary); }
 .sg-running small { font-size: 9.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.sg-running small.sg-running-resumed { color: var(--ds-text-secondary); }
 .sg-running button { justify-self: start; }
 .sg-error { display: grid; gap: 5px; padding: 9px 10px; background: var(--ds-danger-soft, var(--ds-surface-2)); border: 1px solid var(--ds-danger); border-radius: 7px; }
 .sg-error b { font-size: 11px; color: var(--ds-danger); }
