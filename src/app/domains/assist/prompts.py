@@ -407,6 +407,57 @@ def _cast_bios_prompt(payload: dict) -> str:
     ]
     return "\n".join(lines)
 
+def _storyline_prompt(payload: dict) -> str:
+    missing = []
+    if not str(payload.get("synopsis") or "").strip():
+        missing.append("故事梗概")
+    if not str(payload.get("logline") or "").strip():
+        missing.append("一句话故事")
+    lines = [
+        "你是短剧策划，请把已有故事方案拆成可以直接指导写戏的主线四项：背景、主线、核心冲突、结局方向。",
+        *_context_lines(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"background":"世界观与背景","mainline":"故事主线",'
+            '"conflict":"核心冲突","ending":"结局方向"}。'
+        ),
+        "不要输出 JSON 以外的任何文字。每项一到三句话，写具体：背景交代地域、时代与处境；"
+        "主线写主角一路要解决的问题；冲突写谁和谁为什么对立；结局写最后一场谁做了什么选择。",
+        "只做拆解，不要另写一个新故事，不要更换主角与题材。",
+    ]
+    if missing:
+        lines.append(
+            f"注意：项目还缺{'、'.join(missing)}，请按已有的人物与一句话灵感补足，不要凭空另起故事。"
+        )
+    return "\n".join(lines)
+
+
+def _parse_storyline(text: str) -> tuple[dict | None, list[str]]:
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    fields = {
+        "background": _clean_text(payload.get("background"), limit=400),
+        "mainline": _clean_text(payload.get("mainline"), limit=400),
+        "conflict": _clean_text(payload.get("conflict"), limit=300),
+        "ending": _clean_text(payload.get("ending"), limit=300),
+    }
+    if not any(fields.values()):
+        return None, ["模型返回里没有背景、主线、冲突或结局，本次只能查看原文"]
+    labels = {
+        "background": "世界观与背景",
+        "mainline": "故事主线",
+        "conflict": "核心冲突",
+        "ending": "结局方向",
+    }
+    warnings = [
+        f"「{labels[name]}」这一项模型没有给出，可单独再生成或手动补"
+        for name, value in fields.items()
+        if not value
+    ]
+    return fields, warnings
+
+
 TASK_SPECS: dict[str, TaskSpec] = {
     "scene_blocks": TaskSpec(
         code="scene_blocks",
@@ -461,6 +512,15 @@ TASK_SPECS: dict[str, TaskSpec] = {
         build_prompt=_cast_bios_prompt,
         parse=_parse_cast,
         max_tokens=1600,
+        stage="story",
+    ),
+    "story_breakdown": TaskSpec(
+        code="story_breakdown",
+        label="拆分故事主线",
+        hint="把故事方案拆成背景、主线、核心冲突与结局方向",
+        build_prompt=_storyline_prompt,
+        parse=_parse_storyline,
+        max_tokens=1200,
         stage="story",
     ),
 }

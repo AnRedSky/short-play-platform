@@ -166,6 +166,25 @@
           </article>
         </div>
 
+        <div v-else-if="result.structured?.background || result.structured?.mainline" class="sg-story">
+          <article v-if="result.structured.background">
+            <b>世界观与背景</b>
+            <p>{{ result.structured.background }}</p>
+          </article>
+          <article v-if="result.structured.mainline">
+            <b>故事主线</b>
+            <p>{{ result.structured.mainline }}</p>
+          </article>
+          <article v-if="result.structured.conflict">
+            <b>核心冲突</b>
+            <p>{{ result.structured.conflict }}</p>
+          </article>
+          <article v-if="result.structured.ending">
+            <b>结局方向</b>
+            <p>{{ result.structured.ending }}</p>
+          </article>
+        </div>
+
         <div v-else-if="result.structured?.logline || result.structured?.synopsis || result.structured?.theme" class="sg-story">
           <article v-if="result.structured.logline">
             <b>一句话故事</b>
@@ -240,7 +259,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'collapse'): void
   (event: 'apply', payload: {
-    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'cast'
+    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'cast'
     task: string
     ep: number
     sceneId: string
@@ -249,6 +268,7 @@ const emit = defineEmits<{
     summary: string
     beats: string[]
     story: { logline: string; synopsis: string; theme: string }
+    line: { background: string; mainline: string; conflict: string; ending: string }
     cast: Array<{ name: string; identity: string; personality: string; goal: string }>
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
@@ -347,6 +367,7 @@ const canApply = computed(() => {
   if (data.blocks?.length) return Boolean(sceneId.value)
   if (data.scenes?.length) return true
   if (data.characters?.length) return true
+  if (data.background || data.mainline || data.conflict || data.ending) return true
   if (data.logline || data.synopsis || data.theme) return true
   return false
 })
@@ -357,6 +378,7 @@ const applyHint = computed(() => {
   if (data.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
   if (data.summary || data.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
   if (data.characters?.length) return '采用后写入人物档案，没有的人物会按小传先建档'
+  if (data.background || data.mainline || data.conflict || data.ending) return '采用后写入故事主线四项，故事方案与正文不受影响'
   if (data.logline || data.synopsis || data.theme) return '采用后写入故事方案，正文不受影响'
   return ''
 })
@@ -371,6 +393,7 @@ const applyLabel = computed(() => {
   }
   if (data.scenes?.length) return `追加 ${data.scenes.length} 场`
   if (data.characters?.length) return '写入人物档案'
+  if (data.background || data.mainline || data.conflict || data.ending) return '写入故事主线'
   if (data.logline || data.synopsis || data.theme) return '写入故事方案'
   return '采用'
 })
@@ -607,9 +630,11 @@ function apply() {
       ? 'scenes'
       : data.characters?.length
         ? 'cast'
-        : data.logline || data.synopsis || data.theme
-          ? 'story'
-          : 'outline'
+        : data.background || data.mainline || data.conflict || data.ending
+          ? 'storyline'
+          : data.logline || data.synopsis || data.theme
+            ? 'story'
+            : 'outline'
   emit('apply', {
     kind,
     task: result.value.task,
@@ -623,6 +648,12 @@ function apply() {
       logline: data.logline ?? '',
       synopsis: data.synopsis ?? '',
       theme: data.theme ?? '',
+    },
+    line: {
+      background: data.background ?? '',
+      mainline: data.mainline ?? '',
+      conflict: data.conflict ?? '',
+      ending: data.ending ?? '',
     },
     cast: data.characters ?? [],
   })

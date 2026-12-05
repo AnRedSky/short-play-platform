@@ -13,6 +13,7 @@ AssistTaskCode = Literal[
     "script_polish",
     "story_outline",
     "cast_bios",
+    "story_breakdown",
 ]
 
 

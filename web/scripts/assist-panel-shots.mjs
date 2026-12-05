@@ -127,7 +127,7 @@ await page.waitForTimeout(300)
 await shot('100-模型生成面板-停止等待.png')
 console.log('停止等待提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
 
-// 故事创作：剧本阶段内的故事分区，按钮目录应只出现故事方案与人物小传两颗。
+// 故事创作：剧本阶段内的故事分区，按钮目录应只出现故事方案、人物小传与拆分主线三颗。
 await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=idea`)
 await page.waitForLoadState('networkidle')
 await page.waitForTimeout(900)
@@ -171,6 +171,60 @@ if (storyOutcome === 'result') {
   await page.waitForTimeout(300)
   await shot('96-模型生成面板-故事方案失败.png')
   console.log('故事失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n/g, ' / '))
+}
+
+// 拆分故事主线：拿已采用的故事方案拆出背景、主线、核心冲突与结局方向，采用后写入故事主线四项。
+const breakdown = page.locator('.sg-buttons button').filter({ hasText: '拆分故事主线' })
+if (await breakdown.count()) {
+  await breakdown.first().click()
+  await page.locator('.sg-running').waitFor({ timeout: 10000 })
+  const breakdownOutcome = await Promise.race([
+    page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+    page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+  ]).catch(() => 'timeout')
+
+  if (breakdownOutcome === 'result') {
+    await page.waitForTimeout(300)
+    await shot('102-模型生成面板-拆分主线结果.png')
+    const text = await page.locator('.sg-result').innerText()
+    console.log('拆分结果:', text.replace(/\n/g, ' / ').slice(0, 400))
+    const applyLine = page.locator('.sg-result-actions button.is-primary')
+    if (await applyLine.count()) {
+      await applyLine.first().click()
+      await page.waitForTimeout(1600)
+      await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=story`)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1000)
+      const storedLine = await page.evaluate(() => {
+        const all = JSON.parse(localStorage.getItem('sp_script_workspace_v2') || '{}')
+        const first = Object.values(all).find((row) => row?.content?.story?.oneLine)
+        const story = first?.content?.story || {}
+        return {
+          background: (story.background || '').length,
+          mainline: (story.mainline || '').length,
+          conflict: (story.conflict || '').length,
+          ending: (story.ending || '').length,
+        }
+      })
+      console.log('落盘主线字段长度:', JSON.stringify(storedLine))
+      await shot('103-模型生成面板-拆分主线已写入.png')
+      // 向下滚到「主线与结局」卡，确认四项确实渲染在页面上。
+      const endingCard = page.locator('.sfc-card-head', { hasText: '主线与结局' }).first()
+      if (await endingCard.count()) {
+        await endingCard.scrollIntoViewIfNeeded()
+        await page.waitForTimeout(500)
+      }
+      await shot('104-故事主线页-写入后的背景与主线.png')
+    }
+  } else if (breakdownOutcome === 'error') {
+    await page.waitForTimeout(300)
+    await shot('102-模型生成面板-拆分主线失败.png')
+    console.log('拆分失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
+  } else {
+    console.log('拆分主线等待超时，未拿到结果')
+  }
+} else {
+  console.log('拆分故事主线按钮未出现')
 }
 
 console.log('console errors:', errors.length ? errors.join(' | ') : '无')

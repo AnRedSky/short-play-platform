@@ -115,10 +115,11 @@ def test_parse_blocks_ignores_broken_fragment_before_valid_object():
 
 def test_story_tasks_are_declared_under_story_stage():
     story_tasks = {code for code, spec in prompts.TASK_SPECS.items() if spec.stage == "story"}
-    assert story_tasks == {"story_outline", "cast_bios"}
+    assert story_tasks == {"story_outline", "cast_bios", "story_breakdown"}
     catalog = {row["task"]: row["stage"] for row in prompts.catalog()}
     assert catalog["story_outline"] == "story"
     assert catalog["cast_bios"] == "story"
+    assert catalog["story_breakdown"] == "story"
     assert catalog["scene_blocks"] == "script"
 
 
@@ -223,3 +224,47 @@ def test_scene_prompt_carries_other_scenes_of_episode():
     )
     assert "第 1 场 邮局（顾沉收到旧信）" in text
     assert "第 2 场 巷口（林默追问写信人）" in text
+
+
+def test_story_breakdown_splits_reference_plan_without_new_story():
+    """拆分主线只做拆解：提示词必须钉住原方案，并覆盖四项字段。"""
+    text = prompts.TASK_SPECS["story_breakdown"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "logline": "一个总替别人写信的女孩，收到了写给自己的旧信。",
+            "synopsis": "顾沉在旧邮局替人代笔，直到一封三十年前写给自己的信寄到。",
+            "castProfiles": [{"name": "顾沉", "identity": "代笔人", "goal": "找出写信人"}],
+            "episodeNo": 1,
+        }
+    )
+    assert "background" in text and "mainline" in text and "conflict" in text and "ending" in text
+    assert "不要另写一个新故事" in text
+    assert "顾沉在旧邮局替人代笔" in text
+
+
+def test_story_breakdown_flags_missing_plan():
+    """还没有故事方案时，先说清缺什么，再让它按人物与灵感补，不另起故事。"""
+    text = prompts.TASK_SPECS["story_breakdown"].build_prompt({"projectName": "空白"})
+    assert "故事梗概" in text and "一句话故事" in text
+    assert "不要凭空另起故事" in text
+
+
+def test_parse_storyline_keeps_partial_fields_and_reports_gaps():
+    text = '{"background":"九十年代旧邮局","mainline":"顾沉找写信人","conflict":"","ending":""}'
+    data, warnings = prompts.TASK_SPECS["story_breakdown"].parse(text)
+    assert data["background"] == "九十年代旧邮局"
+    assert data["conflict"] == ""
+    assert len(warnings) == 2
+    assert any("核心冲突" in item for item in warnings)
+
+
+def test_parse_storyline_reports_empty_output():
+    data, warnings = prompts.TASK_SPECS["story_breakdown"].parse("只有一段话，没有 JSON。")
+    assert data is None
+    assert warnings and "只能查看原文" in warnings[0]
+
+
+def test_catalog_exposes_story_breakdown_in_story_stage():
+    rows = {row["task"]: row for row in prompts.catalog()}
+    assert rows["story_breakdown"]["stage"] == "story"
+    assert rows["story_breakdown"]["label"] == "拆分故事主线"

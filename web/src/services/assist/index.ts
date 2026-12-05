@@ -125,6 +125,11 @@ export interface AssistStructured {
   theme?: string
   /** 人物小传，cast_bios 任务返回。 */
   characters?: AssistCastMember[]
+  /** 故事主线四项，story_breakdown 任务返回。 */
+  background?: string
+  mainline?: string
+  conflict?: string
+  ending?: string
 }
 
 export interface AssistResult {

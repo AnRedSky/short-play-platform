@@ -1368,9 +1368,11 @@ type GeneratedScene = { title: string; summary: string; space: string; location:
 
 type GeneratedCast = { name: string; identity: string; personality: string; goal: string }
 
+type GeneratedLine = { background: string; mainline: string; conflict: string; ending: string }
+
 /** 生成面板采用：正文写进指定场次，场次清单追加到本集，故事与人物写进各自档案。 */
 async function applyGenerated(payload: {
-  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'cast'
+  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'cast'
   task: string
   ep: number
   sceneId: string
@@ -1379,6 +1381,7 @@ async function applyGenerated(payload: {
   summary: string
   beats: string[]
   story: { logline: string; synopsis: string; theme: string }
+  line: GeneratedLine
   cast: GeneratedCast[]
 }) {
   if (payload.kind === 'story') {
@@ -1392,6 +1395,20 @@ async function applyGenerated(payload: {
     }
     await applyContent({ scope: 'story', source: 'auto', values })
     ui.toast(`已写入故事方案：${Object.keys(values).length} 项，正文未改`, 'ok')
+    return
+  }
+  if (payload.kind === 'storyline') {
+    const values: Record<string, string> = {}
+    if (payload.line.background) values.background = payload.line.background
+    if (payload.line.mainline) values.mainline = payload.line.mainline
+    if (payload.line.conflict) values.conflict = payload.line.conflict
+    if (payload.line.ending) values.ending = payload.line.ending
+    if (!Object.keys(values).length) {
+      ui.toast('这次没有可写入的主线字段，请改用复制原文', 'bad')
+      return
+    }
+    await applyContent({ scope: 'story', source: 'auto', values })
+    ui.toast(`已写入故事主线：${Object.keys(values).length} 项，故事方案与正文未改`, 'ok')
     return
   }
   if (payload.kind === 'cast') {
