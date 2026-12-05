@@ -115,7 +115,14 @@ def test_parse_blocks_ignores_broken_fragment_before_valid_object():
 
 def test_story_tasks_are_declared_under_story_stage():
     story_tasks = {code for code, spec in prompts.TASK_SPECS.items() if spec.stage == "story"}
-    assert story_tasks == {"story_outline", "cast_bios", "story_breakdown", "story_events"}
+    assert story_tasks == {
+        "story_outline",
+        "cast_bios",
+        "story_breakdown",
+        "story_events",
+        "story_relations",
+        "story_plan",
+    }
     catalog = {row["task"]: row["stage"] for row in prompts.catalog()}
     assert catalog["story_outline"] == "story"
     assert catalog["cast_bios"] == "story"
@@ -341,3 +348,126 @@ def test_context_warns_old_scenes_must_not_override_story_plan():
     )
     assert "阁楼" in text
     assert "若其中的人物、题材与上面的故事方案不一致" in text
+
+
+def test_story_relations_prompt_locks_names_and_existing_pairs():
+    """关系生成必须用已有角色名，并把上一版关系带进提示词，不新造人物。"""
+    text = prompts.TASK_SPECS["story_relations"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "mainline": "顾沉要找回三十年前寄信的人",
+            "castProfiles": [
+                {"name": "顾沉", "identity": "代笔人"},
+                {"name": "老周", "identity": "邮局看门人"},
+            ],
+            "relations": [{"from": "顾沉", "to": "老周", "type": "师徒"}],
+        }
+    )
+    assert "顾沉、老周" in text
+    assert "顾沉—老周（师徒）" in text
+    assert "不要新造人物" in text
+
+
+def test_story_relations_prompt_flags_missing_cast():
+    text = prompts.TASK_SPECS["story_relations"].build_prompt({"projectName": "空白"})
+    assert "主要人物" in text
+    assert "故事主线" in text
+    assert "不要凭空新增与故事无关的人物" in text
+
+
+def test_parse_relations_drops_self_pair_and_normalizes_episode():
+    data, warnings = prompts.TASK_SPECS["story_relations"].parse(
+        '{"relations":['
+        '{"from":"苏晴","to":"李明","type":"对手","startEp":"第 3 集","change":"第 8 集当众对质"},'
+        '{"from":"苏晴","to":"苏晴","type":"自己","startEp":"1","change":""},'
+        '{"from":"","to":"林晓","type":"同僚","startEp":"2","change":""}'
+        "]}"
+    )
+    assert [row["from"] for row in data["relations"]] == ["苏晴"]
+    assert data["relations"][0]["startEp"] == "3"
+    assert any("通常 3 条以上" in item for item in warnings)
+    assert not any("只有人名" in item for item in warnings)
+
+
+def test_parse_relations_flags_rows_without_type_or_change():
+    data, warnings = prompts.TASK_SPECS["story_relations"].parse(
+        '{"relations":['
+        '{"from":"苏晴","to":"李明","type":"对手","startEp":"3","change":"第 8 集对质"},'
+        '{"from":"苏晴","to":"林晓","type":"","startEp":"","change":""},'
+        '{"from":"李明","to":"林晓","type":"同僚","startEp":"4","change":"第 9 集拆伙"}'
+        "]}"
+    )
+    assert len(data["relations"]) == 3
+    assert any("只有人名" in item for item in warnings)
+
+
+def test_parse_relations_caps_rows_and_rejects_unusable():
+    rows = ",".join(
+        f'{{"from":"甲{index}","to":"乙{index}","type":"对手",'
+        f'"startEp":"1","change":"第 2 集翻脸"}}'
+        for index in range(14)
+    )
+    data, warnings = prompts.TASK_SPECS["story_relations"].parse(f'{{"relations":[{rows}]}}')
+    assert len(data["relations"]) == prompts.MAX_RELATIONS
+    assert warnings == []
+    empty, notes = prompts.TASK_SPECS["story_relations"].parse('{"relations":[]}')
+    assert empty is None
+    assert "只能查看原文" in notes[0]
+
+
+def test_catalog_exposes_story_relations_in_story_stage():
+    rows = {row["task"]: row for row in prompts.catalog()}
+    assert rows["story_relations"]["stage"] == "story"
+    assert rows["story_relations"]["label"] == "生成人物关系"
+
+
+def test_story_plan_prompt_asks_for_scale_and_beats():
+    text = prompts.TASK_SPECS["story_plan"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "mainline": "顾沉要找回三十年前寄信的人",
+            "events": ["顾沉收到旧信", "顾沉认出字迹"],
+            "targetEpisodes": "24",
+            "targetDuration": "90 秒",
+        }
+    )
+    assert "24 集" in text and "单集 90 秒" in text
+    assert "targetEpisodes" in text
+    assert "常见 12 到 40 集" in text
+
+
+def test_parse_story_plan_normalizes_episodes_and_duration():
+    data, warnings = prompts.TASK_SPECS["story_plan"].parse(
+        '{"targetEpisodes":"24集","targetDuration":"1.5分钟","pace":"三幕推进",'
+        '"castArc":"主角从接活到设局","nodes":"第 6 集误判"}'
+    )
+    assert data["targetEpisodes"] == "24"
+    assert data["targetDuration"] == "90 秒"
+    assert data["pace"] == "三幕推进"
+    assert warnings == []
+
+
+def test_parse_story_plan_accepts_duration_phrasings():
+    """模型写时长的方式很散：只要带得出秒数就归一，过短或读不懂就拒收。"""
+    for raw in ("每集 90 秒", "90 秒/集", "90", "1.5 分钟"):
+        data, _ = prompts.TASK_SPECS["story_plan"].parse(f'{{"targetDuration":"{raw}"}}')
+        assert data["targetDuration"] == "90 秒"
+    short, _ = prompts.TASK_SPECS["story_plan"].parse('{"targetDuration":"5 秒"}')
+    assert short is None
+
+
+def test_parse_story_plan_drops_out_of_range_and_unreadable_duration():
+    data, warnings = prompts.TASK_SPECS["story_plan"].parse(
+        '{"targetEpisodes":300,"targetDuration":"很快","pace":"三幕推进"}'
+    )
+    assert data["targetEpisodes"] == ""
+    assert data["targetDuration"] == ""
+    assert data["pace"] == "三幕推进"
+    assert any("超出" in item for item in warnings)
+    assert any("没读懂" in item for item in warnings)
+
+
+def test_parse_story_plan_reports_nothing_writable():
+    data, warnings = prompts.TASK_SPECS["story_plan"].parse('{"targetEpisodes":"","pace":""}')
+    assert data is None
+    assert "只能查看原文" in warnings[-1]

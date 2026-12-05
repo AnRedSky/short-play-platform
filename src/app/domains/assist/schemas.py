@@ -15,7 +15,21 @@ AssistTaskCode = Literal[
     "cast_bios",
     "story_breakdown",
     "story_events",
+    "story_relations",
+    "story_plan",
 ]
+
+
+class AssistRelationRow(BaseModel):
+    """已有关系：再生成时要接着已有关系排，不能把上一版整体抹掉。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_: str = Field(default="", alias="from", max_length=40)
+    to: str = Field(default="", max_length=40)
+    type: str = Field(default="", max_length=40)
+    startEp: str = Field(default="", max_length=20)
+    change: str = Field(default="", max_length=200)
 
 
 class AssistCastProfile(BaseModel):
@@ -54,6 +68,10 @@ class AssistGenerateInput(BaseModel):
     conflict: str = Field(default="", max_length=900)
     ending: str = Field(default="", max_length=900)
     events: list[str] = Field(default_factory=list, max_length=20)
+    relations: list[AssistRelationRow] = Field(default_factory=list, max_length=20)
+    targetEpisodes: str = Field(default="", max_length=8)
+    targetDuration: str = Field(default="", max_length=20)
+    pace: str = Field(default="", max_length=600)
     style: str = Field(default="", max_length=120)
     characters: list[str] = Field(default_factory=list, max_length=20)
     castProfiles: list[AssistCastProfile] = Field(default_factory=list, max_length=12)

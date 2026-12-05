@@ -14,6 +14,11 @@ MAX_BLOCKS = 40
 MAX_SCENES = 12
 MAX_CHARACTERS = 12
 MAX_EVENTS = 10
+MAX_RELATIONS = 10
+MIN_EPISODES = 6
+MAX_EPISODES = 120
+MIN_SECONDS = 15
+MAX_SECONDS = 600
 
 
 @dataclass(frozen=True)
@@ -537,6 +542,199 @@ def _parse_events(text: str) -> tuple[dict | None, list[str]]:
     return {"events": events}, warnings
 
 
+def _story_relations_prompt(payload: dict) -> str:
+    existing_rows = []
+    for row in payload.get("relations") or []:
+        if not isinstance(row, dict):
+            continue
+        left = str(row.get("from") or row.get("from_") or "").strip()
+        right = str(row.get("to") or "").strip()
+        if left and right:
+            kind = str(row.get("type") or "").strip()
+            existing_rows.append(f"{left}—{right}（{kind or '关系待补'}）")
+    names = "、".join(
+        str(item.get("name") or "").strip()
+        for item in payload.get("castProfiles") or []
+        if isinstance(item, dict) and str(item.get("name") or "").strip()
+    )
+    missing = []
+    if not names:
+        missing.append("主要人物")
+    if not str(payload.get("mainline") or "").strip():
+        missing.append("故事主线")
+    lines = [
+        "你是短剧策划，请为主要人物排人物关系：谁和谁对立、谁和谁结盟、这段关系怎么变。",
+        *_context_lines(payload),
+        _line(
+            "可用的角色名",
+            names,
+            fallback="（未提供，请先按已有故事方案给 3 到 5 个主要人物起名）",
+        ),
+        _line("已有关系", "；".join(existing_rows), fallback="（暂无）"),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"relations":[{"from":"甲","to":"乙","type":"旧友 / 对手",'
+            '"startEp":"3","change":"第 8 集反目，第 15 集和解"}]}。'
+        ),
+        "不要输出 JSON 以外的任何文字。给 3 到 8 条，覆盖上面的主要人物，同一对人物只写一条。",
+        "人物甲与人物乙必须用上面列出的角色名，不要新造人物；type 写两人此刻的关系，"
+        "change 写关系在哪一集因为什么事变了，startEp 只填数字。",
+        "关系要服务主线冲突：至少一组正面敌对、一组互相利用或暗中结盟。",
+    ]
+    if missing:
+        lines.append(
+            f"注意：项目还缺{'、'.join(missing)}，请按已有故事方案先给出能推动主线的关系，"
+            "不要凭空新增与故事无关的人物。"
+        )
+    return "\n".join(lines)
+
+
+def _parse_relations(text: str) -> tuple[dict | None, list[str]]:
+    """人物关系按条返回：甲乙必须不同，名字缺失的行直接丢掉，避免页面出现空关系。"""
+    payload = _extract_json(text)
+    rows: object = None
+    if payload:
+        for key in ("relations", "relationships", "pairs"):
+            if payload.get(key) is not None:
+                rows = payload[key]
+                break
+    if not isinstance(rows, list):
+        return None, ["模型没有返回可解析的关系清单，本次只能查看原文"]
+    items: list[dict] = []
+    has_from = False
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        left = _clean_text(row.get("from") or row.get("from_") or row.get("甲"), limit=40)
+        right = _clean_text(row.get("to") or row.get("乙"), limit=40)
+        if not left or not right or left == right:
+            continue
+        has_from = True
+        items.append(
+            {
+                "from": left,
+                "to": right,
+                "type": _clean_text(row.get("type") or row.get("relation"), limit=40),
+                "startEp": re.sub(r"[^\d]", "", str(row.get("startEp") or ""))[:4],
+                "change": _clean_text(row.get("change"), limit=200),
+            }
+        )
+    items = items[:MAX_RELATIONS]
+    if not items:
+        if has_from:
+            return None, ["模型给出的关系两头是同一个人，没有可用关系，本次只能查看原文"]
+        return None, ["模型返回里没有可用的关系，本次只能查看原文"]
+    warnings: list[str] = []
+    if len(items) < 3:
+        warnings.append(f"本次只给出 {len(items)} 条关系，通常 3 条以上才排得出对立与联盟")
+    if any(not row["type"] and not row["change"] for row in items):
+        warnings.append("有条目只有人名、没写关系类型与变化，采用后需要手动补")
+    return {"relations": items}, warnings
+
+
+def _story_plan_prompt(payload: dict) -> str:
+    events = [str(item).strip() for item in payload.get("events") or [] if str(item).strip()]
+    missing = []
+    if not events:
+        missing.append("关键事件")
+    if not str(payload.get("mainline") or "").strip():
+        missing.append("故事主线")
+    episodes_text = str(payload.get("targetEpisodes") or "").strip()
+    duration_text = str(payload.get("targetDuration") or "").strip()
+    scale = "；".join(
+        item
+        for item in (
+            f"{episodes_text} 集" if episodes_text else "",
+            f"单集 {duration_text}" if duration_text else "",
+        )
+        if item
+    )
+    lines = [
+        "你是短剧策划，请给出这部剧的创作规划：总集数、单集时长、整体节奏、人物发展节点与阶段节点。",
+        *_context_lines(payload),
+        _line("已有集数与时长", scale),
+        _line("已有整体节奏", payload.get("pace")),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"targetEpisodes":24,"targetDuration":"90 秒",'
+            '"pace":"前六集立钩子，中段每三集一次反转，最后四集收束",'
+            '"castArc":"主角从被动接活到主动设局；对手从压制到失手",'
+            '"nodes":"第 6 集第一次误判，第 12 集真相半开，第 20 集关系反转"}。'
+        ),
+        "不要输出 JSON 以外的任何文字。targetEpisodes 只填数字，按已有事件量决定，"
+        "常见 12 到 40 集；targetDuration 只写一个值并带「秒」，"
+        "竖屏短剧通常 60 到 120 秒，不要写「15-25 分钟」这类区间或长剧时长。",
+        "pace、castArc、nodes 各一到两句话，写具体节点与集次，不要写成分集大纲。",
+    ]
+    if missing:
+        lines.append(
+            f"注意：项目还缺{'、'.join(missing)}，请按已有故事方案估一个能撑住主线的规模，"
+            "不要为了凑集数把同一件事拆成多集。"
+        )
+    return "\n".join(lines)
+
+
+def _parse_story_plan(text: str) -> tuple[dict | None, list[str]]:
+    """创作规划：集数与时长为机器可校验的字段，越界直接丢弃并告警。"""
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的规划内容，本次只能查看原文"]
+    warnings: list[str] = []
+    warned: set[str] = set()
+    episodes = ""
+    raw_episodes = re.sub(r"[^\d]", "", str(payload.get("targetEpisodes") or ""))[:3]
+    if raw_episodes:
+        number = int(raw_episodes)
+        if MIN_EPISODES <= number <= MAX_EPISODES:
+            episodes = str(number)
+        else:
+            warned.add("targetEpisodes")
+            warnings.append(
+                f"模型给的集数 {number} 超出 {MIN_EPISODES} 到 {MAX_EPISODES} 集，"
+                "这一项没有写入，可手动改"
+            )
+    duration = ""
+    raw_duration = str(payload.get("targetDuration") or "").strip()
+    minutes = re.search(r"(\d{1,3}(?:\.\d{1,2})?)\s*(?:分钟|分)", raw_duration)
+    seconds = re.search(r"(\d{1,4})\s*(?:秒钟|秒)", raw_duration)
+    bare = re.search(r"\d{1,4}", raw_duration)
+    if minutes:
+        value = round(float(minutes.group(1)) * 60)
+    elif seconds:
+        value = int(seconds.group(1))
+    elif bare:
+        value = int(bare.group(0))
+    else:
+        value = 0
+    if MIN_SECONDS <= value <= MAX_SECONDS:
+        duration = f"{value} 秒"
+    elif raw_duration:
+        warned.add("targetDuration")
+        warnings.append("单集时长没读懂，这一项没有写入，可手动改")
+    fields = {
+        "targetEpisodes": episodes,
+        "targetDuration": duration,
+        "pace": _clean_text(payload.get("pace"), limit=300),
+        "castArc": _clean_text(payload.get("castArc"), limit=300),
+        "nodes": _clean_text(payload.get("nodes"), limit=300),
+    }
+    if not any(fields.values()):
+        return None, [*warnings, "模型返回里没有可写入的规划字段，本次只能查看原文"]
+    labels = {
+        "targetEpisodes": "目标集数",
+        "targetDuration": "单集时长",
+        "pace": "整体节奏",
+        "castArc": "人物发展节点",
+        "nodes": "阶段节点",
+    }
+    warnings.extend(
+        f"「{labels[name]}」这一项模型没有给出，可单独再生成或手动补"
+        for name, value in fields.items()
+        if not value and name not in warned
+    )
+    return fields, warnings
+
+
 TASK_SPECS: dict[str, TaskSpec] = {
     "scene_blocks": TaskSpec(
         code="scene_blocks",
@@ -608,6 +806,24 @@ TASK_SPECS: dict[str, TaskSpec] = {
         hint="按因果与升级顺序列出 5 到 8 件关键事件",
         build_prompt=_story_events_prompt,
         parse=_parse_events,
+        max_tokens=1000,
+        stage="story",
+    ),
+    "story_relations": TaskSpec(
+        code="story_relations",
+        label="生成人物关系",
+        hint="按人物与主线排出对立与联盟，写明起始集次与变化",
+        build_prompt=_story_relations_prompt,
+        parse=_parse_relations,
+        max_tokens=1200,
+        stage="story",
+    ),
+    "story_plan": TaskSpec(
+        code="story_plan",
+        label="生成创作规划",
+        hint="给出目标集数、单集时长、整体节奏与人物阶段",
+        build_prompt=_story_plan_prompt,
+        parse=_parse_story_plan,
         max_tokens=1000,
         stage="story",
     ),

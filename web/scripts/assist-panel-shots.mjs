@@ -277,5 +277,97 @@ if (await eventBtn.count()) {
   console.log('生成关键事件按钮未出现')
 }
 
+// 生成人物关系：用已有角色与主线排出对立与联盟，采用后整体写入关系表。
+const relationBtn = page.locator('.sg-buttons button').filter({ hasText: '生成人物关系' })
+if (await relationBtn.count()) {
+  await relationBtn.first().click()
+  await page.locator('.sg-running').waitFor({ timeout: 10000 })
+  const relationOutcome = await Promise.race([
+    page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+    page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+  ]).catch(() => 'timeout')
+
+  if (relationOutcome === 'result') {
+    await page.waitForTimeout(300)
+    await page.locator('.sg-result').scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await shot('107-模型生成面板-人物关系结果.png')
+    const text = await page.locator('.sg-result').innerText()
+    console.log('关系结果:', text.replace(/\n/g, ' / ').slice(0, 400))
+    const applyRelations = page.locator('.sg-result-actions button.is-primary')
+    if (await applyRelations.count()) {
+      await applyRelations.first().click()
+      await page.waitForTimeout(1600)
+      await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=relations`)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1000)
+      const storedRelations = await page.evaluate(() => {
+        const all = JSON.parse(localStorage.getItem('sp_script_workspace_v2') || '{}')
+        const first = Object.values(all).find((row) => row?.content?.story?.oneLine)
+        const rows = JSON.parse(first?.content?.['story.relationships']?.items || '[]')
+        return Array.isArray(rows) ? rows.length : 0
+      })
+      console.log('落盘关系条数:', storedRelations)
+      await shot('108-人物关系页-写入后的关系表.png')
+    }
+  } else if (relationOutcome === 'error') {
+    await page.waitForTimeout(300)
+    await shot('107-模型生成面板-人物关系失败.png')
+    console.log('关系失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
+  } else {
+    console.log('生成人物关系等待超时，未拿到结果')
+  }
+} else {
+  console.log('生成人物关系按钮未出现')
+}
+
+// 生成创作规划：按已有事件量给集数、单集时长与节奏，采用后写入创作规划。
+const planBtn = page.locator('.sg-buttons button').filter({ hasText: '生成创作规划' })
+if (await planBtn.count()) {
+  await planBtn.first().click()
+  await page.locator('.sg-running').waitFor({ timeout: 10000 })
+  const planOutcome = await Promise.race([
+    page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+    page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+  ]).catch(() => 'timeout')
+
+  if (planOutcome === 'result') {
+    await page.waitForTimeout(300)
+    await page.locator('.sg-result').scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await shot('109-模型生成面板-创作规划结果.png')
+    const text = await page.locator('.sg-result').innerText()
+    console.log('规划结果:', text.replace(/\n/g, ' / ').slice(0, 400))
+    const applyPlan = page.locator('.sg-result-actions button.is-primary')
+    if (await applyPlan.count()) {
+      await applyPlan.first().click()
+      await page.waitForTimeout(1600)
+      await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=state`)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1000)
+      const storedPlan = await page.evaluate(() => {
+        const all = JSON.parse(localStorage.getItem('sp_script_workspace_v2') || '{}')
+        const first = Object.values(all).find((row) => row?.content?.story?.oneLine)
+        const story = first?.content?.story || {}
+        return {
+          episodes: story.targetEpisodes || '',
+          duration: story.targetDuration || '',
+          pace: (story.pace || '').length,
+        }
+      })
+      console.log('落盘规划:', JSON.stringify(storedPlan))
+      await shot('110-创作规划页-写入后的规模与节奏.png')
+    }
+  } else if (planOutcome === 'error') {
+    await page.waitForTimeout(300)
+    await shot('109-模型生成面板-创作规划失败.png')
+    console.log('规划失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
+  } else {
+    console.log('生成创作规划等待超时，未拿到结果')
+  }
+} else {
+  console.log('生成创作规划按钮未出现')
+}
+
 console.log('console errors:', errors.length ? errors.join(' | ') : '无')
 await browser.close()

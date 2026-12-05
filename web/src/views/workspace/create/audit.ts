@@ -1,4 +1,5 @@
 import type { Row } from '../../../services/types.ts'
+import { readStoryRelations } from './domain/contracts'
 import { readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 
@@ -52,8 +53,6 @@ export function auditStorySteps(input: {
   const story = input.content.story ?? {}
   const idea = input.content.idea ?? {}
   const cast = input.characters
-  const castField = (field: string) =>
-    cast.filter((row) => present(input.content[`cast.${row.id}`]?.[field])).length
   const castIdentified = cast.filter(
     (row) => present(row.role) || present(input.content[`cast.${row.id}`]?.identity),
   ).length
@@ -61,6 +60,10 @@ export function auditStorySteps(input: {
     (row) => present(row.goal) || present(input.content[`cast.${row.id}`]?.motivation),
   ).length
   const eventCount = lines(story.events)
+  // 关系判据看关系表本身：手工录入与模型写入都会落到同一份结构里，
+  // 不再拿「人物补充里有没有关系说明」代替。
+  const relations = readStoryRelations(input.content)
+  const relationsDetailed = relations.some((row) => present(row.type) && present(row.change))
 
   const groups: Record<string, AuditCheck[]> = {
     idea: [
@@ -79,8 +82,8 @@ export function auditStorySteps(input: {
       { label: '人物目标', done: cast.length > 0 && castMotivated >= Math.min(2, cast.length) },
     ],
     relations: [
-      { label: '人物关系', done: lines(story.relations) > 0 },
-      { label: '关系已有补充说明', done: castField('relationship') > 0 },
+      { label: '人物关系', done: relations.length > 0 },
+      { label: '关系有类型与变化', done: relationsDetailed },
     ],
     plot: [
       { label: '已写关键事件', done: eventCount >= 1 },

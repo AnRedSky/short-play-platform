@@ -77,6 +77,12 @@ export interface AssistGenerateInput {
   ending?: string
   /** 已有关键事件，避免重复生成同一批。 */
   events?: string[]
+  /** 已有关系，再生成时接着排，不把上一版整体抹掉。 */
+  relations?: AssistRelation[]
+  /** 已有创作规划：集数、时长与整体节奏，重新生成时按它对齐。 */
+  targetEpisodes?: string
+  targetDuration?: string
+  pace?: string
   style?: string
   characters?: string[]
   /** 主要人物的身份、性格与目标，只给名字模型就得自己编。 */
@@ -139,6 +145,23 @@ export interface AssistStructured {
   ending?: string
   /** 关键事件，story_events 任务返回，按时间顺序。 */
   events?: string[]
+  /** 人物关系，story_relations 任务返回。 */
+  relations?: AssistRelation[]
+  /** 创作规划，story_plan 任务返回：集数与时长为字符串，节奏与节点为整句。 */
+  targetEpisodes?: string
+  targetDuration?: string
+  pace?: string
+  castArc?: string
+  nodes?: string
+}
+
+/** 一条人物关系：甲乙、关系类型、起始集次与变化节点，与工作区关系表字段一致。 */
+export interface AssistRelation {
+  from: string
+  to: string
+  type: string
+  startEp: string
+  change: string
 }
 
 export interface AssistResult {

@@ -166,6 +166,32 @@
           </article>
         </div>
 
+        <div v-else-if="result.structured?.targetEpisodes || result.structured?.targetDuration || result.structured?.pace" class="sg-plan">
+          <div class="sg-plan-head">
+            <b>{{ result.structured.targetEpisodes || '—' }} 集 · 单集 {{ result.structured.targetDuration || '—' }}</b>
+          </div>
+          <article v-if="result.structured.pace">
+            <small>整体节奏</small>
+            <p>{{ result.structured.pace }}</p>
+          </article>
+          <article v-if="result.structured.castArc">
+            <small>人物发展节点</small>
+            <p>{{ result.structured.castArc }}</p>
+          </article>
+          <article v-if="result.structured.nodes">
+            <small>阶段节点</small>
+            <p>{{ result.structured.nodes }}</p>
+          </article>
+        </div>
+
+        <div v-else-if="result.structured?.relations?.length" class="sg-relations">
+          <article v-for="(row, index) in result.structured.relations" :key="index">
+            <b>{{ row.from }} → {{ row.to }}</b>
+            <small>{{ row.type || '关系待补' }}{{ row.startEp ? ` · 第 ${row.startEp} 集起` : '' }}</small>
+            <p v-if="row.change">{{ row.change }}</p>
+          </article>
+        </div>
+
         <ol v-else-if="result.structured?.events?.length" class="sg-events">
           <li v-for="(event, index) in result.structured.events" :key="index">
             <span>{{ String(index + 1).padStart(2, '0') }}</span>
@@ -266,7 +292,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'collapse'): void
   (event: 'apply', payload: {
-    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'cast'
+    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'relations' | 'plan' | 'cast'
     task: string
     ep: number
     sceneId: string
@@ -277,6 +303,8 @@ const emit = defineEmits<{
     story: { logline: string; synopsis: string; theme: string }
     line: { background: string; mainline: string; conflict: string; ending: string }
     events: string[]
+    relations: Array<{ from: string; to: string; type: string; startEp: string; change: string }>
+    plan: { targetEpisodes: string; targetDuration: string; pace: string; castArc: string; nodes: string }
     cast: Array<{ name: string; identity: string; personality: string; goal: string }>
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
@@ -376,6 +404,8 @@ const canApply = computed(() => {
   if (data.scenes?.length) return true
   if (data.characters?.length) return true
   if (data.events?.length) return true
+  if (data.relations?.length) return true
+  if (data.targetEpisodes || data.targetDuration || data.pace) return true
   if (data.background || data.mainline || data.conflict || data.ending) return true
   if (data.logline || data.synopsis || data.theme) return true
   return false
@@ -388,6 +418,8 @@ const applyHint = computed(() => {
   if (data.summary || data.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
   if (data.characters?.length) return '采用后写入人物档案，没有的人物会按小传先建档'
   if (data.events?.length) return '采用后按顺序写入关键事件，故事方案与正文不受影响'
+  if (data.relations?.length) return '采用后整体替换人物关系表，原有关系会被这次结果覆盖'
+  if (data.targetEpisodes || data.targetDuration || data.pace) return '采用后写入创作规划，已有集数、时长与节奏会被这次结果覆盖'
   if (data.background || data.mainline || data.conflict || data.ending) return '采用后写入故事主线四项，故事方案与正文不受影响'
   if (data.logline || data.synopsis || data.theme) return '采用后写入故事方案，正文不受影响'
   return ''
@@ -404,6 +436,8 @@ const applyLabel = computed(() => {
   if (data.scenes?.length) return `追加 ${data.scenes.length} 场`
   if (data.characters?.length) return '写入人物档案'
   if (data.events?.length) return `写入 ${data.events.length} 件关键事件`
+  if (data.relations?.length) return `写入 ${data.relations.length} 条关系`
+  if (data.targetEpisodes || data.targetDuration || data.pace) return '写入创作规划'
   if (data.background || data.mainline || data.conflict || data.ending) return '写入故事主线'
   if (data.logline || data.synopsis || data.theme) return '写入故事方案'
   return '采用'
@@ -521,6 +555,27 @@ function episodeSceneDigest() {
     }))
 }
 
+/** 已有关系交给模型：同一对人物不重复写，也不要在重新生成时把上一版凭空丢掉。 */
+function existingRelations() {
+  const raw = contentStore.value['story.relationships']?.items
+  if (!raw) return []
+  try {
+    const rows = JSON.parse(String(raw)) as Array<Record<string, unknown>>
+    return rows
+      .map((row) => ({
+        from: String(row.from ?? ''),
+        to: String(row.to ?? ''),
+        type: String(row.type ?? ''),
+        startEp: String(row.startEp ?? ''),
+        change: String(row.change ?? ''),
+      }))
+      .filter((row) => row.from && row.to)
+      .slice(0, 10)
+  } catch {
+    return []
+  }
+}
+
 function buildInput() {
   const story = contentStore.value.story ?? {}
   const idea = contentStore.value.idea ?? {}
@@ -541,6 +596,10 @@ function buildInput() {
       .map((row) => row.trim())
       .filter(Boolean)
       .slice(0, 10),
+    relations: existingRelations(),
+    targetEpisodes: String(story.targetEpisodes ?? ''),
+    targetDuration: String(story.targetDuration ?? ''),
+    pace: String(story.pace ?? ''),
     style: String(props.project?.style ?? ''),
     characters: (props.characters ?? []).map((item) => String(item.name ?? '')).filter(Boolean).slice(0, 12),
     castProfiles: castProfiles(),
@@ -652,11 +711,15 @@ function apply() {
         ? 'cast'
         : data.events?.length
           ? 'events'
-          : data.background || data.mainline || data.conflict || data.ending
-            ? 'storyline'
-            : data.logline || data.synopsis || data.theme
-              ? 'story'
-              : 'outline'
+          : data.relations?.length
+            ? 'relations'
+            : data.targetEpisodes || data.targetDuration || data.pace
+              ? 'plan'
+              : data.background || data.mainline || data.conflict || data.ending
+                ? 'storyline'
+                : data.logline || data.synopsis || data.theme
+                  ? 'story'
+                  : 'outline'
   emit('apply', {
     kind,
     task: result.value.task,
@@ -678,6 +741,14 @@ function apply() {
       ending: data.ending ?? '',
     },
     events: data.events ?? [],
+    relations: data.relations ?? [],
+    plan: {
+      targetEpisodes: data.targetEpisodes ?? '',
+      targetDuration: data.targetDuration ?? '',
+      pace: data.pace ?? '',
+      castArc: data.castArc ?? '',
+      nodes: data.nodes ?? '',
+    },
     cast: data.characters ?? [],
   })
   result.value = null
@@ -853,6 +924,16 @@ function discard() {
 .sg-events li { display: grid; grid-template-columns: 16px 1fr; gap: 6px; align-items: start; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
 .sg-events li span { font-size: 9px; font-variant-numeric: tabular-nums; color: var(--ds-text-muted); }
 .sg-events li p { margin: 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
+.sg-relations { display: grid; gap: 5px; }
+.sg-relations article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }
+.sg-relations b { font-size: 10px; color: var(--ds-text-primary); }
+.sg-relations small { font-size: 9px; color: var(--ds-text-muted); }
+.sg-relations p { margin: 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
+.sg-plan { display: grid; gap: 5px; }
+.sg-plan-head { padding: 5px 7px; font-size: 11px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sg-plan article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }
+.sg-plan small { font-size: 9px; color: var(--ds-text-muted); }
+.sg-plan p { margin: 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
 .sg-outline { display: grid; gap: 4px; }
 .sg-story { display: grid; gap: 5px; }
 .sg-story article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }

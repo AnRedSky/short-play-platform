@@ -69,6 +69,29 @@ describe('故事创作页签状态', () => {
     expect(two.plot.state).toBe('done')
   })
 
+  it('人物关系看关系表本身：有类型与变化才算成稿', () => {
+    const bare = auditStorySteps({
+      characters: [],
+      content: { story: { relations: '顾沉 → 老周：师徒' } },
+    })
+    // 只有一对人和关系类型，没写变化节点：仍是待完善。
+    expect(bare.relations.state).toBe('partial')
+    expect(bare.relations.missing).toEqual(['关系有类型与变化'])
+
+    const structured = auditStorySteps({
+      characters: [],
+      content: {
+        'story.relationships': {
+          items: JSON.stringify([
+            { id: 'relation-1', from: '顾沉', to: '老周', type: '师徒', startEp: '2', change: '第 8 集反目' },
+            { id: 'relation-2', from: '顾沉', to: '林默', type: '对手', startEp: '3', change: '第 12 集和解' },
+          ]),
+        },
+      },
+    })
+    expect(structured.relations.state).toBe('done')
+  })
+
   it('创作规划回退读项目集数与时长', () => {
     const steps = auditStorySteps({
       project: { episodes: 3, duration: '90 秒' } as never,

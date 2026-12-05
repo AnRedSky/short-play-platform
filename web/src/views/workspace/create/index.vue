@@ -1370,9 +1370,19 @@ type GeneratedCast = { name: string; identity: string; personality: string; goal
 
 type GeneratedLine = { background: string; mainline: string; conflict: string; ending: string }
 
+type GeneratedRelation = { from: string; to: string; type: string; startEp: string; change: string }
+
+type GeneratedPlan = {
+  targetEpisodes: string
+  targetDuration: string
+  pace: string
+  castArc: string
+  nodes: string
+}
+
 /** 生成面板采用：正文写进指定场次，场次清单追加到本集，故事与人物写进各自档案。 */
 async function applyGenerated(payload: {
-  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'cast'
+  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'storyline' | 'events' | 'relations' | 'plan' | 'cast'
   task: string
   ep: number
   sceneId: string
@@ -1383,6 +1393,8 @@ async function applyGenerated(payload: {
   story: { logline: string; synopsis: string; theme: string }
   line: GeneratedLine
   events: string[]
+  relations: GeneratedRelation[]
+  plan: GeneratedPlan
   cast: GeneratedCast[]
 }) {
   if (payload.kind === 'story') {
@@ -1420,6 +1432,56 @@ async function applyGenerated(payload: {
     }
     await applyContent({ scope: 'story', source: 'auto', values: { events: rows.join('\n') } })
     ui.toast(`已写入 ${rows.length} 件关键事件，故事方案与正文未改`, 'ok')
+    return
+  }
+  if (payload.kind === 'relations') {
+    const rows = payload.relations
+      .map((row, index) => ({
+        id: `relation-${index + 1}`,
+        from: row.from.trim(),
+        to: row.to.trim(),
+        type: row.type.trim(),
+        startEp: row.startEp.trim(),
+        change: row.change.trim(),
+      }))
+      .filter((row) => row.from && row.to && row.from !== row.to)
+    if (!rows.length) {
+      ui.toast('这次没有可写入的人物关系，请改用复制原文', 'bad')
+      return
+    }
+    // 结构化关系给关系图与审核用，文本版给故事方案与页签判据用，两处都写、口径一致。
+    const text = rows
+      .map(
+        (row) =>
+          `${row.from} → ${row.to}：${row.type || '关系待补'}` +
+          `${row.startEp ? `；第 ${row.startEp} 集起` : ''}${row.change ? `：${row.change}` : ''}`,
+      )
+      .join('\n')
+    await applyContent({
+      scope: 'story.relationships',
+      source: 'auto',
+      values: { items: JSON.stringify(rows) },
+    })
+    await applyContent({ scope: 'story', source: 'auto', values: { relations: text } })
+    ui.toast(`已写入 ${rows.length} 条人物关系，人物档案与正文未改`, 'ok')
+    return
+  }
+  if (payload.kind === 'plan') {
+    const values: Record<string, string> = {}
+    if (payload.plan.targetEpisodes) values.targetEpisodes = payload.plan.targetEpisodes
+    if (payload.plan.targetDuration) values.targetDuration = payload.plan.targetDuration
+    if (payload.plan.pace) values.pace = payload.plan.pace
+    if (payload.plan.castArc) values.castArc = payload.plan.castArc
+    if (payload.plan.nodes) values.nodes = payload.plan.nodes
+    if (!Object.keys(values).length) {
+      ui.toast('这次没有可写入的规划字段，请改用复制原文', 'bad')
+      return
+    }
+    await applyContent({ scope: 'story', source: 'auto', values })
+    const scale = payload.plan.targetEpisodes
+      ? `${payload.plan.targetEpisodes} 集 · 单集 ${payload.plan.targetDuration || '时长待定'}`
+      : `已写入 ${Object.keys(values).length} 项规划`
+    ui.toast(`创作规划已写入：${scale}，正文未改`, 'ok')
     return
   }
   if (payload.kind === 'cast') {
