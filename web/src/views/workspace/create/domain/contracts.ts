@@ -84,6 +84,30 @@ function listOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object') : []
 }
 
+/** 把纯文本关系解析成结构化行：认「甲 → 乙：类型」「甲 — 乙：类型」两种写法。 */
+export function parseRelationText(value: unknown, previous: StoryRelation[] = []): StoryRelation[] {
+  const lines = text(value)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return lines.map((line, index) => {
+    const match = line.match(/^(.+?)\s*(?:→|->|—)\s*(.+?)(?:：|:)\s*(.*)$/)
+    const from = text(match?.[1] ?? line)
+    const to = text(match?.[2] ?? '')
+    const type = text(match?.[3] ?? '')
+    // 姓名没变的关系，沿用原来的起步集与变化说明，改一行类型不该丢掉其余字段。
+    const kept = previous.find((row) => row.from === from && row.to === to)
+    return {
+      id: kept?.id || `relation-${index + 1}`,
+      from,
+      to,
+      type,
+      startEp: kept?.startEp ?? '',
+      change: kept?.change ?? '',
+    }
+  })
+}
+
 /** 结构化人物关系；旧版纯文本关系仍保留，作为迁移与兜底来源。 */
 export function readStoryRelations(content: ContentStore): StoryRelation[] {
   const raw = text(content['story.relationships']?.items)
@@ -105,21 +129,7 @@ export function readStoryRelations(content: ContentStore): StoryRelation[] {
       // 解析失败时继续使用旧文本。
     }
   }
-  return text(content.story?.relations)
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line, index) => {
-      const match = line.match(/^(.+?)\s*(?:→|->|—)\s*(.+?)(?:：|:)\s*(.*)$/)
-      return {
-        id: `relation-${index + 1}`,
-        from: text(match?.[1] ?? line),
-        to: text(match?.[2] ?? ''),
-        type: text(match?.[3] ?? ''),
-        startEp: '',
-        change: '',
-      }
-    })
+  return parseRelationText(content.story?.relations)
 }
 
 export function relationSummary(relations: StoryRelation[]): string {

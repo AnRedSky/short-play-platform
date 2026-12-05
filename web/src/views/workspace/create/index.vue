@@ -449,7 +449,7 @@ import type { EntrySubmitPayload, ImportMode } from './entry'
 import { draftToScriptDoc } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
-import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
+import { parseRelationText, readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
 import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
@@ -1376,9 +1376,28 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
       // 规划数据损坏时保留原值，等待重新生成。
     }
   }
-  /** 手动改写纯文本关系时，清掉结构化副本，避免两套关系数据各说各话。 */
+  /**
+   * 手动改写纯文本关系时，把结构化副本按新文本重建，而不是整张删掉：
+   * 原来改一行就清空关系图，人物关系页随即变成空白，用户以为关系丢了。
+   * 文本清空视为确实要清空关系图；文本非空却一行都认不出时保留原图并说明。
+   */
   if (payload.source !== 'auto' && payload.scope === 'story' && 'relations' in payload.values) {
-    delete current['story.relationships']
+    const nextText = String(payload.values.relations ?? '')
+    const previous = readStoryRelations(content.value)
+    if (!nextText.trim()) {
+      delete current['story.relationships']
+    } else {
+      const parsed = parseRelationText(nextText, previous).filter((row) => row.from && row.to)
+      if (parsed.length) {
+        current['story.relationships'] = { items: JSON.stringify(parsed) }
+        const written = nextText.split('\n').filter((line) => line.trim()).length
+        if (parsed.length < written) {
+          ui.toast(`关系文本有 ${written - parsed.length} 行没写成「甲 → 乙：关系」，已跳过；关系图按认出的 ${parsed.length} 条更新`, 'info')
+        }
+      } else {
+        ui.toast('关系文本没认出一行「甲 → 乙：关系」，关系图保持原样；要增删关系请用人物关系页', 'bad')
+      }
+    }
   }
   /** 上游修改影响：人物档案与故事主线的关键字段改动登记待分析，不自动弹窗打断编辑。 */
   const impactLabels: Record<string, string> = {
