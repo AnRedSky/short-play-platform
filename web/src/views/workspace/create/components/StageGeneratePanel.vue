@@ -102,13 +102,32 @@
     </p>
 
     <div class="sg-scroll">
-      <section v-if="candidates.length" class="sg-candidates" aria-labelledby="sg-candidates-label">
+      <section class="sg-candidates" aria-labelledby="sg-candidates-label">
         <header class="sg-candidates-head">
           <h3 id="sg-candidates-label" class="sg-section-title">候选结果 · {{ candidates.length }} 条</h3>
-          <button type="button" class="sg-candidates-export" @click="emit('export-candidates')">导出全部</button>
+          <div class="sg-candidates-tools">
+            <button
+              type="button"
+              class="sg-candidates-action"
+              :disabled="!candidates.length"
+              title="把整库候选下载成一份文件，换设备或清缓存前先留底"
+              @click="emit('export-candidates')"
+            >
+              导出全部
+            </button>
+            <button
+              type="button"
+              class="sg-candidates-action"
+              title="读回此前导出的候选文件，与现有候选合并，重复的不再入库"
+              @click="pickImportFile"
+            >
+              导入文件
+            </button>
+            <input ref="importInput" type="file" accept="application/json,.json" class="sg-candidates-file" @change="onImportFile" />
+          </div>
         </header>
         <p class="sg-candidates-note">{{ shelfNote }}</p>
-        <ul>
+        <ul v-if="candidates.length">
           <li v-for="(row, index) in candidates" :key="row.at + row.title">
             <button type="button" class="sg-candidate-head" :aria-expanded="openCandidate === index" @click="toggleCandidate(index)">
               <b>{{ row.title }}</b>
@@ -352,6 +371,7 @@ const emit = defineEmits<{
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
   (event: 'drop', payload: { title: string; at: string }): void
   (event: 'export-candidates'): void
+  (event: 'import-candidates', payload: File): void
 }>()
 
 const PROFILE_KEY = 'sp-create-generate-profile'
@@ -465,6 +485,18 @@ const candidates = computed<Candidate[]>(() => {
   }
 })
 const shelfNote = computed(() => candidateShelfNote(candidates.value.length))
+
+/** 导入走一个隐藏的文件框：同一个文件可以反复选，选完就清空，避免第二次不触发。 */
+const importInput = ref<HTMLInputElement | null>(null)
+function pickImportFile() {
+  importInput.value?.click()
+}
+function onImportFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) emit('import-candidates', file)
+}
 
 /** 场次相关按钮的前置条件写在这里，按钮上直接显示「缺什么」，不只做灰化。 */
 function blockedReason(task: string): string {
@@ -1155,12 +1187,15 @@ function discard() {
 .sg-result-actions button:disabled { cursor: not-allowed; opacity: .5; }
 .sg-candidates { display: grid; gap: 5px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
 .sg-candidates-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sg-candidates-export {
+.sg-candidates-tools { display: flex; flex: none; gap: 4px; }
+.sg-candidates-action {
   flex: none; padding: 2px 6px; font: inherit; font-size: 10px; color: var(--ds-text-secondary);
   cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px;
 }
-.sg-candidates-export:hover { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
-.sg-candidates-export:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.sg-candidates-action:hover:not(:disabled) { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sg-candidates-action:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.sg-candidates-action:disabled { cursor: not-allowed; opacity: .5; }
+.sg-candidates-file { display: none; }
 .sg-candidates-note { margin: 0; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .sg-candidates ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sg-candidates li { background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }

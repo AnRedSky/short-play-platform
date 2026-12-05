@@ -1006,7 +1006,7 @@
       <div class="sfc-kpis">
         <article class="sfc-kpi"><small>全剧覆盖</small><b>{{ reviewedEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>有效审核范围</span></article>
         <article class="sfc-kpi"><small>待处理问题</small><b>{{ allOpen }}<em>条</em></b><span>其中严重 {{ severeOpen }} 条</span></article>
-        <article class="sfc-kpi"><small>审核结论</small><b>{{ conclusions.total }}<em>条</em></b><span>通过 {{ conclusions.passed }} 条 · 退回 {{ conclusions.returned }} 条</span></article>
+        <article class="sfc-kpi"><small>审核结论</small><b>{{ conclusions.total }}<em>条</em></b><span>按轮次计 · 通过 {{ conclusions.passed }} · 退回 {{ conclusions.returned }}</span></article>
         <article class="sfc-kpi"><small>正文覆盖</small><b>{{ writtenEpisodes }}<em>/{{ totalEpisodes }} 集</em></b><span>已写场次与台词</span></article>
       </div>
 
@@ -1840,7 +1840,7 @@ const taskKpis = computed(() => [
   { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
   { label: '分镜场次', value: epScenes.value.length, unit: '组', note: `${props.shots.length} 镜 · ${episodeSeconds.value} 秒` },
   { label: '全剧台词', value: props.script?.lines ?? '—', unit: '句', note: `本集 ${lineCount.value} 句已写` },
-  { label: '审核结论', value: conclusions.value.total, unit: '条', note: `通过 ${conclusions.value.passed} · 退回 ${conclusions.value.returned}` },
+  { label: '审核结论', value: conclusions.value.total, unit: '条', note: `按轮次计 · 通过 ${conclusions.value.passed} · 退回 ${conclusions.value.returned}` },
 ])
 
 const pending = computed(() => {

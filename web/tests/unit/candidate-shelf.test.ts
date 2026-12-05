@@ -6,6 +6,8 @@ import {
   candidatesFileName,
   candidatesToJson,
   exportStamp,
+  mergeCandidates,
+  parseCandidateFile,
   type AssistCandidate,
 } from '../../src/views/workspace/create/domain/candidate-shelf'
 
@@ -51,5 +53,43 @@ describe('候选结果库', () => {
     expect(stamp).toBe('202612052307')
     expect(candidatesFileName('WSP03CHECK', stamp)).toBe('候选结果-WSP03CHECK-202612052307.json')
     expect(candidatesFileName('', '')).toContain('workspace')
+  })
+
+  it('读回整库导出文件，条数与原文都不变', () => {
+    const text = candidatesToJson([row(1), row(2)], { projectId: 'p-1', projectName: '验收项目', exportedAt: '2026-12-05 23:30' })
+    const parsed = parseCandidateFile(text, '2026-12-05 23:40')
+    expect(parsed.reason).toBeUndefined()
+    expect(parsed.invalid).toBe(0)
+    expect(parsed.candidates).toHaveLength(2)
+    expect(parsed.candidates[0].title).toBe('第 1 次生成')
+  })
+
+  it('也认纯数组与单条对象，缺字段时补默认值', () => {
+    const list = parseCandidateFile(JSON.stringify([{ text: '只有正文' }]), '2026-12-05 23:40')
+    expect(list.candidates[0]).toEqual({ title: '未命名候选', model: '未知来源', text: '只有正文', at: '2026-12-05 23:40' })
+    const single = parseCandidateFile(JSON.stringify({ title: '一条', text: '正文' }), '2026-12-05 23:40')
+    expect(single.candidates).toHaveLength(1)
+    expect(single.candidates[0].title).toBe('一条')
+  })
+
+  it('文件不可用与缺正文的条目分别说清楚', () => {
+    expect(parseCandidateFile('', 'x').reason).toContain('空')
+    expect(parseCandidateFile('这不是 JSON', 'x').reason).toContain('不是可读')
+    const mixed = parseCandidateFile(JSON.stringify([{ title: '有正文', text: '正文' }, { title: '空正文', text: '   ' }, {}]), 'x')
+    expect(mixed.candidates).toHaveLength(1)
+    expect(mixed.invalid).toBe(2)
+    expect(parseCandidateFile(JSON.stringify([{ title: '全是空' }]), 'x').reason).toContain('带正文')
+  })
+
+  it('导入合并：重复不重复入库，超上限按先来后到挤掉最早', () => {
+    const merged = mergeCandidates([row(1), row(2)], [row(2), row(3)], 3)
+    expect(merged.added).toBe(1)
+    expect(merged.duplicate).toBe(1)
+    expect(merged.rows.map((item) => item.title)).toEqual(['第 1 次生成', '第 2 次生成', '第 3 次生成'])
+
+    const overflow = mergeCandidates([row(1), row(2), row(3)], [row(4)], 3)
+    expect(overflow.added).toBe(1)
+    expect(overflow.dropped.map((item) => item.title)).toEqual(['第 1 次生成'])
+    expect(overflow.rows).toHaveLength(3)
   })
 })

@@ -283,6 +283,7 @@
         @keep="keepGenerated"
         @drop="dropGenerated"
         @export-candidates="exportCandidates"
+        @import-candidates="importCandidates"
       />
       <ResourcePanel
         v-else-if="panelOpen"
@@ -470,7 +471,7 @@ import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
 import { clockLabel, cloudSyncLabel, hydrateDecision } from './domain/cloud-sync'
-import { CANDIDATE_LIMIT, appendCandidate, candidatesFileName, candidatesToJson, exportStamp } from './domain/candidate-shelf'
+import { CANDIDATE_LIMIT, appendCandidate, candidatesFileName, candidatesToJson, exportStamp, mergeCandidates, parseCandidateFile } from './domain/candidate-shelf'
 import { workspaceApi } from '../../../services/workspace'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
@@ -1825,6 +1826,38 @@ function exportCandidates() {
   link.click()
   URL.revokeObjectURL(url)
   ui.toast(`已导出 ${rows.length} 条候选结果`, 'ok')
+}
+
+/** 导入候选文件：与现有候选合并，重复的不再入库，超上限仍挤掉最早的，并逐项说清结果。 */
+async function importCandidates(file: File) {
+  const at = new Date().toLocaleString('zh-CN', { hour12: false })
+  let text = ''
+  try {
+    text = await file.text()
+  } catch {
+    ui.toast('读不出这个文件，请重新选择一份导出的候选文件', 'bad')
+    return
+  }
+  const parsed = parseCandidateFile(text, at)
+  if (parsed.reason) {
+    ui.toast(parsed.reason, 'bad')
+    return
+  }
+  const merged = mergeCandidates(readCandidates(), parsed.candidates)
+  if (!merged.added) {
+    ui.toast(`文件里的 ${parsed.candidates.length} 条候选都已在库中，没有新增`, 'info')
+    return
+  }
+  writeCandidates(merged.rows, at)
+  const detail = [
+    merged.duplicate ? `${merged.duplicate} 条与现有重复` : '',
+    parsed.invalid ? `${parsed.invalid} 条缺正文被跳过` : '',
+    merged.dropped.length ? `挤掉最早的 ${merged.dropped.length} 条` : '',
+  ].filter(Boolean)
+  ui.toast(
+    `已导入 ${merged.added} 条候选${detail.length ? `，${detail.join('，')}` : ''}`,
+    merged.dropped.length ? 'info' : 'ok',
+  )
 }
 
 /** 删除候选：按标题与保留时间定位，只动候选记录。 */
