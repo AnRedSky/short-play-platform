@@ -1386,9 +1386,9 @@ def serialize_route(route: CapabilityRoute | None, profiles: dict[UUID, ModelPro
     primary = profiles.get(route.primary_profile_id)
     backup = profiles.get(route.backup_profile_id) if route.backup_profile_id else None
     return {
-        "routePrimary": f"{primary.code} · {primary.model_id}" if primary else "",
+        "routePrimary": f"{primary.provider.name} · {primary.model_id}" if primary else "",
         "routePrimaryId": primary.code if primary else "",
-        "routeBackup": f"{backup.code} · {backup.model_id}" if backup else "",
+        "routeBackup": f"{backup.provider.name} · {backup.model_id}" if backup else "",
         "routeBackupId": backup.code if backup else "",
         "routeFallback": route.fallback_strategy or "未配置",
         "routeMode": ROUTE_MODE_AUTO if backup else ROUTE_MODE_SINGLE,

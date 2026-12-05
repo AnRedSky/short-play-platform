@@ -165,7 +165,7 @@ def test_connectivity_probe_sets_verified_and_route_becomes_available(client, ad
     assert listed.status_code == 200, listed.text
     rows = {row["cap"]: row for row in listed.json()["data"]}
     assert rows["文本生成"]["models"] == 1
-    assert rows["文本生成"]["routePrimary"] == "MP-01 · gateway-text-1"
+    assert rows["文本生成"]["routePrimary"] == "自建网关 · gateway-text-1"
     assert rows["文本生成"]["routeMode"] == "单模型"
     assert rows["文本生成"]["implemented"] is True
     # 视频由「多帧合成」、配乐与音效由「音频生成网关」补齐；识别与数字人仍无真实适配器。
