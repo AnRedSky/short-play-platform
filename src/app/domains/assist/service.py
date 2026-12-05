@@ -1,11 +1,14 @@
 """工作区一键生成的服务层。
 
-只做三件事：列出「这一次能选哪些模型」、把按钮任务翻成一次同步生成任务、
-把任务回执整理成前端能直接渲染的结构。真正的模型调用、用量记账与失败重试
-全部复用生成域既有实现，这里不另写 HTTP 客户端，也不绕过参数门禁。
+只做四件事：列出「这一次能选哪些模型」、把按钮任务翻成一次生成任务、把任务交给后台跑、
+把任务状态整理成前端能直接渲染的结构。真正的模型调用、用量记账与失败重试全部复用生成域
+既有实现，这里不另写 HTTP 客户端，也不绕过参数门禁。
+
+提交与读结果是分开的两步：提交立即回任务号，页面自己轮询进度。这样「不再等待」才能落到
+真实的取消动作上——同步接口里页面根本拿不到任务号，只能干等。
 """
 
-import time
+import logging
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -21,8 +24,13 @@ from app.infrastructure.providers.base import Capability
 from app.public.constants import ErrorCode
 from app.public.exceptions import AppError, validation_error
 
+logger = logging.getLogger(__name__)
+
 TEXT_CAPABILITY = Capability.TEXT_GENERATION
 _TEXT_SPEC_CODE = "text_generation"
+# 任务码随参数一起落库：读结果时靠它挑解析器，不必再让页面回传一次任务名。
+ASSIST_TASK_KEY = "assist_task"
+IN_FLIGHT = {"pending", "queued", "running", "cancel_requested"}
 NO_MODEL_HINT = (
     "当前没有可用的文本模型：请先登记供应商、完成连通性验证，"
     "再登记模型档案并配置文本生成的主模型"
@@ -151,7 +159,7 @@ def _failure_hint(code: str, *, timeout_seconds: int) -> str:
     return "可以先换一个模型重试；连续失败时到企业设置里看该供应商的最近错误"
 
 
-def generate(
+def submit(
     db: Session,
     *,
     project,
@@ -159,6 +167,7 @@ def generate(
     user_id: UUID,
     idempotency_key: str,
 ) -> dict:
+    """建任务并立刻返回：页面拿到任务号就能轮询，也能在被等急了的时候取消。"""
     spec = prompts.TASK_SPECS.get(payload.task)
     if spec is None:
         raise validation_error(f"未知的生成任务「{payload.task}」")
@@ -172,11 +181,11 @@ def generate(
         # 生成 JSON 只需要结论，关掉思考并给足输出上限。
         "disable_thinking": True,
         "max_tokens": spec.max_tokens,
+        ASSIST_TASK_KEY: spec.code,
     }
     if payload.temperature is not None:
         parameters["temperature"] = payload.temperature
 
-    started = time.monotonic()
     task, _created = generation_service.create_task(
         db,
         project_id=project.id,
@@ -187,21 +196,88 @@ def generate(
         provider_code=profile.provider.code,
         idempotency_key=idempotency_key,
         requested_by=user_id,
-        # 同步执行只给一次机会：失败立即回给页面，重试由用户点按钮决定，
+        # 一次机会：失败立即回给页面，重试由用户点按钮决定，
         # 不在后台留一条看不见的队列任务。
         max_attempts=1,
     )
-    registry = models_service.registry_for_project(db, project_id=project.id)
-    task = generation_service.execute_task_now(db, registry, task)
-    latency_ms = int((time.monotonic() - started) * 1000)
+    db.commit()
+    return {
+        "taskId": str(task.id),
+        "task": spec.code,
+        "taskLabel": spec.label,
+        "status": task.status,
+        "model": _model_receipt(profile, primary),
+        "submittedAt": (task.created_at.isoformat() if task.created_at else ""),
+    }
 
-    model = _model_receipt(profile, primary)
+
+def run_submitted(db: Session, *, task_id: UUID, project_id: UUID) -> None:
+    """在响应发出之后跑任务：同一个会话，不额外开连接，失败只记日志不抛回页面。"""
+    try:
+        task = generation_service.get_task_or_404(db, task_id)
+        registry = models_service.registry_for_project(db, project_id=project_id)
+        generation_service.execute_task_now(db, registry, task)
+        db.commit()
+    except Exception:  # noqa: BLE001 - 后台执行失败不能冒泡到已经返回的响应
+        db.rollback()
+        logger.exception("assist task %s failed to run", task_id)
+
+
+def read_result(db: Session, *, project, task_id: UUID) -> dict:
+    """读一次任务状态：还在跑就回进度，跑完就回结构化结果或带原因的失败。"""
+    task = generation_service.get_task_or_404(db, task_id)
+    if task.project_id != project.id:
+        raise AppError("任务不属于当前项目", code=ErrorCode.RESOURCE_NOT_FOUND, status_code=404)
+
+    parameters = dict(task.request_payload.get("parameters") or {})
+    spec_code = str(parameters.get(ASSIST_TASK_KEY) or "")
+    spec = prompts.TASK_SPECS.get(spec_code)
+    if spec is None:
+        raise validation_error("这条任务不是工作区生成任务，无法按按钮结果解析")
+
+    profiles = _text_profiles(db, project.organization_id)
+    profile = next((row for row in profiles if row.model_id == task.model_code), None)
+    route = _route_of(db, project.organization_id)
+    model = (
+        _model_receipt(profile, getattr(route, "primary_profile_id", None) == profile.id)
+        if profile is not None
+        else {
+            "profile": "",
+            "providerCode": task.provider_code,
+            "providerName": task.provider_code,
+            "modelId": task.model_code,
+            "label": task.model_code,
+            "primary": False,
+        }
+    )
+
+    base = {
+        "taskId": str(task.id),
+        "task": spec.code,
+        "taskLabel": spec.label,
+        "model": model,
+        "text": "",
+        "structured": None,
+        "warnings": [],
+        "usage": None,
+        "error": None,
+    }
+    if task.status in IN_FLIGHT:
+        return {**base, "status": task.status, "latencyMs": _elapsed_ms(task)}
+    if task.status == "cancelled":
+        return {
+            **base,
+            "status": "cancelled",
+            "latencyMs": _elapsed_ms(task),
+            "error": {"code": "CANCELLED", "message": "已停止等待：这条任务不会再给出结果"},
+        }
     if task.status != "succeeded":
-        timeout_seconds = int(profile.provider.request_timeout_seconds or 0)
+        timeout_seconds = int(
+            getattr(getattr(profile, "provider", None), "request_timeout_seconds", 0) or 0
+        )
         code = str(task.error_code or ErrorCode.PROVIDER_UNAVAILABLE)
-        message = str(task.error_message or "模型调用失败")
         raise AppError(
-            f"生成失败：{message}",
+            f"生成失败：{task.error_message or '模型调用失败'}",
             code=code,
             status_code=502,
             details={
@@ -209,7 +285,7 @@ def generate(
                 "model": model,
                 "task": spec.code,
                 "hint": _failure_hint(code, timeout_seconds=timeout_seconds),
-                "latencyMs": latency_ms,
+                "latencyMs": _elapsed_ms(task),
             },
         )
 
@@ -217,19 +293,32 @@ def generate(
     text = str(result_payload.get("text") or "")
     structured, warnings = spec.parse(text)
     return {
-        "taskId": str(task.id),
-        "task": spec.code,
-        "taskLabel": spec.label,
+        **base,
         "status": "succeeded",
-        "model": model,
         "text": text,
         "structured": structured,
         "warnings": warnings,
         # 用量与金额直接读生成域落下的用量记录，不在工作区另开一套算法。
         "usage": _usage_receipt(db, task),
-        "latencyMs": latency_ms,
-        "error": None,
+        "latencyMs": _elapsed_ms(task),
     }
+
+
+def _elapsed_ms(task) -> int:
+    if task.created_at is None or task.finished_at is None:
+        return 0
+    return max(0, int((task.finished_at - task.created_at).total_seconds() * 1000))
+
+
+def cancel(db: Session, *, project, task_id: UUID) -> dict:
+    """停止等待：只对还在跑的任务生效，已结束的任务原样回执。"""
+    task = generation_service.get_task_or_404(db, task_id)
+    if task.project_id != project.id:
+        raise AppError("任务不属于当前项目", code=ErrorCode.RESOURCE_NOT_FOUND, status_code=404)
+    if task.status in IN_FLIGHT:
+        generation_service.request_cancel(db, task)
+    db.commit()
+    return {"taskId": str(task.id), "status": task.status}
 
 
 def _usage_receipt(db: Session, task) -> dict | None:

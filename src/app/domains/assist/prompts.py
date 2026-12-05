@@ -58,23 +58,51 @@ def _scene_line(payload: dict) -> str:
     )
 
 
+_DECODER = json.JSONDecoder()
+
+
+def _iter_json_objects(raw: str) -> list[dict]:
+    """按出现顺序取出所有顶层 JSON 对象，解析不了的位置跳过继续找下一个。"""
+    items: list[dict] = []
+    index = raw.find("{")
+    while index >= 0:
+        try:
+            value, end = _DECODER.raw_decode(raw, index)
+        except ValueError:
+            index = raw.find("{", index + 1)
+            continue
+        if isinstance(value, dict):
+            items.append(value)
+        index = raw.find("{", max(end, index + 1))
+    return items
+
+
 def _extract_json(text: str) -> dict | None:
-    """从模型输出里取第一段 JSON 对象：容忍代码围栏、前后解释文字。"""
+    """从模型输出里取 JSON：容忍代码围栏、前后解释文字，以及被拆成多段的对象。
+
+    小模型经常把一场戏写成好几段 ``{"blocks":[...]}`` 依次吐出来。只取第一段会让整次
+    生成降级成「只能看原文」，所以这里把各段的数组字段按序拼起来。
+    """
     raw = (text or "").strip()
     if not raw:
         return None
     if raw.startswith("```"):
         lines = [line for line in raw.splitlines() if not line.strip().startswith("```")]
         raw = "\n".join(lines).strip()
-    start = raw.find("{")
-    end = raw.rfind("}")
-    if start < 0 or end <= start:
+    payloads = _iter_json_objects(raw)
+    if not payloads:
         return None
-    try:
-        value = json.loads(raw[start : end + 1])
-    except ValueError:
-        return None
-    return value if isinstance(value, dict) else None
+    if len(payloads) == 1:
+        return payloads[0]
+    merged: dict = {}
+    for payload in payloads:
+        for key, value in payload.items():
+            if isinstance(value, list):
+                bucket = merged.get(key)
+                merged[key] = [*(bucket if isinstance(bucket, list) else []), *value]
+            elif not merged.get(key):
+                merged[key] = value
+    return merged
 
 
 def _clean_text(value: object, *, limit: int = 400) -> str:
@@ -85,10 +113,19 @@ def _parse_blocks(text: str) -> tuple[dict | None, list[str]]:
     payload = _extract_json(text)
     if payload is None:
         return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    warnings: list[str] = []
     rows = payload.get("blocks")
     if not isinstance(rows, list) or not rows:
-        return None, ["模型返回里没有 blocks 数组，本次只能查看原文"]
-    warnings: list[str] = []
+        # 输出被输出上限截断时，最后一段 JSON 往往闭不上；前面完整的块仍然可用，
+        # 直接从原文里把带 text 的对象捡回来，比整场降级成「只能看原文」有用得多。
+        rows = [
+            item
+            for item in _iter_json_objects(text)
+            if isinstance(item.get("text"), str) and item.get("text").strip()
+        ]
+        if not rows:
+            return None, ["模型返回里没有 blocks 数组，本次只能查看原文"]
+        warnings.append("模型输出不完整，已从完整片段里拼出可用内容")
     blocks: list[dict] = []
     for row in rows[:MAX_BLOCKS]:
         if not isinstance(row, dict):

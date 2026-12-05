@@ -78,6 +78,41 @@ def test_prompt_carries_scene_context_and_json_contract():
     assert '"blocks"' in text
 
 
+def test_parse_blocks_salvages_complete_items_from_truncated_output():
+    """输出在最后一个块里被截断：前面完整的块仍应可用，并明确告知输出不完整。"""
+    text = (
+        '{"blocks":[{"type":"action","text":"门开了。"},'
+        '{"type":"dialogue","speaker":"顾沉","text":"谁在外面？"},'
+        '{"type":"action","text":"他抬手推开'
+    )
+    data, warnings = prompts.TASK_SPECS["scene_blocks"].parse(text)
+    assert data is not None
+    assert [block["text"] for block in data["blocks"]] == ["门开了。", "谁在外面？"]
+    assert any("不完整" in item for item in warnings)
+
+
+def test_parse_blocks_merges_split_json_objects():
+    """小模型常把一场戏拆成多段 JSON 依次吐出，合并后不应降级成纯文本。"""
+    text = (
+        '{"blocks":[{"type":"action","text":"门开了。"}]}\n'
+        '{"blocks":[{"type":"dialogue","speaker":"顾沉","text":"谁在外面？"}]}'
+    )
+    data, warnings = prompts.TASK_SPECS["scene_blocks"].parse(text)
+    assert warnings == []
+    assert [block["text"] for block in data["blocks"]] == ["门开了。", "谁在外面？"]
+    assert data["blocks"][1]["speaker"] == "顾沉"
+
+
+def test_parse_blocks_ignores_broken_fragment_before_valid_object():
+    text = (
+        '{"blocks":[{"type":"action","text":"半截输出"}\n'
+        '{"blocks":[{"type":"action","text":"完整一段。"}]}'
+    )
+    data, warnings = prompts.TASK_SPECS["scene_blocks"].parse(text)
+    assert data is not None
+    assert [block["text"] for block in data["blocks"]] == ["完整一段。"]
+
+
 def test_story_tasks_are_declared_under_story_stage():
     story_tasks = {code for code, spec in prompts.TASK_SPECS.items() if spec.stage == "story"}
     assert story_tasks == {"story_outline", "cast_bios"}

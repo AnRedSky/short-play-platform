@@ -101,6 +101,21 @@ if (outcome === 'result') {
   console.log('生成本次没有在 180 秒内给出结果')
 }
 
+// 停止等待：提交后立刻取消，界面应给出「已停止等待」，而不是假装还在跑。
+await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=script`)
+await page.waitForLoadState('networkidle')
+await page.waitForTimeout(900)
+await page.locator('#sg-scene-select').selectOption({ index: 1 }).catch(() => {})
+await page.waitForTimeout(200)
+await page.locator('.sg-buttons button').first().click()
+await page.locator('.sg-running').waitFor({ timeout: 10000 })
+await page.waitForTimeout(400)
+await page.locator('.sg-running button', { hasText: '不再等待' }).click()
+await page.locator('.sg-error').waitFor({ timeout: 15000 })
+await page.waitForTimeout(300)
+await shot('100-模型生成面板-停止等待.png')
+console.log('停止等待提示:', (await page.locator('.sg-error').innerText()).replace(/\n+/g, ' / '))
+
 // 故事创作：剧本阶段内的故事分区，按钮目录应只出现故事方案与人物小传两颗。
 await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=idea`)
 await page.waitForLoadState('networkidle')

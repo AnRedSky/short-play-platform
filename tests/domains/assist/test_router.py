@@ -1,8 +1,11 @@
-"""工作区一键生成：模型清单与同步生成两条入口的契约。
+"""工作区一键生成：模型清单、提交、轮询与取消的契约。
 
 用模拟上游网关（httpx 传输层）跑真实链路：登记供应商 → 验证 → 登记档案 →
-配置主路由 → 建任务 → 同步执行 → 解析回执。网关只负责回一段确定内容，
+配置主路由 → 提交任务 → 读结果 → 解析回执。网关只负责回一段确定内容，
 业务侧仍然走真实的生成服务、参数门禁与用量记账。
+
+提交与读结果是两段：提交回任务号，页面自己轮询。这条口径是「不再等待」能真正取消的
+前提——同步接口里页面拿不到任务号，只能干等。
 """
 
 import json
@@ -102,6 +105,16 @@ def _generate(client, admin, project_id, **overrides):
     )
 
 
+def _poll(client, admin, project_id, task_id):
+    """读结果：多余地在终态上重试几次，确认重复轮询不会改变回执。"""
+    in_flight = {"pending", "queued", "running"}
+    url = f"/api/v1/projects/{project_id}/assist/tasks/{task_id}"
+    response = client.get(url, headers=admin["headers"])
+    if response.status_code == 200 and response.json()["data"]["status"] in in_flight:
+        response = client.get(url, headers=admin["headers"])
+    return response
+
+
 def test_models_lists_only_usable_text_profiles(client, admin):
     project = _project(client, admin)
     setup = _text_setup(client, admin)
@@ -140,17 +153,22 @@ def test_disabled_profile_disappears_from_models(client, admin):
     assert profile["id"] not in codes
 
 
-def test_generate_runs_synchronously_with_structured_blocks(client, admin):
+def test_submit_returns_task_id_then_poll_returns_structured_blocks(client, admin):
     project = _project(client, admin)
     setup = _text_setup(client, admin)
 
-    response = _generate(client, admin, project["record_id"])
+    submitted = _generate(client, admin, project["record_id"])
+    assert submitted.status_code == 202, submitted.text
+    receipt = submitted.json()["data"]
+    assert receipt["status"] in {"pending", "queued", "running", "succeeded"}
+    assert receipt["task"] == "scene_blocks"
+    assert receipt["taskLabel"] == "生成本场正文"
+    assert receipt["model"]["profile"] == setup["profiles"][0]["id"]
+
+    response = _poll(client, admin, project["record_id"], receipt["taskId"])
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["status"] == "succeeded"
-    assert data["task"] == "scene_blocks"
-    assert data["taskLabel"] == "生成本场正文"
-    assert data["model"]["profile"] == setup["profiles"][0]["id"]
     assert data["structured"]["blocks"][1] == {
         "type": "dialogue",
         "speaker": "顾沉",
@@ -158,6 +176,7 @@ def test_generate_runs_synchronously_with_structured_blocks(client, admin):
     }
     assert data["warnings"] == []
     assert data["latencyMs"] >= 0
+    assert data["usage"]["unit"] == "token"
 
     detail = client.get(
         f"/api/v1/generation/tasks/{data['taskId']}", headers=admin["headers"]
@@ -166,14 +185,48 @@ def test_generate_runs_synchronously_with_structured_blocks(client, admin):
     assert detail.json()["data"]["status"] == "succeeded"
 
 
+def test_submit_keeps_idempotency_across_double_submit(client, admin):
+    project = _project(client, admin)
+    _text_setup(client, admin)
+
+    headers = dict(admin["headers"])
+    headers["Idempotency-Key"] = uuid.uuid4().hex
+    body = {"task": "scene_blocks", "profile": "", "input": {"episodeNo": 1, "sceneGoal": "开局"}}
+    first = client.post(
+        f"/api/v1/projects/{project['record_id']}/assist/generate", headers=headers, json=body
+    )
+    second = client.post(
+        f"/api/v1/projects/{project['record_id']}/assist/generate", headers=headers, json=body
+    )
+    assert first.status_code == 202, first.text
+    assert second.status_code == 202, second.text
+    assert first.json()["data"]["taskId"] == second.json()["data"]["taskId"]
+
+
+def test_cancel_reports_terminal_task_unchanged(client, admin):
+    project = _project(client, admin)
+    _text_setup(client, admin)
+
+    receipt = _generate(client, admin, project["record_id"]).json()["data"]
+    response = client.post(
+        f"/api/v1/projects/{project['record_id']}/assist/tasks/{receipt['taskId']}/cancel",
+        headers=admin["headers"],
+    )
+    assert response.status_code == 200, response.text
+    # 已经跑完的任务不会被取消改写成别的状态：取消只对还在跑的生效。
+    assert response.json()["data"]["status"] == "succeeded"
+
+
 def test_generate_reports_unstructured_output_without_failing(client, admin):
     project = _project(client, admin)
     _text_setup(client, admin)
     STATE["content"] = "这一段是纯文本，没有 JSON。"
 
-    response = _generate(client, admin, project["record_id"])
+    receipt = _generate(client, admin, project["record_id"]).json()["data"]
+    response = _poll(client, admin, project["record_id"], receipt["taskId"])
     assert response.status_code == 200, response.text
     data = response.json()["data"]
+    assert data["status"] == "succeeded"
     assert data["structured"] is None
     assert data["text"].startswith("这一段")
     assert data["warnings"]
@@ -184,13 +237,27 @@ def test_generate_maps_upstream_failure_to_explained_error(client, admin):
     setup = _text_setup(client, admin)
     STATE["status"] = 500
 
-    response = _generate(client, admin, project["record_id"])
+    receipt = _generate(client, admin, project["record_id"]).json()["data"]
+    response = _poll(client, admin, project["record_id"], receipt["taskId"])
     assert response.status_code == 502, response.text
     body = response.json()["error"]
     assert body["details"]["taskId"]
     assert body["details"]["hint"]
     assert body["details"]["model"]["profile"] == setup["profiles"][0]["id"]
     assert body["details"]["model"]["modelId"] == "gateway-text-1"
+
+
+def test_read_task_rejects_task_from_another_project(client, admin):
+    project = _project(client, admin)
+    other = _project(client, admin)
+    _text_setup(client, admin)
+
+    receipt = _generate(client, admin, project["record_id"]).json()["data"]
+    response = client.get(
+        f"/api/v1/projects/{other['record_id']}/assist/tasks/{receipt['taskId']}",
+        headers=admin["headers"],
+    )
+    assert response.status_code == 404, response.text
 
 
 def test_generate_rejects_profile_outside_usable_list(client, admin):

@@ -124,6 +124,15 @@ export interface AssistUsage {
   source: string
 }
 
+export interface AssistSubmission {
+  taskId: string
+  task: string
+  taskLabel: string
+  status: string
+  model: AssistResult['model']
+  submittedAt: string
+}
+
 export interface AssistGeneratePayload {
   task: string
   profile: string
@@ -133,8 +142,17 @@ export interface AssistGeneratePayload {
 
 export const assistApi = {
   models: (project: string) => http.get<AssistModels>(`/projects/${projectRef(project)}/assist/models`),
-  generate: (project: string, payload: AssistGeneratePayload, idempotencyKey: string) =>
-    http.post<AssistResult>(`/projects/${projectRef(project)}/assist/generate`, payload, {
+  /** 提交即返回任务号：真正的模型调用在响应之后跑，页面拿任务号轮询。 */
+  submit: (project: string, payload: AssistGeneratePayload, idempotencyKey: string) =>
+    http.post<AssistSubmission>(`/projects/${projectRef(project)}/assist/generate`, payload, {
       'Idempotency-Key': idempotencyKey,
     }),
+  task: (project: string, taskId: string) =>
+    http.get<AssistResult>(`/projects/${projectRef(project)}/assist/tasks/${encodeURIComponent(taskId)}`),
+  /** 停止等待：取消后任务不再产出结果。 */
+  cancel: (project: string, taskId: string) =>
+    http.post<{ taskId: string; status: string }>(
+      `/projects/${projectRef(project)}/assist/tasks/${encodeURIComponent(taskId)}/cancel`,
+      {},
+    ),
 }

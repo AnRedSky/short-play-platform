@@ -271,6 +271,9 @@ const openCandidate = ref(-1)
 
 let timer: number | undefined
 let seq = 0
+// 每点一次按钮就换一个令牌：迟到的轮询结果不会覆盖新一轮的界面。
+let runToken = 0
+let activeTaskId = ''
 
 const currentModel = computed(() => models.value.find((row) => row.profile === profile.value) ?? null)
 
@@ -464,23 +467,45 @@ async function run(row: AssistTaskDef) {
   running.value = row
   failure.value = null
   result.value = null
+  const token = ++runToken
   startTimer()
   try {
-    const data = await assistApi.generate(
+    const submission = await assistApi.submit(
       projectId,
       { task: row.task, profile: profile.value, input: buildInput() },
       newKey(),
     )
-    result.value = data
+    if (token !== runToken) return
+    activeTaskId = submission.taskId
+    result.value = await waitForResult(projectId, submission.taskId, token)
   } catch (error) {
+    if (token !== runToken) return
     const detail = error instanceof ApiError ? (error.details as Record<string, unknown> | undefined) : undefined
     failure.value = {
       message: error instanceof Error ? error.message : '生成失败',
       hint: String(detail?.hint ?? ''),
     }
   } finally {
-    running.value = null
-    stopTimer()
+    if (token === runToken) {
+      running.value = null
+      activeTaskId = ''
+      stopTimer()
+    }
+  }
+}
+
+/** 轮询任务：前几次密一点，之后放慢到两秒一次，等太久也不至于把接口打满。 */
+async function waitForResult(projectId: string, taskId: string, token: number): Promise<AssistResult> {
+  let wait = 800
+  for (;;) {
+    const data = await assistApi.task(projectId, taskId)
+    if (token !== runToken) throw new Error('已停止等待')
+    if (data.status === 'succeeded') return data
+    if (data.status === 'cancelled' || data.status === 'failed') {
+      throw new Error(data.status === 'cancelled' ? '已停止等待' : '生成失败')
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, wait))
+    wait = Math.min(wait + 400, 2000)
   }
 }
 
@@ -491,10 +516,19 @@ function retry() {
   if (fallback) void run(fallback)
 }
 
+/** 停止等待 = 真的取消任务：后台不会再产出结果，已经发生的上游调用仍会计费。 */
 function abandon() {
+  const projectId = String(props.project?.id ?? '')
+  const taskId = activeTaskId
+  runToken += 1
+  activeTaskId = ''
   running.value = null
   stopTimer()
-  failure.value = { message: '已停止等待', hint: '后端任务可能仍在执行；需要结果时再点一次按钮即可' }
+  failure.value = {
+    message: '已停止等待',
+    hint: '任务已取消，不会再给出结果；取消前上游已经发生的调用仍会计费',
+  }
+  if (projectId && taskId) void assistApi.cancel(projectId, taskId).catch(() => {})
 }
 
 function apply() {
