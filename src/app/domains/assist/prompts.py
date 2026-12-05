@@ -11,6 +11,7 @@ from dataclasses import dataclass
 BLOCK_TYPES = {"action", "dialogue", "behavior", "narration", "transition"}
 MAX_BLOCKS = 40
 MAX_SCENES = 12
+MAX_CHARACTERS = 12
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,8 @@ class TaskSpec:
     build_prompt: Callable[[dict], str]
     parse: Callable[[str], tuple[dict | None, list[str]]]
     max_tokens: int = 1200
+    # 按钮归属哪个阶段：面板按当前阶段取按钮，不把剧本动作塞进故事页。
+    stage: str = "script"
 
 
 def _line(label: str, value: object, *, fallback: str = "未提供") -> str:
@@ -233,6 +236,78 @@ def _polish_prompt(payload: dict) -> str:
     return "\n".join(lines)
 
 
+def _parse_story(text: str) -> tuple[dict | None, list[str]]:
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    logline = _clean_text(payload.get("logline"), limit=200)
+    synopsis = _clean_text(payload.get("synopsis"), limit=1200)
+    theme = _clean_text(payload.get("theme"), limit=200)
+    if not (logline or synopsis or theme):
+        return None, ["模型返回里没有 logline、synopsis 或 theme，本次只能查看原文"]
+    return {"logline": logline, "synopsis": synopsis, "theme": theme}, []
+
+
+def _parse_cast(text: str) -> tuple[dict | None, list[str]]:
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    rows = payload.get("characters")
+    if not isinstance(rows, list) or not rows:
+        return None, ["模型返回里没有 characters 数组，本次只能查看原文"]
+    people: list[dict] = []
+    for row in rows[:MAX_CHARACTERS]:
+        if not isinstance(row, dict):
+            continue
+        name = _clean_text(row.get("name"), limit=40)
+        if not name:
+            continue
+        people.append(
+            {
+                "name": name,
+                "identity": _clean_text(row.get("identity"), limit=80),
+                "personality": _clean_text(row.get("personality"), limit=200),
+                "goal": _clean_text(row.get("goal"), limit=200),
+            }
+        )
+    if not people:
+        return None, ["模型返回的人物都没有名字，本次只能查看原文"]
+    return {"characters": people}, []
+
+
+
+def _story_outline_prompt(payload: dict) -> str:
+    lines = [
+        "你是短剧策划，请为这个项目写故事方案。",
+        *_context_lines(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"logline":"一句话故事","synopsis":"故事梗概",'
+            '"theme":"主题一句话"}。'
+        ),
+        "不要输出 JSON 以外的任何文字。一句话故事 40 字以内；梗概 150 到 300 字，写清主角、"
+        "困境、反转与结局方向；主题一句话说清这个故事在讲什么。",
+    ]
+    return "\n".join(lines)
+
+
+def _cast_bios_prompt(payload: dict) -> str:
+    names = "、".join(
+        str(item).strip() for item in payload.get("characters") or [] if str(item).strip()
+    )
+    lines = [
+        "你是短剧策划，请为主要人物写小传。",
+        *_context_lines(payload),
+        _line("已有主要人物", names, fallback="（未提供，请按故事需要给 3 到 5 个主要人物起名）"),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"characters":[{"name":"人物名","identity":"身份",'
+            '"personality":"性格与说话方式","goal":"本剧目标与动机"}]}。'
+        ),
+        "不要输出 JSON 以外的任何文字。人物名优先沿用已有名字，每个字段一句话，不要写成段落。",
+    ]
+    return "\n".join(lines)
+
 TASK_SPECS: dict[str, TaskSpec] = {
     "scene_blocks": TaskSpec(
         code="scene_blocks",
@@ -271,12 +346,33 @@ TASK_SPECS: dict[str, TaskSpec] = {
         build_prompt=_episode_outline_prompt,
         parse=_parse_outline,
     ),
+    "story_outline": TaskSpec(
+        code="story_outline",
+        label="生成故事方案",
+        hint="一次给出的一句话故事、故事梗概与主题",
+        build_prompt=_story_outline_prompt,
+        parse=_parse_story,
+        max_tokens=1400,
+        stage="story",
+    ),
+    "cast_bios": TaskSpec(
+        code="cast_bios",
+        label="生成人物小传",
+        hint="按已有主要人物补身份、性格与本剧目标",
+        build_prompt=_cast_bios_prompt,
+        parse=_parse_cast,
+        max_tokens=1600,
+        stage="story",
+    ),
 }
+
+
 
 
 def catalog() -> list[dict]:
     """按钮目录：前端只按这份清单渲染，不在页面里另写一份文案。"""
     return [
-        {"task": spec.code, "label": spec.label, "hint": spec.hint} for spec in TASK_SPECS.values()
+        {"task": spec.code, "label": spec.label, "hint": spec.hint, "stage": spec.stage}
+        for spec in TASK_SPECS.values()
     ]
 

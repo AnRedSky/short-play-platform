@@ -39,9 +39,9 @@
       </p>
     </section>
 
-    <section v-if="scriptStage" class="sg-actions" aria-labelledby="sg-actions-label">
+    <section v-if="stageTasks.length" class="sg-actions" aria-labelledby="sg-actions-label">
       <h3 id="sg-actions-label" class="sg-section-title">可用的生成功能</h3>
-      <div class="sg-scene">
+      <div v-if="scriptStage" class="sg-scene">
         <label for="sg-scene-select">作用场次</label>
         <select id="sg-scene-select" v-model="sceneId" :disabled="Boolean(running)">
           <option value="">不指定场次</option>
@@ -50,7 +50,7 @@
       </div>
       <div class="sg-buttons" role="group" aria-label="生成功能">
         <button
-          v-for="row in tasks"
+          v-for="row in stageTasks"
           :key="row.task"
           type="button"
           :disabled="Boolean(running) || Boolean(blockedReason(row.task))"
@@ -136,6 +136,30 @@
           </li>
         </ol>
 
+        <div v-else-if="result.structured?.characters?.length" class="sg-story">
+          <article v-for="person in result.structured.characters" :key="person.name">
+            <b>{{ person.name }}</b>
+            <small>{{ person.identity }}</small>
+            <p>{{ person.personality }}</p>
+            <p>{{ person.goal }}</p>
+          </article>
+        </div>
+
+        <div v-else-if="result.structured?.logline || result.structured?.synopsis || result.structured?.theme" class="sg-story">
+          <article v-if="result.structured.logline">
+            <b>一句话故事</b>
+            <p>{{ result.structured.logline }}</p>
+          </article>
+          <article v-if="result.structured.synopsis">
+            <b>故事梗概</b>
+            <p>{{ result.structured.synopsis }}</p>
+          </article>
+          <article v-if="result.structured.theme">
+            <b>主题</b>
+            <p>{{ result.structured.theme }}</p>
+          </article>
+        </div>
+
         <div v-else-if="result.structured?.summary || result.structured?.beats?.length" class="sg-outline">
           <p>{{ result.structured.summary }}</p>
           <ol>
@@ -146,7 +170,7 @@
         <pre v-else class="sg-raw">{{ result.text }}</pre>
 
         <div class="sg-result-actions">
-          <button type="button" class="is-primary" :disabled="!canApply" :title="applyHint" @click="apply">采用</button>
+          <button type="button" class="is-primary" :disabled="!canApply" :title="applyHint" @click="apply">{{ applyLabel }}</button>
           <button type="button" @click="keep">保留为候选</button>
           <button type="button" @click="copy">复制原文</button>
           <button type="button" class="is-quiet" @click="discard">放弃</button>
@@ -176,6 +200,8 @@ import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/epi
 const props = defineProps<{
   stage: StageDef
   step: string
+  /** 剧本阶段内部的分区（创作首页 / 故事创作 / 分集剧本 …），用来决定按钮归属。 */
+  group?: string
   project?: Row
   ep: number
   selection: string
@@ -187,7 +213,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'collapse'): void
   (event: 'apply', payload: {
-    kind: 'blocks' | 'scenes' | 'outline'
+    kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'cast'
     task: string
     ep: number
     sceneId: string
@@ -195,6 +221,8 @@ const emit = defineEmits<{
     scenes: Array<{ title: string; summary: string; space: string; location: string; time: string; chars: string[] }>
     summary: string
     beats: string[]
+    story: { logline: string; synopsis: string; theme: string }
+    cast: Array<{ name: string; identity: string; personality: string; goal: string }>
   }): void
   (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
   (event: 'drop', payload: { title: string; at: string }): void
@@ -209,7 +237,17 @@ const BLOCK_LABELS: Record<string, string> = {
   transition: '转场',
 }
 
-const scriptStage = computed(() => props.stage.key === 'script')
+/**
+ * 按钮归属：剧本创作这个阶段内部还分了「故事创作 / 分集剧本」等分区，
+ * 故事方案与人物小传只属于故事创作，场次与正文只属于分集剧本，两边不混。
+ */
+const bucket = computed(() => {
+  if (props.stage.key !== 'script') return props.stage.key
+  return props.group === 'story' ? 'story' : 'script'
+})
+const scriptStage = computed(() => bucket.value === 'script')
+// 按钮目录由后端下发，这里只按当前归属取自己那几颗，剧本动作不会跑到故事页。
+const stageTasks = computed(() => tasks.value.filter((row) => (row.stage || 'script') === bucket.value))
 const currentStep = computed(() => props.stage.steps.find((item) => item.key === props.step))
 const contentStore = computed<ContentStore>(() => props.content ?? {})
 
@@ -236,7 +274,7 @@ const timeoutHint = computed(() => currentModel.value?.timeoutSeconds ?? 60)
 const runningLabel = computed(() => running.value?.label ?? '')
 const scenes = computed<ScriptScene[]>(() => readScriptDoc(contentStore.value, props.ep).scenes)
 const targetScene = computed(() => scenes.value.find((row) => row.id === sceneId.value) ?? null)
-const canUseInstruction = computed(() => ['scene_blocks', 'continue_scene', 'script_polish', 'scene_structure'].includes(running.value?.task ?? '') || !running.value)
+const canUseInstruction = computed(() => !running.value)
 
 type Candidate = { title: string; model: string; text: string; at: string }
 
@@ -269,15 +307,33 @@ const canApply = computed(() => {
   if (!data) return false
   if (data.blocks?.length) return Boolean(sceneId.value)
   if (data.scenes?.length) return true
-  if (data.summary || data.beats?.length) return false
+  if (data.characters?.length) return true
+  if (data.logline || data.synopsis || data.theme) return true
   return false
 })
 
 const applyHint = computed(() => {
-  if (!result.value?.structured) return '这次没有可解析的结构化内容，只能复制原文'
-  if (result.value.structured.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
-  if (result.value.structured.summary || result.value.structured.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
+  const data = result.value?.structured
+  if (!data) return '这次没有可解析的结构化内容，只能复制原文'
+  if (data.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
+  if (data.summary || data.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
+  if (data.characters?.length) return '采用后写入同名人物档案，名字对不上的人物会跳过'
+  if (data.logline || data.synopsis || data.theme) return '采用后写入故事方案，正文不受影响'
   return ''
+})
+
+/** 按钮文案跟着结果走：写正文、写故事方案、写人物档案是三种不同的后果。 */
+const applyLabel = computed(() => {
+  const data = result.value?.structured
+  if (!data) return '采用'
+  if (data.blocks?.length) {
+    const scene = targetScene.value
+    return scene ? `采用到第 ${scene.no} 场` : '采用到本场'
+  }
+  if (data.scenes?.length) return `追加 ${data.scenes.length} 场`
+  if (data.characters?.length) return '写入人物档案'
+  if (data.logline || data.synopsis || data.theme) return '写入故事方案'
+  return '采用'
 })
 
 function loadModels() {
@@ -434,8 +490,17 @@ function abandon() {
 function apply() {
   const data = result.value?.structured
   if (!result.value || !data) return
+  const kind = data.blocks?.length
+    ? 'blocks'
+    : data.scenes?.length
+      ? 'scenes'
+      : data.characters?.length
+        ? 'cast'
+        : data.logline || data.synopsis || data.theme
+          ? 'story'
+          : 'outline'
   emit('apply', {
-    kind: data.blocks?.length ? 'blocks' : data.scenes?.length ? 'scenes' : 'outline',
+    kind,
     task: result.value.task,
     ep: props.ep,
     sceneId: sceneId.value,
@@ -443,6 +508,12 @@ function apply() {
     scenes: data.scenes ?? [],
     summary: data.summary ?? '',
     beats: data.beats ?? [],
+    story: {
+      logline: data.logline ?? '',
+      synopsis: data.synopsis ?? '',
+      theme: data.theme ?? '',
+    },
+    cast: data.characters ?? [],
   })
   result.value = null
 }
@@ -595,6 +666,11 @@ function discard() {
 .sg-scenes li small { font-size: 8.5px; color: var(--ds-text-muted); }
 .sg-scenes li p { margin: 1px 0 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
 .sg-outline { display: grid; gap: 4px; }
+.sg-story { display: grid; gap: 5px; }
+.sg-story article { display: grid; gap: 2px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-interactive-line); border-radius: 4px; }
+.sg-story b { font-size: 10px; color: var(--ds-text-primary); }
+.sg-story small { font-size: 9px; color: var(--ds-text-muted); }
+.sg-story p { margin: 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
 .sg-outline p { margin: 0; font-size: 10.5px; line-height: 1.65; color: var(--ds-text-secondary); }
 .sg-outline ol { display: grid; gap: 3px; margin: 0; padding-left: 16px; }
 .sg-outline li { font-size: 9.5px; line-height: 1.55; color: var(--ds-text-muted); }

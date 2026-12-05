@@ -11,6 +11,8 @@ AssistTaskCode = Literal[
     "continue_scene",
     "episode_outline",
     "script_polish",
+    "story_outline",
+    "cast_bios",
 ]
 
 

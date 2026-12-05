@@ -540,9 +540,10 @@
 
     <!-- 03 故事方案 -->
     <div v-else-if="step === 'story'" class="sfc-board is-story">
-      <article v-if="chosenPlan" class="sfc-card is-focus">
+      <!-- 故事方案：采纳过创意方向时显示方案卡；没有方向但模型已写入故事方案时也要能看见。 -->
+      <article v-if="chosenPlan || storyValues.oneLine || storyValues.synopsis || storyValues.theme" class="sfc-card is-focus">
         <header class="sfc-card-head">
-          <div><b>{{ chosenPlan.title }}</b><small>当前采用的创意方案 · 评分 {{ chosenPlan.score }}</small></div>
+          <div><b>{{ chosenPlan?.title || '故事方案' }}</b><small>{{ chosenPlan ? `当前采用的创意方案 · 评分 ${chosenPlan.score}` : '由模型生成，已写入故事方案' }}</small></div>
           <div class="sfc-actions">
             <span class="sfc-badge">{{ content['story.confirm']?.confirmed ? '方案已确认' : '待确认' }}</span>
             <button type="button" class="sfc-action is-primary" :disabled="!storyGate.ok" :title="storyGate.blockers.join('；')" @click="emit('story-confirm')">{{ content['story.confirm']?.confirmed ? '重新确认故事方案' : '确认故事方案' }}</button>
@@ -554,11 +555,11 @@
           </span>
         </div>
         <div class="sfc-facts">
-          <div class="is-wide"><span>一句话故事</span><b>{{ storyValues.oneLine || ideaValues.selling || chosenPlan.selling }}</b></div>
+          <div class="is-wide"><span>一句话故事</span><b>{{ storyValues.oneLine || ideaValues.selling || chosenPlan?.selling || '待补一句话故事。' }}</b></div>
           <div class="is-wide"><span>故事梗概</span><b>{{ storyValues.synopsis || storyValues.background || '待补故事梗概。' }}</b></div>
-          <div class="is-wide"><span>主题</span><b>{{ storyValues.theme || ideaValues.theme || chosenPlan.theme }}</b></div>
+          <div class="is-wide"><span>主题</span><b>{{ storyValues.theme || ideaValues.theme || chosenPlan?.theme || '待补主题。' }}</b></div>
           <div><span>影像风格</span><b>{{ storyValues.style || project?.style || '—' }}</b></div>
-          <div><span>核心卖点</span><b>{{ storyValues.selling || chosenPlan.selling }}</b></div>
+          <div><span>核心卖点</span><b>{{ storyValues.selling || chosenPlan?.selling || '—' }}</b></div>
         </div>
       </article>
 

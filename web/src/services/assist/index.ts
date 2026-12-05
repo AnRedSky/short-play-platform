@@ -25,6 +25,8 @@ export interface AssistTaskDef {
   task: string
   label: string
   hint: string
+  /** 按钮归属阶段：script 在剧本阶段出现，story 在故事阶段出现。 */
+  stage?: string
 }
 
 export interface AssistModels {
@@ -73,11 +75,24 @@ export interface AssistScene {
   chars: string[]
 }
 
+export interface AssistCastMember {
+  name: string
+  identity: string
+  personality: string
+  goal: string
+}
+
 export interface AssistStructured {
   blocks?: AssistBlock[]
   scenes?: AssistScene[]
   summary?: string
   beats?: string[]
+  /** 故事方案三项，story_outline 任务返回。 */
+  logline?: string
+  synopsis?: string
+  theme?: string
+  /** 人物小传，cast_bios 任务返回。 */
+  characters?: AssistCastMember[]
 }
 
 export interface AssistResult {

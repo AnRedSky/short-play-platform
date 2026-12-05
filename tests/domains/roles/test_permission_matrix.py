@@ -49,9 +49,11 @@ def test_every_role_template_carries_a_description():
         assert description.strip(), f"{code} 缺少职责说明"
         assert len(description) >= 12, f"{code} 的说明太短，读者看不出职责边界"
         # 说明紧挨角色名，开头再念一遍名字等于读两遍；只写职责边界与不做什么。
-        assert not description.startswith(("平台级管理员", "企业管理员", "系统运维", "部门负责人", "项目负责人", "制作员工", "审计经营")), (
-            f"{code} 的说明以角色名开头，与名称列重复"
+        role_prefixes = (
+            "平台级管理员", "企业管理员", "系统运维", "部门负责人",
+            "项目负责人", "制作员工", "审计经营",
         )
+        assert not description.startswith(role_prefixes), f"{code} 的说明以角色名开头，与名称列重复"
         assert "；" in description, f"{code} 的说明要同时写清做什么与不做什么"
 
 

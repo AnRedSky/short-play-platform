@@ -271,6 +271,7 @@
         id="stage-generate"
         :stage="activeStage"
         :step="step"
+        :group="stage === 'script' ? scriptNavGroupOf(step).key : ''"
         :project="project"
         :ep="ep"
         :selection="selectedLabel"
@@ -883,9 +884,18 @@ function currentProjectId(): string {
   return String(project.value?.id ?? route.query.project ?? '')
 }
 
+/**
+ * 本地工作区与版本的存储键：统一用路由里的项目参数（项目唯一编号）。
+ * 此前写入用的是项目短码、读取用的是路由参数，刷新后本地内容会「看不见」，
+ * 故事方案、人物补充与候选结果库都受影响，这里把读写键拉到同一口径。
+ */
+function workspaceKey(): string {
+  return String(route.query.project ?? project.value?.id ?? '')
+}
+
 /** 传入 next 时写入的是尚未提交的新内容：写盘失败即抛出，调用方据此保留旧内容并让编辑区判定失败。 */
 function persistWorkspace(next?: ContentStore) {
-  const projectId = currentProjectId()
+  const projectId = workspaceKey()
   if (!projectId) return
   saveWorkspace({
     projectId,
@@ -1356,9 +1366,11 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
 type GeneratedBlock = { type: ScriptBlock['type']; speaker: string; text: string }
 type GeneratedScene = { title: string; summary: string; space: string; location: string; time: string; chars: string[] }
 
-/** 生成面板采用：内容块写进指定场次（续写追加、其余替换），场次清单追加到本集末尾。 */
+type GeneratedCast = { name: string; identity: string; personality: string; goal: string }
+
+/** 生成面板采用：正文写进指定场次，场次清单追加到本集，故事与人物写进各自档案。 */
 async function applyGenerated(payload: {
-  kind: 'blocks' | 'scenes' | 'outline'
+  kind: 'blocks' | 'scenes' | 'outline' | 'story' | 'cast'
   task: string
   ep: number
   sceneId: string
@@ -1366,7 +1378,45 @@ async function applyGenerated(payload: {
   scenes: GeneratedScene[]
   summary: string
   beats: string[]
+  story: { logline: string; synopsis: string; theme: string }
+  cast: GeneratedCast[]
 }) {
+  if (payload.kind === 'story') {
+    const values: Record<string, string> = {}
+    if (payload.story.logline) values.oneLine = payload.story.logline
+    if (payload.story.synopsis) values.synopsis = payload.story.synopsis
+    if (payload.story.theme) values.theme = payload.story.theme
+    if (!Object.keys(values).length) {
+      ui.toast('这次没有可写入的故事字段，请改用复制原文', 'bad')
+      return
+    }
+    await applyContent({ scope: 'story', source: 'auto', values })
+    ui.toast(`已写入故事方案：${Object.keys(values).length} 项，正文未改`, 'ok')
+    return
+  }
+  if (payload.kind === 'cast') {
+    const matched = payload.cast
+      .map((person) => ({ person, row: characters.value.find((row) => String(row.name ?? '').trim() === person.name.trim()) }))
+      .filter((item): item is { person: GeneratedCast; row: Row } => Boolean(item.row))
+    if (!matched.length) {
+      ui.toast('这次的人物名和已有人物档案都对不上：先建人物，或直接复制原文', 'bad')
+      return
+    }
+    for (const { person, row } of matched) {
+      const values: Record<string, string> = {}
+      if (person.identity) values.identity = person.identity
+      if (person.personality) values.personality = person.personality
+      if (person.goal) values.goal = person.goal
+      if (!Object.keys(values).length) continue
+      await applyContent({ scope: 'cast', id: String(row.id), source: 'auto', values })
+    }
+    const missed = payload.cast.length - matched.length
+    ui.toast(
+      `已写入 ${matched.length} 个人物档案${missed > 0 ? `，另有 ${missed} 个名字没有对应对照，未建档` : ''}`,
+      'ok',
+    )
+    return
+  }
   const targetEp = Number(payload.ep) || ep.value
   const doc = readScriptDoc(content.value, targetEp)
   if (payload.kind === 'blocks') {
@@ -1666,7 +1716,7 @@ function locateReviewIssue(payload: { ep: number; scene?: string; block?: string
 }
 
 function recordVersion(name: string, reason: string, source: ContentStore = content.value) {
-  const projectId = currentProjectId()
+  const projectId = workspaceKey()
   if (!projectId) return
   const total = Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 0))
   const record = createVersion({
@@ -2402,7 +2452,16 @@ async function load(id: string) {
     workflow.value = snapshot.workflow
     allOutputs.value = snapshot.outputs
     if (snapshot.outputsError) exportNotice.value = snapshot.outputsError
-    const saved = loadWorkspace(id)
+    // 本地工作区按项目唯一编号读写；旧版曾按项目短码存过一份，读到就顺手迁到编号键下。
+    const shortId = String(snapshot.workflow?.project?.id ?? '')
+    let saved = loadWorkspace(id)
+    if (!saved && shortId && shortId !== id) {
+      const legacy = loadWorkspace(shortId)
+      if (legacy) {
+        saveWorkspace({ projectId: id, entry: legacy.entry, choice: legacy.choice, content: legacy.content })
+        saved = loadWorkspace(id)
+      }
+    }
     entry.value = normalizeEntryKey(saved?.entry)
     entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)
     content.value = saved?.content ?? {}

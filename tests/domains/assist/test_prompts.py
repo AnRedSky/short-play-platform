@@ -76,3 +76,52 @@ def test_prompt_carries_scene_context_and_json_contract():
     assert "揭开旧案" in text
     assert "前一段" in text
     assert '"blocks"' in text
+
+
+def test_story_tasks_are_declared_under_story_stage():
+    story_tasks = {code for code, spec in prompts.TASK_SPECS.items() if spec.stage == "story"}
+    assert story_tasks == {"story_outline", "cast_bios"}
+    catalog = {row["task"]: row["stage"] for row in prompts.catalog()}
+    assert catalog["story_outline"] == "story"
+    assert catalog["cast_bios"] == "story"
+    assert catalog["scene_blocks"] == "script"
+
+
+def test_parse_story_keeps_three_fields():
+    data, warnings = prompts.TASK_SPECS["story_outline"].parse(
+        '{"logline":"一封无字信让邮差回到零城。","synopsis":"顾沉追查旧案。","theme":"旧账总要有人还。"}'
+    )
+    assert warnings == []
+    assert data == {
+        "logline": "一封无字信让邮差回到零城。",
+        "synopsis": "顾沉追查旧案。",
+        "theme": "旧账总要有人还。",
+    }
+
+
+def test_parse_story_rejects_payload_without_any_field():
+    payload = '{"logline":"","synopsis":"","theme":""}'
+    data, warnings = prompts.TASK_SPECS["story_outline"].parse(payload)
+    assert data is None
+    assert warnings and "只能查看原文" in warnings[0]
+
+
+def test_parse_cast_drops_nameless_rows_and_caps_count():
+    rows = ",".join(
+        f'{{"name":"人物{index}","identity":"配角","personality":"急","goal":"查明真相"}}'
+        for index in range(1, 20)
+    )
+    data, warnings = prompts.TASK_SPECS["cast_bios"].parse(f'{{"characters":[{rows}]}}')
+    assert warnings == []
+    assert len(data["characters"]) == prompts.MAX_CHARACTERS
+
+    nameless = '{"characters":[{"identity":"没有名字"}]}'
+    empty, warnings = prompts.TASK_SPECS["cast_bios"].parse(nameless)
+    assert empty is None
+    assert warnings
+
+
+def test_cast_prompt_lists_existing_names():
+    text = prompts.TASK_SPECS["cast_bios"].build_prompt({"characters": ["顾沉", "林默"]})
+    assert "顾沉、林默" in text
+    assert '"characters"' in text

@@ -101,5 +101,51 @@ if (outcome === 'result') {
   console.log('生成本次没有在 180 秒内给出结果')
 }
 
+// 故事创作：剧本阶段内的故事分区，按钮目录应只出现故事方案与人物小传两颗。
+await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=idea`)
+await page.waitForLoadState('networkidle')
+await page.waitForTimeout(900)
+await page.locator('.stage-generate').waitFor({ timeout: 20000 })
+const storyButtons = await page.locator('.sg-buttons button').allInnerTexts()
+console.log('故事阶段按钮:', storyButtons.map((text) => text.split('\n')[0]).join(' | '))
+await shot('95-模型生成面板-故事阶段.png')
+
+await page.locator('.sg-buttons button').first().click()
+await page.locator('.sg-running').waitFor({ timeout: 10000 })
+const storyOutcome = await Promise.race([
+  page.locator('.sg-result').waitFor({ timeout: 180000 }).then(() => 'result'),
+  page.locator('.sg-error').waitFor({ timeout: 180000 }).then(() => 'error'),
+]).catch(() => 'timeout')
+
+if (storyOutcome === 'result') {
+  await page.waitForTimeout(300)
+  await shot('96-模型生成面板-故事方案结果.png')
+  console.log('故事结果:', (await page.locator('.sg-result').innerText()).replace(/\n/g, ' / ').slice(0, 300))
+  const applyButton = page.locator('.sg-result-actions button.is-primary')
+  if (await applyButton.count()) {
+    await applyButton.first().click()
+    await page.waitForTimeout(1400)
+    // 故事字段落在「02 故事主线」，切过去看实际写入结果。
+    await page.goto(BASE + `/workspace/create?project=${PROJECT}&ep=1&stage=script&step=story`)
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(1000)
+    const stored = await page.evaluate(() => {
+      const all = JSON.parse(localStorage.getItem('sp_script_workspace_v2') || '{}')
+      const first = Object.values(all).find((row) => row?.content?.story?.oneLine)
+      return {
+        oneLine: first?.content?.story?.oneLine || '',
+        synopsisLength: (first?.content?.story?.synopsis || '').length,
+        theme: first?.content?.story?.theme || '',
+      }
+    })
+    console.log('落盘故事字段:', JSON.stringify(stored))
+    await shot('97-模型生成面板-故事方案已采用.png')
+  }
+} else if (storyOutcome === 'error') {
+  await page.waitForTimeout(300)
+  await shot('96-模型生成面板-故事方案失败.png')
+  console.log('故事失败提示:', (await page.locator('.sg-error').innerText()).replace(/\n/g, ' / '))
+}
+
 console.log('console errors:', errors.length ? errors.join(' | ') : '无')
 await browser.close()
