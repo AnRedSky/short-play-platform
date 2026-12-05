@@ -193,7 +193,7 @@ describe('剧本创作六区审计', () => {
     expect(deliver?.missing).toContain('全剧审核已覆盖')
   })
 
-  it('人物动机与成长不完整时定位到具体人物', () => {
+  it('人物动机与成长不足两人齐备时点名缺的人物', () => {
     const audit = auditScriptFlow({
       ...complete,
       content: {
@@ -203,6 +203,25 @@ describe('剧本创作六区审计', () => {
     })
     const story = audit.items.find((row) => row.key === 'story')
     expect(story?.state).toBe('partial')
-    expect(story?.missing.some((line) => line.includes('周沉') && line.includes('成长方向'))).toBe(true)
+    expect(story?.missing.some((line) => line.includes('1/2 人齐备') && line.includes('周沉'))).toBe(true)
+  })
+
+  it('三人中两人齐备即通过，第三人的缺口只做提示不阻塞', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      characters: [
+        ...complete.characters,
+        { id: 'C3', name: '老邮差', look: '佝偻', costume: '绿制服', forbid: '不得戴现代手表', motivation: '守住邮局的旧规矩' },
+      ],
+      content: {
+        ...complete.content,
+        'cast.C3': { motivation: '守住邮局的旧规矩' },
+      },
+    })
+    const story = audit.items.find((row) => row.key === 'story')
+    expect(story?.state).toBe('done')
+    expect(story?.missing).toHaveLength(0)
+    // 缺口写进检查项名称里，进度条不再因为配角没写成长而掉档。
+    expect(story?.score).toBe(story?.total)
   })
 })

@@ -197,6 +197,18 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
   const episodeConfirmed = present(input.content['episode.confirm']?.confirmed)
   const cast = input.characters.slice(0, 3)
   const relations = lines(story.relations)
+  // 人物的动机与成长按「核心人物齐备」判：前三位里至少两位同时写清动机与成长就算过。
+  // 以前要求三位逐个齐备，常出现「剧本都写完了，故事区还卡在待完善」，缺口其实在配角。
+  const castReady = cast.filter((person) => {
+    const extra = input.content[`cast.${person.id}`] ?? {}
+    return present(extra.motivation) && present(extra.growth)
+  })
+  const castPending = cast.filter((person) => !castReady.includes(person))
+  const castPendingNames = castPending.map((person) => String(person.name ?? '人物'))
+  const castDetailLabel = castPendingNames.length
+    ? `核心人物动机与成长（${castReady.length}/${cast.length} 人齐备；缺 ${castPendingNames.join('、')}）`
+    : `核心人物动机与成长（${cast.length} 人齐备）`
+  const castDetailDone = cast.length > 0 && castReady.length >= Math.min(2, cast.length)
 
   const items: AuditItem[] = [
     item(
@@ -231,10 +243,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
           done: input.characters.length >= 2,
         },
         { label: '人物关系已建立', done: relations > 0 },
-        ...cast.map((person) => ({
-          label: `${String(person.name ?? '人物')}的动机与成长方向`,
-          done: present(input.content[`cast.${person.id}`]?.motivation) && present(input.content[`cast.${person.id}`]?.growth),
-        })),
+        { label: castDetailLabel, done: castDetailDone },
         {
           label: `创作规划的目标集数与时长`,
           done: present(story.targetEpisodes ?? input.project?.episodes) && present(story.targetDuration ?? input.project?.duration),
