@@ -124,3 +124,31 @@ class ProjectTransition(Base, UUIDPrimaryKeyMixin):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class WorkspaceContent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """剧本工作台的内容快照：每个项目一份，存前端那份原始载荷。
+
+    前端内容仓原先只落在浏览器本地存储里，换设备或清缓存就一起没了。这里按项目保存
+    整份载荷（入口、方式、结构化内容），并维护自增版本号：版本号只用于判断云端是否比
+    本地新，不做逐字段合并——两份内容有冲突时以版本较新的一份为准，由前端提示。
+    """
+
+    __tablename__ = "workspace_contents"
+    __table_args__ = (
+        UniqueConstraint("project_id", name="uq_workspace_contents_project"),
+        Index("ix_workspace_contents_updated_at", "updated_at"),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    entry: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    choice: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updated_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

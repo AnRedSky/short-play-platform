@@ -189,3 +189,18 @@ class ProjectMemberRead(BaseModel):
     granted_at: datetime | None = None
     revoked_by: UUID | None = None
     revoked_at: datetime | None = None
+
+
+class WorkspaceContentWrite(BaseModel):
+    """工作区内容整份提交：前端内容仓一次写一条，不做字段级补丁。
+
+    ``baseRevision`` 是调用方读到的云端版本号：服务端拿它与当前版本比对，不一致说明别人
+    先写过，返回 409 让前端自己决定是覆盖还是提示——不在这里悄悄合并。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    entry: str = Field(default="", max_length=40)
+    choice: str = Field(default="", max_length=40)
+    payload: dict = Field(default_factory=dict)
+    baseRevision: int | None = Field(default=None, ge=0)

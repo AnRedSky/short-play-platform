@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import Principal, require_permission
@@ -14,6 +15,7 @@ from app.domains.projects import profile_backfill
 from app.domains.projects import repository as projects_repo
 from app.domains.projects import service as projects_service
 from app.domains.projects import summary as summary_service
+from app.domains.projects import workspace_content as workspace_content_service
 from app.domains.projects.schemas import (
     ProjectCreate,
     ProjectMemberAdd,
@@ -22,6 +24,7 @@ from app.domains.projects.schemas import (
     ProjectOwnerTransfer,
     ProjectUpdate,
     TransitionRequest,
+    WorkspaceContentWrite,
 )
 from app.public.schemas import envelope
 
@@ -211,6 +214,71 @@ def read_episode_states(
     )
     rows = episode_state_service.build_episode_states(db, project)
     return envelope(rows, episode_state_service.episode_state_summary(rows))
+
+
+@router.get("/{project_id}/workspace-content")
+def read_workspace_content(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.read")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """工作区内容快照：没有记录时返回空内容，前端继续用本地那份，不清空页面。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    row = workspace_content_service.get_content(db, project.id)
+    return envelope(workspace_content_service.serialize(row))
+
+
+@router.put("/{project_id}/workspace-content")
+def write_workspace_content(
+    project_id: UUID,
+    payload: WorkspaceContentWrite,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """整份写入工作区内容；带 baseRevision 时做乐观并发，被抢先写过返回 409。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.read",
+    )
+    try:
+        row = workspace_content_service.save_content(
+            db,
+            project,
+            payload=payload.payload,
+            entry=payload.entry,
+            choice=payload.choice,
+            base_revision=payload.baseRevision,
+            user_id=principal.user.id,
+        )
+    except workspace_content_service.WorkspaceConflict as conflict:
+        db.rollback()
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "WORKSPACE_CONFLICT",
+                    "message": "云端已有更新的工作区内容",
+                    "details": {
+                        "revision": conflict.revision,
+                        "updatedAt": (
+                            conflict.updated_at.isoformat() if conflict.updated_at else None
+                        ),
+                    },
+                }
+            },
+        )
+    db.commit()
+    db.refresh(row)
+    return envelope(workspace_content_service.serialize(row))
 
 
 @router.patch("/{project_id}")

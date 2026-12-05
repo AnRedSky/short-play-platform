@@ -323,6 +323,17 @@
           {{ saving ? '正在保存…' : dirty ? '有未保存改动' : `已保存 · ${savedAt}` }}
         </span>
         <span class="ss-sep" aria-hidden="true">|</span>
+        <button
+          type="button"
+          class="ss-cloud"
+          :class="`is-${cloud.state}`"
+          :title="cloudDetail"
+          :aria-label="`${cloudLabel}，${cloudDetail}`"
+          @click="retryCloud"
+        >
+          {{ cloudLabel }}
+        </button>
+        <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-stage">{{ activeStage.label }}</span>
         <span class="ss-muted">/</span>
         <span class="ss-step">{{ currentStepLabel }}</span>
@@ -457,6 +468,8 @@ import {
 import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
+import { clockLabel, cloudSyncLabel, hydrateDecision } from './domain/cloud-sync'
+import { workspaceApi } from '../../../services/workspace'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
 
 const route = useRoute()
@@ -527,6 +540,22 @@ const selectedSceneId = ref('')
 
 const saving = ref(false)
 const savedAt = ref('刚刚')
+/**
+ * 云端镜像状态：本地内容仓照旧即时落盘，云端只是镜像。
+ * - `revision` 是读到的云端版本号，写回时带上，避免把别人先写的内容盖掉；
+ * - `conflict` 表示云端已被别人写过，本地这份不自动覆盖，等下一次改动或手动重试。
+ */
+const cloud = ref<{ state: 'idle' | 'syncing' | 'synced' | 'failed' | 'conflict'; revision: number; at: string }>({
+  state: 'idle',
+  revision: 0,
+  at: '',
+})
+const cloudLabel = computed(() => cloudSyncLabel(cloud.value.state, cloud.value.at, cloud.value.revision))
+const cloudDetail = computed(() => {
+  if (cloud.value.state === 'conflict') return '云端内容比本机新：本次改动仍会保存在本机，点这里把本机内容推上去'
+  if (cloud.value.state === 'failed') return '上次推送失败，点这里重试'
+  return '工作区内容在云端留一份镜像，换设备或清缓存后可恢复'
+})
 const savedEdits = ref<Record<string, Record<string, string>>>(loadJson(EDIT_KEY))
 const draftEdits = ref<Record<string, Record<string, string>>>({})
 const storedAi = loadJson<Partial<AiParams>>(AI_KEY)
@@ -904,6 +933,75 @@ function persistWorkspace(next?: ContentStore) {
     content: next ?? content.value,
   })
   versions.value = loadVersions(projectId)
+  scheduleCloudPush()
+}
+
+/** 云端镜像：打字时不必每一下都推，停手一会儿再整份上传。 */
+let cloudTimer: number | undefined
+function scheduleCloudPush() {
+  if (cloudTimer) window.clearTimeout(cloudTimer)
+  cloudTimer = window.setTimeout(() => {
+    cloudTimer = undefined
+    void pushCloud()
+  }, 1500)
+}
+
+function nowLabel(): string {
+  const now = new Date()
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+/** 整份推云端；冲突时只提示不回滚，本机内容永远以用户刚写的为准。 */
+async function pushCloud(): Promise<void> {
+  const projectId = workspaceKey()
+  if (!projectId || !Object.keys(content.value).length) return
+  if (cloud.value.state === 'syncing') return
+  cloud.value = { ...cloud.value, state: 'syncing' }
+  try {
+    const saved = await workspaceApi.writeContent(projectId, {
+      entry: entry.value,
+      choice: entryChoice.value,
+      payload: content.value,
+      baseRevision: cloud.value.revision || null,
+    })
+    cloud.value = { state: 'synced', revision: saved.revision, at: nowLabel() }
+  } catch (err) {
+    const status = (err as { status?: number }).status
+    if (status === 409) {
+      cloud.value = { ...cloud.value, state: 'conflict' }
+      ui.toast('云端已有更新的版本：本次改动只保存在本机', 'info')
+      return
+    }
+    cloud.value = { ...cloud.value, state: 'failed' }
+  }
+}
+
+/** 云端徽标点一下：冲突时强制覆盖一次，其余情况重试。 */
+function retryCloud() {
+  if (cloud.value.state === 'conflict') cloud.value = { ...cloud.value, revision: 0 }
+  void pushCloud()
+}
+
+/**
+ * 进场时读云端快照：只有本地什么都没有、云端有内容时才载入，
+ * 两边都有内容时不自动覆盖——本地可能是刚写的，旧快照不能盖新稿。
+ */
+async function hydrateCloud(projectId: string) {
+  try {
+    const snapshot = await workspaceApi.readContent(projectId)
+    if (!snapshot.revision) return
+    cloud.value = { state: 'synced', revision: snapshot.revision, at: clockLabel(snapshot.updatedAt) }
+    if (hydrateDecision(content.value, snapshot) !== 'load') return
+    const payload = snapshot.content ?? {}
+    content.value = payload as ContentStore
+    entry.value = normalizeEntryKey(snapshot.entry)
+    entryChoice.value = normalizeChoiceKey(entry.value, snapshot.choice)
+    saveWorkspace({ projectId, entry: entry.value, choice: entryChoice.value, content: content.value })
+    ui.toast('本机没有这份内容，已从云端恢复', 'ok')
+  } catch {
+    // 云端读不到不影响本地写作：徽标保持待同步，下一次改动会重试。
+    cloud.value = { ...cloud.value, state: 'failed' }
+  }
 }
 
 /** 剧本正文双写：本地工作区照旧即时落盘，同时把这一集整篇推到云端。 */
@@ -2656,6 +2754,9 @@ async function load(id: string) {
     content.value = saved?.content ?? {}
     versions.value = loadVersions(id)
     clearLegacyKeys()
+    // 始终读一次云端：本地为空时用来恢复内容，本地有内容时只为拿到云端版本号，
+    // 否则第一次推送会带着 null 基准，直接把别人写的内容盖掉。
+    void hydrateCloud(id)
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? 0))
@@ -2734,6 +2835,12 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWorkspaceKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  // 停手还没来得及推的那一份，离开时补一次，别把最后几笔改动留在本机。
+  if (cloudTimer) {
+    window.clearTimeout(cloudTimer)
+    cloudTimer = undefined
+    void pushCloud()
+  }
 })
 </script>
 
@@ -2790,6 +2897,16 @@ onBeforeUnmount(() => {
 .stage-status .ss-state.is-dirty i { background: var(--ds-warning); }
 .stage-status .ss-state.is-dirty { color: var(--ds-warning); }
 .stage-status .ss-sep { color: var(--ds-border-strong); }
+.stage-status .ss-cloud {
+  flex: none; padding: 0; font: inherit; font-size: 10.5px; color: var(--ds-text-muted);
+  background: none; border: 0; cursor: pointer; text-align: left;
+}
+.stage-status .ss-cloud:hover { color: var(--ds-text-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.stage-status .ss-cloud:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; border-radius: 3px; }
+.stage-status .ss-cloud.is-synced { color: var(--ds-text-secondary); }
+.stage-status .ss-cloud.is-syncing { color: var(--ds-interactive); }
+.stage-status .ss-cloud.is-failed,
+.stage-status .ss-cloud.is-conflict { color: var(--ds-warning); }
 .stage-status .ss-muted { color: var(--ds-text-muted); }
 .stage-status .ss-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
 .stage-status .ss-spacer { flex: 1; }
@@ -2952,6 +3069,7 @@ onBeforeUnmount(() => {
   .stage-status .ss-sep,
   .stage-status .ss-selection,
   .stage-status .ss-hint { display: none; }
+  .stage-status .ss-cloud { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .canvas-area :deep(.edit-timeline) { height: 156px; }
   .create-body.is-story-mode {
     grid-template-columns: minmax(0, 1fr);
