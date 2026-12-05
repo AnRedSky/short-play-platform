@@ -29,6 +29,84 @@ export interface FlowAudit {
   blocking: number
 }
 
+export interface StepAudit {
+  key: string
+  state: AuditState
+  score: number
+  total: number
+  missing: string[]
+}
+
+/**
+ * 故事创作二级页签的状态。
+ *
+ * 这一层不能拿六区的 key 去查：六区里的 `story` 指「故事创作」整块，页签里的 `story`
+ * 指「故事主线」，重名会让主线的状态看起来对、其余页签永远停在「待开始」。
+ * 所以按页签自己能看到的字段单独判，右栏生成的故事方案也算数。
+ */
+export function auditStorySteps(input: {
+  project?: Row
+  content: Record<string, Record<string, string>>
+  characters: Row[]
+}): Record<string, StepAudit> {
+  const story = input.content.story ?? {}
+  const idea = input.content.idea ?? {}
+  const cast = input.characters
+  const castField = (field: string) =>
+    cast.filter((row) => present(input.content[`cast.${row.id}`]?.[field])).length
+  const castIdentified = cast.filter(
+    (row) => present(row.role) || present(input.content[`cast.${row.id}`]?.identity),
+  ).length
+  const castMotivated = cast.filter(
+    (row) => present(row.goal) || present(input.content[`cast.${row.id}`]?.motivation),
+  ).length
+  const eventCount = lines(story.events)
+
+  const groups: Record<string, AuditCheck[]> = {
+    idea: [
+      { label: '一句话故事', done: present(story.oneLine ?? idea.selling) },
+      { label: '故事梗概', done: present(story.synopsis ?? story.background) },
+      { label: '故事主题', done: present(story.theme ?? idea.theme) },
+    ],
+    story: [
+      { label: '故事背景', done: present(story.background) },
+      { label: '故事主线', done: present(story.mainline) },
+      { label: '核心冲突', done: present(story.conflict) },
+    ],
+    cast: [
+      { label: '主要人物不少于两人', done: cast.length >= 2 },
+      { label: '人物身份', done: cast.length > 0 && castIdentified >= Math.min(2, cast.length) },
+      { label: '人物目标', done: cast.length > 0 && castMotivated >= Math.min(2, cast.length) },
+    ],
+    relations: [
+      { label: '人物关系', done: lines(story.relations) > 0 },
+      { label: '关系已有补充说明', done: castField('relationship') > 0 },
+    ],
+    plot: [
+      { label: '已写关键事件', done: eventCount >= 1 },
+      { label: '关键事件不少于两件', done: eventCount >= 2 },
+    ],
+    ending: [{ label: '结局方向', done: present(story.ending) }],
+    state: [
+      { label: '目标集数', done: present(story.targetEpisodes ?? input.project?.episodes) },
+      { label: '单集时长', done: present(story.targetDuration ?? input.project?.duration) },
+    ],
+  }
+
+  const result: Record<string, StepAudit> = {}
+  for (const [key, checks] of Object.entries(groups)) {
+    const score = checks.filter((check) => check.done).length
+    result[key] = {
+      key,
+      score,
+      total: checks.length,
+      state: score === 0 ? 'empty' : score === checks.length ? 'done' : 'partial',
+      missing: checks.filter((check) => !check.done).map((check) => check.label),
+    }
+  }
+  return result
+}
+
 interface AuditInput {
   project?: Row
   entry: string

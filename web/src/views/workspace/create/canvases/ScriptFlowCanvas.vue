@@ -500,6 +500,9 @@
               <small>{{ brief.by }} · {{ brief.at }}</small>
             </div>
           </div>
+          <p v-else-if="storyValues.oneLine || storyValues.synopsis" class="sfc-empty">
+            这个故事已经有方案（右栏生成或手动编辑），往下看「故事方案」卡即可；这里补一段创作简报，只是把创作初衷也留档。
+          </p>
           <p v-else class="sfc-empty">还没有创作简报，点上方「手动编辑」写一段文字创意，或用「智能生成」起草。</p>
         </article>
 
@@ -1043,7 +1046,7 @@ import EpisodeChainBoard from '../components/EpisodeChainBoard.vue'
 import ReviewBoard from '../components/ReviewBoard.vue'
 import FinalBoard from '../components/FinalBoard.vue'
 import ContinuityBoard from '../components/ContinuityBoard.vue'
-import { auditScriptFlow, type FlowAudit } from '../audit'
+import { auditScriptFlow, auditStorySteps, type FlowAudit } from '../audit'
 import { episodeStateText, stepDone } from '../../../../composables/episodeState'
 import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
@@ -1567,10 +1570,13 @@ function submitImport() {
   })
 }
 
-/** 故事创作二级页签的状态同样取统一审计，避免页签与引导各算一套。 */
+/** 故事创作二级页签按自己的字段判状态：六区的 key 与页签 key 不是一套，直接查会全落到「待开始」。 */
 function storyTabState(key: string): string {
-  if (key === 'relations') return storyRelations.value.length ? '已成稿' : '待开始'
-  if (key === 'ending') return storyValues.value.ending ? '已成稿' : '待开始'
+  const step = storySteps.value[key]
+  if (step) {
+    if (step.state === 'done') return '已成稿'
+    return step.state === 'partial' ? '待完善' : '待开始'
+  }
   const item = audit.value.items.find((row) => row.key === key)
   if (!item) return '待开始'
   if (item.state === 'done') return '已成稿'
@@ -1763,6 +1769,14 @@ const audit = computed<FlowAudit>(() =>
     script: props.script,
     content: props.content,
     ep: props.ep,
+  }),
+)
+
+const storySteps = computed(() =>
+  auditStorySteps({
+    project: props.project,
+    content: props.content,
+    characters: props.characters,
   }),
 )
 
