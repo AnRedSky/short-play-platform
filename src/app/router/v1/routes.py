@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.domains.analytics.router import router as analytics_router
 from app.domains.assets.router import router as assets_router
+from app.domains.assist.router import router as assist_router
 from app.domains.audio.router import router as audio_router
 from app.domains.audit.router import router as audit_router
 from app.domains.auth.router import router as auth_router
@@ -40,6 +41,7 @@ for domain_router in (
     projects_router,
     creation_router,
     generation_router,
+    assist_router,
     governance_router,
     models_router,
     compliance_router,

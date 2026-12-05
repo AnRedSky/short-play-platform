@@ -1,0 +1,117 @@
+import { http } from '../../api/client'
+import { projectRef } from '../projects/registry'
+
+/**
+ * 工作区一键生成：模型清单与按钮任务都以后端为准。
+ *
+ * 页面不保存模型档案副本，也不在本地判断「能不能用」——清单接口只回可跑通的
+ * 文本模型，页面照单渲染，避免设置页改了路由而右栏还停在旧列表。
+ */
+export interface AssistModel {
+  profile: string
+  providerCode: string
+  providerName: string
+  modelId: string
+  label: string
+  capability: string
+  primary: boolean
+  backup: boolean
+  license: string
+  price: string
+  timeoutSeconds: number
+}
+
+export interface AssistTaskDef {
+  task: string
+  label: string
+  hint: string
+}
+
+export interface AssistModels {
+  models: AssistModel[]
+  defaultProfile: string
+  routeVersion: number | null
+  routeUpdatedAt: string
+  tasks: AssistTaskDef[]
+  hint: string
+}
+
+export interface AssistGenerateInput {
+  projectName?: string
+  genre?: string
+  logline?: string
+  style?: string
+  characters?: string[]
+  episodeNo?: number
+  episodeTitle?: string
+  episodeGoal?: string
+  episodeHook?: string
+  sceneTitle?: string
+  sceneLocation?: string
+  sceneTime?: string
+  sceneSpace?: string
+  sceneGoal?: string
+  existingText?: string
+  instruction?: string
+}
+
+/** 内容块类型与工作台正文编辑器保持一致，落库时不需要再做映射。 */
+export type AssistBlockType = 'action' | 'dialogue' | 'behavior' | 'narration' | 'transition'
+
+export interface AssistBlock {
+  type: AssistBlockType
+  speaker: string
+  text: string
+}
+
+export interface AssistScene {
+  title: string
+  summary: string
+  space: string
+  location: string
+  time: string
+  chars: string[]
+}
+
+export interface AssistStructured {
+  blocks?: AssistBlock[]
+  scenes?: AssistScene[]
+  summary?: string
+  beats?: string[]
+}
+
+export interface AssistResult {
+  taskId: string
+  task: string
+  taskLabel: string
+  status: string
+  model: {
+    profile: string
+    providerCode: string
+    providerName: string
+    modelId: string
+    label: string
+    primary: boolean
+  }
+  text: string
+  structured: AssistStructured | null
+  warnings: string[]
+  usage: Record<string, unknown> | null
+  latencyMs: number
+  error: null
+}
+
+export interface AssistGeneratePayload {
+  task: string
+  profile: string
+  input: AssistGenerateInput
+  temperature?: number
+}
+
+export const assistApi = {
+  models: (project: string) => http.get<AssistModels>(`/projects/${projectRef(project)}/assist/models`),
+  generate: (project: string, payload: AssistGeneratePayload, idempotencyKey: string) =>
+    http.post<AssistResult>(`/projects/${projectRef(project)}/assist/generate`, payload, {
+      'Idempotency-Key': idempotencyKey,
+    }),
+}

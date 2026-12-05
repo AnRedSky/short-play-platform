@@ -266,9 +266,9 @@
         />
       </div>
 
-      <StageAssistant
+      <StageGeneratePanel
         v-if="assistantOpen && !panelOpen"
-        id="stage-assistant"
+        id="stage-generate"
         :stage="activeStage"
         :step="step"
         :project="project"
@@ -277,10 +277,9 @@
         :content="content"
         :episodes="plannedEpisodes"
         :characters="characters"
-        :property-rows="projectProps"
-        :total-episodes="totalEpisodes"
-        @apply="applyAssistant"
-        @keep="keepAssistant"
+        @collapse="toggleAssistant"
+        @apply="applyGenerated"
+        @keep="keepGenerated"
       />
       <ResourcePanel
         v-else-if="panelOpen"
@@ -301,16 +300,16 @@
         @update:ai="updateAi"
         @update:shot="updateField"
       />
-      <aside v-else class="assistant-rail" aria-label="助手收起区">
+      <aside v-else class="assistant-rail" aria-label="生成面板收起区">
         <button
           type="button"
           class="assistant-rail-btn"
           :aria-expanded="false"
-          aria-controls="stage-assistant"
-          title="展开 AI 助手"
+          aria-controls="stage-generate"
+          title="展开模型生成面板"
           @click="toggleAssistant"
         >
-          <span>AI 助手</span>
+          <span>模型生成</span>
         </button>
       </aside>
 
@@ -405,7 +404,7 @@ import StageTabs from './components/StageTabs.vue'
 import WorkNav from './components/WorkNav.vue'
 import ScriptFlowNav from './components/ScriptFlowNav.vue'
 import ResourcePanel from './components/ResourcePanel.vue'
-import StageAssistant from './components/StageAssistant.vue'
+import StageGeneratePanel from './components/StageGeneratePanel.vue'
 import EditTimeline from './components/EditTimeline.vue'
 import ScriptFlowCanvas from './canvases/ScriptFlowCanvas.vue'
 import AssetsCanvas from './canvases/AssetsCanvas.vue'
@@ -437,7 +436,6 @@ import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 import { readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
 import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
-import type { AssistantCandidate } from './domain/assistant'
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
@@ -1354,44 +1352,70 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   if (payload.source !== 'auto') ui.toast(payload.source === 'ai' ? '智能草稿已应用，可继续手动修改' : '修改已应用', 'ok')
 }
 
-/** 助手候选采用：按候选类型把结果写进正文，只动目标场次或追加新场次。 */
-async function applyAssistant(payload: { candidate: AssistantCandidate; after: string }) {
-  const { candidate, after } = payload
-  const targetEp = Number(candidate.ep) || ep.value
+type GeneratedBlock = { type: ScriptBlock['type']; speaker: string; text: string }
+type GeneratedScene = { title: string; summary: string; space: string; location: string; time: string; chars: string[] }
+
+/** 生成面板采用：内容块写进指定场次（续写追加、其余替换），场次清单追加到本集末尾。 */
+async function applyGenerated(payload: {
+  kind: 'blocks' | 'scenes' | 'outline'
+  task: string
+  ep: number
+  sceneId: string
+  blocks: GeneratedBlock[]
+  scenes: GeneratedScene[]
+  summary: string
+  beats: string[]
+}) {
+  const targetEp = Number(payload.ep) || ep.value
   const doc = readScriptDoc(content.value, targetEp)
-  if (candidate.target === 'scene') {
-    const no = String(doc.scenes.length + 1).padStart(2, '0')
-    const draft = candidate.draft
-    const scene: ScriptScene = {
-      id: `${targetEp}-S${no}`,
-      no,
-      location: draft?.location || '地点待定',
-      space: draft?.space || '内景',
-      time: draft?.time || '夜',
-      chars: draft?.chars ?? [],
-      goal: draft?.goal || after.split('\n')[0] || '新场次目标待补',
-      blocks: (draft?.blocks ?? []).map((block, index) => ({
-        id: `${targetEp}-S${no}-B${index + 1}`,
-        type: block.type as ScriptBlock['type'],
-        speaker: block.speaker,
-        tone: '',
-        text: block.text,
-      })),
+  if (payload.kind === 'blocks') {
+    const scene = doc.scenes.find((row) => row.id === payload.sceneId)
+    if (!scene) {
+      ui.toast('目标场次已不存在：请重新选择场次后再采用', 'bad')
+      return
     }
-    await applyContent({
-      scope: `script.${targetEp}`,
-      source: 'auto',
-      values: { doc: serializeScriptDoc({ ...doc, scenes: [...doc.scenes, scene] }) },
-    })
-    ui.toast(`候选已采用：第 ${targetEp} 集追加第 ${no} 场，可继续补对白`, 'ok')
-  } else if (candidate.target === 'scene-goal' && candidate.sceneId) {
-    const scenes = doc.scenes.map((row) => (row.id === candidate.sceneId ? { ...row, goal: after } : row))
+    const offset = payload.task === 'continue_scene' ? scene.blocks.length : 0
+    const built: ScriptBlock[] = payload.blocks.map((block, index) => ({
+      id: `${targetEp}-S${scene.no}-B${offset + index + 1}`,
+      type: block.type,
+      speaker: block.speaker,
+      tone: '',
+      text: block.text,
+    }))
+    const blocks = payload.task === 'continue_scene' ? [...scene.blocks, ...built] : built
+    const scenes = doc.scenes.map((row) => (row.id === scene.id ? { ...row, blocks } : row))
     await applyContent({
       scope: `script.${targetEp}`,
       source: 'auto',
       values: { doc: serializeScriptDoc({ ...doc, scenes }) },
     })
-    ui.toast('候选已采用：本场目标已更新，正文内容块未动', 'ok')
+    ui.toast(
+      payload.task === 'continue_scene'
+        ? `已续写第 ${scene.no} 场：追加 ${built.length} 个内容块`
+        : `已写入第 ${scene.no} 场：替换为 ${built.length} 个内容块`,
+      'ok',
+    )
+  } else if (payload.kind === 'scenes') {
+    const start = doc.scenes.length
+    const added: ScriptScene[] = payload.scenes.map((row, index) => {
+      const no = String(start + index + 1).padStart(2, '0')
+      return {
+        id: `${targetEp}-S${no}`,
+        no,
+        location: row.location || '地点待定',
+        space: row.space || '内景',
+        time: row.time || '夜',
+        chars: row.chars ?? [],
+        goal: row.summary || row.title || '场次目标待补',
+        blocks: [],
+      }
+    })
+    await applyContent({
+      scope: `script.${targetEp}`,
+      source: 'auto',
+      values: { doc: serializeScriptDoc({ ...doc, scenes: [...doc.scenes, ...added] }) },
+    })
+    ui.toast(`已追加 ${added.length} 场：场次只有目标，正文可在「生成本场正文」里补`, 'ok')
   }
   if (targetEp !== ep.value) {
     ep.value = targetEp
@@ -1399,25 +1423,25 @@ async function applyAssistant(payload: { candidate: AssistantCandidate; after: s
   }
 }
 
-/** 保留为候选：只记在作品数据里，正文不变，后续可在同一入口找回。 */
-function keepAssistant(candidate: AssistantCandidate) {
-  const raw = content.value['assistant.candidate']?.items
-  let rows: AssistantCandidate[] = []
+/** 保留为候选：只记在作品数据里，正文不变，之后可在同一入口找回。 */
+function keepGenerated(payload: { title: string; model: string; text: string; at: string }) {
+  const raw = content.value['assist.recent']?.items
+  let rows: Array<{ title: string; model: string; text: string; at: string }> = []
   try {
-    rows = raw ? (JSON.parse(String(raw)) as AssistantCandidate[]) : []
+    rows = raw ? (JSON.parse(String(raw)) as Array<{ title: string; model: string; text: string; at: string }>) : []
   } catch {
     rows = []
   }
-  const next = [...rows.filter((row) => row.id !== candidate.id), candidate].slice(-12)
+  const next = [...rows, payload].slice(-12)
   content.value = {
     ...content.value,
-    'assistant.candidate': {
+    'assist.recent': {
       items: JSON.stringify(next),
-      at: new Date().toLocaleString('zh-CN', { hour12: false }),
+      at: payload.at,
     },
   }
   persistWorkspace()
-  ui.toast(`已保留候选「${candidate.title}」，正文未改`, 'info')
+  ui.toast(`已保留「${payload.title}」为候选，正文未改`, 'info')
 }
 
 /** 影响报告确认：记录确认动作与原报告结论，下游内容保持原样，由用户逐项复核。 */

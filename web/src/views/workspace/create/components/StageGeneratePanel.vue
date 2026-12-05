@@ -1,0 +1,553 @@
+<template>
+  <aside class="stage-generate" aria-label="模型生成面板">
+    <header class="sg-head">
+      <div>
+        <span class="sg-kicker">模型生成</span>
+        <b class="sg-title">{{ stage.label }}</b>
+        <small>按钮触发 · 结果采用后才写进正文</small>
+      </div>
+      <button type="button" class="sg-collapse" title="收起生成面板" @click="$emit('collapse')">收起</button>
+    </header>
+
+    <div class="sg-context">
+      <span>{{ stage.label }}</span>
+      <span>第 {{ ep }} 集</span>
+      <span>{{ selection || currentStep?.label || '未选中对象' }}</span>
+    </div>
+
+    <section class="sg-model" aria-labelledby="sg-model-label">
+      <label id="sg-model-label" for="sg-model-select">使用模型</label>
+      <select id="sg-model-select" v-model="profile" :disabled="Boolean(running) || loadingModels">
+        <option v-if="!models.length" value="">暂无可用模型</option>
+        <option v-for="row in models" :key="row.profile" :value="row.profile">
+          {{ row.label }}{{ row.primary ? '（主模型）' : row.backup ? '（备用）' : '' }} · {{ row.providerName }}
+        </option>
+      </select>
+      <small v-if="currentModel">单次最长等待 {{ currentModel.timeoutSeconds }} 秒 · {{ currentModel.price || '按上游计费' }}</small>
+      <p v-if="loadingModels" class="sg-note">正在读取可用模型…</p>
+      <p v-else-if="modelsError" class="sg-warn" role="alert">
+        {{ modelsError }}
+        <button type="button" @click="loadModels">重新读取</button>
+      </p>
+      <p v-else-if="modelsHint" class="sg-warn">
+        {{ modelsHint }}
+        <button type="button" @click="loadModels">重新读取</button>
+      </p>
+      <p v-else-if="!models.length" class="sg-warn">
+        还没有读到模型清单
+        <button type="button" @click="loadModels">重新读取</button>
+      </p>
+    </section>
+
+    <section v-if="scriptStage" class="sg-actions" aria-labelledby="sg-actions-label">
+      <h3 id="sg-actions-label" class="sg-section-title">可用的生成功能</h3>
+      <div class="sg-scene">
+        <label for="sg-scene-select">作用场次</label>
+        <select id="sg-scene-select" v-model="sceneId" :disabled="Boolean(running)">
+          <option value="">不指定场次</option>
+          <option v-for="row in scenes" :key="row.id" :value="row.id">第 {{ row.no }} 场 · {{ row.location || '地点待定' }}</option>
+        </select>
+      </div>
+      <div class="sg-buttons" role="group" aria-label="生成功能">
+        <button
+          v-for="row in tasks"
+          :key="row.task"
+          type="button"
+          :disabled="Boolean(running) || Boolean(blockedReason(row.task))"
+          :title="blockedReason(row.task) || row.hint"
+          @click="run(row)"
+        >
+          <b>{{ row.label }}</b>
+          <small>{{ blockedReason(row.task) || row.hint }}</small>
+        </button>
+      </div>
+      <label v-if="canUseInstruction" class="sg-instruction">
+        <span>补充要求（可选）</span>
+        <input v-model="instruction" type="text" maxlength="200" placeholder="例如：让顾沉先开口，结尾留一个反转" />
+      </label>
+    </section>
+
+    <p v-else class="sg-empty">
+      当前阶段还没有接入生成能力：{{ stage.label }}的产物在各自画布里生成，接入后会在这里出现对应按钮。
+    </p>
+
+    <div class="sg-scroll">
+      <div v-if="running" class="sg-running" role="status" aria-live="polite">
+        <b>正在生成：{{ runningLabel }}</b>
+        <small>已等待 {{ elapsed }} 秒 · 本机模型首次装载较慢，单次最长 {{ timeoutHint }} 秒</small>
+        <button type="button" @click="abandon">不再等待</button>
+      </div>
+
+      <div v-if="failure" class="sg-error" role="alert">
+        <b>本次生成没有成功</b>
+        <p>{{ failure.message }}</p>
+        <small v-if="failure.hint">{{ failure.hint }}</small>
+        <div class="sg-error-actions">
+          <button type="button" @click="retry">换一个模型重试</button>
+          <button type="button" @click="failure = null">关闭</button>
+        </div>
+      </div>
+
+      <article v-if="result" class="sg-result">
+        <header>
+          <b>{{ result.taskLabel }}</b>
+          <span>{{ result.model.label }}</span>
+        </header>
+        <small>{{ result.model.providerName }} · 用时 {{ (result.latencyMs / 1000).toFixed(1) }} 秒 · 任务 {{ result.taskId.slice(0, 8) }}</small>
+
+        <ul v-if="result.warnings.length" class="sg-warnings">
+          <li v-for="item in result.warnings" :key="item">{{ item }}</li>
+        </ul>
+
+        <ol v-if="result.structured?.blocks?.length" class="sg-blocks">
+          <li v-for="(block, index) in result.structured.blocks" :key="index" :class="`is-${block.type}`">
+            <span>{{ block.type === 'dialogue' || block.type === 'behavior' ? block.speaker || BLOCK_LABELS[block.type] : BLOCK_LABELS[block.type] }}</span>
+            <p>{{ block.text }}</p>
+          </li>
+        </ol>
+
+        <ol v-else-if="result.structured?.scenes?.length" class="sg-scenes">
+          <li v-for="(scene, index) in result.structured.scenes" :key="index">
+            <b>第 {{ index + 1 }} 场 · {{ scene.title }}</b>
+            <small>{{ scene.space }} · {{ scene.location }} · {{ scene.time }}{{ scene.chars.length ? ' · ' + scene.chars.join('、') : '' }}</small>
+            <p>{{ scene.summary || '（无场次概要）' }}</p>
+          </li>
+        </ol>
+
+        <div v-else-if="result.structured?.summary || result.structured?.beats?.length" class="sg-outline">
+          <p>{{ result.structured.summary }}</p>
+          <ol>
+            <li v-for="(beat, index) in result.structured.beats ?? []" :key="index">{{ beat }}</li>
+          </ol>
+        </div>
+
+        <pre v-else class="sg-raw">{{ result.text }}</pre>
+
+        <div class="sg-result-actions">
+          <button type="button" class="is-primary" :disabled="!canApply" :title="applyHint" @click="apply">采用</button>
+          <button type="button" @click="keep">保留为候选</button>
+          <button type="button" @click="copy">复制原文</button>
+          <button type="button" class="is-quiet" @click="discard">放弃</button>
+        </div>
+        <small v-if="!canApply" class="sg-note">{{ applyHint }}</small>
+      </article>
+
+      <p v-if="!running && !result && !failure" class="sg-idle">
+        选好模型后点上面的按钮开始生成。这个面板不做对话——按钮本身就是指令。
+      </p>
+    </div>
+  </aside>
+</template>
+
+<script setup lang="ts">
+/** 右栏生成面板：功能按钮触发模型调用，调用前可选任意可用模型，结果先预览、采用后才落正文。 */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ApiError } from '../../../../api'
+import type { Row } from '../../../../services/types.ts'
+import { assistApi, type AssistModel, type AssistResult, type AssistTaskDef } from '../../../../services/assist'
+import type { StageDef } from '../helpers'
+import type { ContentStore } from '../model'
+import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
+
+const props = defineProps<{
+  stage: StageDef
+  step: string
+  project?: Row
+  ep: number
+  selection: string
+  content?: ContentStore
+  episodes?: Row[]
+  characters?: Row[]
+}>()
+
+const emit = defineEmits<{
+  (event: 'collapse'): void
+  (event: 'apply', payload: {
+    kind: 'blocks' | 'scenes' | 'outline'
+    task: string
+    ep: number
+    sceneId: string
+    blocks: Array<{ type: ScriptBlock['type']; speaker: string; text: string }>
+    scenes: Array<{ title: string; summary: string; space: string; location: string; time: string; chars: string[] }>
+    summary: string
+    beats: string[]
+  }): void
+  (event: 'keep', payload: { title: string; model: string; text: string; at: string }): void
+}>()
+
+const PROFILE_KEY = 'sp-create-generate-profile'
+const BLOCK_LABELS: Record<string, string> = {
+  action: '动作',
+  dialogue: '对白',
+  behavior: '行为',
+  narration: '旁白',
+  transition: '转场',
+}
+
+const scriptStage = computed(() => props.stage.key === 'script')
+const currentStep = computed(() => props.stage.steps.find((item) => item.key === props.step))
+const contentStore = computed<ContentStore>(() => props.content ?? {})
+
+const models = ref<AssistModel[]>([])
+const tasks = ref<AssistTaskDef[]>([])
+const modelsHint = ref('')
+const modelsError = ref('')
+const loadingModels = ref(false)
+const profile = ref('')
+
+const sceneId = ref('')
+const instruction = ref('')
+const running = ref<AssistTaskDef | null>(null)
+const elapsed = ref(0)
+const failure = ref<{ message: string; hint: string } | null>(null)
+const result = ref<AssistResult | null>(null)
+
+let timer: number | undefined
+let seq = 0
+
+const currentModel = computed(() => models.value.find((row) => row.profile === profile.value) ?? null)
+const timeoutHint = computed(() => currentModel.value?.timeoutSeconds ?? 60)
+const runningLabel = computed(() => running.value?.label ?? '')
+const scenes = computed<ScriptScene[]>(() => readScriptDoc(contentStore.value, props.ep).scenes)
+const targetScene = computed(() => scenes.value.find((row) => row.id === sceneId.value) ?? null)
+const canUseInstruction = computed(() => ['scene_blocks', 'continue_scene', 'script_polish', 'scene_structure'].includes(running.value?.task ?? '') || !running.value)
+
+/** 场次相关按钮的前置条件写在这里，按钮上直接显示「缺什么」，不只做灰化。 */
+function blockedReason(task: string): string {
+  if (!models.value.length) return '暂无可用模型：请先在企业设置里配置文本模型'
+  if (!scriptStage.value) return ''
+  if (task === 'scene_structure') return scenes.value.length ? '本集已有场次，生成后会追加到末尾' : ''
+  if (!scenes.value.length) return '本集还没有场次：先用「生成场次清单」建场'
+  if (!sceneId.value) return '先在上方选择作用场次'
+  if (task === 'continue_scene' && !(targetScene.value?.blocks.length)) return '本场还没有内容：用「生成本场正文」起笔'
+  if (task === 'script_polish' && !(targetScene.value?.blocks.length)) return '本场还没有内容可打磨'
+  return ''
+}
+
+const canApply = computed(() => {
+  const data = result.value?.structured
+  if (!data) return false
+  if (data.blocks?.length) return Boolean(sceneId.value)
+  if (data.scenes?.length) return true
+  if (data.summary || data.beats?.length) return false
+  return false
+})
+
+const applyHint = computed(() => {
+  if (!result.value?.structured) return '这次没有可解析的结构化内容，只能复制原文'
+  if (result.value.structured.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
+  if (result.value.structured.summary || result.value.structured.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
+  return ''
+})
+
+function loadModels() {
+  const projectId = String(props.project?.id ?? '')
+  if (!projectId) return  loadingModels.value = true
+  modelsError.value = ''
+  assistApi
+    .models(projectId)
+    .then((data) => {
+      models.value = data.models ?? []
+      tasks.value = data.tasks ?? []
+      modelsHint.value = data.hint ?? ''
+      const stored = window.localStorage.getItem(PROFILE_KEY) ?? ''
+      const preferred = data.models?.some((row) => row.profile === stored) ? stored : data.defaultProfile
+      profile.value = preferred || data.models?.[0]?.profile || ''
+    })
+    .catch((error: unknown) => {
+      models.value = []
+      tasks.value = []
+      modelsError.value = error instanceof Error ? error.message : '模型清单读取失败'
+    })
+    .finally(() => {
+      loadingModels.value = false
+    })
+}
+
+// 项目信息可能比面板晚一步就绪：就绪后再读模型清单，避免面板停在「暂无可用模型」。
+watch(
+  () => props.project?.id,
+  (next) => {
+    if (next) loadModels()
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [props.project?.id, props.ep],
+  () => {
+    sceneId.value = ''
+    result.value = null
+    failure.value = null
+  },
+)
+
+watch(profile, (next) => {
+  if (next) window.localStorage.setItem(PROFILE_KEY, next)
+})
+
+onBeforeUnmount(stopTimer)
+
+function stopTimer() {
+  if (timer) window.clearInterval(timer)
+  timer = undefined
+}
+
+function startTimer() {
+  stopTimer()
+  elapsed.value = 0
+  timer = window.setInterval(() => {
+    elapsed.value += 1
+  }, 1000)
+}
+
+function episodeRow() {
+  return (props.episodes ?? []).find((row) => Number(row.no) === props.ep)
+}
+
+function sceneText(scene: ScriptScene | null): string {
+  if (!scene) return ''
+  return scene.blocks
+    .map((block) => {
+      if (block.type === 'dialogue') return `${block.speaker || '角色'}：${block.text}`
+      if (block.type === 'transition' || block.type === 'context') return `【${BLOCK_LABELS[block.type] ?? block.type}】${block.text}`
+      return block.text
+    })
+    .join('\n')
+    .slice(0, 4000)
+}
+
+function buildInput() {
+  const story = contentStore.value.story ?? {}
+  const row = episodeRow()
+  return {
+    projectName: String(props.project?.name ?? ''),
+    genre: String(props.project?.genre ?? ''),
+    logline: String(story.oneLine ?? ''),
+    style: String(props.project?.style ?? ''),
+    characters: (props.characters ?? []).map((item) => String(item.name ?? '')).filter(Boolean).slice(0, 12),
+    episodeNo: props.ep,
+    episodeTitle: String(row?.title ?? ''),
+    episodeGoal: String(row?.goal ?? row?.outcome ?? ''),
+    episodeHook: String(row?.hook ?? ''),
+    sceneTitle: targetScene.value ? `第 ${targetScene.value.no} 场` : '',
+    sceneLocation: targetScene.value?.location ?? '',
+    sceneTime: targetScene.value?.time ?? '',
+    sceneSpace: targetScene.value?.space ?? '',
+    sceneGoal: targetScene.value?.goal ?? '',
+    existingText: sceneText(targetScene.value),
+    instruction: instruction.value.trim(),
+  }
+}
+
+function newKey(): string {
+  const cryptoApi = window.crypto
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID()
+  seq += 1
+  return `assist-${Date.now()}-${seq}`
+}
+
+async function run(row: AssistTaskDef) {
+  if (running.value) return
+  if (blockedReason(row.task) && blockedReason(row.task) !== '本集已有场次，生成后会追加到末尾') return
+  const projectId = String(props.project?.id ?? '')
+  if (!projectId) {
+    failure.value = { message: '还没有选定项目，无法生成', hint: '先在项目列表里选择项目再回到工作台' }
+    return
+  }
+  running.value = row
+  failure.value = null
+  result.value = null
+  startTimer()
+  try {
+    const data = await assistApi.generate(
+      projectId,
+      { task: row.task, profile: profile.value, input: buildInput() },
+      newKey(),
+    )
+    result.value = data
+  } catch (error) {
+    const detail = error instanceof ApiError ? (error.details as Record<string, unknown> | undefined) : undefined
+    failure.value = {
+      message: error instanceof Error ? error.message : '生成失败',
+      hint: String(detail?.hint ?? ''),
+    }
+  } finally {
+    running.value = null
+    stopTimer()
+  }
+}
+
+function retry() {
+  const row = tasks.value.find((item) => item.task === result.value?.task) ?? running.value
+  const fallback = row ?? tasks.value[0]
+  failure.value = null
+  if (fallback) void run(fallback)
+}
+
+function abandon() {
+  running.value = null
+  stopTimer()
+  failure.value = { message: '已停止等待', hint: '后端任务可能仍在执行；需要结果时再点一次按钮即可' }
+}
+
+function apply() {
+  const data = result.value?.structured
+  if (!result.value || !data) return
+  emit('apply', {
+    kind: data.blocks?.length ? 'blocks' : data.scenes?.length ? 'scenes' : 'outline',
+    task: result.value.task,
+    ep: props.ep,
+    sceneId: sceneId.value,
+    blocks: data.blocks ?? [],
+    scenes: data.scenes ?? [],
+    summary: data.summary ?? '',
+    beats: data.beats ?? [],
+  })
+  result.value = null
+}
+
+function keep() {
+  if (!result.value) return
+  emit('keep', {
+    title: result.value.taskLabel,
+    model: result.value.model.label,
+    text: result.value.text,
+    at: new Date().toLocaleString('zh-CN', { hour12: false }),
+  })
+  result.value = null
+}
+
+function copy() {
+  if (!result.value) return
+  void navigator.clipboard?.writeText(result.value.text)
+}
+
+function discard() {
+  result.value = null
+}
+</script>
+
+<style scoped>
+.stage-generate {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ds-surface-1);
+  border-left: 1px solid var(--ds-border);
+}
+.sg-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid var(--ds-border);
+}
+.sg-head > div { display: grid; gap: 2px; }
+.sg-kicker { font-size: 9.5px; letter-spacing: .14em; color: var(--ds-text-muted); }
+.sg-title { font-size: 13px; font-weight: 650; color: var(--ds-text-primary); }
+.sg-head small { font-size: 10.5px; color: var(--ds-text-muted); }
+.sg-collapse {
+  flex: none; min-width: 44px; height: 24px; padding: 0 8px;
+  font-size: 10px; color: var(--ds-text-muted); cursor: pointer;
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px;
+}
+.sg-collapse:hover { color: var(--ds-text-primary); border-color: var(--ds-interactive-line); }
+.sg-context {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ds-border);
+}
+.sg-context span {
+  padding: 2px 6px; font-size: 10px; color: var(--ds-text-muted);
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px;
+}
+.sg-model { display: grid; gap: 4px; padding: 9px 12px; border-bottom: 1px solid var(--ds-border); }
+.sg-model label { font-size: 9.5px; color: var(--ds-text-muted); }
+.sg-model select {
+  height: 28px; padding: 0 6px;
+  font-family: inherit; font-size: 10.5px; color: var(--ds-text-secondary);
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px;
+}
+.sg-model small { font-size: 9.5px; color: var(--ds-text-muted); }
+.sg-section-title {
+  margin: 0 0 5px; font-size: 9.5px; font-weight: 600; letter-spacing: .08em;
+  color: var(--ds-text-muted); text-transform: uppercase;
+}
+.sg-actions { display: grid; gap: 7px; padding: 9px 12px; border-bottom: 1px solid var(--ds-border); }
+.sg-scene { display: grid; gap: 3px; }
+.sg-scene label { font-size: 9.5px; color: var(--ds-text-muted); }
+.sg-scene select {
+  height: 26px; padding: 0 6px;
+  font-family: inherit; font-size: 10.5px; color: var(--ds-text-secondary);
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px;
+}
+.sg-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.sg-buttons button {
+  display: grid; gap: 2px; min-height: 46px; padding: 6px 7px;
+  text-align: left; cursor: pointer;
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px;
+}
+.sg-buttons button b { font-size: 11px; font-weight: 600; color: var(--ds-text-primary); }
+.sg-buttons button small { font-size: 9px; line-height: 1.45; color: var(--ds-text-muted); }
+.sg-buttons button:hover:not(:disabled) { border-color: var(--ds-interactive-line); background: var(--ds-interactive-soft); }
+.sg-buttons button:disabled { cursor: not-allowed; opacity: .55; }
+.sg-buttons button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.sg-instruction { display: grid; gap: 3px; }
+.sg-instruction span { font-size: 9.5px; color: var(--ds-text-muted); }
+.sg-instruction input {
+  height: 26px; padding: 0 7px; font: inherit; font-size: 10.5px;
+  color: var(--ds-text-primary); background: var(--ds-surface-2);
+  border: 1px solid var(--ds-border); border-radius: 5px;
+}
+.sg-instruction input:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.sg-empty { margin: 0; padding: 12px; font-size: 10.5px; line-height: 1.7; color: var(--ds-text-muted); }
+.sg-scroll { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 9px; padding: 10px 12px; }
+.sg-idle { margin: 0; font-size: 10.5px; line-height: 1.7; color: var(--ds-text-muted); }
+.sg-note { font-size: 9.5px; line-height: 1.6; color: var(--ds-text-muted); }
+.sg-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 9.5px; line-height: 1.6; color: var(--ds-warning); }
+.sg-warn button, .sg-running button, .sg-error-actions button {
+  height: 22px; padding: 0 8px; font-size: 9.5px; cursor: pointer;
+  color: var(--ds-text-secondary); background: var(--ds-surface-2);
+  border: 1px solid var(--ds-border); border-radius: 4px;
+}
+.sg-running { display: grid; gap: 5px; padding: 9px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-interactive-line); border-radius: 7px; }
+.sg-running b { font-size: 11px; color: var(--ds-text-primary); }
+.sg-running small { font-size: 9.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.sg-running button { justify-self: start; }
+.sg-error { display: grid; gap: 5px; padding: 9px 10px; background: var(--ds-danger-soft, var(--ds-surface-2)); border: 1px solid var(--ds-danger); border-radius: 7px; }
+.sg-error b { font-size: 11px; color: var(--ds-danger); }
+.sg-error p { margin: 0; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
+.sg-error small { font-size: 9.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.sg-error-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.sg-result { display: grid; gap: 6px; padding: 9px 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 7px; }
+.sg-result > header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.sg-result > header b { font-size: 11.5px; color: var(--ds-text-primary); }
+.sg-result > header span { padding: 1px 6px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
+.sg-result > small { font-size: 9px; color: var(--ds-text-muted); }
+.sg-warnings { display: grid; gap: 3px; margin: 0; padding-left: 14px; }
+.sg-warnings li { font-size: 9px; line-height: 1.55; color: var(--ds-warning); }
+.sg-blocks, .sg-scenes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sg-blocks li { padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-left-width: 2px; border-radius: 4px; }
+.sg-blocks li.is-dialogue { border-left-color: var(--ds-interactive-line); }
+.sg-blocks li.is-action { border-left-color: var(--ds-border); }
+.sg-blocks li.is-parenthetical { border-left-color: var(--ds-warning); }
+.sg-blocks li span { font-size: 8.5px; color: var(--ds-text-muted); }
+.sg-blocks li p { margin: 1px 0 0; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); }
+.sg-scenes li { display: grid; gap: 1px; padding: 5px 7px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sg-scenes li b { font-size: 10px; color: var(--ds-text-primary); }
+.sg-scenes li small { font-size: 8.5px; color: var(--ds-text-muted); }
+.sg-scenes li p { margin: 1px 0 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sg-outline { display: grid; gap: 4px; }
+.sg-outline p { margin: 0; font-size: 10.5px; line-height: 1.65; color: var(--ds-text-secondary); }
+.sg-outline ol { display: grid; gap: 3px; margin: 0; padding-left: 16px; }
+.sg-outline li { font-size: 9.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.sg-raw { max-height: 220px; margin: 0; overflow: auto; padding: 6px 7px; font-family: inherit; font-size: 10px; line-height: 1.6; color: var(--ds-text-secondary); white-space: pre-wrap; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sg-result-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.sg-result-actions button { height: 24px; padding: 0 9px; font-size: 10px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 4px; }
+.sg-result-actions button.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: transparent; }
+.sg-result-actions button.is-quiet { color: var(--ds-text-muted); }
+.sg-result-actions button:disabled { cursor: not-allowed; opacity: .5; }
+</style>

@@ -1,0 +1,278 @@
+"""按钮任务与提示词：每个任务只讲一件事，并要求模型只回一段可解析的 JSON。
+
+放在这里而不散在路由里，是为了让「页面按钮 — 提示词 — 回执结构」三处能一眼对齐：
+新增一个按钮，就是在这里加一条 ``TASK_SPECS``，其余层不需要分支。
+"""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+
+BLOCK_TYPES = {"action", "dialogue", "behavior", "narration", "transition"}
+MAX_BLOCKS = 40
+MAX_SCENES = 12
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    code: str
+    label: str
+    hint: str
+    build_prompt: Callable[[dict], str]
+    parse: Callable[[str], tuple[dict | None, list[str]]]
+
+
+def _line(label: str, value: object, *, fallback: str = "未提供") -> str:
+    text = str(value or "").strip()
+    return f"{label}：{text or fallback}"
+
+
+def _context_lines(payload: dict) -> list[str]:
+    characters = "、".join(
+        str(item).strip() for item in payload.get("characters") or [] if str(item).strip()
+    )
+    return [
+        _line("项目", payload.get("projectName"), fallback="当前短剧项目"),
+        _line("类型", payload.get("genre")),
+        _line("一句话故事", payload.get("logline")),
+        _line("风格", payload.get("style")),
+        _line("主要人物", characters),
+        _line("第几集", payload.get("episodeNo")),
+        _line("本集标题", payload.get("episodeTitle")),
+        _line("本集目标", payload.get("episodeGoal")),
+        _line("本集钩子", payload.get("episodeHook")),
+    ]
+
+
+def _scene_line(payload: dict) -> str:
+    return (
+        f"本场信息：{payload.get('sceneTitle') or '未命名'}｜"
+        f"{payload.get('sceneSpace') or '内外景未定'}｜"
+        f"{payload.get('sceneLocation') or '地点未定'}｜"
+        f"{payload.get('sceneTime') or '时间未定'}；"
+        f"场面目标：{payload.get('sceneGoal') or '未提供'}"
+    )
+
+
+def _extract_json(text: str) -> dict | None:
+    """从模型输出里取第一段 JSON 对象：容忍代码围栏、前后解释文字。"""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if raw.startswith("```"):
+        lines = [line for line in raw.splitlines() if not line.strip().startswith("```")]
+        raw = "\n".join(lines).strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        value = json.loads(raw[start : end + 1])
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _clean_text(value: object, *, limit: int = 400) -> str:
+    return str(value or "").strip()[:limit]
+
+
+def _parse_blocks(text: str) -> tuple[dict | None, list[str]]:
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    rows = payload.get("blocks")
+    if not isinstance(rows, list) or not rows:
+        return None, ["模型返回里没有 blocks 数组，本次只能查看原文"]
+    warnings: list[str] = []
+    blocks: list[dict] = []
+    for row in rows[:MAX_BLOCKS]:
+        if not isinstance(row, dict):
+            continue
+        body = _clean_text(row.get("text"))
+        if not body:
+            continue
+        kind = str(row.get("type") or "").strip().lower()
+        if kind not in BLOCK_TYPES:
+            if kind:
+                warnings.append(f"忽略了无法识别的块类型「{kind}」")
+            kind = "action"
+        speaker = _clean_text(row.get("speaker"), limit=40) if kind == "dialogue" else ""
+        blocks.append({"type": kind, "speaker": speaker, "text": body})
+    if not blocks:
+        return None, ["模型返回的内容块为空，本次只能查看原文"]
+    if len(rows) > MAX_BLOCKS:
+        warnings.append(f"块数超过 {MAX_BLOCKS} 条，已截断")
+    return {"blocks": blocks}, warnings
+
+
+def _parse_scenes(text: str) -> tuple[dict | None, list[str]]:
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    rows = payload.get("scenes")
+    if not isinstance(rows, list) or not rows:
+        return None, ["模型返回里没有 scenes 数组，本次只能查看原文"]
+    scenes: list[dict] = []
+    for index, row in enumerate(rows[:MAX_SCENES], start=1):
+        if not isinstance(row, dict):
+            continue
+        summary = _clean_text(row.get("summary") or row.get("goal"), limit=600)
+        title = _clean_text(row.get("title"), limit=60) or f"第 {index} 场"
+        scenes.append(
+            {
+                "title": title,
+                "summary": summary,
+                "space": _clean_text(row.get("space"), limit=20) or "内景",
+                "location": _clean_text(row.get("location"), limit=40) or "地点待定",
+                "time": _clean_text(row.get("time"), limit=20) or "夜",
+                "chars": [
+                    _clean_text(item, limit=20)
+                    for item in (row.get("chars") or [])
+                    if _clean_text(item, limit=20)
+                ][:10],
+            }
+        )
+    if not scenes:
+        return None, ["模型返回的场次为空，本次只能查看原文"]
+    warnings: list[str] = []
+    if len(rows) > MAX_SCENES:
+        warnings.append(f"场次超过 {MAX_SCENES} 场，已截断")
+    return {"scenes": scenes}, warnings
+
+
+def _parse_outline(text: str) -> tuple[dict | None, list[str]]:
+    payload = _extract_json(text)
+    if payload is None:
+        return None, ["模型没有返回可解析的结构化内容，本次只能查看原文"]
+    summary = _clean_text(payload.get("summary"), limit=1200)
+    beats = [
+        _clean_text(item, limit=200)
+        for item in (payload.get("beats") or [])
+        if _clean_text(item, limit=200)
+    ][:12]
+    if not summary and not beats:
+        return None, ["模型返回里既没有 summary 也没有 beats，本次只能查看原文"]
+    return {"summary": summary, "beats": beats}, []
+
+
+_BLOCKS_FORMAT = (
+    '只输出一个 JSON 对象，形如 {"blocks":[{"type":"action","speaker":"","text":"…"}]}。'
+    "type 只能取 action（动作与环境描写，speaker 留空）、dialogue（人物对白，speaker 写人物名）、"
+    "behavior（人物行为，speaker 写人物名）、narration（旁白）、transition（转场说明）。"
+    "不要输出 JSON 以外的任何文字，不要写解释、不要用代码围栏。"
+)
+
+
+def _scene_blocks_prompt(payload: dict) -> str:
+    existing = str(payload.get("existingText") or "").strip()
+    lines = [
+        "你是短剧编剧，请按给定信息写出这一场的正文。",
+        *_context_lines(payload),
+        _scene_line(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+    ]
+    if existing:
+        lines.append("这一场已有内容（续写要与它自然衔接，不要重复已有句子）：\n" + existing[:3000])
+    lines.append(_BLOCKS_FORMAT)
+    lines.append("篇幅控制：4 到 12 个块，对白要短，动作只写镜头看得见的东西。")
+    return "\n".join(lines)
+
+
+def _continue_scene_prompt(payload: dict) -> str:
+    existing = str(payload.get("existingText") or "").strip()
+    lines = [
+        "你是短剧编剧，请顺着这一场已有内容往下续写，只写新增部分。",
+        *_context_lines(payload),
+        _scene_line(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+        "已有内容：\n" + (existing[:3000] or "（本场还没有内容，请从开场写起）"),
+    ]
+    lines.append(_BLOCKS_FORMAT)
+    lines.append("篇幅控制：3 到 8 个块，承接已有结尾的情绪与悬念，不要重述前文。")
+    return "\n".join(lines)
+
+
+def _scene_structure_prompt(payload: dict) -> str:
+    lines = [
+        "你是短剧编剧，请把这一集拆成场次清单。",
+        *_context_lines(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+        (
+            '只输出一个 JSON 对象，形如 {"scenes":[{"title":"场次名","summary":"这一场发生什么",'
+            '"space":"内景/外景","location":"地点","time":"日/夜/黄昏","chars":["人物名"],'
+            '"goal":"场面目标"}]}。'
+        ),
+        "不要输出 JSON 以外的任何文字。篇幅控制：3 到 8 场，按时间顺序推进，每场只写一个冲突。",
+    ]
+    return "\n".join(lines)
+
+
+def _episode_outline_prompt(payload: dict) -> str:
+    lines = [
+        "你是短剧编剧，请写出这一集的分集概述与节拍。",
+        *_context_lines(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+        '只输出一个 JSON 对象，形如 {"summary":"本集概述","beats":["节拍一","节拍二"]}。',
+        "不要输出 JSON 以外的任何文字。概述 120 字以内，节拍 4 到 8 条，每条一句话。",
+    ]
+    return "\n".join(lines)
+
+
+def _polish_prompt(payload: dict) -> str:
+    lines = [
+        "你是短剧编剧，请在保留情节与人物关系的前提下打磨这一场正文：对白更口语，动作更具体。",
+        *_context_lines(payload),
+        _scene_line(payload),
+        _line("用户的额外要求", payload.get("instruction")),
+        "待打磨的正文：\n" + str(payload.get("existingText") or "").strip()[:4000],
+    ]
+    lines.append(_BLOCKS_FORMAT)
+    lines.append("篇幅与原文接近，不要增删情节，不要改人物名。")
+    return "\n".join(lines)
+
+
+TASK_SPECS: dict[str, TaskSpec] = {
+    "scene_blocks": TaskSpec(
+        code="scene_blocks",
+        label="生成本场正文",
+        hint="按本集目标与场面目标写这一场的动作与对白",
+        build_prompt=_scene_blocks_prompt,
+        parse=_parse_blocks,
+    ),
+    "continue_scene": TaskSpec(
+        code="continue_scene",
+        label="续写本场",
+        hint="顺着本场已有内容往下写，不重述前文",
+        build_prompt=_continue_scene_prompt,
+        parse=_parse_blocks,
+    ),
+    "script_polish": TaskSpec(
+        code="script_polish",
+        label="打磨本场",
+        hint="保情节、改口吻：对白更口语，动作更具体",
+        build_prompt=_polish_prompt,
+        parse=_parse_blocks,
+    ),
+    "scene_structure": TaskSpec(
+        code="scene_structure",
+        label="生成场次清单",
+        hint="把本集拆成 3 到 8 场，每场一个冲突",
+        build_prompt=_scene_structure_prompt,
+        parse=_parse_scenes,
+    ),
+    "episode_outline": TaskSpec(
+        code="episode_outline",
+        label="生成本集概述",
+        hint="给出本集概述与 4 到 8 条节拍",
+        build_prompt=_episode_outline_prompt,
+        parse=_parse_outline,
+    ),
+}
+
+
+def catalog() -> list[dict]:
+    """按钮目录：前端只按这份清单渲染，不在页面里另写一份文案。"""
+    return [
+        {"task": spec.code, "label": spec.label, "hint": spec.hint} for spec in TASK_SPECS.values()
+    ]
