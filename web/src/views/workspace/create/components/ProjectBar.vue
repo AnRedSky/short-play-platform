@@ -17,7 +17,7 @@
     <div class="pb-mid">
       <span class="pb-save" :class="{ 'is-dirty': dirty, 'is-saving': saving }">
         <i aria-hidden="true" />
-        {{ dirty ? '有未保存改动' : saving ? '保存中…' : `已保存 · ${savedAt}` }}
+        {{ dirty ? '有未保存改动' : saving ? '保存中…' : `本机已保存 · ${savedAt}` }}
       </span>
       <span v-if="script" class="pb-version">剧本 {{ script.version }}</span>
       <span v-if="timeline" class="pb-version">时间线 {{ timeline.version }}</span>

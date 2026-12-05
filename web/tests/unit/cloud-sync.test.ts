@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CLOUD_AUTO_LOAD_KEY,
   clockLabel,
   cloudSyncLabel,
   hydrateDecision,
+  readCloudAutoLoad,
+  writeCloudAutoLoad,
   type CloudSnapshot,
 } from '../../src/views/workspace/create/domain/cloud-sync'
 
@@ -53,5 +56,56 @@ describe('工作区内容云端镜像', () => {
     expect(clockLabel(null)).toBe('')
     expect(clockLabel('')).toBe('')
     expect(clockLabel('不是时间')).toBe('')
+  })
+
+  it('云端更晚但没开自动载入时只提示，不动本机内容', () => {
+    const decision = hydrateDecision({ story: { theme: '复仇' } }, snapshot(), {
+      autoLoad: false,
+      localUpdatedAt: '2026-12-05T09:00:00+08:00',
+    })
+    expect(decision).toBe('newer')
+    expect(cloudSyncLabel('newer', '', 0)).toContain('点此载入')
+  })
+
+  it('云端更晚且开了自动载入时直接载入', () => {
+    const decision = hydrateDecision({ story: { theme: '复仇' } }, snapshot(), {
+      autoLoad: true,
+      localUpdatedAt: '2026-12-05T09:00:00+08:00',
+    })
+    expect(decision).toBe('load')
+  })
+
+  it('本机更晚时即使开着自动载入也不覆盖', () => {
+    const decision = hydrateDecision({ story: { theme: '复仇' } }, snapshot(), {
+      autoLoad: true,
+      localUpdatedAt: '2026-12-05T11:30:00+08:00',
+    })
+    expect(decision).toBe('skip')
+  })
+
+  it('本机有内容但读不出写入时间时按本机优先处理', () => {
+    expect(hydrateDecision({ story: { theme: '复仇' } }, snapshot(), { autoLoad: true })).toBe('skip')
+    expect(
+      hydrateDecision({ story: { theme: '复仇' } }, snapshot({ updatedAt: '不是时间' }), {
+        autoLoad: true,
+        localUpdatedAt: '2026-12-05T09:00:00+08:00',
+      }),
+    ).toBe('skip')
+  })
+
+  it('自动载入开关存在本机，默认关闭', () => {
+    const store = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    }
+    expect(readCloudAutoLoad(storage)).toBe(false)
+    writeCloudAutoLoad(storage, true)
+    expect(readCloudAutoLoad(storage)).toBe(true)
+    expect(store.get(CLOUD_AUTO_LOAD_KEY)).toBe('yes')
+    writeCloudAutoLoad(storage, false)
+    expect(readCloudAutoLoad(storage)).toBe(false)
+    expect(readCloudAutoLoad(null)).toBe(false)
   })
 })

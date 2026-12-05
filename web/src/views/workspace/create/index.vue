@@ -322,7 +322,7 @@
       <footer class="stage-status" aria-label="工作区状态栏">
         <span class="ss-state" :class="{ 'is-dirty': dirty }">
           <i aria-hidden="true" />
-          {{ saving ? '正在保存…' : dirty ? '有未保存改动' : `已保存 · ${savedAt}` }}
+          {{ saving ? '正在保存…' : dirty ? '有未保存改动' : `本机已保存 · ${savedAt}` }}
         </span>
         <span class="ss-sep" aria-hidden="true">|</span>
         <button
@@ -334,6 +334,17 @@
           @click="retryCloud"
         >
           {{ cloudLabel }}
+        </button>
+        <button
+          type="button"
+          class="ss-cloud-auto"
+          :class="{ 'is-on': cloudAutoLoad }"
+          :aria-pressed="cloudAutoLoad ? 'true' : 'false'"
+          :title="cloudAutoLoad ? '云端较新时自动载入：已开启，点此关闭' : '云端较新时自动载入：已关闭，点此开启'"
+          @click="toggleCloudAutoLoad"
+        >
+          <span class="ss-auto-dot" aria-hidden="true"></span>
+          自动载入
         </button>
         <span class="ss-sep" aria-hidden="true">|</span>
         <span class="ss-stage">{{ activeStage.label }}</span>
@@ -470,7 +481,7 @@ import {
 import { buildImpactReport } from './domain/continuity'
 import ImpactDialog from './components/ImpactDialog.vue'
 import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from './model'
-import { clockLabel, cloudSyncLabel, hydrateDecision } from './domain/cloud-sync'
+import { clockLabel, cloudSyncLabel, hydrateDecision, readCloudAutoLoad, writeCloudAutoLoad } from './domain/cloud-sync'
 import { CANDIDATE_LIMIT, appendCandidate, candidatesFileName, candidatesToJson, exportStamp, mergeCandidates, parseCandidateFile } from './domain/candidate-shelf'
 import { workspaceApi } from '../../../services/workspace'
 import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
@@ -548,7 +559,7 @@ const savedAt = ref('刚刚')
  * - `revision` 是读到的云端版本号，写回时带上，避免把别人先写的内容盖掉；
  * - `conflict` 表示云端已被别人写过，本地这份不自动覆盖，等下一次改动或手动重试。
  */
-const cloud = ref<{ state: 'idle' | 'syncing' | 'synced' | 'failed' | 'conflict'; revision: number; at: string }>({
+const cloud = ref<{ state: 'idle' | 'syncing' | 'synced' | 'failed' | 'newer' | 'conflict'; revision: number; at: string }>({
   state: 'idle',
   revision: 0,
   at: '',
@@ -556,9 +567,21 @@ const cloud = ref<{ state: 'idle' | 'syncing' | 'synced' | 'failed' | 'conflict'
 const cloudLabel = computed(() => cloudSyncLabel(cloud.value.state, cloud.value.at, cloud.value.revision))
 const cloudDetail = computed(() => {
   if (cloud.value.state === 'conflict') return '云端内容比本机新：本次改动仍会保存在本机，点这里把本机内容推上去'
+  if (cloud.value.state === 'newer') return '云端有更晚的版本：本机这份没有改动时可按需载入，点这里用云端版本覆盖本机'
   if (cloud.value.state === 'failed') return '上次推送失败，点这里重试'
   return '工作区内容在云端留一份镜像，换设备或清缓存后可恢复'
 })
+/** 云端较新时是否自动载入：默认关闭，本机优先；开关只存本机，不跟账号走。 */
+const cloudAutoLoad = ref(readCloudAutoLoad(typeof localStorage === 'undefined' ? null : localStorage))
+
+function toggleCloudAutoLoad() {
+  cloudAutoLoad.value = !cloudAutoLoad.value
+  writeCloudAutoLoad(typeof localStorage === 'undefined' ? null : localStorage, cloudAutoLoad.value)
+  ui.toast(
+    cloudAutoLoad.value ? '已开启：进场时若云端更晚，自动载入云端版本' : '已关闭：云端更晚时只提示，不动本机内容',
+    'info',
+  )
+}
 const savedEdits = ref<Record<string, Record<string, string>>>(loadJson(EDIT_KEY))
 const draftEdits = ref<Record<string, Record<string, string>>>({})
 const storedAi = loadJson<Partial<AiParams>>(AI_KEY)
@@ -932,7 +955,7 @@ function workspaceKey(): string {
 }
 
 /** 传入 next 时写入的是尚未提交的新内容：写盘失败即抛出，调用方据此保留旧内容并让编辑区判定失败。 */
-function persistWorkspace(next?: ContentStore) {
+function persistWorkspace(next?: ContentStore, options: { push?: boolean } = {}) {
   const projectId = workspaceKey()
   if (!projectId) return
   saveWorkspace({
@@ -942,7 +965,9 @@ function persistWorkspace(next?: ContentStore) {
     content: next ?? content.value,
   })
   versions.value = loadVersions(projectId)
-  scheduleCloudPush()
+  // 从云端读回来的自动回填只落本机，不再推回云端：否则刚读到的内容会被当成用户改动写一遍，
+  // 在「云端更晚」的场景下等于用本机旧稿把云端新稿盖掉。
+  if (options.push !== false) scheduleCloudPush()
 }
 
 /** 云端镜像：打字时不必每一下都推，停手一会儿再整份上传。 */
@@ -965,6 +990,13 @@ async function pushCloud(): Promise<void> {
   const projectId = workspaceKey()
   if (!projectId || !Object.keys(content.value).length) return
   if (cloud.value.state === 'syncing') return
+  // 云端有更晚的版本、用户还没决定时，本机这次改动不静默盖上去：
+  // 一旦按最新版本号写回，云端那份就真丢了，先让用户选「载入云端」还是「覆盖云端」。
+  if (cloud.value.state === 'newer') {
+    cloud.value = { ...cloud.value, state: 'conflict' }
+    ui.toast('云端有更晚的版本：本次改动只保存在本机，点徽标可用本机内容覆盖云端，刷新页面可改用云端版本', 'info')
+    return
+  }
   cloud.value = { ...cloud.value, state: 'syncing' }
   try {
     const saved = await workspaceApi.writeContent(projectId, {
@@ -985,28 +1017,78 @@ async function pushCloud(): Promise<void> {
   }
 }
 
-/** 云端徽标点一下：冲突时强制覆盖一次，其余情况重试。 */
+/**
+ * 把云端快照铺到本机：只在「本机没有内容」或「云端更晚且用户允许自动载入」时调用。
+ * 铺完立刻落盘，避免刷新后又认为本机为空。
+ */
+function applyCloudSnapshot(projectId: string, snapshot: { content: Record<string, unknown> | null; entry?: string | null; choice?: string | null }) {
+  content.value = (snapshot.content ?? {}) as ContentStore
+  entry.value = normalizeEntryKey(snapshot.entry ?? undefined)
+  entryChoice.value = normalizeChoiceKey(entry.value, snapshot.choice ?? undefined)
+  saveWorkspace({ projectId, entry: entry.value, choice: entryChoice.value, content: content.value })
+}
+
+/** 进场那一刻本机内容的写入时间：之后页面自己写回会刷新它，不能拿刷新后的值判断谁更新。 */
+let bootLocalStamp = ''
+
+/** 云端徽标点一下：云端更晚则载入，冲突则强制覆盖一次，其余情况重试推送。 */
 function retryCloud() {
+  if (cloud.value.state === 'newer') {
+    void loadCloudNow()
+    return
+  }
   if (cloud.value.state === 'conflict') cloud.value = { ...cloud.value, revision: 0 }
   void pushCloud()
 }
 
+/** 手动载入云端那份：用户在徽标上点了「点此载入」，这一步允许覆盖本机。 */
+async function loadCloudNow(): Promise<void> {
+  const projectId = workspaceKey()
+  if (!projectId) return
+  try {
+    const snapshot = await workspaceApi.readContent(projectId)
+    if (!snapshot.revision || !snapshot.content || !Object.keys(snapshot.content).length) {
+      ui.toast('云端没有可载入的内容', 'info')
+      return
+    }
+    applyCloudSnapshot(projectId, snapshot)
+    cloud.value = { state: 'synced', revision: snapshot.revision, at: clockLabel(snapshot.updatedAt) }
+    ui.toast(`已载入云端版本（第 ${snapshot.revision} 版），本机原内容已被替换`, 'ok')
+  } catch {
+    ui.toast('云端读取失败，本机内容没有改动', 'info')
+  }
+}
+
 /**
- * 进场时读云端快照：只有本地什么都没有、云端有内容时才载入，
- * 两边都有内容时不自动覆盖——本地可能是刚写的，旧快照不能盖新稿。
+ * 进场时读云端快照。
+ *
+ * - 本机为空：直接载入（换设备或清缓存后的恢复路径）；
+ * - 两边都有、云端更晚：开了「自动载入」就载入，没开只把徽标变成「云端较新 · 点此载入」；
+ * - 本机更晚或时间读不出：不动本机，等用户下一次改动照常推送。
  */
 async function hydrateCloud(projectId: string) {
   try {
     const snapshot = await workspaceApi.readContent(projectId)
     if (!snapshot.revision) return
-    cloud.value = { state: 'synced', revision: snapshot.revision, at: clockLabel(snapshot.updatedAt) }
-    if (hydrateDecision(content.value, snapshot) !== 'load') return
-    const payload = snapshot.content ?? {}
-    content.value = payload as ContentStore
-    entry.value = normalizeEntryKey(snapshot.entry)
-    entryChoice.value = normalizeChoiceKey(entry.value, snapshot.choice)
-    saveWorkspace({ projectId, entry: entry.value, choice: entryChoice.value, content: content.value })
-    ui.toast('本机没有这份内容，已从云端恢复', 'ok')
+    const local = loadWorkspace(projectId)
+    const decision = hydrateDecision(content.value, snapshot, {
+      autoLoad: cloudAutoLoad.value,
+      localUpdatedAt: bootLocalStamp || local?.updatedAt || null,
+    })
+    cloud.value = {
+      state: decision === 'newer' ? 'newer' : 'synced',
+      revision: snapshot.revision,
+      at: clockLabel(snapshot.updatedAt),
+    }
+    if (decision === 'skip') return
+    const hadLocal = Object.keys(content.value).length > 0
+    applyCloudSnapshot(projectId, snapshot)
+    ui.toast(
+      hadLocal
+        ? `云端比本机晚，已自动载入（第 ${snapshot.revision} 版）`
+        : '本机没有这份内容，已从云端恢复',
+      'ok',
+    )
   } catch {
     // 云端读不到不影响本地写作：徽标保持待同步，下一次改动会重试。
     cloud.value = { ...cloud.value, state: 'failed' }
@@ -1446,7 +1528,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   }
   /** 先写盘再提交内存：写不进去就保持旧正文，正文编辑器会停在“保存失败”并留一份本地草稿。 */
   try {
-    persistWorkspace(current)
+    persistWorkspace(current, { push: payload.source !== 'auto' })
   } catch {
     return
   }
@@ -2836,6 +2918,8 @@ async function load(id: string) {
         saved = loadWorkspace(id)
       }
     }
+    // 进场读对的写入时间，供云端更新判断使用；页面随后自己写回会刷新记录里的时间。
+    bootLocalStamp = saved?.updatedAt ?? ''
     entry.value = normalizeEntryKey(saved?.entry)
     entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)
     content.value = saved?.content ?? {}
@@ -2993,7 +3077,21 @@ onBeforeUnmount(() => {
 .stage-status .ss-cloud.is-synced { color: var(--ds-text-secondary); }
 .stage-status .ss-cloud.is-syncing { color: var(--ds-interactive); }
 .stage-status .ss-cloud.is-failed,
-.stage-status .ss-cloud.is-conflict { color: var(--ds-warning); }
+.stage-status .ss-cloud.is-conflict,
+.stage-status .ss-cloud.is-newer { color: var(--ds-warning); }
+.stage-status .ss-cloud-auto {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  margin-left: 4px; padding: 1px 8px; font: inherit; font-size: 10px; line-height: 16px;
+  color: var(--ds-text-muted); background: none; border: 1px solid var(--ds-border);
+  border-radius: 999px; cursor: pointer;
+}
+.stage-status .ss-cloud-auto:hover { color: var(--ds-text-secondary); }
+.stage-status .ss-cloud-auto:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
+.stage-status .ss-cloud-auto .ss-auto-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--ds-text-muted);
+}
+.stage-status .ss-cloud-auto.is-on { color: var(--ds-warning); border-color: var(--ds-warning); }
+.stage-status .ss-cloud-auto.is-on .ss-auto-dot { background: var(--ds-warning); }
 .stage-status .ss-muted { color: var(--ds-text-muted); }
 .stage-status .ss-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
 .stage-status .ss-spacer { flex: 1; }
