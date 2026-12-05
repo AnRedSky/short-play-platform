@@ -510,8 +510,8 @@
           <div class="sfc-facts">
             <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
             <div><span>目标受众</span><b>{{ project?.audience || '—' }}</b></div>
-            <div class="is-wide"><span>核心卖点</span><b>{{ ideaValues.selling || chosenPlan?.selling || '—' }}</b></div>
-            <div class="is-wide"><span>主题</span><b>{{ ideaValues.theme || chosenPlan?.theme || '—' }}</b></div>
+            <div class="is-wide"><span>核心卖点</span><b>{{ ideaValues.selling || storyValues.oneLine || chosenPlan?.selling || '—' }}</b></div>
+            <div class="is-wide"><span>主题</span><b>{{ ideaValues.theme || storyValues.theme || chosenPlan?.theme || '—' }}</b></div>
             <div class="is-wide"><span>开场钩子</span><b>{{ ideaValues.hook || chosenPlan?.hook || '—' }}</b></div>
           </div>
         </article>

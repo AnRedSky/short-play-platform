@@ -49,12 +49,33 @@ export interface AssistModels {
   hint: string
 }
 
+export interface AssistCastProfile {
+  name: string
+  identity?: string
+  personality?: string
+  goal?: string
+}
+
+export interface AssistSceneDigest {
+  title: string
+  summary?: string
+}
+
 export interface AssistGenerateInput {
   projectName?: string
   genre?: string
   logline?: string
+  /** 故事方案梗概与主题：没有它们，重新生成会换一个题材。 */
+  synopsis?: string
+  theme?: string
+  /** 用户在工作区写的一句话灵感。 */
+  premise?: string
   style?: string
   characters?: string[]
+  /** 主要人物的身份、性格与目标，只给名字模型就得自己编。 */
+  castProfiles?: AssistCastProfile[]
+  /** 本集其他场次的标题与一句概述，避免跳场与重复。 */
+  episodeScenes?: AssistSceneDigest[]
   episodeNo?: number
   episodeTitle?: string
   episodeGoal?: string

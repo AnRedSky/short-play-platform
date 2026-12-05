@@ -455,15 +455,53 @@ function sceneText(scene: ScriptScene | null): string {
     .slice(0, 4000)
 }
 
+/**
+ * 人物设定：后端只有身份与目标，性格与补充写在本地工作区的 cast.<id> 里。
+ * 只把名字交给模型，它就会自己给人物安排一套职业与动机，采用后与正文对不上。
+ */
+function castProfiles() {
+  const store = contentStore.value
+  return (props.characters ?? [])
+    .slice(0, 6)
+    .map((item) => {
+      const id = String(item.id ?? '')
+      const local = (id ? store[`cast.${id}`] : undefined) ?? {}
+      return {
+        name: String(item.name ?? ''),
+        identity: String(local.identity ?? item.role ?? ''),
+        personality: String(local.personality ?? ''),
+        goal: String(local.goal ?? item.goal ?? ''),
+      }
+    })
+    .filter((row) => row.name)
+}
+
+/** 本集其他场次只给标题与一句概述：够用来避免跳场，又不会把提示词撑爆。 */
+function episodeSceneDigest() {
+  return scenes.value
+    .filter((row) => row.id !== sceneId.value)
+    .slice(0, 4)
+    .map((row) => ({
+      title: `第 ${row.no} 场${row.location ? ` ${row.location}` : ''}`,
+      summary: String(row.goal ?? ''),
+    }))
+}
+
 function buildInput() {
   const story = contentStore.value.story ?? {}
+  const idea = contentStore.value.idea ?? {}
   const row = episodeRow()
   return {
     projectName: String(props.project?.name ?? ''),
     genre: String(props.project?.genre ?? ''),
     logline: String(story.oneLine ?? ''),
+    synopsis: String(story.synopsis ?? ''),
+    theme: String(story.theme ?? idea.theme ?? ''),
+    premise: String(idea.premise ?? ''),
     style: String(props.project?.style ?? ''),
     characters: (props.characters ?? []).map((item) => String(item.name ?? '')).filter(Boolean).slice(0, 12),
+    castProfiles: castProfiles(),
+    episodeScenes: episodeSceneDigest(),
     episodeNo: props.ep,
     episodeTitle: String(row?.title ?? ''),
     episodeGoal: String(row?.goal ?? row?.outcome ?? ''),

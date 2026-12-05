@@ -160,3 +160,66 @@ def test_cast_prompt_lists_existing_names():
     text = prompts.TASK_SPECS["cast_bios"].build_prompt({"characters": ["顾沉", "林默"]})
     assert "顾沉、林默" in text
     assert '"characters"' in text
+
+
+def test_story_prompt_keeps_existing_setting_instead_of_resetting():
+    """已有故事方案时重新生成，最常见的坏结果是换题材：提示词必须先钉住原设定。"""
+    text = prompts.TASK_SPECS["story_outline"].build_prompt(
+        {
+            "projectName": "旧邮局",
+            "logline": "一个总替别人写信的女孩，收到了写给自己的旧信。",
+            "synopsis": "顾沉在旧邮局替人代笔，直到一封写给自己的三十年前的信寄到。",
+            "theme": "人在替别人说话时，才敢承认自己想要什么。",
+            "castProfiles": [{"name": "顾沉", "identity": "代笔人", "goal": "找出写信人"}],
+            "episodeNo": 1,
+        }
+    )
+    assert "顾沉在旧邮局替人代笔" in text
+    assert "代笔人" in text
+    assert "不要更换题材" in text
+    assert "另起一套人物" in text
+
+
+def test_story_prompt_without_setting_asks_to_stay_on_given_cast():
+    """没有题材与方案时也不能自由发挥：先按已有物推断，不要引入无关行业。"""
+    text = prompts.TASK_SPECS["story_outline"].build_prompt(
+        {"projectName": "空白项目", "characters": ["顾沉"], "episodeNo": 1}
+    )
+    assert "还没有故事方案" in text
+    assert "不要引入与项目无关的行业背景" in text
+    assert "不要更换题材" not in text
+
+
+def test_cast_prompt_carries_identity_and_goal():
+    """身份与目标必须进提示词，否则模型会给同名人物换一套职业。"""
+    text = prompts.TASK_SPECS["cast_bios"].build_prompt(
+        {
+            "characters": ["顾沉"],
+            "castProfiles": [
+                {
+                    "name": "顾沉",
+                    "identity": "旧邮局代笔人",
+                    "personality": "话少",
+                    "goal": "找到写信人",
+                }
+            ],
+        }
+    )
+    assert "身份旧邮局代笔人" in text
+    assert "目标找到写信人" in text
+    assert "不要改成另一个职业" in text
+
+
+def test_scene_prompt_carries_other_scenes_of_episode():
+    """同集其他场次要给标题与一句概述，避免模型跳场或把上一场重写一遍。"""
+    text = prompts.TASK_SPECS["scene_blocks"].build_prompt(
+        {
+            "episodeNo": 2,
+            "episodeScenes": [
+                {"title": "第 1 场 邮局", "summary": "顾沉收到旧信"},
+                {"title": "第 2 场 巷口", "summary": "林默追问写信人"},
+            ],
+        }
+    )
+    assert "第 1 场 邮局（顾沉收到旧信）" in text
+    assert "第 2 场 巷口（林默追问写信人）" in text

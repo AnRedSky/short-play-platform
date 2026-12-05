@@ -26,21 +26,68 @@ class TaskSpec:
     stage: str = "script"
 
 
-def _line(label: str, value: object, *, fallback: str = "未提供") -> str:
+def _line(label: str, value: object, *, fallback: str = "未提供", limit: int = 0) -> str:
     text = str(value or "").strip()
+    if limit and len(text) > limit:
+        text = text[:limit] + "…"
     return f"{label}：{text or fallback}"
 
 
-def _context_lines(payload: dict) -> list[str]:
-    characters = "、".join(
+def _cast_digest(payload: dict) -> str:
+    """人物不能只给名字：身份与目标才决定他们在这场戏里怎么选。
+
+    页面能拿到完整设定就按「姓名｜身份｜性格｜目标」拼；拿不到就退回名单写法，
+    保持旧提示词的行为不变。
+    """
+    rows = payload.get("castProfiles") or []
+    parts: list[str] = []
+    if isinstance(rows, list):
+        for row in rows[:6]:
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("name") or "").strip()
+            if not name:
+                continue
+            bits = [name]
+            for key, tag in (("identity", "身份"), ("personality", "性格"), ("goal", "目标")):
+                value = str(row.get(key) or "").strip()
+                if value:
+                    bits.append(f"{tag}{value[:36]}")
+            parts.append("｜".join(bits))
+    if parts:
+        return "；".join(parts)
+    return "、".join(
         str(item).strip() for item in payload.get("characters") or [] if str(item).strip()
     )
+
+
+def _scene_digest(payload: dict) -> str:
+    """本集其他场次只给标题与一句概述：够用来避免跳场与重复，又不会撑爆上下文。"""
+    rows = payload.get("episodeScenes") or []
+    parts: list[str] = []
+    if isinstance(rows, list):
+        for row in rows[:4]:
+            if not isinstance(row, dict):
+                continue
+            title = str(row.get("title") or "").strip()
+            if not title:
+                continue
+            summary = str(row.get("summary") or "").strip()[:40]
+            parts.append(f"{title}（{summary}）" if summary else title)
+    return "；".join(parts)
+
+
+def _context_lines(payload: dict) -> list[str]:
     return [
         _line("项目", payload.get("projectName"), fallback="当前短剧项目"),
         _line("类型", payload.get("genre")),
-        _line("一句话故事", payload.get("logline")),
         _line("风格", payload.get("style")),
-        _line("主要人物", characters),
+        _line("一句话灵感", payload.get("premise"), limit=200),
+        _line("一句话故事", payload.get("logline")),
+        _line("故事梗概", payload.get("synopsis"), limit=300),
+        _line("主题", payload.get("theme"), limit=80),
+        _line("主要人物", _cast_digest(payload)),
+        _line("本集已有场次", _scene_digest(payload)),
         _line("第几集", payload.get("episodeNo")),
         _line("本集标题", payload.get("episodeTitle")),
         _line("本集目标", payload.get("episodeGoal")),
@@ -214,7 +261,7 @@ def _scene_blocks_prompt(payload: dict) -> str:
         _line("用户的额外要求", payload.get("instruction")),
     ]
     if existing:
-        lines.append("这一场已有内容（续写要与它自然衔接，不要重复已有句子）：\n" + existing[:3000])
+        lines.append("这一场已有内容（续写要与它自然衔接，不要重复已有句子）：\n" + existing[:2000])
     lines.append(_BLOCKS_FORMAT)
     lines.append("篇幅控制：4 到 12 个块，对白要短，动作只写镜头看得见的东西。")
     return "\n".join(lines)
@@ -227,7 +274,7 @@ def _continue_scene_prompt(payload: dict) -> str:
         *_context_lines(payload),
         _scene_line(payload),
         _line("用户的额外要求", payload.get("instruction")),
-        "已有内容：\n" + (existing[:3000] or "（本场还没有内容，请从开场写起）"),
+        "已有内容：\n" + (existing[:2000] or "（本场还没有内容，请从开场写起）"),
     ]
     lines.append(_BLOCKS_FORMAT)
     lines.append("篇幅控制：3 到 8 个块，承接已有结尾的情绪与悬念，不要重述前文。")
@@ -266,7 +313,7 @@ def _polish_prompt(payload: dict) -> str:
         *_context_lines(payload),
         _scene_line(payload),
         _line("用户的额外要求", payload.get("instruction")),
-        "待打磨的正文：\n" + str(payload.get("existingText") or "").strip()[:4000],
+        "待打磨的正文：\n" + str(payload.get("existingText") or "").strip()[:2400],
     ]
     lines.append(_BLOCKS_FORMAT)
     lines.append("篇幅与原文接近，不要增删情节，不要改人物名。")
@@ -314,6 +361,9 @@ def _parse_cast(text: str) -> tuple[dict | None, list[str]]:
 
 
 def _story_outline_prompt(payload: dict) -> str:
+    has_story = bool(
+        str(payload.get("synopsis") or "").strip() or str(payload.get("logline") or "").strip()
+    )
     lines = [
         "你是短剧策划，请为这个项目写故事方案。",
         *_context_lines(payload),
@@ -325,6 +375,17 @@ def _story_outline_prompt(payload: dict) -> str:
         "不要输出 JSON 以外的任何文字。一句话故事 40 字以内；梗概 150 到 300 字，写清主角、"
         "困境、反转与结局方向；主题一句话说清这个故事在讲什么。",
     ]
+    if has_story:
+        # 已有方案还重新生成，最常见的坏结果是换了一个题材：人物和正文立刻对不上。
+        lines.append(
+            "这个项目已经有故事方案：沿用上面的主角、身份与主题，只在原有基础上收敛或加强，"
+            "不要更换题材，也不要另起一套人物。"
+        )
+    else:
+        lines.append(
+            "这个项目还没有故事方案：请沿用上面已有的人物与类型；若类型未填，"
+            "按人物设定推断，不要引入与项目无关的行业背景。"
+        )
     return "\n".join(lines)
 
 
@@ -342,6 +403,7 @@ def _cast_bios_prompt(payload: dict) -> str:
             '"personality":"性格与说话方式","goal":"本剧目标与动机"}]}。'
         ),
         "不要输出 JSON 以外的任何文字。人物名优先沿用已有名字，每个字段一句话，不要写成段落。",
+        "已有身份与目标的人物，沿用原设定补齐性格，不要改成另一个职业或另一套动机。",
     ]
     return "\n".join(lines)
 

@@ -16,6 +16,26 @@ AssistTaskCode = Literal[
 ]
 
 
+class AssistCastProfile(BaseModel):
+    """人物设定：只给名字，模型就会给人物另编一套职业与动机。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(default="", max_length=40)
+    identity: str = Field(default="", max_length=120)
+    personality: str = Field(default="", max_length=200)
+    goal: str = Field(default="", max_length=200)
+
+
+class AssistSceneDigest(BaseModel):
+    """本集其他场次的摘要，用来避免跳场与重复。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="", max_length=80)
+    summary: str = Field(default="", max_length=200)
+
+
 class AssistGenerateInput(BaseModel):
     """一次生成需要的上下文；缺什么由提示词层写成「情况不详」，不在这里强校验。"""
 
@@ -24,8 +44,13 @@ class AssistGenerateInput(BaseModel):
     projectName: str = Field(default="", max_length=120)
     genre: str = Field(default="", max_length=40)
     logline: str = Field(default="", max_length=600)
+    synopsis: str = Field(default="", max_length=1200)
+    theme: str = Field(default="", max_length=200)
+    premise: str = Field(default="", max_length=600)
     style: str = Field(default="", max_length=120)
     characters: list[str] = Field(default_factory=list, max_length=20)
+    castProfiles: list[AssistCastProfile] = Field(default_factory=list, max_length=12)
+    episodeScenes: list[AssistSceneDigest] = Field(default_factory=list, max_length=12)
     episodeNo: int = Field(default=1, ge=1, le=999)
     episodeTitle: str = Field(default="", max_length=120)
     episodeGoal: str = Field(default="", max_length=600)
