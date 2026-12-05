@@ -20,10 +20,13 @@
       <select id="sg-model-select" v-model="profile" :disabled="Boolean(running) || loadingModels">
         <option v-if="!models.length" value="">暂无可用模型</option>
         <option v-for="row in models" :key="row.profile" :value="row.profile">
-          {{ row.label }}{{ row.primary ? '（主模型）' : row.backup ? '（备用）' : '' }} · {{ row.providerName }}
+          {{ row.label }}（{{ modelBadge(row) }}） · {{ row.providerName }}
         </option>
       </select>
       <small v-if="currentModel">单次最长等待 {{ currentModel.timeoutSeconds }} 秒 · {{ currentModel.price || '按上游计费' }}</small>
+      <p v-if="currentModel?.backup && !currentModel.primary" class="sg-note sg-cold" role="status">
+        备用档在本机走中央处理器推理，冷启动可能要数分钟；赶时间请切回主模型。
+      </p>
       <p v-if="loadingModels" class="sg-note">正在读取可用模型…</p>
       <p v-else-if="modelsError" class="sg-warn" role="alert">
         {{ modelsError }}
@@ -270,6 +273,13 @@ let timer: number | undefined
 let seq = 0
 
 const currentModel = computed(() => models.value.find((row) => row.profile === profile.value) ?? null)
+
+/** 下拉里的身份标签：主模型是默认可跑通的那一档，备用档在本机明显更慢，先说清楚。 */
+function modelBadge(row: AssistModel): string {
+  if (row.primary) return '主模型'
+  if (row.backup) return '备用，较慢'
+  return row.capability || '可用'
+}
 const timeoutHint = computed(() => currentModel.value?.timeoutSeconds ?? 60)
 const runningLabel = computed(() => running.value?.label ?? '')
 const scenes = computed<ScriptScene[]>(() => readScriptDoc(contentStore.value, props.ep).scenes)
@@ -317,7 +327,7 @@ const applyHint = computed(() => {
   if (!data) return '这次没有可解析的结构化内容，只能复制原文'
   if (data.blocks?.length && !sceneId.value) return '先选择作用场次再采用'
   if (data.summary || data.beats?.length) return '分集概述不直接改正文，可复制到分集大纲'
-  if (data.characters?.length) return '采用后写入同名人物档案，名字对不上的人物会跳过'
+  if (data.characters?.length) return '采用后写入人物档案，没有的人物会按小传先建档'
   if (data.logline || data.synopsis || data.theme) return '采用后写入故事方案，正文不受影响'
   return ''
 })
@@ -631,6 +641,7 @@ function discard() {
 .sg-scroll { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 9px; padding: 10px 12px; }
 .sg-idle { margin: 0; font-size: 10.5px; line-height: 1.7; color: var(--ds-text-muted); }
 .sg-note { font-size: 9.5px; line-height: 1.6; color: var(--ds-text-muted); }
+.sg-cold { padding: 5px 7px; margin: 0; color: var(--ds-warning); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-left: 2px solid var(--ds-warning); border-radius: 4px; }
 .sg-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 9.5px; line-height: 1.6; color: var(--ds-warning); }
 .sg-warn button, .sg-running button, .sg-error-actions button {
   height: 22px; padding: 0 8px; font-size: 9.5px; cursor: pointer;

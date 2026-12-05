@@ -1395,26 +1395,60 @@ async function applyGenerated(payload: {
     return
   }
   if (payload.kind === 'cast') {
-    const matched = payload.cast
-      .map((person) => ({ person, row: characters.value.find((row) => String(row.name ?? '').trim() === person.name.trim()) }))
-      .filter((item): item is { person: GeneratedCast; row: Row } => Boolean(item.row))
-    if (!matched.length) {
-      ui.toast('这次的人物名和已有人物档案都对不上：先建人物，或直接复制原文', 'bad')
+    const projectId = currentProjectId()
+    if (!projectId) {
+      ui.toast('还没有选定项目，无法写入人物档案', 'bad')
       return
     }
-    for (const { person, row } of matched) {
+    let written = 0
+    let built = 0
+    let failed = 0
+    for (const person of payload.cast) {
+      const existing = characters.value.find((row) => String(row.name ?? '').trim() === person.name.trim())
+      let castId = existing ? String(existing.id) : ''
+      // 名字对不上时按小传先建档：人物体系为空恰恰是最需要这一步的时候，不让人回头手建。
+      if (!castId) {
+        try {
+          const created = await workbenchApi.createCharacter({
+            project: projectId,
+            name: person.name,
+            role: person.identity || '配角',
+            goal: person.goal || '',
+            status: '草稿',
+            refs: 0,
+            version: 'v1',
+            reuse: '待定',
+          })
+          castId = String(created?.id ?? '')
+          if (castId) built += 1
+        } catch {
+          failed += 1
+          continue
+        }
+      }
+      if (!castId) {
+        failed += 1
+        continue
+      }
       const values: Record<string, string> = {}
       if (person.identity) values.identity = person.identity
       if (person.personality) values.personality = person.personality
       if (person.goal) values.goal = person.goal
-      if (!Object.keys(values).length) continue
-      await applyContent({ scope: 'cast', id: String(row.id), source: 'auto', values })
+      if (Object.keys(values).length) {
+        await applyContent({ scope: 'cast', id: castId, source: 'auto', values })
+      }
+      written += 1
     }
-    const missed = payload.cast.length - matched.length
-    ui.toast(
-      `已写入 ${matched.length} 个人物档案${missed > 0 ? `，另有 ${missed} 个名字没有对应对照，未建档` : ''}`,
-      'ok',
-    )
+    if (built) await refreshWorkflow()
+    if (!written) {
+      ui.toast('人物小传没有写进档案：建档失败，可改用复制原文', 'bad')
+      return
+    }
+    const tail = [
+      built ? `其中 ${built} 位是按小传新建的` : '',
+      failed ? `${failed} 位建档失败` : '',
+    ].filter(Boolean).join('，')
+    ui.toast(`已写入 ${written} 位人物档案${tail ? `，${tail}` : ''}`, 'ok')
     return
   }
   const targetEp = Number(payload.ep) || ep.value
