@@ -33,7 +33,7 @@
         <div class="ce-fields">
           <label v-for="field in fields" :key="field.key" class="ce-field">
             <span>{{ field.label }}<em v-if="field.hint">{{ field.hint }}</em></span>
-            <textarea v-model="draft[field.key]" :rows="field.rows ?? 3" :placeholder="field.placeholder" @input="source = 'manual'" />
+            <textarea v-model="draft[field.key]" :data-key="field.key" :rows="field.rows ?? 3" :placeholder="field.placeholder" @input="source = 'manual'" />
           </label>
         </div>
 
@@ -54,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 
@@ -88,6 +88,8 @@ const props = defineProps<{
   storyMainline: string
   storyEnding: string
   startCastId?: string
+  /** 从具体字段进来时，打开后把焦点放到该字段，不用再自己找。 */
+  focusKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -388,6 +390,13 @@ watch(
     targetId.value = props.step === 'cast' ? props.startCastId || String(props.characters[0]?.id ?? '') : String(props.scenes[0]?.no ?? '')
     resetDraft()
     if (props.mode === 'ai') generateDraft()
+    // 从某个字段的「去补」进来时，焦点直接落在那个字段上。
+    if (props.focusKey) {
+      nextTick(() => {
+        const target = panelRef.value?.querySelector<HTMLTextAreaElement>(`textarea[data-key="${props.focusKey}"]`)
+        target?.focus()
+      })
+    }
   },
   { immediate: true },
 )

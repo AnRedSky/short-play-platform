@@ -762,7 +762,7 @@ const storyPlanFallback = computed<Partial<StoryPlan>>(() => {
 })
 const reviewGate = computed(() =>
   checkReviewGate({
-    story: readStoryPlan(content.value, storyPlanFallback.value),
+    story: readStoryPlan(content.value),
     characterCount: characters.value.length,
     totalEpisodes: totalEpisodes.value,
     writtenCount: writtenEpisodeSet({ episodes: episodeRows.value, content: content.value }).length,
@@ -771,7 +771,7 @@ const reviewGate = computed(() =>
 )
 const storyGate = computed(() =>
   checkStoryGate({
-    story: readStoryPlan(content.value, storyPlanFallback.value),
+    story: readStoryPlan(content.value),
     characterCount: characters.value.length,
     relationCount: readStoryRelations(content.value).filter((row) => row.from && row.to).length,
     eventCount: String(content.value.story?.events ?? '')

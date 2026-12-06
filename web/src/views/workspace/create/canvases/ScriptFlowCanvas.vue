@@ -551,10 +551,10 @@
 
     <!-- 03 故事方案 -->
     <div v-else-if="step === 'story'" class="sfc-board is-story">
-      <!-- 故事方案：采纳过创意方向时显示方案卡；没有方向但模型已写入故事方案时也要能看见。 -->
-      <article v-if="chosenPlan || storyValues.oneLine || storyValues.synopsis || storyValues.theme" class="sfc-card is-focus">
+      <!-- 故事方案：没有方案时也保留这张卡，让七项字段与「去补」入口始终可见。 -->
+      <article class="sfc-card is-focus">
         <header class="sfc-card-head">
-          <div><b>{{ chosenPlan?.title || '故事方案' }}</b><small>{{ chosenPlan ? `当前采用的创意方案 · 评分 ${chosenPlan.score}` : '由模型生成，已写入故事方案' }}</small></div>
+          <div><b>{{ chosenPlan?.title || '故事方案' }}</b><small>{{ storyHeadline }}</small></div>
           <div class="sfc-actions">
             <span class="sfc-badge">{{ content['story.confirm']?.confirmed ? '方案已确认' : '待确认' }}</span>
             <button type="button" class="sfc-action is-primary" :disabled="!storyGate.ok" :title="storyGate.blockers.join('；')" @click="emit('story-confirm')">{{ content['story.confirm']?.confirmed ? '重新确认故事方案' : '确认故事方案' }}</button>
@@ -566,9 +566,14 @@
           </span>
         </div>
         <div class="sfc-facts">
-          <div class="is-wide"><span>一句话故事</span><b>{{ storyValues.oneLine || ideaValues.selling || chosenPlan?.selling || '待补一句话故事。' }}</b></div>
-          <div class="is-wide"><span>故事梗概</span><b>{{ storyValues.synopsis || storyValues.background || '待补故事梗概。' }}</b></div>
-          <div class="is-wide"><span>主题</span><b>{{ storyValues.theme || ideaValues.theme || chosenPlan?.theme || '待补主题。' }}</b></div>
+          <div v-for="row in storyRows(['oneLine', 'synopsis', 'theme'])" :key="row.key" class="is-wide">
+            <span>
+              {{ row.label }}
+              <button v-if="row.missing" type="button" class="sfc-fix" :aria-label="`去补：${row.label}`" @click="openStoryField(row.key)">去补</button>
+              <em v-if="row.missing && row.source" class="sfc-src">现用{{ row.source }}</em>
+            </span>
+            <b :class="{ 'is-gap': row.missing }">{{ storyText(row) }}</b>
+          </div>
           <div><span>影像风格</span><b>{{ storyValues.style || project?.style || '—' }}</b></div>
           <div><span>核心卖点</span><b>{{ storyValues.selling || chosenPlan?.selling || '—' }}</b></div>
         </div>
@@ -580,7 +585,14 @@
           <div class="sfc-facts">
             <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
             <div><span>语言</span><b>{{ project?.language || '—' }}</b></div>
-            <div class="is-wide"><span>背景设定</span><b>{{ storyBackground }}</b></div>
+            <div v-for="row in storyRows(['background'])" :key="row.key" class="is-wide">
+              <span>
+                {{ row.label }}
+                <button v-if="row.missing" type="button" class="sfc-fix" :aria-label="`去补：${row.label}`" @click="openStoryField(row.key)">去补</button>
+                <em v-if="row.missing && row.source" class="sfc-src">现用{{ row.source }}</em>
+              </span>
+              <b :class="{ 'is-gap': row.missing }">{{ storyText(row) }}</b>
+            </div>
             <div class="is-wide"><span>影像风格</span><b>{{ project?.style || '—' }}</b></div>
             <div class="is-wide"><span>创作限制</span><b>{{ project?.constraints || '—' }}</b></div>
           </div>
@@ -589,9 +601,14 @@
         <article class="sfc-card">
           <header class="sfc-card-head"><div><b>主线与结局</b><small>用同一套设定指导后续分集与剧本</small></div></header>
           <div class="sfc-facts">
-            <div class="is-wide"><span>核心矛盾</span><b>{{ storyConflict }}</b></div>
-            <div class="is-wide"><span>故事主线</span><b>{{ storyMainline }}</b></div>
-            <div class="is-wide"><span>结局方向</span><b>{{ storyEnding }}</b></div>
+            <div v-for="row in storyRows(['conflict', 'mainline', 'ending'])" :key="row.key" class="is-wide">
+              <span>
+                {{ row.label }}
+                <button v-if="row.missing" type="button" class="sfc-fix" :aria-label="`去补：${row.label}`" @click="openStoryField(row.key)">去补</button>
+                <em v-if="row.missing && row.source" class="sfc-src">现用{{ row.source }}</em>
+              </span>
+              <b :class="{ 'is-gap': row.missing }">{{ storyText(row) }}</b>
+            </div>
             <div><span>集数</span><b>{{ episodeRows.length }} 集</b></div>
             <div><span>单集时长</span><b>{{ project?.duration || '—' }}</b></div>
           </div>
@@ -1076,6 +1093,7 @@
       :story-mainline="storyMainline"
       :story-ending="storyEnding"
       :start-cast-id="startCastId"
+      :focus-key="editorFocus"
       @close="editorOpen = false"
       @apply="applyContent"
     />
@@ -1099,7 +1117,8 @@ import { auditScriptFlow, auditStorySteps, type FlowAudit } from '../audit'
 import { episodeStateText, stepDone } from '../../../../composables/episodeState'
 import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
-import { readStoryPlan, readStoryRelations, relationSummary, type StoryPlan, type StoryRelation } from '../domain/contracts'
+import { readStoryPlan, readStoryRelations, relationSummary, type StoryRelation } from '../domain/contracts'
+import { buildStoryFieldViews, type StoryDraft, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
@@ -1702,11 +1721,13 @@ function startEntryFlow() {
 const editorOpen = ref(false)
 const editorMode = ref<'manual' | 'ai'>('manual')
 const editorStep = ref('')
+const editorFocus = ref('')
 const editableSteps = ['idea', 'story', 'cast', 'relations', 'plot', 'ending', 'state', 'episode']
 
-function openEditor(mode: 'manual' | 'ai', target = props.step) {
+function openEditor(mode: 'manual' | 'ai', target = props.step, focusKey = '') {
   editorStep.value = target
   editorMode.value = mode
+  editorFocus.value = focusKey
   editorOpen.value = true
 }
 
@@ -1768,8 +1789,48 @@ const activeEpisode = computed(() => {
   const row = props.episodeRows.find((item) => Number(item.no) === sourceNo)
   return { ...(row ?? {}), ...plan, scenes: row?.scenes, shots: row?.shots, duration: row?.duration, timeline: row?.timeline, status: row?.status || plan.status }
 })
-const storyBackground = computed(() => storyValues.value.background || String(props.briefs[0]?.note ?? '尚未写定故事背景。'))
-const storyConflict = computed(() => storyValues.value.conflict || String(chosenPlan.value?.risk ?? '待补充核心矛盾。'))
+/* 七项故事字段：正式值只认故事方案本身，方向与简报只作起草素材，不冒充已写。 */
+const storyDrafts = computed<Partial<Record<StoryFieldKey, StoryDraft>>>(() => {
+  const plan = chosenPlan.value
+  const brief = String(props.briefs[0]?.note ?? '').trim()
+  const titles = displayEpisodes.value
+    .slice(0, 8)
+    .map((row) => String(row.title ?? '').trim())
+    .filter(Boolean)
+  const last = displayEpisodes.value.at(-1)
+  const lastTitle = last && String(last.title ?? '').trim() && String(last.title).trim() !== `第 ${last.no} 集` ? `《${String(last.title).trim()}》` : ''
+  return {
+    oneLine: { value: String(plan?.selling ?? ''), source: '创意方向的卖点' },
+    synopsis: { value: brief, source: '创作简报' },
+    theme: { value: String(plan?.theme ?? ideaValues.value.theme ?? ''), source: '创意方向的主题' },
+    background: { value: brief, source: '创作简报' },
+    mainline: { value: titles.length ? `前八集依次铺开：${titles.join('、')}` : '', source: '分集标题' },
+    conflict: { value: String(plan?.risk ?? ''), source: '创意方向的风险项' },
+    ending: { value: last ? `第 ${last.no} 集${lastTitle}收束全剧` : '', source: '分集规划' },
+  }
+})
+const storyViews = computed(() => buildStoryFieldViews(storyValues.value, storyDrafts.value))
+const storyMissing = computed(() => storyViews.value.filter((row) => row.missing).length)
+/** 标题下的小字说真话：还差几项就直说，别写成「已写入故事方案」。 */
+const storyHeadline = computed(() => {
+  if (storyMissing.value) {
+    const written = storyViews.value.length - storyMissing.value
+    return `七项故事字段已写 ${written} 项，还差 ${storyMissing.value} 项；点字段旁的「去补」直接补写`
+  }
+  return chosenPlan.value ? `当前采用的创意方案 · 评分 ${chosenPlan.value.score}` : '七项故事字段已齐备'
+})
+function storyRows(keys: StoryFieldKey[]): StoryFieldView[] {
+  return keys
+    .map((key) => storyViews.value.find((row) => row.key === key))
+    .filter((row): row is StoryFieldView => Boolean(row))
+}
+function storyText(row: { value: string; missing: boolean }) {
+  if (!row.missing) return row.value
+  return row.value ? `待补 · ${row.value}` : '待补'
+}
+function openStoryField(key: StoryFieldKey) {
+  openEditor('manual', 'story', key)
+}
 
 /** 正文写到第几集：分集记录为空但正文已有场次时，页头不能还显示 0 集。 */
 const writtenThrough = computed(() => {
@@ -1866,7 +1927,10 @@ const storyMainline = computed(() => {
 const storyEnding = computed(() => {
   if (storyValues.value.ending) return storyValues.value.ending
   const last = displayEpisodes.value.at(-1)
-  return last ? `第 ${last.no} 集《${last.title}》收束全剧，回扣开场钩子。` : '尚未确定结局集。'
+  if (!last) return '尚未确定结局集。'
+  const title = String(last.title ?? '').trim()
+  const shown = title && title !== `第 ${last.no} 集` ? `《${title}》` : ''
+  return `第 ${last.no} 集${shown}收束全剧，回扣开场钩子。`
 })
 
 const storyEvents = computed(() =>
@@ -1877,18 +1941,10 @@ const storyEvents = computed(() =>
 )
 const storyRelations = computed<StoryRelation[]>(() => readStoryRelations(props.content))
 const relationNodes = computed(() => [...new Set(storyRelations.value.flatMap((row) => [row.from, row.to]).filter(Boolean))])
-const storyFallback = computed<Partial<StoryPlan>>(() => ({
-  oneLine: String(chosenPlan.value?.selling ?? ''),
-  synopsis: String(props.briefs[0]?.note ?? ''),
-  theme: String(chosenPlan.value?.theme ?? ''),
-  background: String(props.briefs[0]?.note ?? ''),
-  mainline: storyMainline.value.startsWith('尚未') ? '' : storyMainline.value,
-  conflict: String(chosenPlan.value?.risk ?? ''),
-  ending: storyEnding.value.startsWith('尚未') ? '' : storyEnding.value,
-}))
+/** 门禁只认正式故事字段：方向与简报能帮起草，但不能替方案过检。 */
 const storyGate = computed(() =>
   checkStoryGate({
-    story: readStoryPlan(props.content, storyFallback.value),
+    story: readStoryPlan(props.content),
     characterCount: props.characters.length,
     relationCount: storyRelations.value.filter((row) => row.from && row.to).length,
     eventCount: storyEvents.value.length,
@@ -2268,6 +2324,11 @@ function removeRelation(index: number) {
 .sfc-facts .is-wide { grid-column: 1 / -1; }
 .sfc-facts span { font-size: 10px; color: var(--ds-text-muted); }
 .sfc-facts b { font-size: 12px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sfc-facts b.is-gap { color: var(--ds-text-muted); }
+.sfc-fix { min-height: 24px; margin-left: 6px; padding: 0 7px; font-size: 9.5px; cursor: pointer; color: var(--ds-interactive); background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: 4px; }
+.sfc-fix:hover { background: var(--ds-interactive-soft); }
+.sfc-fix:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
+.sfc-src { margin-left: 6px; font-size: 9.5px; font-style: normal; color: var(--ds-text-muted); }
 .sfc-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--ds-border); }
 .sfc-card-foot span { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-link { display: inline-flex; align-items: center; min-height: 24px; flex: none; padding: 4px 0; font-size: 11px; line-height: 1.2; color: var(--ds-interactive); cursor: pointer; background: none; border: 0; }
