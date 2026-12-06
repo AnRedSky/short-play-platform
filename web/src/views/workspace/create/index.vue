@@ -2457,11 +2457,32 @@ async function runReview(payload?: ReviewPayload) {
   const result = payload?.result ?? '通过'
   const note = payload?.note || `全剧审核门禁通过：${gate.checks.map((check) => `${check.label}（${check.note}）`).join('；')}`
   saving.value = true
+  let syncNote = ''
   try {
-    await workbenchApi.reviewScript(String(script.value.id), { result, note })
+    // 单集审核才回写后端：后端一次只认一个剧本版本，且要用记录编号而不是集业务编号。
+    const target =
+      scope === '单集'
+        ? ((workflow.value?.scripts ?? []) as Row[]).find((row) => Number(row.ep) === reviewEp)
+        : undefined
+    if (target?.record_id) {
+      try {
+        await workbenchApi.reviewScript(String(target.record_id), { result, note })
+      } catch (err) {
+        // 项目不在待审核状态或该版本已审过时后端会拒绝；工作台轮次仍要落盘，不能丢掉本轮记录。
+        syncNote = err instanceof Error ? err.message : '后端未同步'
+      }
+    }
     if (payload) await appendReviewRound(payload)
     await refreshWorkflow()
-    ui.toast(result === '退回' ? `已退回返工：${note}` : `${scope === '全剧' ? '全剧' : `第 ${reviewEp} 集`}审核已通过，正式版本已锁定`, result === '退回' ? 'info' : 'ok')
+    const where = scope === '全剧' ? '全剧' : `第 ${reviewEp} 集`
+    if (result === '退回') {
+      ui.toast(`已退回返工并记录本轮${syncNote ? `；后端未同步：${syncNote}` : ''}`, 'info')
+    } else {
+      ui.toast(
+        `${where}审核已通过${syncNote ? `（后端未同步：${syncNote}）` : '，正式版本已锁定'}`,
+        syncNote ? 'info' : 'ok',
+      )
+    }
   } catch (err) {
     ui.toast(err instanceof Error ? err.message : '审核提交失败', 'bad')
   } finally {
