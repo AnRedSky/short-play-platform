@@ -45,6 +45,7 @@ export const creationApi = {
       description: String(payload.description ?? '').trim(),
       kind: String(payload.kind ?? '道具'),
       owner: String(payload.owner ?? '').trim(),
+      state: String(payload.state ?? '').trim(),
     }),
   /** 编辑已建好的道具档案：整份提交，改分类、归属与描述都走这一处。 */
   updateProp: (id: string, payload: Record<string, unknown>) =>
@@ -53,6 +54,7 @@ export const creationApi = {
       description: String(payload.description ?? '').trim(),
       kind: String(payload.kind ?? '道具'),
       owner: String(payload.owner ?? '').trim(),
+      state: String(payload.state ?? '').trim(),
     }),
   /** 场景档案：与正文地点同名，定稿页的场景描述、状态变化才取得到这一段。 */
   createScene: (projectId: string, payload: Record<string, unknown>) =>

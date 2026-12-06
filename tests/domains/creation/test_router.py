@@ -208,7 +208,7 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     prop = client.post(
         f"/api/v1/projects/{project_id}/props",
         headers=_headers(admin),
-        json={"name": "Case File", "description": "Water damaged", "kind": "服装", "owner": "Lin"},
+        json={"name": "Case File", "description": "Water damaged", "kind": "服装", "owner": "Lin", "state": "第一集封面完好"},
     )
     assert prop.status_code == 201
     prop_id = prop.json()["data"]["id"]
@@ -227,19 +227,21 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     assert listed["type"] == "服装"
     assert listed["owner"] == "Lin"
     assert listed["look"] == "folded paper"
+    assert listed["state"] == "第一集封面完好"
     assert listed["version"] == "v1"
 
     # 道具分类与归属也会填错，编辑档案要能改回「道具」并换归属人。
     prop_patch = client.patch(
         f"/api/v1/props/{prop_id}",
         headers=_headers(admin),
-        json={"name": "Case File", "description": "Water damaged", "kind": "道具", "owner": "Su"},
+        json={"name": "Case File", "description": "Water damaged", "kind": "道具", "owner": "Su", "state": "第二集起封面裂开"},
     )
     assert prop_patch.status_code == 200, prop_patch.text
     prop_rows = client.get(f"/api/v1/projects/{project_id}/props", headers=_headers(admin))
     listed = [row for row in prop_rows.json()["data"] if row["id"] == prop_id][0]
     assert listed["type"] == "道具"
     assert listed["owner"] == "Su"
+    assert listed["state"] == "第二集起封面裂开"
 
     storyboard = client.post(
         f"/api/v1/episodes/{episode_id}/storyboards",

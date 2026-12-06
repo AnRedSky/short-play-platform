@@ -97,7 +97,7 @@
             <span class="tag">{{ row.type }}</span>
           </header>
           <p class="mini-line">外观：{{ row.look }}</p>
-          <p class="mini-line">状态：{{ row.state }}</p>
+          <p class="mini-line">状态变化：{{ row.state || '未记录' }}</p>
           <p class="mini-line">归属：{{ row.owner }}</p>
           <p class="mini-gap" :class="{ 'is-ok': !propGaps(row).length }">
             <template v-if="propGaps(row).length">档案缺 {{ propGaps(row).length }} 项：{{ propGaps(row).join('、') }}</template>
@@ -105,6 +105,7 @@
           </p>
           <footer>
             <span class="tag">{{ row.version }}</span>
+            <span class="tag">{{ row.version_status }}</span>
             <span class="tag">{{ row.refs }} 张参考</span>
             <button type="button" class="open-btn ghost" :aria-label="`编辑道具档案：${row.name}`" @click="emit('prop-edit', row)">编辑档案</button>
           </footer>

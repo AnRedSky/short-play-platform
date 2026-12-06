@@ -472,7 +472,11 @@ def serialize_prop(prop: Prop, version: PropVersion | None) -> dict:
         "owner": prop.owner,
         "description": prop.description,
         "look": (version.appearance if version else "") or prop.description,
-        "state": PROP_VERSION_LABELS.get(version.status, "草稿") if version else "未出外观版本",
+        "state": prop.state,
+        # 外观版本的审核状态单独给：它不是剧情里的状态变化。
+        "version_status": (
+            PROP_VERSION_LABELS.get(version.status, "草稿") if version else "未出外观版本"
+        ),
         "refs": 1 if version and version.reference_storage_key else 0,
         "version": f"v{version.version_number}" if version else "—",
     }
@@ -1332,6 +1336,7 @@ def create_production_asset(
     description: str = "",
     prop_kind: str = "",
     prop_owner: str = "",
+    prop_state: str = "",
     scene_type: str = "",
     layout: str = "",
     lighting: str = "",
@@ -1353,6 +1358,7 @@ def create_production_asset(
     if kind == "prop":
         row.kind = prop_kind.strip() or PROP_KIND_DEFAULT
         row.owner = prop_owner.strip()
+        row.state = prop_state.strip()
     return creation_repo.add_row(db, row)
 
 
@@ -1365,6 +1371,7 @@ def update_production_asset(
     description: str = "",
     prop_kind: str = "",
     prop_owner: str = "",
+    prop_state: str = "",
     scene_type: str = "",
     layout: str = "",
     lighting: str = "",
@@ -1388,6 +1395,7 @@ def update_production_asset(
     if kind == "prop":
         row.kind = prop_kind.strip() or PROP_KIND_DEFAULT
         row.owner = prop_owner.strip()
+        row.state = prop_state.strip()
     db.flush()
     return row
 

@@ -2101,6 +2101,14 @@ function openPropCreate() {
         rows: 3,
         placeholder: '材质、颜色、磨损痕迹，或跨集的变化。',
       },
+      {
+        key: 'state',
+        label: '状态变化',
+        type: 'textarea',
+        rows: 2,
+        placeholder: '例如 第二集起内侧裂开一道口子；没有变化可留空。',
+        hint: '只写剧情里的物件变化，与外观版本的审核状态无关。',
+      },
     ],
     onSubmit: async (values) => {
       const name = String(values.name ?? '').trim()
@@ -2110,6 +2118,7 @@ function openPropCreate() {
         name,
         owner: String(values.owner ?? '').trim(),
         description: String(values.description ?? '').trim(),
+        state: String(values.state ?? '').trim(),
       })
       await refreshWorkflow()
       ui.toast(`「${name}」已加入道具台账`, 'ok')
@@ -2148,6 +2157,15 @@ function openPropEdit(row: Row) {
         value: String(row.description ?? ''),
         placeholder: '材质、颜色、磨损痕迹，或跨集的变化。',
       },
+      {
+        key: 'state',
+        label: '状态变化',
+        type: 'textarea',
+        rows: 2,
+        value: String(row.state ?? ''),
+        placeholder: '例如 第二集起内侧裂开一道口子；没有变化可留空。',
+        hint: '只写剧情里的物件变化，与外观版本的审核状态无关。',
+      },
     ],
     onSubmit: async (values) => {
       const name = String(values.name ?? '').trim()
@@ -2157,6 +2175,7 @@ function openPropEdit(row: Row) {
         name,
         owner: String(values.owner ?? '').trim(),
         description: String(values.description ?? '').trim(),
+        state: String(values.state ?? '').trim(),
       })
       await refreshWorkflow()
       ui.toast(`「${name}」档案已更新`, 'ok')

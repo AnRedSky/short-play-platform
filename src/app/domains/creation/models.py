@@ -237,6 +237,8 @@ class Prop(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # 道具与服装同表：分类决定它进「道具」还是「服装」需求，归属人物用于交接时定位使用人。
     kind: Mapped[str] = mapped_column(String(20), nullable=False, default="道具")
     owner: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    # 状态变化是档案字段，不是外观版本的审核状态；两者分开记，交接时才不会把「草稿」当变化。
+    state: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
 class PropVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
