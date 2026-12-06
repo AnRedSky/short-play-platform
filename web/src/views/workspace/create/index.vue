@@ -85,7 +85,7 @@
           <div v-if="!loading && !error && stage === 'script' && impactPending" class="impact-banner" role="status">
             <span>
               <b>上游修改待分析</b>
-              {{ impactPending.object }}的{{ impactPending.field }}：{{ impactPending.from || '空' }} → {{ impactPending.to || '空' }}。{{ impactBrief }}。
+              {{ impactPending.object }}的{{ impactPending.field }}：{{ impactPending.from || '空' }} → {{ impactToText }}。{{ impactBrief }}。
             </span>
             <span class="impact-banner-actions">
               <button type="button" class="is-primary" @click="impactOpen = true">生成影响报告</button>
@@ -704,6 +704,8 @@ const impactPending = computed(() => {
   const row = content.value['impact.pending']
   return row?.object && row?.field ? row : null
 })
+/** 改后值自己可能带句号，模板再补一个就会出现「。。」。 */
+const impactToText = computed(() => String(impactPending.value?.to ?? '').replace(/[。；;]+$/, '') || '空')
 const impactScenes = computed(() =>
   Array.from({ length: totalEpisodes.value }, (_, index) => index + 1).flatMap((no) =>
     readEpisodeScenes(content.value, no, allShots.value).map((scene) => ({ ep: no, scene })),

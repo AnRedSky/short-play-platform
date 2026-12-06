@@ -111,7 +111,11 @@
       </article>
 
       <article class="fin-card">
-        <header><b>版本与定稿记录</b><small>{{ versions.length }} 个版本 · {{ records.length }} 次定稿</small></header>
+        <header>
+          <b>版本与定稿记录</b>
+          <small v-if="versions.length">{{ versions.length }} 个版本 · {{ records.length }} 次定稿</small>
+          <small v-else>{{ records.length }} 次定稿 · 本机没有版本快照</small>
+        </header>
         <div class="fin-records">
           <div v-for="row in records" :key="row.id">
             <b>定稿 · {{ row.version }}</b>
@@ -128,6 +132,7 @@
             <button type="button" class="fin-link" @click="openCompare(row.id)">对比</button>
             <button type="button" class="fin-link" @click="emit('version-restore', row.id)">恢复</button>
           </div>
+          <p v-if="!versions.length && records.length" class="fin-empty">版本快照只保存在做过定稿的这台设备；换设备后仍能看到定稿记录，逐句对比与恢复需回原设备。</p>
         </div>
       </article>
     </div>
@@ -149,7 +154,7 @@
           >
             导出交接清单
           </button>
-          <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">确认交接</button>
+          <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">{{ handoffAt ? '重新确认交接' : '确认交接' }}</button>
         </div>
         <span class="fin-export-msg" role="status">{{ exportMsg }}</span>
       </header>
@@ -610,6 +615,7 @@ const finalChecks = computed(() =>
     severeOpen: severeOpen.value,
     storyConfirmed: Boolean(props.content['story.confirm']?.confirmed),
     planConfirmed: Boolean(props.content['episode.confirm']?.confirmed),
+    upstreamPending: Boolean(props.content['impact.pending']?.object),
     dirty: Boolean(props.dirty),
     episodeStats: props.episodes.map((row) => ({
       no: Number(row.no ?? 0),

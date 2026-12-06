@@ -147,6 +147,23 @@ describe('buildFinalChecks', () => {
     expect(check?.target).toEqual({ kind: 'episode', ep: 2 })
   })
 
+  it('故事与分集都已确认，但上游改动待分析时仍不能算通过', () => {
+    const rows = buildFinalChecks({
+      written: [1, 2],
+      total: 2,
+      scenes: [{ ep: 1, scene: scene() }, { ep: 2, scene: scene() }],
+      severeOpen: 0,
+      storyConfirmed: true,
+      planConfirmed: true,
+      upstreamPending: true,
+      dirty: false,
+    })
+    const check = rows.find((row) => row.key === 'upstream')
+    expect(check?.ok).toBe(false)
+    expect(check?.note).toContain('上游修改')
+    expect(check?.target).toEqual({ kind: 'step', step: 'story' })
+  })
+
   it('已过项不带落点，故事已确认时上游落点改分集规划', () => {
     const rows = buildFinalChecks({
       written: [1, 2],

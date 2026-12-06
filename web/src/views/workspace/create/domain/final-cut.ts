@@ -116,6 +116,8 @@ export interface FinalCheckInput {
   storyConfirmed: boolean
   planConfirmed: boolean
   dirty: boolean
+  /** 上游改动尚未分析：待分析记录还在，不能只看方案是否确认过。 */
+  upstreamPending?: boolean
   /** 每集的场次与内容块条数：本页只载入过部分集，靠它发现「有场次没内容」的空壳集。 */
   episodeStats?: Array<{ no: number; scenes: number; blocks: number }>
 }
@@ -143,6 +145,7 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
   const upstream = [
     input.storyConfirmed ? '' : '故事方案',
     input.planConfirmed ? '' : '分集规划',
+    input.upstreamPending ? '上游修改' : '',
   ].filter(Boolean)
   return [
     {
@@ -185,8 +188,8 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
       key: 'upstream',
       label: '上游修改已确认',
       ok: upstream.length === 0,
-      note: upstream.length ? `${upstream.join('、')}还有未确认修改` : '故事方案与分集规划均已确认',
-      target: upstream.length ? { kind: 'step', step: input.storyConfirmed ? 'episode' : 'story' } : undefined,
+      note: upstream.length ? `${upstream.join('、')}还有未确认修改` : '故事方案、分集规划与上游影响均已确认',
+      target: upstream.length ? { kind: 'step', step: input.upstreamPending ? 'story' : input.storyConfirmed ? 'episode' : 'story' } : undefined,
     },
     {
       key: 'saved',

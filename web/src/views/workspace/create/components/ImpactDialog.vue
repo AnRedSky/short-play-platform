@@ -42,7 +42,8 @@
 
       <footer class="impact-foot">
         <button type="button" class="impact-link" @click="detail = !detail">{{ detail ? '收起明细' : '查看影响详情' }}</button>
-        <span>生产需求按受影响场次估算 {{ needCount }} 条，确认后请在对应工作区逐项复核。</span>
+        <span v-if="sceneCount">生产需求按受影响场次估算 {{ sceneCount }} 条，确认后请在对应工作区逐项复核。</span>
+        <span v-else>没有受影响场次，生产需求无需跟着调整。</span>
         <div>
           <button type="button" @click="emit('defer')">暂不处理</button>
           <button type="button" class="is-primary" @click="emit('confirm')">确认修改</button>
@@ -89,7 +90,6 @@ const groups = computed(() =>
 )
 const episodeCount = computed(() => new Set(props.report.items.filter((row) => row.ep > 0).map((row) => row.ep)).size)
 const sceneCount = computed(() => props.report.items.filter((row) => row.scene).length)
-const needCount = computed(() => sceneCount.value + 1)
 </script>
 
 <style scoped>
