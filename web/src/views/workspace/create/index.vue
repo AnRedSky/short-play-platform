@@ -115,6 +115,7 @@
             :audit="flowAudit"
             :versions="versions"
             :episode-plan-locked="episodePlanLocked"
+            :episode-gate="episodeGate"
             :focus="scriptFocus"
             :project-props="projectProps"
             :script-dirty="scriptDraftDirty"
@@ -470,9 +471,9 @@ import type { EntrySubmitPayload, ImportMode } from './entry'
 import { draftToScriptDoc } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
-import { parseRelationText, readStoryPlan, readStoryRelations, type StoryPlan } from './domain/contracts'
+import { parseRelationText, readStoryPlan, readStoryRelations } from './domain/contracts'
 import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
-import { checkReviewGate, checkStoryGate } from './domain/gates'
+import { checkReviewGate, checkStoryGate, missingStoryFields } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readStoryEvents } from './domain/story-fields'
@@ -752,23 +753,6 @@ const reviewGateIssues = computed(() =>
   }).filter((issue) => issue.id !== 'review-coverage'),
 )
 const chosenPlan = computed<Row | undefined>(() => creativePlans.value.find((row) => row.chosen))
-/** 故事页已展示的上游方案与分集骨架，作为门禁的同一份可见内容，避免“看得到却判定缺失”。 */
-const storyPlanFallback = computed<Partial<StoryPlan>>(() => {
-  const titles = episodeRows.value
-    .slice(0, 8)
-    .map((row) => String(row.title ?? '').trim())
-    .filter(Boolean)
-  const last = episodeRows.value.at(-1)
-  return {
-    oneLine: String(chosenPlan.value?.selling ?? ''),
-    synopsis: String(briefs.value[0]?.note ?? ''),
-    theme: String(chosenPlan.value?.theme ?? ''),
-    background: String(briefs.value[0]?.note ?? ''),
-    mainline: titles.length ? `前八集依次铺开：${titles.join('、')}；后续按分集规划推进。` : '',
-    conflict: String(chosenPlan.value?.risk ?? ''),
-    ending: last ? `第 ${last.no} 集《${last.title}》收束全剧，回扣开场钩子。` : '',
-  }
-})
 const reviewGate = computed(() =>
   checkReviewGate({
     story: readStoryPlan(content.value),
@@ -790,7 +774,7 @@ const episodeGate = computed(() =>
   checkEpisodePlanGate({
     items: plannedEpisodes.value,
     targetCount: Number(content.value['episode.board']?.targetCount ?? plannedEpisodes.value.length),
-    story: readStoryPlan(content.value, storyPlanFallback.value),
+    storyMissing: missingStoryFields(readStoryPlan(content.value)),
   }),
 )
 const baseShots = computed(() => allShots.value.filter((shot) => activeSourceNos.value.includes(Number(shot.ep))))

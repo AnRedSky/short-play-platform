@@ -91,25 +91,37 @@ describe('分集规划领域逻辑', () => {
   it('字段缺失或存在时间线冲突时阻断确认', () => {
     const plan = basePlan(3)
     const missing = plan.map((row, index) => (index === 1 ? { ...row, hook: '' } : row))
-    const blocked = checkEpisodePlanGate({ items: missing, targetCount: 3, story })
+    const blocked = checkEpisodePlanGate({ items: missing, targetCount: 3, storyMissing: [] })
     expect(blocked.ok).toBe(false)
     expect(blocked.blockers.join(' ')).toContain('单集字段完整')
 
-    const ready = checkEpisodePlanGate({ items: basePlan(24), targetCount: 24, story })
+    const ready = checkEpisodePlanGate({ items: basePlan(24), targetCount: 24, storyMissing: [] })
     expect(ready.ok).toBe(true)
+  })
+
+  it('故事方案缺项时一并阻断确认，并点名缺哪几项', () => {
+    const blocked = checkEpisodePlanGate({
+      items: basePlan(4),
+      targetCount: 4,
+      storyMissing: ['故事梗概', '核心矛盾'],
+    })
+    expect(blocked.ok).toBe(false)
+    const story = blocked.checks.find((row) => row.key === 'story')
+    expect(story?.ok).toBe(false)
+    expect(story?.note).toContain('故事梗概、核心矛盾')
   })
 
   it('字段缺失时点名缺哪几项，而不是只说缺少必填项', () => {
     const plan = basePlan(3)
     const missing = plan.map((row, index) => (index === 1 ? { ...row, hook: '', result: '' } : row))
-    const blocked = checkEpisodePlanGate({ items: missing, targetCount: 3, story })
+    const blocked = checkEpisodePlanGate({ items: missing, targetCount: 3, storyMissing: [] })
     expect(blocked.checks.find((row) => row.key === 'fields')?.note).toContain('第 2 集缺剧情推进结果、结尾悬念')
   })
 
   it('阶段名写进七段之外时确认门禁不放行，并点名到集', () => {
     const plan = basePlan(5)
     const off = plan.map((row, index) => (index === 2 ? { ...row, stage: '矛盾升级' } : row))
-    const blocked = checkEpisodePlanGate({ items: off, targetCount: 5, story })
+    const blocked = checkEpisodePlanGate({ items: off, targetCount: 5, storyMissing: [] })
     const structure = blocked.checks.find((row) => row.key === 'structure')
     expect(structure?.ok).toBe(false)
     expect(structure?.note).toContain('第 3 集阶段名不在七段内')

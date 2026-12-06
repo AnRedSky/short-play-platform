@@ -64,9 +64,14 @@ function summarize(checks: GateCheck[]): GateResult {
   return { ok: blockers.length === 0, checks, blockers }
 }
 
+/** 故事方案七项里还缺哪几项：故事门禁、审核门禁与分集规划门禁共用这一份口径。 */
+export function missingStoryFields(story: StoryPlan): string[] {
+  return STORY_FIELDS.filter((field) => !story[field.key]).map((field) => field.label)
+}
+
 /** 故事方案确认门禁：字段、人物、关系与关键事件都要能支撑后续分集。 */
 export function checkStoryGate(input: StoryGateInput): GateResult {
-  const missingStory = STORY_FIELDS.filter((field) => !input.story[field.key]).map((field) => field.label)
+  const missingStory = missingStoryFields(input.story)
   return summarize([
     {
       key: 'story',
@@ -97,7 +102,7 @@ export function checkStoryGate(input: StoryGateInput): GateResult {
 
 /** 审核提交门禁：结构完整、人物可审、全剧有正文、严重问题已处理。 */
 export function checkReviewGate(input: ReviewGateInput): GateResult {
-  const missingStory = STORY_FIELDS.filter((field) => !input.story[field.key]).map((field) => field.label)
+  const missingStory = missingStoryFields(input.story)
   const openSevere = input.issues.filter((issue) => issue.level === '严重' && issue.handle === '待处理').length
   return summarize([
     {

@@ -122,7 +122,14 @@
       <article class="epb-card epb-confirm">
         <div class="epb-gate">
           <span v-for="check in gate.checks" :key="check.key" :class="{ 'is-ok': check.ok }">
-            {{ check.ok ? '✓' : '!' }} {{ check.label }} · {{ check.note }}
+            <button
+              v-if="check.key === 'story' && !check.ok"
+              type="button"
+              class="epb-gate-go"
+              :title="`去补故事方案：${check.note}`"
+              @click="emit('select', 'story')"
+            >! {{ check.label }} · {{ check.note }} → 去补</button>
+            <template v-else>{{ check.ok ? '✓' : '!' }} {{ check.label }} · {{ check.note }}</template>
           </span>
         </div>
         <div class="epb-confirm-actions">
@@ -243,9 +250,9 @@ import type { ContentStore } from '../model'
 import { secondsOf } from '../helpers'
 import { readStoryPlan } from '../domain/contracts'
 import { storyEventsForEpisode } from '../domain/story-fields'
+import type { GateResult } from '../domain/gates'
 import {
   changePreview,
-  checkEpisodePlanGate,
   episodePlanProgress,
   generateEpisodePlan,
   isStandardStage,
@@ -268,6 +275,8 @@ const props = defineProps<{
   characters: Row[]
   ep: number
   saving: boolean
+  /** 确认门禁由主页面统一算好：故事缺口与故事门禁同一口径，本组件不再自己拼兜底。 */
+  gate: GateResult
 }>()
 
 const emit = defineEmits<{
@@ -297,9 +306,10 @@ const pending = ref<{ items: EpisodePlanItem[]; preview: PlanChangePreview; conf
 const board = computed(() => readEpisodeBoard(props.content, props.episodeRows, Number(props.project?.episodes ?? 0)))
 const targetCount = computed(() => Number(props.content['episode.board']?.targetCount ?? board.value.length))
 const confirmed = computed(() => Boolean(props.content['episode.confirm']?.confirmed))
-const story = computed(() => readStoryPlan(props.content, { oneLine: String(props.project?.name ?? '') }))
+/** 生成候选只读正式故事方案，不再拿项目名或分集标题拼一份假的故事。 */
+const story = computed(() => readStoryPlan(props.content))
 const conflicts = computed(() => timelineConflicts(board.value))
-const gate = computed(() => checkEpisodePlanGate({ items: board.value, targetCount: targetCount.value, story: story.value }))
+const gate = computed(() => props.gate)
 const canEnterScript = computed(() => confirmed.value)
 const candidate = computed(() => readEpisodeCandidate(props.content))
 const progress = computed(() => episodePlanProgress(board.value, targetCount.value))
@@ -590,6 +600,9 @@ watch(confirmed, (value) => {
 .epb-gate { display: flex; flex-wrap: wrap; gap: 5px 10px; }
 .epb-gate span { font-size: 10px; line-height: 1.5; color: var(--ds-warning); }
 .epb-gate span.is-ok { color: var(--ds-success); }
+.epb-gate-go { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; font-size: 10.5px; line-height: 1.4; color: var(--ds-warning); background: transparent; border: 1px dashed var(--ds-warning-line, var(--ds-warning)); border-radius: var(--radius-s); cursor: pointer; }
+.epb-gate-go:hover { background: var(--ds-warning-soft, transparent); }
+.epb-gate-go:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
 .epb-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .epb-mask { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 24px; background: rgba(13, 18, 28, 0.45); backdrop-filter: blur(2px); }
 .epb-modal { display: flex; flex-direction: column; width: min(620px, 94vw); max-height: min(760px, 88vh); overflow: hidden; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-l); box-shadow: var(--shadow-3); }

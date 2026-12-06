@@ -39,7 +39,8 @@ export interface PlanChangePreview {
 export interface EpisodePlanGateInput {
   items: EpisodePlanItem[]
   targetCount: number
-  story: StoryPlan
+  /** 故事方案还缺哪几项，由故事门禁同一份口径算出，本门禁不再自己拼兜底。 */
+  storyMissing: string[]
 }
 
 interface StageBand {
@@ -443,6 +444,12 @@ export function checkEpisodePlanGate(input: EpisodePlanGateInput): GateResult {
         .join('；')
     : '八项单集字段已齐备'
   const checks: GateCheck[] = [
+    {
+      key: 'story',
+      label: '故事方案就绪',
+      ok: input.storyMissing.length === 0,
+      note: input.storyMissing.length ? `缺少${input.storyMissing.join('、')}` : '七项故事字段已齐备',
+    },
     {
       key: 'total',
       label: '总集数明确',

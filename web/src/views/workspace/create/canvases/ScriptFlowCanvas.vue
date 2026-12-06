@@ -904,6 +904,7 @@
         :characters="characters"
         :ep="ep"
         :saving="Boolean(saving)"
+        :gate="episodeGate"
         @select="emit('select', $event)"
         @episode="emit('episode', $event)"
         @apply="emit('apply', $event)"
@@ -1148,7 +1149,7 @@ import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryRelation } from '../domain/contracts'
 import { buildStoryFieldViews, moveRow, readStoryEventLines, readStoryEvents, writeStoryEventLines, type StoryDraft, type StoryEventLine, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
-import { checkReviewGate, checkStoryGate } from '../domain/gates'
+import { checkReviewGate, checkStoryGate, type GateResult } from '../domain/gates'
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
 import { readEpisodeBoard } from '../domain/episode-plan'
@@ -1205,6 +1206,8 @@ const props = defineProps<{
   audit?: FlowAudit
   versions: ScriptVersionRecord[]
   episodePlanLocked?: boolean
+  /** 分集规划确认门禁：主页面按故事门禁同一口径算好，本页只负责显示与拦截。 */
+  episodeGate: GateResult
   projectProps?: Row[]
   scriptDirty?: boolean
   focus?: { ep: number; scene?: string; block?: string; at: number } | null
