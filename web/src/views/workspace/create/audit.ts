@@ -191,6 +191,17 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
   const boardFields = board.filter((row) =>
     [row.title, row.goal, row.conflict, row.events, row.characters, row.development, row.result, row.hook].every(present),
   ).length
+  /**
+   * 集纲按「核心四项」判完整：每集有集名、目标、冲突、事件就能支撑写正文。
+   * 人物、推进结果、发展、结尾悬念这四项常要写正文时才补，原来八项全齐才算过，
+   * 二十集里只要一集缺悬念，整块集纲就挂在待完善，人得回头补一排空字段才能往下走。
+   */
+  const boardCore = board.filter((row) => [row.title, row.goal, row.conflict, row.events].every(present))
+  const boardCoreMissing = board.filter((row) => !boardCore.includes(row)).map((row) => String(row.no))
+  const boardCoreLabel = boardCoreMissing.length
+    ? `每集核心四项齐备（${boardCore.length}/${board.length} 集；缺第 ${boardCoreMissing.slice(0, 3).join('、')} 集${boardCoreMissing.length > 3 ? ` 等 ${boardCoreMissing.length} 集` : ''}）`
+    : `每集核心四项齐备（${board.length} 集；八项全齐 ${boardFields} 集）`
+  const boardCoreDone = board.length > 0 && boardCore.length === board.length
   const boardStages = new Set(board.map((row) => row.stage).filter(Boolean))
   const stageGoal = Math.min(5, board.length)
   const boardConflicts = timelineConflicts(board)
@@ -257,7 +268,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
       'episode',
       [
         { label: `目标集数明确（${board.length}/${boardTarget}）`, done: board.length > 0 && board.length === boardTarget },
-        { label: `单集八项字段完整（${boardFields}/${board.length}）`, done: board.length > 0 && boardFields === board.length },
+        { label: boardCoreLabel, done: boardCoreDone },
         { label: `全剧结构覆盖（${boardStages.size} 阶段）`, done: board.length > 0 && boardStages.size >= stageGoal && board.some((row) => /结局/.test(row.stage)) },
         { label: `时间线无冲突（${boardConflicts.length} 条）`, done: board.length > 0 && boardConflicts.length === 0 },
         { label: '分集大纲已由用户确认', done: episodeConfirmed, confirm: true },

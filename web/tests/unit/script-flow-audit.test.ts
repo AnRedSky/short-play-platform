@@ -193,6 +193,35 @@ describe('剧本创作六区审计', () => {
     expect(deliver?.missing).toContain('全剧审核已覆盖')
   })
 
+  it('集纲某集缺结尾悬念时仍算过，只在名称里报八项全齐几集', () => {
+    const items = JSON.parse(planItems).map((row, index) => (index === 1 ? { ...row, hook: '' } : row))
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'episode.board': { ...complete.content['episode.board'], items: JSON.stringify(items) },
+      },
+    })
+    const episode = audit.items.find((row) => row.key === 'episode')
+    expect(episode?.state).toBe('done')
+    expect(episode?.missing).toHaveLength(0)
+    expect(episode?.score).toBe(episode?.total)
+  })
+
+  it('集纲缺事件这类核心项时点名缺哪几集', () => {
+    const items = JSON.parse(planItems).map((row, index) => (index === 1 ? { ...row, events: '' } : row))
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'episode.board': { ...complete.content['episode.board'], items: JSON.stringify(items) },
+      },
+    })
+    const episode = audit.items.find((row) => row.key === 'episode')
+    expect(episode?.state).toBe('partial')
+    expect(episode?.missing.some((line) => line.includes('1/2 集') && line.includes('缺第 2 集'))).toBe(true)
+  })
+
   it('人物动机与成长不足两人齐备时点名缺的人物', () => {
     const audit = auditScriptFlow({
       ...complete,
