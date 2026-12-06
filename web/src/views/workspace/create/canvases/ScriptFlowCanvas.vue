@@ -1119,6 +1119,7 @@
       :characters="characters"
       :scenes="epScenes"
       :active-episode="activeEpisode"
+      :last-episode-title="lastEpisodeLabel"
       :ep="ep"
       :content="content"
       :start-cast-id="editorCastId || startCastId"
@@ -1826,6 +1827,12 @@ const displayCharacters = computed(() =>
   props.characters.map((row) => ({ ...row, ...(props.content[`cast.${row.id}`] ?? {}) })),
 )
 const displayEpisodes = computed(() => readEpisodeBoard(props.content, props.episodeRows, Number(props.project?.episodes ?? 0)))
+/** 故事结局要指全剧最后一集：以分集规划的最大集号为准，项目集数字段可能落后于实际集数。 */
+const lastEpisodeLabel = computed(() => {
+  const numbers = displayEpisodes.value.map((row) => Number(row.no)).filter((no) => Number.isFinite(no) && no > 0)
+  const last = numbers.length ? Math.max(...numbers) : Number(props.project?.episodes ?? props.ep)
+  return `第 ${last || props.ep} 集`
+})
 const activeEpisode = computed(() => {
   const plan = displayEpisodes.value.find((row) => row.no === props.ep)
   if (!plan) return undefined

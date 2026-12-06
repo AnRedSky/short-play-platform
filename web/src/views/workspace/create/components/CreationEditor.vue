@@ -33,9 +33,11 @@
         <div class="ce-fields">
           <label v-for="field in fields" :key="field.key" class="ce-field">
             <span>{{ field.label }}<em v-if="field.hint">{{ field.hint }}</em></span>
-            <textarea v-model="draft[field.key]" :data-key="field.key" :rows="field.rows ?? 3" :placeholder="field.placeholder" @input="source = 'manual'" />
+            <textarea v-model="draft[field.key]" :data-key="field.key" :rows="field.rows ?? 3" :placeholder="field.placeholder" @input="source = 'manual'; draftNote = ''" />
           </label>
         </div>
+
+        <p v-if="draftNote" class="ce-note">{{ draftNote }}</p>
 
         <p v-if="step === 'idea' && source === 'ai'" class="ce-note">应用后会写入创作简报并生成三套方向，需回到创作首页手动确认一套，再生成故事方案。</p>
 
@@ -57,6 +59,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
+import { draftStoryPanel, fillEmptyFields } from '../domain/story-draft'
 
 interface FieldDef {
   key: string
@@ -83,6 +86,8 @@ const props = defineProps<{
   characters: Row[]
   scenes: Array<{ no: string; slug: string; keyAction: string; ending: string; chars: string[] }>
   activeEpisode?: Row
+  /** 全剧最后一集的集号文案，故事结局草稿按它收束。 */
+  lastEpisodeTitle?: string
   ep: number
   content: Record<string, Record<string, string>>
   startCastId?: string
@@ -109,6 +114,8 @@ const generating = ref(false)
 const targetId = ref('')
 const draft = ref<Record<string, string>>({})
 const attempt = ref(1)
+/** 模板草稿只补空白字段，这里说明补了几项、原有内容不动。 */
+const draftNote = ref('')
 
 const titles: Record<string, string> = {
   idea: '编辑故事概述',
@@ -258,12 +265,14 @@ function resetDraft() {
   for (const field of fields.value) next[field.key] = baseValue(field.key)
   draft.value = next
   source.value = props.mode
+  draftNote.value = ''
 }
 
 /** 生成可编辑的智能草稿；内容取自当前项目的简报、选定方向、人物与当前场次。 */
 function generateDraft() {
   generating.value = true
   attempt.value += 1
+  draftNote.value = ''
   const name = String(props.project?.name ?? '本项目').replace(/[《》]/g, '')
   const genre = String(props.project?.genre ?? '都市情感')
   const audience = String(props.project?.audience ?? '短剧观众')
@@ -272,7 +281,6 @@ function generateDraft() {
   const selling = String(plan?.selling ?? '').trim()
   const theme = String(plan?.theme ?? '').trim()
   const hook = String(plan?.hook ?? '').trim()
-  const risk = String(plan?.risk ?? '').trim()
   const cast = props.characters.slice(0, 3).map((item) => String(item.name ?? '')).filter(Boolean)
   const lead = cast[0] ?? '主角'
   const rival = cast[1] ?? '对手'
@@ -287,12 +295,22 @@ function generateDraft() {
       hook: hook || `开场三秒先给结果，再让观众追问原因：${name}的日常被一个异常细节打断。`,
     }
   } else if (props.step === 'story') {
-    draft.value = {
-      background: `${brief || `${genre}的南方旧城，楼道、夜雨与反复出现的同一空间构成统一影像基调。`} 主角是${lead}，与${rival}处在同一利益关系里。`,
-      mainline: `${lead}为了${selling || `守住自己仅剩的生活秩序`}开始追查；${rival}则要维持现状。两人先合作、再互相试探，最终在一次公开场合被迫摊牌，关系发生不可逆变化。`,
-      conflict: risk || `${lead}要真相与改变，${rival}要稳定与掩盖；每一次靠近答案，都会伤害一个仍想保护的人。`,
-      ending: `最后一集回扣开场：${lead}得到答案却没有报复，而是把选择权交回给${rival}；${episodeTitle}的悬念在此收束。`,
-    }
+    // 七项门禁字段一次补齐；只填空白，不覆盖已经写过的内容。
+    const template = draftStoryPanel({
+      projectName: name,
+      genre,
+      audience,
+      brief,
+      plan,
+      cast: props.characters.map((item) => String(item.name ?? '')),
+      // 故事结局指全剧最后一集，不能拿当前正在看的这一集顶替。
+      lastEpisodeTitle: String(props.lastEpisodeTitle ?? '').trim() || `第 ${Number(props.project?.episodes ?? props.ep) || props.ep} 集`,
+    })
+    const merged = fillEmptyFields(draft.value, template)
+    draft.value = merged.values
+    draftNote.value = merged.filled.length
+      ? `按现有材料补了 ${merged.filled.length} 项空白字段，原有内容未被覆盖；请逐项核对后再应用。`
+      : '七项字段都已有内容，模板草稿没有覆盖；需要重写请手动清空对应字段。'
   } else if (props.step === 'relations') {
     draft.value = {
       relations: [
@@ -432,3 +450,4 @@ watch(
   .ce-panel { width: 100vw; }
 }
 </style>
+
