@@ -302,4 +302,38 @@ describe('剧本创作六区审计', () => {
     // 缺口写进检查项名称里，进度条不再因为配角没写成长而掉档。
     expect(story?.score).toBe(story?.total)
   })
+
+  it('后端剧本汇总落后时，按工作区正文的场次与台词判完成', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      script: { ...complete.script, scenes: 1, lines: 0 },
+    })
+    const script = audit.items.find((row) => row.key === 'script')
+    expect(script?.state).toBe('done')
+    expect(script?.missing).toHaveLength(0)
+    expect(script?.score).toBe(script?.total)
+    expect(script?.missing.some((line) => line.includes('台词与场次'))).toBe(false)
+  })
+
+  it('本机轮次已全剧通过时，后端审核为空也不再卡住审核与定稿', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      reviews: [],
+      script: { ...complete.script, locked: false },
+      content: {
+        ...complete.content,
+        'review.round': {
+          items: JSON.stringify([{ round: 1, scope: '全剧', episodes: [1, 2], result: '通过' }]),
+        },
+      },
+    })
+    const review = audit.items.find((row) => row.key === 'review')
+    const deliver = audit.items.find((row) => row.key === 'deliver')
+    expect(review?.state).toBe('done')
+    expect(review?.missing).toHaveLength(0)
+    expect(deliver?.state).toBe('done')
+    expect(deliver?.missing).toHaveLength(0)
+    expect(deliver?.missing.some((line) => line.includes('锁定'))).toBe(false)
+    expect(audit.percent).toBe(100)
+  })
 })

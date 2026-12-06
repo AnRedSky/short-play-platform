@@ -13,3 +13,11 @@ export function scriptStatusLabel(script?: Row, finalConfirmed = false): string 
   const raw = String(script?.status ?? '').trim()
   return LABELS[raw] ?? (raw || '未建版')
 }
+
+/** 版本号统一写成「第 N 版」，不把后端原始 v4 直接摆到界面上。 */
+export function scriptVersionText(version: unknown): string {
+  const raw = String(version ?? '')
+    .replace(/^v/i, '')
+    .trim()
+  return raw ? `第 ${raw} 版` : '未建版'
+}

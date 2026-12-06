@@ -1,5 +1,6 @@
 import type { Row } from '../../../services/types.ts'
 import { readStoryRelations } from './domain/contracts'
+import { readScriptDoc } from './domain/episode-script'
 import { isStandardStage, readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 
@@ -173,6 +174,24 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
   const idea = input.content.idea ?? {}
   const total = totalEpisodes
   const written = writtenEpisodeSet({ episodes, content: input.content })
+  /**
+   * 后端剧本记录常常只在首集建过一次，场次与台词数会落后于工作区正文。
+   * 完成度按两处取大：正文已写出来的场次与对白，不能被一张旧汇总行判成「没有台词」。
+   */
+  const docTotals = written.reduce(
+    (sum, no) => {
+      const doc = readScriptDoc(input.content, no)
+      sum.scenes += doc.scenes.length
+      sum.dialogue += doc.scenes.reduce(
+        (count, scene) => count + scene.blocks.filter((block) => block.type === 'dialogue').length,
+        0,
+      )
+      return sum
+    },
+    { scenes: 0, dialogue: 0 },
+  )
+  const scriptScenes = Math.max(Number(input.script?.scenes ?? 0), docTotals.scenes)
+  const scriptDialogue = Math.max(Number(input.script?.lines ?? 0), docTotals.dialogue)
   const reviewed = reviewedEpisodeSet(input.reviews, total, input.content)
   const issues = buildReviewIssues({
     project: input.project,
@@ -288,7 +307,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: '分集规划已确认', done: episodeConfirmed },
         { label: `已写正文集数（${written.length}/${total}）`, done: written.length >= total },
         { label: '已有正式剧本版本', done: Boolean(input.script) },
-        { label: '台词与场次非空', done: Number(input.script?.scenes ?? 0) > 0 && Number(input.script?.lines ?? 0) > 0 },
+        { label: `台词与场次非空（${scriptScenes} 场 / ${scriptDialogue} 段台词）`, done: scriptScenes > 0 && scriptDialogue > 0 },
       ],
     ),
     item(
@@ -297,7 +316,8 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
       'review',
       [
         { label: `审核覆盖（${reviewed.length}/${total} 集）`, done: reviewed.length >= total },
-        { label: '至少一次有效审核通过', done: input.reviews.some((row) => /通过|交付/.test(String(row.result ?? '')) && !/退回|不通过/.test(String(row.result ?? ''))) },
+        // 后端审核记录可能为空：项目还在草稿时后端不落审核，本机轮次就是唯一有效结论。
+        { label: '至少一次有效审核通过', done: reviewed.length > 0 },
         { label: `严重问题已处理（待处理 ${severeOpen} 条）`, done: severeOpen === 0 },
         { label: `全部问题处理记录（待处理 ${openIssues} 条）`, done: openIssues === 0 },
       ],
@@ -310,7 +330,11 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: '剧本正文覆盖全剧', done: written.length >= total },
         { label: '全剧审核已覆盖', done: reviewed.length >= total },
         { label: '没有待处理严重问题', done: severeOpen === 0 },
-        { label: '正式版本已锁定', done: input.script?.locked === true },
+        // 锁定是确认定稿的结果；后端未回写 locked 时，已确认定稿同样算锁定，不能反过来卡住定稿区。
+        {
+          label: '正式版本已锁定',
+          done: input.script?.locked === true || present(input.content['final.confirm']?.confirmed),
+        },
         { label: '用户已确认定稿', done: present(input.content['final.confirm']?.confirmed), confirm: true },
         // 生产需求交接不在这一区重复计：定稿页已有独立的交接门禁（六类需求齐备才可交接），
         // 两处都算会让「剧本已定稿、只差下游备料」的项目永远显示没完成。

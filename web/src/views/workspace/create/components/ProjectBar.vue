@@ -19,7 +19,7 @@
         <i aria-hidden="true" />
         {{ dirty ? '有未保存改动' : saving ? '保存中…' : `本机已保存 · ${savedAt}` }}
       </span>
-      <span v-if="script" class="pb-version">剧本 {{ script.version }}</span>
+      <span v-if="script" class="pb-version">{{ scriptVersionLabel }}</span>
       <span v-if="timeline" class="pb-version">时间线 {{ timeline.version }}</span>
     </div>
 
@@ -48,9 +48,11 @@
 <script setup lang="ts">
 /** 顶部项目栏：项目身份 + 分集切换 + 保存状态 + 版本 + 预览/导出。 */
 import type { Row } from '../../../../services/types.ts'
+import { computed } from 'vue'
 import AppButton from '../../../../components/ds/AppButton.vue'
+import { scriptVersionText } from '../domain/script-status'
 
-defineProps<{
+const props = defineProps<{
   project?: Row
   ep: number
   episodes: number[]
@@ -63,6 +65,11 @@ defineProps<{
   migratable?: boolean
   migrating?: boolean
 }>()
+
+/** 版本号统一按中文显示，避免顶栏出现「剧本 v4」这种半截英文。 */
+const scriptVersionLabel = computed(() =>
+  props.script ? `剧本 ${scriptVersionText(props.script.version)}` : '剧本',
+)
 
 const emit = defineEmits<{
   (event: 'update:ep', ep: number): void

@@ -2,7 +2,7 @@
   <section class="fin">
     <header class="fin-head">
       <div>
-        <b>{{ script?.version || '未建立版本' }} · {{ scriptStatusLabel(script, Boolean(finalConfirmedAt)) }}</b>
+        <b>{{ script ? scriptVersionText(script.version) : '未建立版本' }} · {{ scriptStatusLabel(script, Boolean(finalConfirmedAt)) }}</b>
         <small>{{ finalConfirmedAt ? `已定稿 ${finalConfirmedAt}` : script?.note || '确认定稿后生成正式版本，锁定为下游唯一基准。' }}</small>
       </div>
       <div class="fin-actions">
@@ -337,7 +337,7 @@ import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { buildReviewIssues, issueTarget, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
 import { checkFinalGate, checkHandoffGate } from '../domain/gates'
-import { scriptStatusLabel } from '../domain/script-status'
+import { scriptStatusLabel, scriptVersionText } from '../domain/script-status'
 import { buildHandoffPackage, handoffFileName } from '../domain/handoff-export'
 import {
   buildFinalChecks,

@@ -71,7 +71,7 @@
     <footer class="sf-foot">
       <span>{{ activeLabel }}</span>
       <b>第 {{ ep }} 集</b>
-      <small>{{ script?.version || '未建立版本' }} · {{ scriptStatusLabel(script, finalConfirmed) }}</small>
+      <small>{{ script ? scriptVersionText(script.version) : '未建立版本' }} · {{ scriptStatusLabel(script, finalConfirmed) }}</small>
     </footer>
   </aside>
 </template>
@@ -81,7 +81,7 @@
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { scriptNavGroups, scriptNavGroupOf, type ScriptNavGroup } from '../helpers'
-import { scriptStatusLabel } from '../domain/script-status'
+import { scriptStatusLabel, scriptVersionText } from '../domain/script-status'
 import type { FlowAudit } from '../audit'
 
 const props = defineProps<{
