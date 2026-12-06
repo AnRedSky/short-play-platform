@@ -3388,7 +3388,7 @@ export const SPECS: Record<string, PageSpec> = {
       ],
     },
     rowPanel: invocationDetailPanel,
-    side: () => [{ title: '对账口径', type: 'kv', items: [{ label: '用量来源', value: '供应商回执' }, { label: '失败计费', value: '按合同' }, { label: '差异', value: '进争议队列' }] }],
+    side: () => [{ title: '对账口径', type: 'kv', items: [{ label: '用量来源', value: '供应商回执' }, { label: '失败计费', value: '不计费' }, { label: '差异', value: '进争议队列' }] }],
   },
 
   '/video/preview': {

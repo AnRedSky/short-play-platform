@@ -55,12 +55,13 @@ def test_expected_amount_divides_tokens_by_thousand():
     assert amount(unit="token", quantity=1171, unit_price=price, failure=False) == Decimal(
         "4.0985"
     )
+    # 失败不计费：估算照算，应记金额为零
     assert amount(unit="token", quantity=2000, unit_price=price, failure=True) == Decimal(
-        "3.5000"
+        "0.0000"
     )
-    # 按次计价不折算，失败半价。
+    # 按次计价不折算
     assert amount(unit="call", quantity=1, unit_price=price, failure=False) == Decimal("3.5000")
-    assert amount(unit="call", quantity=1, unit_price=price, failure=True) == Decimal("1.7500")
+    assert amount(unit="call", quantity=1, unit_price=price, failure=True) == Decimal("0.0000")
 
 
 def test_ledger_check_flags_legacy_rows_and_keeps_totals(client, admin, db_session):
@@ -70,7 +71,7 @@ def test_ledger_check_flags_legacy_rows_and_keeps_totals(client, admin, db_sessi
     _usage(db_session, project_id, quantity=2533, unit_price="3.5", amount="8.8655")
     # 历史错记：同样是 1171 词元，却按每词元 3.5 元记成 4098.5
     _usage(db_session, project_id, quantity=1171, unit_price="3.5", amount="4098.5")
-    # 失败行：按次半价，本身正确，不该被点出来
+    # 旧口径的失败行：按次半价记了 1.75，现在失败不计费，应被点出来
     _usage(
         db_session,
         project_id,
@@ -83,12 +84,13 @@ def test_ledger_check_flags_legacy_rows_and_keeps_totals(client, admin, db_sessi
 
     data = check_ledger(db_session, project_ids=[uuid.UUID(project_id)])
     assert data["checked"] == 3
-    assert data["mismatched"] == 1
-    assert [row["booked"] for row in data["samples"]] == [4098.5]
+    assert data["mismatched"] == 2
+    assert [row["booked"] for row in data["samples"]] == [4098.5, 1.75]
     assert data["samples"][0]["expected"] == 4.0985
     assert data["samples"][0]["gap"] == 4094.4015
+    assert data["samples"][1]["expected"] == 0
     assert round(data["booked"], 4) == round(8.8655 + 4098.5 + 1.75, 4)
-    assert round(data["expected"], 4) == round(8.8655 + 4.0985 + 1.75, 4)
+    assert round(data["expected"], 4) == round(8.8655 + 4.0985, 4)
     assert "系统不自动改数" in data["hints"][0]
 
 
@@ -173,6 +175,42 @@ def test_repair_backfills_rows_and_is_idempotent(client, admin, db_session):
         "/api/v1/costs/ledger-repair", headers=admin["headers"], json={"dryRun": False}
     )
     assert second.json()["data"]["repaired"] == 0
+
+
+def test_repair_resets_failed_rows_to_zero(client, admin, db_session):
+    project = _project(client, admin, code_prefix="ledger-failfree")
+    project_id = project["record_id"]
+    ok = _usage(db_session, project_id, quantity=1000, unit_price="3.5", amount="3.5")
+    failed = _usage(
+        db_session,
+        project_id,
+        unit="call",
+        quantity=1,
+        unit_price="3.5",
+        amount="1.75",
+        failure=True,
+    )
+
+    data = client.post(
+        "/api/v1/costs/ledger-repair", headers=admin["headers"], json={"dryRun": False}
+    ).json()["data"]
+    assert data["repaired"] == 1
+    assert data["skipped"] == 0
+    assert data["changes"][0]["expected"] == 0
+    assert data["projects"][0]["to"] == 3.5
+
+    db_session.refresh(failed)
+    db_session.refresh(ok)
+    assert failed.amount == Decimal("0.0000")
+    # 估算值留着，说明若成功会花多少；状态随之定案
+    assert failed.estimated_amount == Decimal("1.7500")
+    assert failed.billing_status == "已确认"
+    assert failed.billing_basis == "failure_free"
+    assert ok.amount == Decimal("3.5000")
+
+    projects = client.get("/api/v1/projects", headers=admin["headers"]).json()["data"]
+    target = next(item for item in projects if item["record_id"] == project_id)
+    assert float(target["actual"]) == 3.5
 
 
 def test_repair_skips_rows_whose_expected_amount_is_zero(client, admin, db_session):

@@ -121,7 +121,7 @@ def record_attempt_usage(
     if existing is not None:
         return existing
 
-    unit_price, failure_ratio, currency, rate_id, rate_unit = _rate_values(
+    unit_price, _failure_ratio, currency, rate_id, rate_unit = _rate_values(
         db,
         provider_code=task.provider_code,
         model_code=task.model_code,
@@ -129,7 +129,9 @@ def record_attempt_usage(
     )
     unit, quantity = _quantity(usage)
     estimate = _money(unit_price * quantity * _unit_factor(unit, rate_unit))
-    amount = _money(estimate * failure_ratio) if failure else estimate
+    # 失败调用不计费：账面记零，估算值仍保留，便于看「若成功会花多少」。
+    # 费率表里的 failure_ratio 是历史配置，保留不删，只是不再参与记账。
+    amount = _money(0) if failure else estimate
     payload = task.request_payload or {}
     parameters = payload.get("parameters") or {}
     episode_number = payload.get("episode_number") or parameters.get("episode_number")
@@ -165,10 +167,10 @@ def record_attempt_usage(
         failure=failure,
         billing_status=(
             BILLING_STATUS_CONFIRMED
-            if not failure and source == "provider"
+            if failure or source == "provider"
             else BILLING_STATUS_PENDING
         ),
-        billing_basis="provider" if not failure else "failure_estimate",
+        billing_basis="failure_free" if failure else "provider",
         episode_number=episode_number,
         shot_id=shot_id,
         source=source,
@@ -225,6 +227,8 @@ def serialize_usage(row: UsageRecord) -> dict:
         "est": float(row.estimated_amount),
         "actual": float(row.amount) if not row.failure else 0.0,
         "failed": float(row.amount) if row.failure else 0.0,
+        "failure": bool(row.failure),
+        "basis": row.billing_basis,
         "bearer": "企业承担",
         "source": row.provider_code,
         "status": row.billing_status,

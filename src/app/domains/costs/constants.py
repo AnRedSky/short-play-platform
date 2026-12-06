@@ -10,7 +10,8 @@ DEFAULT_UNIT_PRICES: dict[str, Decimal] = {
     "asr": Decimal("10.0000"),
     "music_generation": Decimal("20.0000"),
 }
-DEFAULT_FAILURE_RATIO = Decimal("0.5000")
+# 失败调用不计费（2026-12-06 口径）。费率表的 failure_ratio 列保留，仅供历史行参考。
+DEFAULT_FAILURE_RATIO = Decimal("0.0000")
 DEFAULT_CURRENCY = "CNY"
 
 CAPABILITY_LABELS: dict[str, str] = {

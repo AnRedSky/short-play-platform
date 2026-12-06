@@ -91,17 +91,19 @@ def test_every_attempt_has_exactly_one_cost_row_and_project_totals_roll_up(
     assert {row["attempt"] for row in rows} == {1}
     assert {row["currency"] for row in rows} == {"CNY"}
     success_row = next(row for row in rows if row["actual"] > 0)
-    failure_row = next(row for row in rows if row["failed"] > 0)
+    failure_row = next(row for row in rows if row["failure"])
     assert success_row["est"] == 3.5
     assert success_row["actual"] == 3.5
+    # 失败不计费：估算仍在，记账为零，状态直接定案
     assert failure_row["est"] == 3.5
-    assert failure_row["failed"] == 1.75
-    assert failure_row["status"] == "待对账"
+    assert failure_row["failed"] == 0
+    assert failure_row["basis"] == "failure_free"
+    assert failure_row["status"] == "已确认"
 
     refreshed = client.get(
         f"/api/v1/projects/{project['record_id']}", headers=admin["headers"]
     ).json()["data"]
-    assert refreshed["actual"] == 5.25
+    assert refreshed["actual"] == 3.5
     assert refreshed["estimated"] == 7.0
     assert refreshed["budgetState"] == "正常"
 
@@ -124,12 +126,15 @@ def test_retry_produces_a_second_ledger_row(client, admin):
     ).json()["data"]
     assert len(rows) == 2
     assert {row["attempt"] for row in rows} == {1, 2}
-    assert sum(row["failed"] for row in rows) == 3.5
+    # 两次重试都失败：都不计费，但估算都留着
+    assert all(row["failure"] for row in rows)
+    assert sum(row["failed"] for row in rows) == 0
+    assert sum(row["est"] for row in rows) == 7.0
 
     project_row = client.get(
         f"/api/v1/projects/{project['record_id']}", headers=admin["headers"]
     ).json()["data"]
-    assert project_row["actual"] == 3.5
+    assert project_row["actual"] == 0.0
     assert project_row["estimated"] == 7.0
 
 

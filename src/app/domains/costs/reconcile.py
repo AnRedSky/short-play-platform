@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.domains.audit import service as audit_service
 from app.domains.costs import service as costs_service
 from app.domains.costs.billing import capability_text
-from app.domains.costs.constants import DEFAULT_CURRENCY, DEFAULT_FAILURE_RATIO
+from app.domains.costs.constants import BILLING_STATUS_CONFIRMED, DEFAULT_CURRENCY
 from app.domains.generation.models import UsageRecord
 from app.domains.projects.models import Project
 from app.utils.datetime import format_display, utcnow
@@ -32,13 +32,13 @@ def expected_amount(
     """按「费率单位折算」复算一行应记金额。
 
     词元行按每千词元计价，必须先除以一千；其余单位按次／张／秒直接相乘。
-    失败行按统一失败比例折算，与记账时的口径一致。
+    失败行不计费，复算为零；账面若有钱就要被点出来，等着归零。
     """
+    if failure:
+        return Decimal("0.0000")
     base = Decimal(str(unit_price or 0)) * Decimal(max(int(quantity or 0), 1))
     if unit in TOKEN_UNITS:
         base = base / Decimal("1000")
-    if failure:
-        base = base * DEFAULT_FAILURE_RATIO
     return base.quantize(MONEY)
 
 
@@ -151,7 +151,7 @@ def repair_ledger(
         if abs(booked - target) <= TOLERANCE:
             continue
         label = row.code or f"CR-{row.id.hex[:6].upper()}"
-        if target <= 0:
+        if target <= 0 and not row.failure:
             skipped.append(
                 {"id": label, "booked": float(booked), "reason": "复算为零，需人工确认单价"}
             )
@@ -171,7 +171,12 @@ def repair_ledger(
         if dry_run:
             continue
         row.amount = target
-        row.estimated_amount = target
+        if row.failure:
+            # 失败不计费：状态直接定案，估算值留着说明「若成功会花多少」。
+            row.billing_status = BILLING_STATUS_CONFIRMED
+            row.billing_basis = "failure_free"
+        else:
+            row.estimated_amount = target
         row.updated_at = utcnow()
 
     projects: list[dict[str, Any]] = []

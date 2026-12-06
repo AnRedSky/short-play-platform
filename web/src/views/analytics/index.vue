@@ -193,7 +193,7 @@ const statementColumns: Column[] = [
   { key: 'entries', label: '笔数' },
   { key: 'quantity', label: '数量' },
   { key: 'amount', label: '金额' },
-  { key: 'failed', label: '失败金额' },
+  { key: 'failed', label: '失败调用' },
   { key: 'reconciliation', label: '对账' },
   { key: 'unitNote', label: '口径' },
 ]
