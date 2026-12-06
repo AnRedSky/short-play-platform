@@ -116,6 +116,8 @@ export interface FinalCheckInput {
   storyConfirmed: boolean
   planConfirmed: boolean
   dirty: boolean
+  /** 每集的场次与内容块条数：本页只载入过部分集，靠它发现「有场次没内容」的空壳集。 */
+  episodeStats?: Array<{ no: number; scenes: number; blocks: number }>
 }
 
 /** 定稿前六项检查：未完成剧集、空白场次、缺内容场次、严重问题、上游待确认、未保存内容。 */
@@ -128,6 +130,14 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
       .slice(0, 3)
       .map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`)
       .join('、')
+  // 有场次、没有任何内容块：本页可能没载入那一集，只能从每集统计里看出来。
+  const shells = (input.episodeStats ?? []).filter((row) => row.scenes > 0 && row.blocks === 0)
+  const shellNote = shells.length
+    ? `${shells
+        .slice(0, 3)
+        .map((row) => `第 ${row.no} 集 ${row.scenes} 个场次没有内容块`)
+        .join('；')}${shells.length > 3 ? ` 等 ${shells.length} 集` : ''}`
+    : ''
   const missing: number[] = []
   for (let no = 1; no <= total; no += 1) if (!input.written.includes(no)) missing.push(no)
   const upstream = [
@@ -144,10 +154,18 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
     },
     {
       key: 'empty-scene',
-      label: '分镜场次都有内容块',
-      ok: empty.length === 0,
-      note: empty.length ? `${empty.length} 个场次没有任何内容块：${label(empty)}` : '全部场次都有内容块',
-      target: empty.length ? { kind: 'scene', ep: empty[0].ep, scene: empty[0].scene.id } : undefined,
+      label: '场次都有内容块',
+      ok: empty.length === 0 && shells.length === 0,
+      note: shells.length
+        ? `${shellNote}${empty.length ? `；另有 ${empty.length} 个已载入场次没有内容块` : ''}`
+        : empty.length
+          ? `${empty.length} 个场次没有任何内容块：${label(empty)}`
+          : '全部场次都有内容块',
+      target: shells.length
+        ? { kind: 'episode', ep: shells[0].no }
+        : empty.length
+          ? { kind: 'scene', ep: empty[0].ep, scene: empty[0].scene.id }
+          : undefined,
     },
     {
       key: 'blank-block',

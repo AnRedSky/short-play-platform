@@ -337,11 +337,16 @@ def _creative_plans(db: Session, project: Project) -> list[dict[str, Any]]:
 
 
 def _episode_rows(db: Session, project: Project) -> list[dict[str, Any]]:
+    from app.domains.creation import repository as creation_repo
+
     rows = db.scalars(
         select(Episode)
         .where(Episode.project_id == project.id)
         .order_by(Episode.episode_number)
     ).all()
+    # 场次与内容块都取该集最新版本：旧版本的数字不能代表现在这一稿。
+    scenes = _latest_count_by_episode(creation_repo.scene_counts_by_episode(db, project.id))
+    blocks = _latest_count_by_episode(creation_repo.block_counts_by_episode(db, project.id))
     return [
         {
             "no": row.episode_number,
@@ -349,9 +354,21 @@ def _episode_rows(db: Session, project: Project) -> list[dict[str, Any]]:
             "title": row.title,
             "summary": row.synopsis,
             "status": row.status,
+            "scenes": scenes.get(row.id, 0),
+            "blocks": blocks.get(row.id, 0),
         }
         for row in rows
     ]
+
+
+def _latest_count_by_episode(rows: list[tuple[UUID, int, int]]) -> dict[UUID, int]:
+    """按集取最新版本的条数：同一集多版时只留版本号最大的一条。"""
+    latest: dict[UUID, tuple[int, int]] = {}
+    for episode_id, version, count in rows:
+        current = latest.get(episode_id)
+        if current is None or version >= current[0]:
+            latest[episode_id] = (version, count)
+    return {episode_id: count for episode_id, (_, count) in latest.items()}
 
 
 def _episode_state_rows(db: Session, project: Project) -> list[dict[str, Any]]:

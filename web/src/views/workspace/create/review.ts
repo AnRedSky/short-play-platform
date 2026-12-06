@@ -77,7 +77,10 @@ export function reviewedEpisodeSet(reviews: Row[], total: number, content?: Reco
 export function writtenEpisodeSet(input: Pick<ReviewInput, 'episodes' | 'content'>): number[] {
   const found = new Set<number>()
   for (const episode of input.episodes) {
-    if (Number(episode.scenes ?? 0) > 0) found.add(Number(episode.no))
+    // 有内容块才算写了正文：只有场次、没有内容的空壳集不能算完成。
+    const blocks = Number(episode.blocks ?? NaN)
+    const scenes = Number(episode.scenes ?? 0)
+    if (blocks > 0 || (Number.isNaN(blocks) && scenes > 0)) found.add(Number(episode.no))
   }
   for (const [key, section] of Object.entries(input.content)) {
     const match = key.match(/^script\.(\d+)$/)

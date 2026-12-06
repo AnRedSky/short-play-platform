@@ -121,6 +121,22 @@ def scene_counts_by_episode(db: Session, project_id: UUID) -> list[tuple[UUID, i
     return [(row[0], int(row[1]), int(row[2])) for row in rows]
 
 
+def block_counts_by_episode(db: Session, project_id: UUID) -> list[tuple[UUID, int, int]]:
+    """每集按剧本版本统计内容块条数，返回（集标识、剧本版本号、内容块数）。
+
+    场次数与内容块数分开取：有场次却没有内容块的空壳集，定稿前要能单独指出来。
+    """
+    rows = db.execute(
+        select(Script.episode_id, ScriptVersion.version_number, func.count(ScriptBlock.id))
+        .join(Episode, Episode.id == Script.episode_id)
+        .join(ScriptVersion, ScriptVersion.script_id == Script.id)
+        .outerjoin(ScriptBlock, ScriptBlock.script_version_id == ScriptVersion.id)
+        .where(Episode.project_id == project_id)
+        .group_by(Script.episode_id, ScriptVersion.version_number)
+    ).all()
+    return [(row[0], int(row[1]), int(row[2])) for row in rows]
+
+
 def shot_counts_by_episode(db: Session, project_id: UUID) -> list[tuple[UUID, int, int]]:
     """每集按分镜版本统计镜头条数，返回（集标识、分镜版本号、镜头数）。"""
     rows = db.execute(

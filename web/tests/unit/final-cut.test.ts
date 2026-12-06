@@ -125,6 +125,28 @@ describe('buildFinalChecks', () => {
     expect(of('saved')).toEqual({ kind: 'step', step: 'script' })
   })
 
+  it('有场次没内容的空壳集算未过，并指向那一集', () => {
+    const rows = buildFinalChecks({
+      written: [1],
+      total: 4,
+      scenes: [{ ep: 1, scene: scene() }],
+      severeOpen: 0,
+      storyConfirmed: true,
+      planConfirmed: true,
+      dirty: false,
+      episodeStats: [
+        { no: 1, scenes: 8, blocks: 20 },
+        { no: 2, scenes: 8, blocks: 0 },
+        { no: 3, scenes: 0, blocks: 0 },
+        { no: 4, scenes: 0, blocks: 0 },
+      ],
+    })
+    const check = rows.find((row) => row.key === 'empty-scene')
+    expect(check?.ok).toBe(false)
+    expect(check?.note).toContain('第 2 集 8 个场次没有内容块')
+    expect(check?.target).toEqual({ kind: 'episode', ep: 2 })
+  })
+
   it('已过项不带落点，故事已确认时上游落点改分集规划', () => {
     const rows = buildFinalChecks({
       written: [1, 2],

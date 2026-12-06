@@ -580,6 +580,11 @@ const finalChecks = computed(() =>
     storyConfirmed: Boolean(props.content['story.confirm']?.confirmed),
     planConfirmed: Boolean(props.content['episode.confirm']?.confirmed),
     dirty: Boolean(props.dirty),
+    episodeStats: props.episodes.map((row) => ({
+      no: Number(row.no ?? 0),
+      scenes: Number(row.scenes ?? 0),
+      blocks: Number(row.blocks ?? 0),
+    })),
   }),
 )
 const passedChecks = computed(() => finalChecks.value.filter((row) => row.ok).length)
