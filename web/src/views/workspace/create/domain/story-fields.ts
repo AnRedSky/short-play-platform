@@ -67,3 +67,12 @@ export function writeStoryEvents(rows: string[]): string {
     .filter(Boolean)
     .join('\n')
 }
+
+/** 调整第几件：越界或原地不动都原样返回，调用方不必先判断边界。 */
+export function moveStoryEvents(rows: string[], from: number, to: number): string[] {
+  if (from < 0 || from >= rows.length || to < 0 || to >= rows.length || from === to) return rows
+  const next = [...rows]
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}

@@ -754,10 +754,19 @@
           <div v-for="(event, index) in eventRows" :key="index" class="sfc-event-row">
             <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
             <input :value="event" :placeholder="`第 ${index + 1} 件：谁做了什么，因此什么变了`" @input="onStoryEventInput(index, $event)" />
-            <button type="button" class="sfc-link is-danger" :aria-label="`删除第 ${index + 1} 件事件`" @click="removeStoryEvent(index)">删除</button>
+            <div class="sfc-event-ops">
+              <button type="button" class="sfc-icon-btn" :disabled="index === 0" :aria-label="`上移第 ${index + 1} 件`" title="上移" @click="moveStoryEvent(index, -1)">↑</button>
+              <button type="button" class="sfc-icon-btn" :disabled="index === eventRows.length - 1" :aria-label="`下移第 ${index + 1} 件`" title="下移" @click="moveStoryEvent(index, 1)">↓</button>
+              <button type="button" class="sfc-link is-danger" :aria-label="`删除第 ${index + 1} 件事件`" @click="removeStoryEvent(index)">删除</button>
+            </div>
           </div>
         </div>
-        <p v-else class="sfc-empty">
+        <div v-if="eventUndo" class="sfc-undo" role="status">
+          <span>{{ eventUndo.label }}</span>
+          <button type="button" class="sfc-undo-run" @click="undoEventRemove">撤销</button>
+          <button type="button" class="sfc-undo-x" aria-label="关闭撤销提示" title="关闭" @click="dismissEventUndo">×</button>
+        </div>
+        <p v-else-if="!eventRows.length" class="sfc-empty">
           还没有关键事件。点「新增事件」先写两件，或在右栏点「生成关键事件」按故事主线与结局排出 5 到 8 件。
         </p>
       </article>
@@ -1106,7 +1115,7 @@
 
 <script setup lang="ts">
 /** 剧本阶段中央工作区：六个工作区共用同一份项目数据，只切换视图，不跳独立页面。 */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
@@ -1122,7 +1131,7 @@ import { episodeStateText, stepDone } from '../../../../composables/episodeState
 import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryRelation } from '../domain/contracts'
-import { buildStoryFieldViews, readStoryEvents, writeStoryEvents, type StoryDraft, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
+import { buildStoryFieldViews, moveStoryEvents, readStoryEvents, writeStoryEvents, type StoryDraft, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
@@ -1963,9 +1972,43 @@ function onStoryEventInput(index: number, event: Event) {
   rows[index] = (event.target as HTMLInputElement).value
   saveStoryEvents(rows)
 }
-function removeStoryEvent(index: number) {
-  saveStoryEvents(eventRows.value.filter((_, at) => at !== index))
+
+/* 删除给八秒撤销，和写作区删块的口径一致；顺序改动直接生效，可再挪回来。 */
+const eventUndo = ref<{ label: string; row: string; index: number } | null>(null)
+let eventUndoTimer: ReturnType<typeof setTimeout> | undefined
+function dismissEventUndo() {
+  if (eventUndoTimer) clearTimeout(eventUndoTimer)
+  eventUndoTimer = undefined
+  eventUndo.value = null
 }
+function removeStoryEvent(index: number) {
+  const row = eventRows.value[index]
+  if (row === undefined) return
+  saveStoryEvents(eventRows.value.filter((_, at) => at !== index))
+  if (!row.trim()) return
+  dismissEventUndo()
+  const brief = row.trim().length > 16 ? `${row.trim().slice(0, 16)}…` : row.trim()
+  eventUndo.value = { label: `已删除第 ${index + 1} 件：${brief}`, row, index }
+  eventUndoTimer = setTimeout(() => {
+    eventUndo.value = null
+    eventUndoTimer = undefined
+  }, 8000)
+}
+function undoEventRemove() {
+  const item = eventUndo.value
+  dismissEventUndo()
+  if (!item) return
+  const rows = [...eventRows.value]
+  rows.splice(Math.min(item.index, rows.length), 0, item.row)
+  saveStoryEvents(rows)
+}
+function moveStoryEvent(index: number, delta: number) {
+  const rows = moveStoryEvents(eventRows.value, index, index + delta)
+  if (rows === eventRows.value) return
+  saveStoryEvents(rows)
+  dismissEventUndo()
+}
+onBeforeUnmount(dismissEventUndo)
 // 外部（例如右栏生成）改了事件时同步草稿；自己保存引起的回流不打断输入中的空行。
 watch(
   () => storyValues.value.events,
@@ -2160,6 +2203,19 @@ function removeRelation(index: number) {
 .sfc-event-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
 .sfc-event-row input { height: 32px; padding: 0 9px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-event-row input:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-event-ops { display: flex; align-items: center; gap: 4px; }
+.sfc-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; font-size: 12px; line-height: 1; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-icon-btn:hover:not(:disabled) { color: var(--ds-text-primary); border-color: var(--ds-border-strong); }
+.sfc-icon-btn:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-icon-btn:disabled { color: var(--ds-text-muted); cursor: not-allowed; opacity: 0.45; }
+.sfc-undo { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; font-size: 11px; color: var(--ds-text-secondary); background: var(--ds-surface-3); border: 1px solid var(--ds-border-strong); border-radius: var(--radius-m); }
+.sfc-undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfc-undo-run { min-height: 24px; padding: 0 8px; font-size: 11px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: var(--radius-s); }
+.sfc-undo-run:hover { background: var(--ds-interactive-soft); }
+.sfc-undo-run:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-undo-x { min-width: 24px; min-height: 24px; padding: 0; font-size: 13px; color: var(--ds-text-muted); cursor: pointer; background: transparent; border: 0; border-radius: var(--radius-s); }
+.sfc-undo-x:hover { color: var(--ds-text-primary); }
+.sfc-undo-x:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-relation-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .sfc-relation-card header { display: flex; align-items: center; justify-content: space-between; }
 .sfc-relation-no { font-size: 10px; color: var(--ds-text-muted); }

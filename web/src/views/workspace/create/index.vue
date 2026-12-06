@@ -469,6 +469,7 @@ import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, ty
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
+import { readStoryEvents } from './domain/story-fields'
 import { readFinalRecords, readEpisodeScenes, type FinalCheckTarget, type FinalRecord } from './domain/final-cut'
 import { isUnfilled } from './domain/unfilled'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
@@ -774,10 +775,7 @@ const storyGate = computed(() =>
     story: readStoryPlan(content.value),
     characterCount: characters.value.length,
     relationCount: readStoryRelations(content.value).filter((row) => row.from && row.to).length,
-    eventCount: String(content.value.story?.events ?? '')
-      .split(/\n|；|;/)
-      .map((row) => row.trim())
-      .filter(Boolean).length,
+    eventCount: readStoryEvents(content.value.story?.events).length,
   }),
 )
 const episodeGate = computed(() =>

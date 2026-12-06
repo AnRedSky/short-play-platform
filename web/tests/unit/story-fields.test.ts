@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStoryFieldViews, readStoryEvents, writeStoryEvents } from '../../src/views/workspace/create/domain/story-fields'
+import { buildStoryFieldViews, moveStoryEvents, readStoryEvents, writeStoryEvents } from '../../src/views/workspace/create/domain/story-fields'
 
 describe('buildStoryFieldViews', () => {
   it('正式字段有值时只用正式值，不带素材来源', () => {
@@ -47,5 +47,14 @@ describe('关键事件读写', () => {
   it('写回一行一件，丢掉空行与首尾空格', () => {
     expect(writeStoryEvents([' 第一件 ', '', '第二件'])).toBe('第一件\n第二件')
     expect(writeStoryEvents(['', '  '])).toBe('')
+  })
+
+  it('上移下移换位置，越界与原地不动不改数据', () => {
+    const rows = ['甲', '乙', '丙']
+    expect(moveStoryEvents(rows, 2, 0)).toEqual(['丙', '甲', '乙'])
+    expect(moveStoryEvents(rows, 0, 1)).toEqual(['乙', '甲', '丙'])
+    expect(moveStoryEvents(rows, 1, 1)).toBe(rows)
+    expect(moveStoryEvents(rows, -1, 0)).toBe(rows)
+    expect(moveStoryEvents(rows, 0, 3)).toBe(rows)
   })
 })
