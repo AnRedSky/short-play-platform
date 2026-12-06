@@ -219,7 +219,10 @@ export function buildReviewIssues(input: ReviewInput): ReviewIssue[] {
   }
   for (const [no, shots] of shotsByEp) {
     const lines = shots.filter((shot) => present(shot.line)).length
-    if (!lines) {
+    const scripted = readScriptDoc(input.content, no).scenes.some((scene) =>
+      scene.blocks.some((block) => block.type === 'dialogue' && present(block.text)),
+    )
+    if (!lines && !scripted) {
       list.push(issue(input, {
         id: `episode-${no}-lines`,
         level: '一般',

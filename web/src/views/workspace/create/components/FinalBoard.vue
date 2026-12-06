@@ -2,7 +2,7 @@
   <section class="fin">
     <header class="fin-head">
       <div>
-        <b>{{ script?.version || '未建立版本' }} · {{ script?.status || '草稿' }}</b>
+        <b>{{ script?.version || '未建立版本' }} · {{ scriptStatusLabel(script, Boolean(finalConfirmedAt)) }}</b>
         <small>{{ finalConfirmedAt ? `已定稿 ${finalConfirmedAt}` : script?.note || '确认定稿后生成正式版本，锁定为下游唯一基准。' }}</small>
       </div>
       <div class="fin-actions">
@@ -325,6 +325,7 @@ import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { buildReviewIssues, issueTarget, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
 import { checkFinalGate, checkHandoffGate } from '../domain/gates'
+import { scriptStatusLabel } from '../domain/script-status'
 import {
   buildFinalChecks,
   buildFinalRecord,
@@ -622,7 +623,6 @@ const finalGate = computed(() =>
     writtenCount: written.value.length,
     reviewedCount: reviewed.value.length,
     severeOpen: severeOpen.value,
-    locked: props.script?.locked === true,
   }),
 )
 const finalReady = computed(() => finalGate.value.ok && finalChecks.value.every((row) => row.ok))

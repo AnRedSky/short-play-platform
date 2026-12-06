@@ -107,14 +107,13 @@ describe('剧本工作台门禁', () => {
     expect(blocked.blockers.join(' ')).toContain('关键事件')
   })
 
-  it('正文、审核或锁定状态任一不足都不能确认定稿', () => {
+  it('正文与审核齐备即可确认定稿，锁定状态不反过来卡住确认', () => {
     const ready = checkFinalGate({
       hasScript: true,
       totalEpisodes: 2,
       writtenCount: 2,
       reviewedCount: 2,
       severeOpen: 0,
-      locked: true,
     })
     expect(ready.ok).toBe(true)
 
@@ -124,11 +123,10 @@ describe('剧本工作台门禁', () => {
       writtenCount: 2,
       reviewedCount: 1,
       severeOpen: 0,
-      locked: false,
     })
     expect(blocked.ok).toBe(false)
     expect(blocked.blockers.join(' ')).toContain('全剧审核覆盖')
-    expect(blocked.blockers.join(' ')).toContain('锁定为下游基准')
+    expect(blocked.blockers.join(' ')).not.toContain('锁定为下游基准')
   })
 
   it('未确认定稿或生产需求缺失时不能交接', () => {

@@ -43,6 +43,7 @@
         :active-step="step"
         :project="project"
         :script="script"
+        :final-confirmed="Boolean(content['final.confirm']?.confirmed)"
         :episode-rows="episodeRows"
         :episode-count="episodeCount"
         :creative-plans="creativePlans"
@@ -2492,9 +2493,43 @@ async function runReview(payload?: ReviewPayload) {
 
 /** 审核轮次落在本地内容层，用于退回复审与记录追溯。 */
 async function appendReviewRound(payload: ReviewPayload) {
-  const existing = readReviewRounds(content.value)
-  const rows = [payload.round, ...existing].slice(0, 20)
-  await applyContent({ scope: 'review.round', source: 'manual', values: { items: JSON.stringify(rows) } })
+  const local = readReviewRounds(content.value)
+  let rows = [payload.round, ...local]
+  let written = false
+  /**
+   * 轮次是追加记录，不能拿页面打开时那份旧云版本整份覆盖：
+   * 连续给几集审核时，前一轮还没推上去，下一轮就会把云端抹回上一版。
+   * 先读最新云端，把轮次按编号并起来再写，写成了就不再重复推送。
+   */
+  const projectId = currentProjectId()
+  if (projectId) {
+    try {
+      const latest = await workspaceApi.readContent(projectId)
+      if (latest.content) {
+        const merged = new Map<string, ReviewRound>()
+        for (const row of [...readReviewRounds(latest.content as ContentStore), ...rows]) {
+          merged.set(row.id, row)
+        }
+        rows = [...merged.values()].sort((left, right) => right.round - left.round).slice(0, 20)
+        const saved = await workspaceApi.writeContent(projectId, {
+          entry: entry.value,
+          choice: entryChoice.value,
+          payload: { ...latest.content, 'review.round': { items: JSON.stringify(rows) } },
+          baseRevision: latest.revision,
+        })
+        cloud.value = { state: 'synced', revision: saved.revision, at: nowLabel() }
+        written = true
+      }
+    } catch {
+      // 云端读不到时退回整份推送，轮次仍会落本机并排队上云。
+    }
+  }
+  const next: ContentStore = {
+    ...content.value,
+    'review.round': { ...(content.value['review.round'] ?? {}), items: JSON.stringify(rows) },
+  }
+  persistWorkspace(next, { push: !written, flush: false })
+  content.value = next
 }
 
 /** 审核问题定位：切到分集剧本并选中命中的场次与段落。 */

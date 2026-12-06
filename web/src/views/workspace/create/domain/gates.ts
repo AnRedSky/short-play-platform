@@ -39,7 +39,6 @@ export interface FinalGateInput {
   writtenCount: number
   reviewedCount: number
   severeOpen: number
-  locked: boolean
 }
 
 export interface HandoffGateInput {
@@ -132,7 +131,7 @@ export function checkReviewGate(input: ReviewGateInput): GateResult {
   ])
 }
 
-/** 定稿门禁：正式版本、正文、审核、严重问题与锁定状态同时满足。 */
+/** 定稿门禁：正式版本、正文、审核与严重问题满足即可确认定稿；锁定状态是定稿的结果，不作前置条件。 */
 export function checkFinalGate(input: FinalGateInput): GateResult {
   return summarize([
     {
@@ -158,12 +157,6 @@ export function checkFinalGate(input: FinalGateInput): GateResult {
       label: '严重问题处理',
       ok: input.severeOpen === 0,
       note: input.severeOpen ? `待处理 ${input.severeOpen} 条` : '全部严重问题已处理',
-    },
-    {
-      key: 'locked',
-      label: '锁定为下游基准',
-      ok: input.locked,
-      note: input.locked ? '已锁定' : '未锁定',
     },
   ])
 }

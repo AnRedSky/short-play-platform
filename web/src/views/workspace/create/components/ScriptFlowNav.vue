@@ -71,7 +71,7 @@
     <footer class="sf-foot">
       <span>{{ activeLabel }}</span>
       <b>第 {{ ep }} 集</b>
-      <small>{{ script?.version || '未建立版本' }} · {{ script?.status || '草稿' }}</small>
+      <small>{{ script?.version || '未建立版本' }} · {{ scriptStatusLabel(script, finalConfirmed) }}</small>
     </footer>
   </aside>
 </template>
@@ -81,6 +81,7 @@
 import { computed, ref } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { scriptNavGroups, scriptNavGroupOf, type ScriptNavGroup } from '../helpers'
+import { scriptStatusLabel } from '../domain/script-status'
 import type { FlowAudit } from '../audit'
 
 const props = defineProps<{
@@ -97,6 +98,8 @@ const props = defineProps<{
   audit?: FlowAudit
   /** 集数口径由父级统一给出：分集记录为空但正文已有场次时按正文兜底。 */
   episodeCount?: number
+  /** 定稿结果：确认定稿后状态显示「已定稿」，不再显示后端原始状态。 */
+  finalConfirmed?: boolean
 }>()
 
 const emit = defineEmits<{

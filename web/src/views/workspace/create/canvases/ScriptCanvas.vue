@@ -6,7 +6,7 @@
         <p class="canvas-sub">{{ subtitle }}</p>
       </div>
       <div class="canvas-meta">
-        <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
+        <span v-if="script" class="pill accent">{{ script.version }} · {{ scriptStatusLabel(script) }}</span>
         <span class="pill" title="按拍摄单位统计：同一处场景的一组镜头记一个镜组，与正文的「场」不是同一口径">{{ scenes.length }} 个镜组 · {{ shots.length }} 镜</span>
       </div>
     </header>
@@ -147,6 +147,7 @@
 import { computed, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { secondsOf, statusTone } from '../helpers'
+import { scriptStatusLabel } from '../domain/script-status'
 import { shotScene } from '../../../../composables/shotLabel'
 
 const props = defineProps<{ shots: Row[]; script?: Row; ep: number; selectedId: string; step: string }>()

@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { missingRanges, reviewedEpisodeSet, writtenEpisodeSet } from '../../src/views/workspace/create/review'
+import { buildReviewIssues, missingRanges, reviewedEpisodeSet, writtenEpisodeSet } from '../../src/views/workspace/create/review'
+
+const DIALOGUE_DOC = JSON.stringify({
+  structureConfirmed: '',
+  scenes: [
+    {
+      id: 's1',
+      no: '01',
+      location: '阁楼',
+      space: '内景',
+      time: '日',
+      chars: ['苏晴'],
+      goal: '让苏晴认出信上的笔迹',
+      blocks: [
+        { id: 'b1', type: 'dialogue', speaker: '苏晴', tone: '', text: '这字是我妈写的。' },
+      ],
+    },
+  ],
+})
 
 describe('剧本审核口径', () => {
   it('把 E06–E09 展开为四集，而不是只识别区间两端', () => {
@@ -42,5 +60,18 @@ describe('剧本审核口径', () => {
     expect(reviewedEpisodeSet([], 24, content)).toEqual([17])
     expect(reviewedEpisodeSet([{ result: '通过', positions: 'E06–E09' }], 24, content)).toEqual([6, 7, 8, 9, 17])
     expect(reviewedEpisodeSet([], 24)).toEqual([])
+  })
+
+  it('整集对白口径先看正文，不被没有台词的分镜判成哑剧', () => {
+    const issues = buildReviewIssues({
+      content: { 'script.1': { doc: DIALOGUE_DOC } },
+      episodes: [{ no: 1, title: '第四封信', scenes: 1 }],
+      shots: [{ ep: 1, no: 'SH-01', line: '' }],
+      states: [],
+      reviews: [],
+      characters: [{ name: '苏晴' }],
+      totalEpisodes: 1,
+    })
+    expect(issues.some((row) => row.title === '第 1 集没有对白')).toBe(false)
   })
 })

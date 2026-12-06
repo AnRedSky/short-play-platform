@@ -7,7 +7,7 @@
       </div>
       <div class="sfc-head-tools">
         <div class="sfc-meta">
-          <span v-if="script" class="pill accent">{{ script.version }} · {{ script.status }}</span>
+          <span v-if="script" class="pill accent">{{ script.version }} · {{ scriptStatusLabelText }}</span>
           <span class="pill" :title="episodeCountHint">{{ episodeCount }} 集</span>
           <span class="pill" title="按已排定的分镜统计：组数取自分镜所属场号，不等于正文已写场次">
             第 {{ ep }} 集 · 分镜 {{ shots.length }} 镜（{{ epScenes.length }} 个镜组）
@@ -1155,6 +1155,7 @@ import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import { parseScriptDoc, readScriptDoc, type ScriptOutline } from '../domain/episode-script'
+import { scriptStatusLabel } from '../domain/script-status'
 import { scriptTrack, scriptTrackNextLabel } from '../domain/script-progress'
 import type { FinalCheckTarget, FinalRecord, HandoffSnapshot, NeedKey } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
@@ -1242,6 +1243,11 @@ const emit = defineEmits<{
   (event: 'script-dirty', value: boolean): void
   (event: 'structure-confirm'): void
 }>()
+
+/** 剧本状态：定稿后显示「已定稿」，其余原始状态统一翻成中文。 */
+const scriptStatusLabelText = computed(() =>
+  scriptStatusLabel(props.script, Boolean(props.content['final.confirm']?.confirmed)),
+)
 
 const scriptTab = ref<'doc' | 'proof' | 'ledger'>('doc')
 /** 页签从五个收到三个：写作、校对、版本台账三类场景互不重叠，页内再用分段开关细化视图。 */
