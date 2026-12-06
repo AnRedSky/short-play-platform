@@ -312,7 +312,8 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
         { label: '没有待处理严重问题', done: severeOpen === 0 },
         { label: '正式版本已锁定', done: input.script?.locked === true },
         { label: '用户已确认定稿', done: present(input.content['final.confirm']?.confirmed), confirm: true },
-        { label: '生产需求已交接', done: present(input.content['final.handoff']?.confirmed), confirm: true },
+        // 生产需求交接不在这一区重复计：定稿页已有独立的交接门禁（六类需求齐备才可交接），
+        // 两处都算会让「剧本已定稿、只差下游备料」的项目永远显示没完成。
       ],
     ),
   ]

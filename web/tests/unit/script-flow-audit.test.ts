@@ -193,6 +193,27 @@ describe('剧本创作六区审计', () => {
     expect(deliver?.missing).toContain('全剧审核已覆盖')
   })
 
+  it('生产需求未交接不再挡住定稿区，交接由定稿页门禁单独判', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      content: { ...complete.content, 'final.handoff': {} },
+    })
+    const deliver = audit.items.find((row) => row.key === 'deliver')
+    expect(deliver?.state).toBe('done')
+    expect(deliver?.total).toBe(5)
+    expect(deliver?.missing).toHaveLength(0)
+  })
+
+  it('定稿未确认时定稿区仍是待确认而不是待完善', () => {
+    const audit = auditScriptFlow({
+      ...complete,
+      content: { ...complete.content, 'final.confirm': {}, 'final.handoff': {} },
+    })
+    const deliver = audit.items.find((row) => row.key === 'deliver')
+    expect(deliver?.state).toBe('review')
+    expect(deliver?.awaiting).toEqual(['用户已确认定稿'])
+  })
+
   it('阶段名写进七段之外时不算结构覆盖，并点名到集', () => {
     const items = JSON.parse(planItems).map((row, index) => (index === 1 ? { ...row, stage: '矛盾升级' } : row))
     const audit = auditScriptFlow({
