@@ -718,12 +718,12 @@
         <header class="sfc-card-head">
           <div><b>关系结构</b><small>关系类型、起始集次与变化节点共同构成连续性依据</small></div>
           <div class="sfc-actions">
-            <span class="sfc-tag">{{ storyRelations.length }} 条</span>
+            <span class="sfc-tag">{{ storyRelationRows.length }} 条</span>
             <button type="button" class="sfc-mini is-primary" @click="addRelation">+ 新增关系</button>
           </div>
         </header>
-        <div v-if="storyRelations.length" class="sfc-relation-list">
-          <article v-for="(row, index) in storyRelations" :key="row.id" class="sfc-relation-card">
+        <div v-if="storyRelationRows.length" class="sfc-relation-list">
+          <article v-for="(row, index) in storyRelationRows" :key="row.id" class="sfc-relation-card">
             <header>
               <span class="sfc-relation-no">关系 {{ String(index + 1).padStart(2, '0') }}</span>
               <button type="button" class="sfc-link is-danger" @click="removeRelation(index)">删除</button>
@@ -1148,7 +1148,7 @@ import { auditScriptFlow, auditStorySteps, type FlowAudit } from '../audit'
 import { episodeStateText, stepDone } from '../../../../composables/episodeState'
 import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
-import { readStoryPlan, readStoryRelations, relationSummary, type StoryRelation } from '../domain/contracts'
+import { readStoryPlan, readStoryRelations, type StoryRelation } from '../domain/contracts'
 import { buildStoryFieldViews, moveRow, readStoryEventLines, readStoryEvents, writeStoryEventLines, type StoryDraft, type StoryEventLine, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
 import { checkReviewGate, checkStoryGate, type GateResult } from '../domain/gates'
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
@@ -2077,7 +2077,9 @@ watch(
     if (writeStoryEventLines(parsed) !== writeStoryEventLines(current)) eventDraft.value = parsed
   },
 )
-const storyRelations = computed<StoryRelation[]>(() => readStoryRelations(props.content))
+/** 关系编辑器要留住空行；故事卡、关系图与门禁只看双方都写了的关系。 */
+const storyRelationRows = computed<StoryRelation[]>(() => readStoryRelations(props.content, { includeBlank: true }))
+const storyRelations = computed<StoryRelation[]>(() => storyRelationRows.value.filter((row) => row.from && row.to))
 const relationNodes = computed(() => [...new Set(storyRelations.value.flatMap((row) => [row.from, row.to]).filter(Boolean))])
 /** 门禁只认正式故事字段：方向与简报能帮起草，但不能替方案过检。 */
 const storyGate = computed(() =>
@@ -2202,27 +2204,31 @@ function onHandoffConfirm(payload: { at: string; note: string; snapshot: Handoff
   emit('handoff-confirm', payload)
 }
 
+/**
+ * 关系只提交结构化副本。
+ * 以前再提交一份「甲 → 乙」纯文本，主页面又会拿这份文本反推结构：新增的那一行还是空的，
+ * 摘要里只剩占位文字，刚点出来的空行立刻被反推覆盖掉，看起来像「新增关系没反应」。
+ * 现在由结构化数据一处写，纯文本由主页面按完整关系同步生成。
+ */
 function saveRelations(rows: StoryRelation[]) {
-  const summary = relationSummary(rows)
   emit('apply', { scope: 'story.relationships', source: 'auto', values: { items: JSON.stringify(rows) } })
-  emit('apply', { scope: 'story', source: 'auto', values: { relations: summary } })
 }
 
 function addRelation() {
   const rows: StoryRelation[] = [
-    ...storyRelations.value,
+    ...storyRelationRows.value,
     { id: `relation-${Date.now()}`, from: '', to: '', type: '', startEp: '1', change: '' },
   ]
   saveRelations(rows)
 }
 
 function onRelationInput(index: number, key: keyof StoryRelation, event: Event) {
-  const rows = storyRelations.value.map((row, at) => (at === index ? { ...row, [key]: (event.target as HTMLInputElement).value } : row))
+  const rows = storyRelationRows.value.map((row, at) => (at === index ? { ...row, [key]: (event.target as HTMLInputElement).value } : row))
   saveRelations(rows)
 }
 
 function removeRelation(index: number) {
-  saveRelations(storyRelations.value.filter((_, at) => at !== index))
+  saveRelations(storyRelationRows.value.filter((_, at) => at !== index))
 }
 </script>
 
@@ -2740,6 +2746,8 @@ function removeRelation(index: number) {
 .sfc-result-evidence li { font-size: 10.5px; }
 .sfc-draft { font-size: 10.5px; }
 </style>
+
+
 
 
 

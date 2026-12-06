@@ -111,7 +111,10 @@ export function parseRelationText(value: unknown, previous: StoryRelation[] = []
 }
 
 /** 结构化人物关系；旧版纯文本关系仍保留，作为迁移与兜底来源。 */
-export function readStoryRelations(content: ContentStore): StoryRelation[] {
+export function readStoryRelations(
+  content: ContentStore,
+  options: { includeBlank?: boolean } = {},
+): StoryRelation[] {
   const raw = text(content['story.relationships']?.items)
   if (raw) {
     try {
@@ -125,7 +128,9 @@ export function readStoryRelations(content: ContentStore): StoryRelation[] {
           startEp: text(row.startEp),
           change: text(row.change),
         }))
-        .filter((row) => row.from || row.to)
+        // 关系编辑器要能看到刚点出来的空行，否则「新增关系」像没反应；
+        // 故事卡、门禁与审核仍只看双方都写了的关系。
+        .filter((row) => (options.includeBlank ? Boolean(row.id) : row.from || row.to))
       if (rows.length) return rows
     } catch {
       // 解析失败时继续使用旧文本。

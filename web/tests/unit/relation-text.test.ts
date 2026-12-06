@@ -47,4 +47,19 @@ describe('人物关系文本解析', () => {
     expect(rows[0].from).toBe('陈默和林夏是搭档')
     expect(rows[0].to).toBe('')
   })
+
+  it('结构化关系默认只返回双方都写了的；关系编辑器可要求带上空行', () => {
+    const content = {
+      'story.relationships': {
+        items: JSON.stringify([
+          { id: 'relation-1', from: '陈默', to: '陈立国', type: '父子' },
+          { id: 'relation-2', from: '', to: '', type: '', startEp: '1', change: '' },
+        ]),
+      },
+    }
+    expect(readStoryRelations(content)).toHaveLength(1)
+    const rows = readStoryRelations(content, { includeBlank: true })
+    expect(rows).toHaveLength(2)
+    expect(rows[1].id).toBe('relation-2')
+  })
 })

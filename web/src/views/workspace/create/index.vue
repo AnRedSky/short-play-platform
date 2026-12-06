@@ -471,7 +471,7 @@ import type { EntrySubmitPayload, ImportMode } from './entry'
 import { draftToScriptDoc } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
-import { parseRelationText, readStoryPlan, readStoryRelations } from './domain/contracts'
+import { parseRelationText, readStoryPlan, readStoryRelations, relationSummary } from './domain/contracts'
 import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
 import { checkReviewGate, checkStoryGate, missingStoryFields } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
@@ -961,7 +961,7 @@ function workspaceKey(): string {
 }
 
 /** 传入 next 时写入的是尚未提交的新内容：写盘失败即抛出，调用方据此保留旧内容并让编辑区判定失败。 */
-function persistWorkspace(next?: ContentStore, options: { push?: boolean } = {}) {
+function persistWorkspace(next?: ContentStore, options: { push?: boolean; flush?: boolean } = {}) {
   const projectId = workspaceKey()
   if (!projectId) return
   saveWorkspace({
@@ -973,17 +973,53 @@ function persistWorkspace(next?: ContentStore, options: { push?: boolean } = {})
   versions.value = loadVersions(projectId)
   // 从云端读回来的自动回填只落本机，不再推回云端：否则刚读到的内容会被当成用户改动写一遍，
   // 在「云端更晚」的场景下等于用本机旧稿把云端新稿盖掉。
-  if (options.push !== false) scheduleCloudPush()
+  if (options.push !== false) {
+    if (options.flush) {
+      // 立即推送也要先标记「有改动待上传」；推迟到本轮同步代码结束再推，
+      // 让调用方先把新内容写进内存，避免把上一版内容推上云端。
+      cloudQueued = true
+      queueMicrotask(() => {
+        void flushCloudPush()
+      })
+    } else {
+      scheduleCloudPush()
+    }
+  }
 }
 
 /** 云端镜像：打字时不必每一下都推，停手一会儿再整份上传。 */
 let cloudTimer: number | undefined
+let cloudQueued = false
 function scheduleCloudPush() {
+  cloudQueued = true
   if (cloudTimer) window.clearTimeout(cloudTimer)
   cloudTimer = window.setTimeout(() => {
     cloudTimer = undefined
-    void pushCloud()
+    void flushCloudPush()
   }, 1500)
+}
+
+/**
+ * 立即推送待上传的改动。
+ * 「应用修改」、确认方案这类结构改动与离开页面都要用它：只排 1.5 秒延迟的话，
+ * 用户点完就刷新或切项目，最后这一笔只会留在本机；换台机器打开就看不到。
+ * 上传中不并发，改为稍后再推一次，避免把最新一版丢掉。
+ */
+async function flushCloudPush(): Promise<void> {
+  if (cloudTimer) {
+    window.clearTimeout(cloudTimer)
+    cloudTimer = undefined
+  }
+  if (!cloudQueued) return
+  if (cloud.value.state === 'syncing') {
+    cloudTimer = window.setTimeout(() => {
+      cloudTimer = undefined
+      void flushCloudPush()
+    }, 300)
+    return
+  }
+  cloudQueued = false
+  await pushCloud()
 }
 
 function nowLabel(): string {
@@ -1465,6 +1501,29 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
     }
   }
   /**
+   * 结构化关系是唯一写入源：人物关系页只提交结构，纯文本在这里按完整关系同步生成。
+   * 以前两样都提交，文本反推会把刚新增的空行覆盖掉。
+   */
+  if (payload.scope === 'story.relationships') {
+    try {
+      const rows = JSON.parse(String(payload.values.items ?? '[]')) as unknown
+      const list = (Array.isArray(rows) ? rows : [])
+        .map((row) => row as Record<string, unknown>)
+        .map((row) => ({
+          id: String(row.id ?? ''),
+          from: String(row.from ?? '').trim(),
+          to: String(row.to ?? '').trim(),
+          type: String(row.type ?? '').trim(),
+          startEp: String(row.startEp ?? '').trim(),
+          change: String(row.change ?? '').trim(),
+        }))
+        .filter((row) => row.from && row.to)
+      current.story = { ...(current.story ?? {}), relations: relationSummary(list) }
+    } catch {
+      // 结构损坏时保持原文本，等下一次编辑覆盖。
+    }
+  }
+  /**
    * 手动改写纯文本关系时，把结构化副本按新文本重建，而不是整张删掉：
    * 原来改一行就清空关系图，人物关系页随即变成空白，用户以为关系丢了。
    * 文本清空视为确实要清空关系图；文本非空却一行都认不出时保留原图并说明。
@@ -1534,7 +1593,9 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   }
   /** 先写盘再提交内存：写不进去就保持旧正文，正文编辑器会停在“保存失败”并留一份本地草稿。 */
   try {
-    persistWorkspace(current, { push: payload.source !== 'auto' })
+    // 自动保存也要排一次云同步：以前只落本机，关系、事件这类自动保存的改动
+    // 要等到下一次手动操作才顺带推上去，换台机器就看不到。手动改动仍立即推。
+    persistWorkspace(current, { push: true, flush: payload.source !== 'auto' })
   } catch {
     return
   }
@@ -2030,7 +2091,7 @@ async function confirmStory() {
       note: gate.checks.map((check) => `${check.label}（${check.note}）`).join('；'),
     },
   }
-  persistWorkspace()
+  persistWorkspace(undefined, { flush: true })
   recordVersion('故事方案正式版本', '用户确认故事方案，生成可追溯的正式版本')
   ui.toast('故事方案已确认，并生成正式版本', 'ok')
 }
@@ -2063,7 +2124,7 @@ async function confirmEpisodePlan() {
       note: gate.checks.map((check) => `${check.label}（${check.note}）`).join('；'),
     },
   }
-  persistWorkspace()
+  persistWorkspace(undefined, { flush: true })
   recordVersion('分集大纲正式版本', '用户确认分集规划，生成可追溯的正式大纲')
   ui.toast(`分集规划已确认，共 ${items.length} 集，可以进入分集剧本`, 'ok')
 }
@@ -3195,6 +3256,11 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = ''
 }
 
+/** 页面隐藏或离开时把待上传的改动立即推一次，别让最后几笔只留在本机。 */
+function onPageHide() {
+  void flushCloudPush()
+}
+
 async function load(id: string) {
   // 顶栏的项目选择器读的是全局选中项目，工作台读的是路由里的项目参数；
   // 两边不同源时同屏会显示两个项目名，写稿时容易在错误项目上继续写，这里进场即对齐。
@@ -3298,6 +3364,8 @@ watch(episodeRows, () => void pullEpisodeScript(ep.value))
 onMounted(() => {
   window.addEventListener('keydown', onWorkspaceKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
+  window.addEventListener('pagehide', onPageHide)
+  document.addEventListener('visibilitychange', onPageHide)
   const id = String(route.query.project ?? projectStore.currentId)
   if (!projectStore.projects.length) void projectStore.load()
   void load(id)
@@ -3306,12 +3374,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWorkspaceKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  window.removeEventListener('pagehide', onPageHide)
+  document.removeEventListener('visibilitychange', onPageHide)
   // 停手还没来得及推的那一份，离开时补一次，别把最后几笔改动留在本机。
-  if (cloudTimer) {
-    window.clearTimeout(cloudTimer)
-    cloudTimer = undefined
-    void pushCloud()
-  }
+  void flushCloudPush()
 })
 </script>
 
@@ -3570,3 +3636,4 @@ onBeforeUnmount(() => {
   .canvas-area :deep(.edit-timeline) { height: 148px; }
 }
 </style>
+
