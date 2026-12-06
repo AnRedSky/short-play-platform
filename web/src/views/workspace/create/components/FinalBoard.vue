@@ -138,8 +138,20 @@
           <b>生产需求交接</b><small>六类需求按锁定剧本提取，可改描述、补说明，确认后交给资产生产；这一项单独判，不影响六区里的剧本定稿</small>
           <small v-if="handoffSummary" class="fin-snap">快照 {{ handoffSnapshot?.version }}：{{ handoffSummary }}</small>
         </div>
-        <span v-if="handoffAt" class="fin-tag">已交接 {{ handoffAt }}</span>
-        <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">确认交接</button>
+        <div class="fin-acts">
+          <span v-if="handoffAt" class="fin-tag">已交接 {{ handoffAt }}</span>
+          <button
+            type="button"
+            class="fin-btn"
+            :disabled="!canExport"
+            :title="canExport ? '把六类需求导出为交接清单文件' : '还没有可导出的生产需求'"
+            @click="exportHandoff"
+          >
+            导出交接清单
+          </button>
+          <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">确认交接</button>
+        </div>
+        <span class="fin-export-msg" role="status">{{ exportMsg }}</span>
       </header>
       <p v-if="!handoffGate.ok && handoffBlockers.length" class="fin-block">
         <b>还不能交接</b>
@@ -326,6 +338,7 @@ import type { ContentStore } from '../model'
 import { buildReviewIssues, issueTarget, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
 import { checkFinalGate, checkHandoffGate } from '../domain/gates'
 import { scriptStatusLabel } from '../domain/script-status'
+import { buildHandoffPackage, handoffFileName } from '../domain/handoff-export'
 import {
   buildFinalChecks,
   buildFinalRecord,
@@ -360,6 +373,8 @@ const props = defineProps<{
   reviews: Row[]
   script?: Row
   versions: ScriptVersionRecord[]
+  /** 项目名只用于导出清单的标题与文件名。 */
+  projectName?: string
   saving?: boolean
   operator?: string
   dirty?: boolean
@@ -678,6 +693,38 @@ const handoffGate = computed(() =>
   }),
 )
 const handoffBlockers = computed(() => handoffGate.value.blockers)
+const canExport = computed(() => needGroups.value.some((group) => group.items.length > 0))
+const exportMsg = ref('')
+
+/** 导出发生在本地：把当前六类需求拼成清单并直接下载，不等后端另开接口。 */
+function exportHandoff() {
+  if (!canExport.value) return
+  const at = new Date().toLocaleString('zh-CN', { hour12: false })
+  const text = buildHandoffPackage({
+    projectName: props.projectName,
+    version: String(handoffSnapshot.value?.version ?? props.script?.version ?? ''),
+    handoffAt: handoffAt.value,
+    exportedAt: at,
+    groups: needGroups.value,
+  })
+  const file = handoffFileName({
+    projectName: props.projectName,
+    version: String(handoffSnapshot.value?.version ?? props.script?.version ?? ''),
+    groups: needGroups.value,
+  })
+  const url = URL.createObjectURL(new Blob([`\ufeff${text}`], { type: 'text/markdown;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = file
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  exportMsg.value = `已导出 ${needGroups.value.reduce((sum, group) => sum + group.items.length, 0)} 项生产需求`
+  window.setTimeout(() => {
+    exportMsg.value = ''
+  }, 4000)
+}
 
 const records = computed(() => readFinalRecords(props.content))
 const drift = computed(() => readFinalDrift(props.content))
@@ -740,6 +787,10 @@ function submitHandoff() {
 .fin-btn { height: 26px; padding: 0 11px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
 .fin-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .fin-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.fin-btn:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
+.fin-acts { flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fin-export-msg { flex-basis: 100%; font-size: 9.5px; color: var(--ds-success); }
+.fin-export-msg:empty { display: none; }
 .fin-link { padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
 .fin-link:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
 .fin-drift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 8px 11px; font-size: 10.5px; line-height: 1.6; color: var(--ds-warning); background: var(--ds-warning-soft); border: 1px solid var(--ds-warning-line, var(--ds-border)); border-radius: var(--radius-s); }

@@ -1093,6 +1093,7 @@
         :reviews="reviews"
         :script="script"
         :versions="versions"
+        :project-name="String(project?.name ?? '')"
         :saving="saving"
         :operator="session.shortName"
         :dirty="scriptDirty"
