@@ -139,6 +139,7 @@
             @final-confirm="confirmFinal"
             @handoff-confirm="confirmHandoff"
             @check-go="goFinalCheck"
+            @need-go="goNeedArchive"
             @script-dirty="scriptDraftDirty = $event"
             @structure-confirm="recordScriptStructure"
           />
@@ -2319,6 +2320,22 @@ function goFinalCheck(target: FinalCheckTarget) {
     return
   }
   switchStep(target.step)
+}
+
+/**
+ * 需求字段「待补」的去处：字段在定稿页只能看，补要靠档案页。
+ * 人物回故事创作的人物体系；场景、道具、服装都在素材页的场景与道具。
+ */
+function goNeedArchive(group: string) {
+  if (group === '人物') {
+    switchStage('assets')
+    switchStep('cast')
+    return
+  }
+  if (group === '场景' || group === '道具' || group === '服装') {
+    switchStage('assets')
+    switchStep('scene')
+  }
 }
 
 function recordVersion(name: string, reason: string, source: ContentStore = content.value) {

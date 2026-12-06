@@ -136,7 +136,13 @@
           {{ group.key }}<em>{{ group.items.length }}</em>
         </button>
       </div>
-      <p class="fin-need-note">{{ activeGroup?.note }}<span v-if="gapOf(activeNeed).missing"> · 还有 {{ gapOf(activeNeed).missing }} 项字段待补</span></p>
+      <div class="fin-need-head">
+        <p class="fin-need-note">{{ activeGroup?.note }}<span v-if="gapOf(activeNeed).missing"> · 还有 {{ gapOf(activeNeed).missing }} 项字段待补</span></p>
+        <!-- 字段在定稿页只能看不能改：给一条回档案页的路，别让人对着「待补」猜去哪。 -->
+        <button v-if="activeArchive && activeMissing" type="button" class="fin-go" @click="emit('need-go', activeNeed)">
+          {{ archiveLabel }}
+        </button>
+      </div>
       <!-- 待补落在哪几场：点一下直接跳到那一集那一场，不用回正文里一集集翻。 -->
       <div v-if="activeGroup?.gaps?.length" class="fin-gaps">
         <b>待补位置</b>
@@ -343,6 +349,7 @@ const emit = defineEmits<{
   (event: 'handoff-confirm', payload: { at: string; note: string; snapshot: HandoffSnapshot }): void
   (event: 'locate', payload: { ep: number; scene?: string; block?: string }): void
   (event: 'check-go', target: FinalCheckTarget): void
+  (event: 'need-go', group: NeedKey): void
 }>()
 
 const blockLabels = new Map(SCRIPT_BLOCK_TYPES.map((row) => [row.key, row.label]))
@@ -604,6 +611,14 @@ function gapOf(key: NeedKey) {
   return gaps.value.find((row) => row.key === key) ?? { key, empty: true, missing: 0, pending: 0 }
 }
 const activeGroup = computed(() => needGroups.value.find((row) => row.key === activeNeed.value))
+
+/** 需求字段待补时能回哪一页：人物去人物体系，场景、道具、服装都在素材页的场景与道具。 */
+const ARCHIVE_STEP: Partial<Record<NeedKey, string>> = { 人物: 'cast', 场景: 'scene', 道具: 'scene', 服装: 'scene' }
+const activeArchive = computed(() => ARCHIVE_STEP[activeNeed.value] ?? '')
+const activeMissing = computed(() =>
+  (activeGroup.value?.items ?? []).some((item) => item.fields.some((row) => row.value === '待补')),
+)
+const archiveLabel = computed(() => (activeNeed.value === '人物' ? '去补人物档案' : '去补场景与道具档案'))
 const countOf = (key: NeedKey) => needGroups.value.find((row) => row.key === key)?.items.length ?? 0
 
 const finalConfirmedAt = computed(() => String(props.content['final.confirm']?.confirmed ?? ''))
@@ -751,6 +766,7 @@ function submitHandoff() {
 .fin-tabs button em { font-size: 9px; font-style: normal; color: var(--ds-text-muted); }
 .fin-tabs button.is-on { color: var(--ds-text-primary); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .fin-tabs button.is-gap { border-style: dashed; }
+.fin-need-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .fin-need-note { margin: 0; font-size: 9.5px; color: var(--ds-text-muted); }
 .fin-needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 7px; max-height: 320px; overflow: auto; }
 .fin-need { display: flex; flex-direction: column; gap: 5px; padding: 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
