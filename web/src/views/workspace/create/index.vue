@@ -619,7 +619,10 @@ const isDraftProject = computed(() => String(project.value?.status ?? '') === '�
 const isScriptFinalized = computed(() => Boolean(content.value['final.confirm']?.confirmed))
 
 function openLifecycle() {
-  router.push('/projects/lifecycle')
+  const target = String(project.value?.id ?? '')
+  // 生命周期页按当前项目取数：先切到本项目再跳，避免落到别的项目或空项目。
+  if (target) projectStore.select(target)
+  router.push({ path: '/projects/lifecycle', query: target ? { project: target } : {} })
 }
 const episodeRows = computed<Row[]>(() => (workflow.value?.episodes ?? []) as Row[])
 const plannedEpisodes = computed(() => readEpisodeBoard(content.value, episodeRows.value, Number(project.value?.episodes ?? 0)))
@@ -1152,6 +1155,8 @@ const episodeDeps = {
 }
 /** 云端回填期间不再反向推送，避免刚读回来就被当成用户改动写一遍。 */
 let hydratingScript = false
+/** 云端快照尚未读完时，不要先去后端补正文：两边一撞就会把云端内容当成旧稿重写。 */
+let cloudReady: Promise<void> = Promise.resolve()
 
 function episodeIdOf(no: number): string {
   const row = episodeRows.value.find((item) => Number(item.no) === no)
@@ -1173,6 +1178,8 @@ async function pushEpisodeScript(no: number, doc: string) {
 
 /** 本地没有这一集正文时向云端要一份，读到就铺进工作区。 */
 async function pullEpisodeScript(no: number) {
+  // 等云端快照落定：云端有正文时直接用它，不再把后端旧稿拉回来覆盖。
+  await cloudReady
   if (content.value[`script.${no}`]?.doc) return
   const episodeId = episodeIdOf(no)
   if (!episodeId) return
@@ -1487,6 +1494,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
   if (!projectId) return
   const supportsId = ['cast', 'plot', 'episode', 'review.issue'].includes(payload.scope)
   const key = payload.id && supportsId ? `${payload.scope}.${payload.id}` : payload.scope
+  const previousDoc = String(content.value[key]?.doc ?? '')
   const current: ContentStore = {
     ...content.value,
     [key]: { ...(content.value[key] ?? {}), ...payload.values },
@@ -1591,8 +1599,14 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
       at: new Date().toLocaleString('zh-CN', { hour12: false }),
     }
   }
-  /** 定稿后再改正文：登记漂移，提示必须生成新版本并重新审核，不做静默覆盖。 */
-  if (payload.scope.startsWith('script.') && payload.values.doc && current['final.confirm']?.confirmed) {
+  /** 定稿后再改正文：只有正文真的变了才登记漂移；自动保存原样重写不应把定稿判成过期。 */
+  if (
+    payload.scope.startsWith('script.') &&
+    payload.values.doc &&
+    current['final.confirm']?.confirmed &&
+    !hydratingScript &&
+    String(payload.values.doc) !== previousDoc
+  ) {
     current['final.drift'] = {
       at: new Date().toLocaleString('zh-CN', { hour12: false }),
       ep: payload.scope.split('.')[1] ?? '',
@@ -3354,7 +3368,8 @@ async function load(id: string) {
     clearLegacyKeys()
     // 始终读一次云端：本地为空时用来恢复内容，本地有内容时只为拿到云端版本号，
     // 否则第一次推送会带着 null 基准，直接把别人写的内容盖掉。
-    void hydrateCloud(id)
+    cloudReady = hydrateCloud(id)
+    void cloudReady
     const states = (workflow.value.episodeStates ?? []) as Row[]
     const focus = states.find((row) => !/已交付|已完成/.test(String(row.status))) ?? states[0]
     const total = Math.max(1, plannedEpisodes.value.length || Number(workflow.value.project?.episodes ?? 0))

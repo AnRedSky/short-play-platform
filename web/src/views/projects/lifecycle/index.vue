@@ -72,6 +72,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { describeError } from '../../../api/errors'
 import { projectApi } from '../../../services/projects'
 import { useProjectStore } from '../../../stores/project'
@@ -87,6 +88,7 @@ import StatCards from '../../../components/ui/StatCards.vue'
 import DataTable, { type Column } from '../../../components/ui/DataTable.vue'
 
 const projectStore = useProjectStore()
+const route = useRoute()
 const ui = useUiStore()
 /** 概览与工作流读取失败的说明：空白阶段表与读取失败在界面上必须能分辨。 */
 const loadError = ref('')
@@ -143,6 +145,9 @@ async function load() {
   // 直接刷新本页时外壳可能还没取到项目列表，当前项目编号还是空的；
   // 先补一次列表，避免发出一个项目段为空的请求（那只会换回 422）。
   await projectStore.ensureReady()
+  // 从剧本工作台跳过来时地址里带着项目：以地址为准，不能沿用上一次选中的项目。
+  const fromQuery = String(route.query.project ?? '')
+  if (fromQuery && fromQuery !== projectStore.currentId) projectStore.select(fromQuery)
   if (!projectStore.currentId) {
     loadError.value = '还没有选定项目：请先在项目列表里选择一个项目，再回到这一页'
     return
