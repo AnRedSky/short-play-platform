@@ -1330,7 +1330,8 @@ const importTypeLabel = computed(() => {
 /** 入口的二级方式：切换入口或父级记录变化时同步，表单只保留当前方式的内容。 */
 const choiceKey = ref<CreationChoiceKey>(normalizeChoiceKey(creationEntryOf(props.entry).key, props.entryChoice))
 const activeChoice = computed(() => currentEntry.value.choices.find((item) => item.key === choiceKey.value) ?? currentEntry.value.choices[0])
-const textInput = ref('')
+// 已写进工作区的一句话创意要回填到输入框，不能出现「进度已满、输入框还是空的」。
+const textInput = ref(String(props.content.idea?.premise ?? ''))
 const fileName = ref('')
 const fileSize = ref(0)
 const busy = ref(false)
@@ -1500,6 +1501,15 @@ watch(
     textInput.value = ''
     fileName.value = ''
     fileSize.value = 0
+  },
+)
+
+watch(
+  () => props.content.idea?.premise,
+  (value) => {
+    const premise = String(value ?? '').trim()
+    // 云端内容晚于组件到达时补一次回填；用户已经把输入框改空就不再抢回控制权。
+    if (premise && !textInput.value.trim()) textInput.value = premise
   },
 )
 
@@ -1710,11 +1720,20 @@ function storyTabState(key: string): string {
 function flowDone(key: string): boolean {
   switch (key) {
     case 'brief':
-      return props.briefs.length > 0 || Boolean(ideaProposal.value)
+      return (
+        props.briefs.length > 0 ||
+        Boolean(ideaProposal.value) ||
+        Boolean(String(props.content.idea?.premise ?? '').trim())
+      )
     case 'directions':
-      return props.creativePlans.length > 0 || Boolean(ideaProposal.value)
+      // 已有故事方案也算走过方向比较：用户可能直接写了故事，不再回头挑三套方向。
+      return (
+        props.creativePlans.length > 0 ||
+        Boolean(ideaProposal.value) ||
+        Boolean(String(props.content.story?.oneLine ?? '').trim())
+      )
     case 'chosen':
-      return Boolean(chosenPlanStrict.value)
+      return Boolean(chosenPlanStrict.value) || Boolean(props.content['story.confirm']?.confirmed)
     case 'imported':
       return Boolean(textInput.value.trim() || props.content.import?.summary)
     case 'analyzed':
@@ -1730,9 +1749,13 @@ function flowDone(key: string): boolean {
     case 'script':
       return Boolean(props.script)
     case 'review':
-      return props.reviews.length > 0
+      return props.reviews.length > 0 || Boolean(props.content['review.round']?.items)
     case 'scriptReady':
-      return String(props.script?.status ?? '').includes('通过') || props.script?.locked === true
+      return (
+        String(props.script?.status ?? '').includes('通过') ||
+        props.script?.locked === true ||
+        Boolean(props.content['final.confirm']?.confirmed)
+      )
     default:
       return false
   }
