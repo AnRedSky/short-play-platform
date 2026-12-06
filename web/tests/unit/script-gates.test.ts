@@ -156,6 +156,32 @@ describe('剧本工作台门禁', () => {
     })
     expect(ready.ok).toBe(true)
   })
+
+  it('有未写地点或未标说话人的正文时，需求类不算齐备', () => {
+    const needs = [
+      { key: '人物', note: '', items: ['主角'] },
+      { key: '场景', note: '另有 6 场未写地点', items: ['邮局'], pending: 6 },
+      { key: '道具', note: '', items: ['信件'] },
+      { key: '服装', note: '', items: ['雨衣'] },
+      { key: '声音', note: '另有 2 段对白未标说话人', items: ['环境雨声'], pending: 2 },
+    ]
+    const blocked = checkHandoffGate({
+      hasScript: true,
+      finalConfirmed: '2026-11-29 10:00',
+      needs,
+      requiredKeys: ['人物', '场景', '道具', '服装', '声音'],
+    })
+    expect(blocked.ok).toBe(false)
+    expect(blocked.blockers.join(' ')).toContain('场景 6 条、声音 2 条待补')
+
+    const ready = checkHandoffGate({
+      hasScript: true,
+      finalConfirmed: '2026-11-29 10:00',
+      needs: needs.map((row) => ({ ...row, pending: 0 })),
+      requiredKeys: ['人物', '场景', '道具', '服装', '声音'],
+    })
+    expect(ready.ok).toBe(true)
+  })
 })
 
 describe('剧本工作台本地契约', () => {

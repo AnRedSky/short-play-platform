@@ -108,6 +108,10 @@
         <span v-if="handoffAt" class="fin-tag">已交接 {{ handoffAt }}</span>
         <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">确认交接</button>
       </header>
+      <p v-if="!handoffGate.ok && handoffBlockers.length" class="fin-block">
+        <b>还不能交接</b>
+        <span>{{ handoffBlockers.join('；') }}</span>
+      </p>
       <p v-if="handoffChanges.changed" class="fin-drift">
         <b>已交接，但需求已变</b>
         <span>{{ handoffChanges.reasons.join('；') }}——请核对后重新确认交接，下游按新快照排期。</span>
@@ -571,7 +575,7 @@ const needGroups = computed<NeedGroup[]>(() =>
 )
 const gaps = computed(() => needGaps(needGroups.value))
 function gapOf(key: NeedKey) {
-  return gaps.value.find((row) => row.key === key) ?? { key, empty: true, missing: 0 }
+  return gaps.value.find((row) => row.key === key) ?? { key, empty: true, missing: 0, pending: 0 }
 }
 const activeGroup = computed(() => needGroups.value.find((row) => row.key === activeNeed.value))
 const countOf = (key: NeedKey) => needGroups.value.find((row) => row.key === key)?.items.length ?? 0
@@ -588,7 +592,12 @@ const handoffGate = computed(() =>
   checkHandoffGate({
     hasScript: Boolean(props.script),
     finalConfirmed: finalConfirmedAt.value,
-    needs: needGroups.value.map((row) => ({ key: row.key, note: row.note, items: row.items.map((item) => item.name) })),
+    needs: needGroups.value.map((row) => ({
+      key: row.key,
+      note: row.note,
+      items: row.items.map((item) => item.name),
+      pending: row.pending ?? 0,
+    })),
     requiredKeys: ['人物', '场景', '道具', '服装', '声音', '视觉'],
   }),
 )
@@ -643,6 +652,8 @@ function submitHandoff() {
 .fin-head small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--ds-text-muted); }
 .fin-tag { padding: 2px 7px; font-size: 9.5px; color: var(--ds-success); background: var(--ds-success-soft); border-radius: 999px; }
 .fin-snap { display: block; color: var(--ds-text-secondary) !important; font-variant-numeric: tabular-nums; }
+.fin-block { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 7px 10px; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.fin-block b { color: var(--ds-text-primary); font-weight: 600; }
 .fin-actions { display: flex; gap: 6px; }
 .fin-btn { height: 26px; padding: 0 11px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
 .fin-btn:disabled { cursor: not-allowed; opacity: 0.5; }

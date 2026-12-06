@@ -74,6 +74,8 @@ export interface ProductionNeedGroup {
   key: string
   note: string
   items: string[]
+  /** 待补条数：正文里没写地点、没标说话人的场次或对白，不算需求项，但交接前要补齐。 */
+  pending?: number
 }
 
 function text(value: unknown): string {

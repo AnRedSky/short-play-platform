@@ -178,6 +178,53 @@ describe('extractNeedGroups', () => {
     expect(gaps.find((row) => row.key === '人物')?.missing).toBeGreaterThan(0)
     expect(groups[0].items[1].fields.find((row) => row.key === 'personality')?.value).toBe('待补')
   })
+
+  it('导入占位的地点与说话人不算需求项，只记缺口', () => {
+    const rows = extractNeedGroups({
+      content: {},
+      characters: [],
+      locations: [],
+      props: [],
+      shots: [],
+      scenes: [
+        { ep: 1, scene: scene() },
+        { ep: 2, scene: scene({ id: 's2', no: '02', location: '未标注场景', chars: [] }) },
+      ],
+    })
+    expect(rows[1].items.map((row) => row.name)).toEqual(['旧邮局 · 柜台'])
+    expect(rows[1].note).toContain('另有 1 场未写地点（E02 第 02 场）')
+
+    const onlyPlaceholder = extractNeedGroups({
+      content: {},
+      characters: [],
+      locations: [],
+      props: [],
+      shots: [],
+      scenes: [{ ep: 1, scene: scene({ location: '未标注场景' }) }],
+    })
+    expect(onlyPlaceholder[1].items).toHaveLength(0)
+
+    const voices = extractNeedGroups({
+      content: {},
+      characters: [],
+      locations: [],
+      props: [],
+      shots: [],
+      scenes: [
+        {
+          ep: 1,
+          scene: scene({
+            blocks: [
+              { id: 'b1', type: 'dialogue', speaker: '', tone: '', text: '谁在外面？' },
+              { id: 'b2', type: 'dialogue', speaker: '苏眠', tone: '', text: '是我。' },
+            ],
+          }),
+        },
+      ],
+    })
+    expect(voices[4].items.map((row) => row.name)).toEqual(['苏眠 对白'])
+    expect(voices[4].note).toContain('另有 1 段对白未标说话人')
+  })
 })
 
 describe('定稿记录与漂移', () => {

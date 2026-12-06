@@ -47,6 +47,8 @@ export interface NeedGroup {
   key: NeedKey
   note: string
   items: NeedItem[]
+  /** 待补条数：没写地点、没标说话人的正文，不计需求项，但交接前要补齐。 */
+  pending?: number
 }
 
 export interface FinalRecord {
@@ -202,6 +204,25 @@ function field(key: string, label: string, value: string): NeedField {
   return { key, label, value: text(value) || '待补' }
 }
 
+/**
+ * 导入时给没写地点、没标说话人的场次自动填的占位名。
+ * 这类名字不是真的生产需求：它非空，会让门禁把「什么都没写」判成「已提取」，所以提取时直接跳过、只记缺口。
+ */
+const PLACEHOLDER_NEEDS = new Set(['未标注场景', '未标注地点', '未标注说话人', '未标注', '待定', '待补', '未知'])
+
+function realName(value: unknown): string {
+  const name = text(value)
+  return PLACEHOLDER_NEEDS.has(name) ? '' : name
+}
+
+function sceneSpan(rows: Array<{ ep: number; scene: ScriptScene }>): string {
+  const head = rows
+    .slice(0, 3)
+    .map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`)
+    .join('、')
+  return rows.length > 3 ? `${head} 等` : head
+}
+
 /** 六类生产需求：人物、场景、道具、服装按锁定正文与档案提取，声音与视觉按场次与镜头提取。 */
 export function extractNeedGroups(input: {
   content: ContentStore
@@ -236,7 +257,8 @@ export function extractNeedGroups(input: {
     }
   })
 
-  const locationNames = [...new Set(input.scenes.flatMap((row) => (row.scene.location ? [row.scene.location] : [])))]
+  const unplaced = input.scenes.filter((row) => !realName(row.scene.location))
+  const locationNames = [...new Set(input.scenes.map((row) => realName(row.scene.location)).filter(Boolean))]
   const scenesNeeds: NeedItem[] = locationNames.map((name, index) => {
     const rows = input.scenes.filter((row) => row.scene.location === name)
     const row = input.locations.find((item) => text(item.name) === name) ?? {}
@@ -286,10 +308,15 @@ export function extractNeedGroups(input: {
 
   const voices: NeedItem[] = []
   const speakerLines = new Map<string, number>()
+  let unlabelledLines = 0
   for (const row of input.scenes) {
     for (const block of row.scene.blocks) {
       if (block.type !== 'dialogue' || !text(block.text)) continue
-      const speaker = text(block.speaker) || '未标注说话人'
+      const speaker = realName(block.speaker)
+      if (!speaker) {
+        unlabelledLines += 1
+        continue
+      }
       speakerLines.set(speaker, (speakerLines.get(speaker) ?? 0) + 1)
     }
   }
@@ -343,20 +370,35 @@ export function extractNeedGroups(input: {
 
   return [
     { key: '人物', note: '身份、外形、性格与出场变化，逐人可编辑补充', items: people },
-    { key: '场景', note: '按锁定正文去重，含类型、位置与时间条件', items: scenesNeeds },
+    {
+      key: '场景',
+      note: unplaced.length
+        ? `按锁定正文去重，含类型、位置与时间条件；另有 ${unplaced.length} 场未写地点（${sceneSpan(unplaced)}），需补地点后再交下游`
+        : '按锁定正文去重，含类型、位置与时间条件',
+      items: scenesNeeds,
+      pending: unplaced.length,
+    },
     { key: '道具', note: '按道具档案提取，标明使用人物与状态变化', items: propNeeds },
     { key: '服装', note: '服装类道具单列，保证同一场次内一致', items: costumeNeeds },
-    { key: '声音', note: '对白与音效分开列，便于配音排期', items: voices },
+    {
+      key: '声音',
+      note: unlabelledLines
+        ? `对白与音效分开列，便于配音排期；另有 ${unlabelledLines} 段对白未标说话人，需补后再排配音`
+        : '对白与音效分开列，便于配音排期',
+      items: voices,
+      pending: unlabelledLines,
+    },
     { key: '视觉', note: '特殊画面与一致性要求', items: visuals },
   ]
 }
 
-/** 需求缺口：字段仍是“待补”或整类为空都算缺，交接前必须补齐。 */
-export function needGaps(groups: NeedGroup[]): Array<{ key: NeedKey; empty: boolean; missing: number }> {
+/** 需求缺口：字段仍是“待补”或整类为空都算缺，交接前必须补齐；pending 是没写地点/没标说话人的待补条数。 */
+export function needGaps(groups: NeedGroup[]): Array<{ key: NeedKey; empty: boolean; missing: number; pending: number }> {
   return groups.map((group) => ({
     key: group.key,
     empty: group.items.length === 0,
     missing: group.items.reduce((sum, item) => sum + item.fields.filter((row) => row.value === '待补' || !row.value).length, 0),
+    pending: group.pending ?? 0,
   }))
 }
 

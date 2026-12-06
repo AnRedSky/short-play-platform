@@ -170,6 +170,9 @@ export function checkHandoffGate(input: HandoffGateInput): GateResult {
     const group = input.needs.find((need) => need.key === key)
     return !group || group.items.filter((item) => item.trim()).length === 0
   })
+  const pending = requiredKeys
+    .map((key) => ({ key, count: input.needs.find((need) => need.key === key)?.pending ?? 0 }))
+    .filter((row) => row.count > 0)
   return summarize([
     {
       key: 'final',
@@ -186,8 +189,12 @@ export function checkHandoffGate(input: HandoffGateInput): GateResult {
     {
       key: 'needs',
       label: '生产需求齐备',
-      ok: missing.length === 0,
-      note: missing.length ? `缺少${missing.join('、')}需求` : `${requiredKeys.length} 类需求已提取`,
+      ok: missing.length === 0 && pending.length === 0,
+      note: missing.length
+        ? `缺少${missing.join('、')}需求`
+        : pending.length
+          ? `${pending.map((row) => `${row.key} ${row.count} 条`).join('、')}待补，补齐后才能交接`
+          : `${requiredKeys.length} 类需求已提取`,
     },
   ])
 }
