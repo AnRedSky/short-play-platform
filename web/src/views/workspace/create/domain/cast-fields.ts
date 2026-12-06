@@ -30,8 +30,8 @@ export function buildCastFieldViews(person: Row, patch: Record<string, string> =
       const age = text(patch.age) || text(person.age)
       return [age && `${age} 岁`, text(patch.build) || text(person.build)].filter(Boolean).join(' · ')
     }
-    if (key === 'look') return text(person.look) || text(patch.look)
-    if (key === 'costume') return text(person.costume) || text(patch.costume)
+    if (key === 'look') return text(patch.look) || text(person.look)
+    if (key === 'costume') return text(patch.costume) || text(person.costume)
     if (key === 'arc') return text(patch.arc) || text(patch.growth)
     return text(patch[key])
   }

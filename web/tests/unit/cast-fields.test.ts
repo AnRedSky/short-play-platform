@@ -21,6 +21,15 @@ describe('buildCastFieldViews', () => {
     expect(rows.find((row) => row.key === 'look')).toMatchObject({ value: '短发，总穿深色外套', missing: false })
   })
 
+  it('档案补丁优先于旧人物记录，编辑外观与服装后卡片立刻回显新值', () => {
+    const rows = buildCastFieldViews(
+      { name: '苏晴', look: '旧版短发', costume: '旧版深色外套' },
+      { look: '齐肩短发，旧呢外套', costume: '深灰呢外套与黑通勤包' },
+    )
+    expect(rows.find((row) => row.key === 'look')?.value).toBe('齐肩短发，旧呢外套')
+    expect(rows.find((row) => row.key === 'costume')?.value).toBe('深灰呢外套与黑通勤包')
+  })
+
   it('剧情变化接受旧写法的 growth，不因字段改名就算缺', () => {
     const rows = buildCastFieldViews({ name: '苏晴' }, { growth: '从第 3 集开始不再相信父亲' })
     expect(rows.find((row) => row.key === 'arc')).toMatchObject({ value: '从第 3 集开始不再相信父亲', missing: false })

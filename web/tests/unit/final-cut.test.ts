@@ -230,12 +230,30 @@ describe('extractNeedGroups', () => {
     expect(groups[5].items.map((row) => row.name)).toEqual(['雨夜高反差'])
   })
 
+  it('正文没出场的预留人物不进生产需求，档案补丁优先旧记录', () => {
+    const groups = extractNeedGroups({
+      content: {
+        'cast.CH-01': { look: '新版清瘦，戴旧眼镜', costume: '深灰长衫' },
+        'cast.CH-02': { look: '新版短发' },
+      },
+      characters,
+      locations,
+      props: [],
+      shots: [],
+      scenes: [{ ep: 1, scene: scene() }],
+    })
+    expect(groups[0].items.map((row) => row.name)).toEqual(['顾沉'])
+    const fields = groups[0].items[0].fields
+    expect(fields.find((row) => row.key === 'look')?.value).toBe('新版清瘦，戴旧眼镜')
+    expect(fields.find((row) => row.key === 'costume')?.value).toBe('深灰长衫')
+  })
+
   it('缺字段记“待补”，缺口按类统计', () => {
     const groups = extractNeedGroups({ content: {}, characters, locations, props: [], shots: [], scenes: [{ ep: 1, scene: scene() }] })
     const gaps = needGaps(groups)
     expect(gaps.find((row) => row.key === '道具')?.empty).toBe(true)
     expect(gaps.find((row) => row.key === '人物')?.missing).toBeGreaterThan(0)
-    expect(groups[0].items[1].fields.find((row) => row.key === 'personality')?.value).toBe('待补')
+    expect(groups[0].items[0].fields.find((row) => row.key === 'personality')?.value).toBe('待补')
   })
 
   it('导入占位的地点与说话人不算需求项，只记缺口', () => {

@@ -268,36 +268,39 @@ export function extractNeedGroups(input: {
   shots: Row[]
   scenes: Array<{ ep: number; scene: ScriptScene }>
 }): NeedGroup[] {
-  const people: NeedItem[] = input.characters.map((person, index) => {
-    const name = text(person.name)
-    const patch = input.content[`cast.${text(person.id)}`] ?? {}
-    const rows = scenesOf(name, input.scenes)
-    const id = ids(person.id, `cast-${index + 1}`)
-    return {
-      id: `人物-${id}`,
-      name: name || `人物 ${index + 1}`,
-      subtitle: ids(patch.identity, patch.role, '身份待补'),
-      fields: [
-        field('identity', '人物身份', text(patch.identity) || text(patch.role) || text(person.role)),
-        field(
-          'setting',
-          '基础设定',
-          [(text(patch.age) || text(person.age)) && `${text(patch.age) || text(person.age)} 岁`, text(patch.build) || text(person.build)]
-            .filter(Boolean)
-            .join(' · '),
-        ),
-        field('look', '外形描述', text(person.look) || text(patch.look)),
-        field('personality', '性格特征', text(patch.personality)),
-        field('episodes', '出场剧集', episodeSpan(rows)),
-        field('scenes', '出场场次', rows.length ? `${rows.length} 场（${rows.slice(0, 3).map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`).join('、')}）` : '待补'),
-        field('arc', '剧情变化', text(patch.arc) || text(patch.growth)),
-        field('costume', '服装变化', text(person.costume) || text(patch.costume)),
-        field('state', '状态变化', text(patch.state)),
-      ],
-      desc: needDesc(input.content, `人物-${id}`),
-      note: needNote(input.content, `人物-${id}`),
-    }
-  })
+  // 生产需求只收正文里真正出场的人：人物台账里预留但一场没写的角色，不该让交接永远差两项。
+  const people: NeedItem[] = input.characters
+    .map((person) => ({ person, rows: scenesOf(text(person.name), input.scenes) }))
+    .filter(({ rows }) => rows.length > 0)
+    .map(({ person, rows }, index) => {
+      const name = text(person.name)
+      const patch = input.content[`cast.${text(person.id)}`] ?? {}
+      const id = ids(person.id, `cast-${index + 1}`)
+      return {
+        id: `人物-${id}`,
+        name: name || `人物 ${index + 1}`,
+        subtitle: ids(patch.identity, patch.role, '身份待补'),
+        fields: [
+          field('identity', '人物身份', text(patch.identity) || text(patch.role) || text(person.role)),
+          field(
+            'setting',
+            '基础设定',
+            [(text(patch.age) || text(person.age)) && `${text(patch.age) || text(person.age)} 岁`, text(patch.build) || text(person.build)]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+          field('look', '外形描述', text(patch.look) || text(person.look)),
+          field('personality', '性格特征', text(patch.personality)),
+          field('episodes', '出场剧集', episodeSpan(rows)),
+          field('scenes', '出场场次', rows.length ? `${rows.length} 场（${rows.slice(0, 3).map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`).join('、')}）` : '待补'),
+          field('arc', '剧情变化', text(patch.arc) || text(patch.growth)),
+          field('costume', '服装变化', text(patch.costume) || text(person.costume)),
+          field('state', '状态变化', text(patch.state)),
+        ],
+        desc: needDesc(input.content, `人物-${id}`),
+        note: needNote(input.content, `人物-${id}`),
+      }
+    })
 
   const unplaced = input.scenes.filter((row) => !realName(row.scene.location))
   const locationNames = [...new Set(input.scenes.map((row) => realName(row.scene.location)).filter(Boolean))]
