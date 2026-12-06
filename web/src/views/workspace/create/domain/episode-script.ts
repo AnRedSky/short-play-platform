@@ -270,9 +270,9 @@ export function generateSceneStructure(input: StructureInput): ScriptScene[] {
   const events = eventLines(input.outline.events || '')
   const hook = input.outline.hook || '结尾停在未说完的一句话上'
   const beats = [
-    { tag: '开场', space: '外景', time: '夜', goal: `${goal}；先把本集处境落地` },
-    { tag: '推进', space: '内景', time: '日', goal: `把关键线索摆到台面：${events[0] || conflict}` },
-    { tag: '对峙', space: '内景', time: '黄昏', goal: `立场对撞：${conflict}` },
+    { tag: '开场', space: '外景', time: '日', goal: `${goal}；先把本集处境落地` },
+    { tag: '推进', space: '内景', time: '黄昏', goal: `把关键线索摆到台面：${events[0] || conflict}` },
+    { tag: '对峙', space: '内景', time: '夜', goal: `立场对撞：${conflict}` },
     { tag: '收束', space: '外景', time: '深夜', goal: `收束本集并抛悬念：${hook}` },
   ]
   return beats.map((beat, index) => ({

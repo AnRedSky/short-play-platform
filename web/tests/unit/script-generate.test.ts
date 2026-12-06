@@ -58,5 +58,13 @@ describe('剧本生成入口的产出', () => {
     expect(doc.scenes.length).toBe(scenes.length)
     expect(doc.scenes.every((row) => row.no && row.location)).toBe(true)
   })
+
+  it('场次结构的时间线按场次顺序推进，不出现夜回到日', () => {
+    const scenes = generateSceneStructure({ ...input, existing: [] })
+    const rank: Record<string, number> = { 日: 1, 黄昏: 2, 夜: 3, 深夜: 4 }
+    const times = scenes.map((row) => rank[row.time] ?? 0)
+    expect(times.every((value) => value > 0)).toBe(true)
+    expect(times).toEqual([...times].sort((left, right) => left - right))
+  })
 })
 
