@@ -22,7 +22,7 @@ export interface FinalCheck {
 export type FinalCheckTarget =
   | { kind: 'episode'; ep: number }
   | { kind: 'scene'; ep: number; scene: string; block?: string }
-  | { kind: 'step'; step: 'script' | 'review' | 'story' | 'episode' }
+  | { kind: 'step'; step: 'script' | 'review' | 'story' | 'episode' | 'cast' }
 
 export interface FinalSummary {
   episodes: number

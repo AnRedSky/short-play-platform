@@ -398,6 +398,26 @@ export function buildReviewIssues(input: ReviewInput): ReviewIssue[] {
   return list
 }
 
+/**
+ * 问题清单的落点：整页步骤，或具体某一集、某一集某一场。
+ * 与定稿前检查共用同一套跳转，界面只负责把落点交出去。
+ */
+export type IssueTarget =
+  | { kind: 'step'; step: 'story' | 'cast' | 'episode' | 'review' | 'script' }
+  | { kind: 'episode'; ep: number }
+  | { kind: 'scene'; ep: number; scene: string; block?: string }
+
+/** 按问题所属层级与目标给出落点；实在没有可去的地方时返回空，不造死按钮。 */
+export function issueTarget(row: ReviewIssue): IssueTarget | null {
+  const no = Number(row.episode ?? 0)
+  if (row.target === 'story' || row.target === 'cast' || row.target === 'episode' || row.target === 'review') {
+    return { kind: 'step', step: row.target }
+  }
+  if (row.target !== 'script' || no < 1) return null
+  if (row.scene) return { kind: 'scene', ep: no, scene: row.scene, block: row.block || undefined }
+  return { kind: 'episode', ep: no }
+}
+
 export function openIssueCount(issues: ReviewIssue[], level?: IssueLevel): number {
   return issues.filter((row) => row.handle === '待处理' && (!level || row.level === level)).length
 }

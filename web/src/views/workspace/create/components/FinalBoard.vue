@@ -91,6 +91,15 @@
             <li v-for="row in openIssues.slice(0, 5)" :key="row.id">
               <span class="fin-level" :class="{ 'is-severe': row.level === '严重' }">{{ row.level }}</span>
               <b>{{ row.title }}</b>
+              <button
+                v-if="issueTarget(row)"
+                type="button"
+                class="fin-go"
+                :aria-label="`去处理：${row.title}`"
+                @click="goIssue(row)"
+              >
+                去处理
+              </button>
               <small>{{ row.position }}</small>
             </li>
             <li v-if="!openIssues.length" class="fin-empty">没有未处理问题，可以进入定稿。</li>
@@ -314,7 +323,7 @@ import { computed, ref } from 'vue'
 import { useModalFocus } from '../../../../composables/useModalFocus'
 import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
-import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
+import { buildReviewIssues, issueTarget, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet, type ReviewIssue } from '../review'
 import { checkFinalGate, checkHandoffGate } from '../domain/gates'
 import {
   buildFinalChecks,
@@ -571,6 +580,12 @@ const severeOpen = computed(() => openIssueCount(issues.value, '严重'))
 const openCount = computed(() => openIssueCount(issues.value))
 const openIssues = computed(() => issues.value.filter((row) => row.handle === '待处理'))
 
+/** 问题行「去处理」：按问题自己的落点交给外层，和定稿前检查走同一条跳转。 */
+function goIssue(row: ReviewIssue) {
+  const target = issueTarget(row)
+  if (target) emit('check-go', target)
+}
+
 const finalChecks = computed(() =>
   buildFinalChecks({
     written: written.value,
@@ -762,7 +777,7 @@ function submitHandoff() {
 .fin-checks li.is-ok > span { color: var(--ds-success); }
 .fin-checks li b { font-size: 10.5px; color: var(--ds-text-primary); }
 .fin-checks li small { grid-column: 2 / -1; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.fin-go { align-self: start; justify-self: end; padding: 1px 6px; font-size: 9.5px; cursor: pointer; color: var(--ds-interactive); background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: 4px; }
+.fin-go { display: inline-flex; align-items: center; align-self: start; justify-self: end; min-height: 24px; padding: 1px 6px; font-size: 9.5px; cursor: pointer; color: var(--ds-interactive); background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: 4px; }
 .fin-go:hover { background: var(--ds-interactive-soft); }
 .fin-go:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
 .fin-issues { display: flex; flex-direction: column; gap: 4px; }
@@ -770,7 +785,7 @@ function submitHandoff() {
 .fin-issues header b { font-size: 11px; color: var(--ds-text-primary); }
 .fin-issues header small { font-size: 9.5px; color: var(--ds-text-muted); }
 .fin-issues ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.fin-issues li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 5px; align-items: baseline; font-size: 10px; color: var(--ds-text-secondary); }
+.fin-issues li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 5px; align-items: baseline; font-size: 10px; color: var(--ds-text-secondary); }
 .fin-issues li small { grid-column: 2; font-size: 9px; color: var(--ds-text-muted); }
 .fin-issues li.fin-empty { grid-template-columns: minmax(0, 1fr); text-align: left; }
 .fin-issues-more { font-size: 9px; color: var(--ds-text-muted); }
