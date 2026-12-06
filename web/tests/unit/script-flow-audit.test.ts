@@ -193,6 +193,34 @@ describe('剧本创作六区审计', () => {
     expect(deliver?.missing).toContain('全剧审核已覆盖')
   })
 
+  it('阶段名写进七段之外时不算结构覆盖，并点名到集', () => {
+    const items = JSON.parse(planItems).map((row, index) => (index === 1 ? { ...row, stage: '矛盾升级' } : row))
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'episode.board': { ...complete.content['episode.board'], items: JSON.stringify(items) },
+      },
+    })
+    const episode = audit.items.find((row) => row.key === 'episode')
+    expect(episode?.state).toBe('partial')
+    expect(episode?.missing.some((line) => line.includes('阶段名不在七段内') && line.includes('第 2 集'))).toBe(true)
+  })
+
+  it('阶段名带编号前缀仍认作标准名', () => {
+    const items = JSON.parse(planItems).map((row, index) => (index === 1 ? { ...row, stage: '07 最终结局' } : row))
+    const audit = auditScriptFlow({
+      ...complete,
+      content: {
+        ...complete.content,
+        'episode.board': { ...complete.content['episode.board'], items: JSON.stringify(items) },
+      },
+    })
+    const episode = audit.items.find((row) => row.key === 'episode')
+    expect(episode?.state).toBe('done')
+    expect(episode?.missing).toHaveLength(0)
+  })
+
   it('集纲某集缺结尾悬念时仍算过，只在名称里报八项全齐几集', () => {
     const items = JSON.parse(planItems).map((row, index) => (index === 1 ? { ...row, hook: '' } : row))
     const audit = auditScriptFlow({

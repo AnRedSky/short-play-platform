@@ -100,6 +100,18 @@ export function stageFor(no: number, total: number): StageBand {
   return STORY_BANDS.find((band) => at <= band.to || band.to === 1) ?? STORY_BANDS[0]
 }
 
+/**
+ * 阶段名是否落在七段标准名里。
+ *
+ * 结构覆盖原来只数「有几个不同的阶段名」，手写一个「矛盾升级」也照样算一段，
+ * 阶段反而比写标准名更容易凑齐。带编号前缀（「04 剧情冲突升级」）仍认作标准。
+ */
+export function isStandardStage(label: unknown): boolean {
+  const value = text(label)
+  if (!value) return false
+  return STORY_BANDS.some((band) => value.includes(band.label))
+}
+
 function cleanItem(row: Record<string, unknown>, fallbackNo: number, total: number): EpisodePlanItem {
   const no = Number(row.no) || fallbackNo
   return {
@@ -413,8 +425,11 @@ export function checkEpisodePlanGate(input: EpisodePlanGateInput): GateResult {
       gaps: EPISODE_FIELDS.filter((field) => !String(row[field.key] ?? '').trim()).map((field) => field.label),
     }))
     .filter((entry) => entry.gaps.length)
-  const stages = new Set(input.items.map((row) => row.stage).filter(Boolean))
+  // 与六区同一口径：手写成七段之外的名字不算一个阶段，否则确认会被这些自定义名放过去。
+  const stages = new Set(input.items.map((row) => row.stage).filter(isStandardStage))
   const stageGoal = Math.min(5, input.items.length)
+  const offStage = input.items.filter((row) => !isStandardStage(row.stage)).map((row) => row.no)
+  const hasEnding = [...stages].some((stage) => stage.includes('最终结局'))
   const conflicts = timelineConflicts(input.items)
   const fieldNote = missing.length
     ? [
@@ -443,8 +458,14 @@ export function checkEpisodePlanGate(input: EpisodePlanGateInput): GateResult {
     {
       key: 'structure',
       label: '全剧结构覆盖',
-      ok: stages.size >= stageGoal && input.items.some((row) => /结局/.test(row.stage)),
-      note: `${stages.size} 个阶段，${input.items.some((row) => /结局/.test(row.stage)) ? '结局已安排' : '结局阶段待补'}`,
+      ok: stages.size >= stageGoal && hasEnding,
+      note: [
+        `${stages.size} 个阶段`,
+        hasEnding ? '结局已安排' : '结局阶段待补',
+        offStage.length ? `第 ${offStage.slice(0, 3).join('、')} 集阶段名不在七段内` : '',
+      ]
+        .filter(Boolean)
+        .join('，'),
     },
     {
       key: 'timeline',

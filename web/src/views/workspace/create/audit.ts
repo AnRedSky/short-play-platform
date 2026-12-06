@@ -1,6 +1,6 @@
 import type { Row } from '../../../services/types.ts'
 import { readStoryRelations } from './domain/contracts'
-import { readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
+import { isStandardStage, readEpisodeBoard, timelineConflicts } from './domain/episode-plan'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 
 /**
@@ -202,8 +202,13 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
     ? `每集核心四项齐备（${boardCore.length}/${board.length} 集；缺第 ${boardCoreMissing.slice(0, 3).join('、')} 集${boardCoreMissing.length > 3 ? ` 等 ${boardCoreMissing.length} 集` : ''}）`
     : `每集核心四项齐备（${board.length} 集；八项全齐 ${boardFields} 集）`
   const boardCoreDone = board.length > 0 && boardCore.length === board.length
-  const boardStages = new Set(board.map((row) => row.stage).filter(Boolean))
+  const boardStages = new Set(board.map((row) => row.stage).filter((stage) => isStandardStage(stage)))
   const stageGoal = Math.min(5, board.length)
+  const boardStageOff = board.filter((row) => !isStandardStage(row.stage)).map((row) => String(row.no))
+  const boardStageLabel = boardStageOff.length
+    ? `全剧结构覆盖（${boardStages.size} 阶段；第 ${boardStageOff.slice(0, 3).join('、')} 集阶段名不在七段内）`
+    : `全剧结构覆盖（${boardStages.size} 阶段）`
+  const boardEnding = [...boardStages].some((stage) => stage.includes('最终结局'))
   const boardConflicts = timelineConflicts(board)
   const episodeConfirmed = present(input.content['episode.confirm']?.confirmed)
   const cast = input.characters.slice(0, 3)
@@ -269,7 +274,7 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
       [
         { label: `目标集数明确（${board.length}/${boardTarget}）`, done: board.length > 0 && board.length === boardTarget },
         { label: boardCoreLabel, done: boardCoreDone },
-        { label: `全剧结构覆盖（${boardStages.size} 阶段）`, done: board.length > 0 && boardStages.size >= stageGoal && board.some((row) => /结局/.test(row.stage)) },
+        { label: boardStageLabel, done: board.length > 0 && boardStages.size >= stageGoal && boardEnding },
         { label: `时间线无冲突（${boardConflicts.length} 条）`, done: board.length > 0 && boardConflicts.length === 0 },
         { label: '分集大纲已由用户确认', done: episodeConfirmed, confirm: true },
       ],

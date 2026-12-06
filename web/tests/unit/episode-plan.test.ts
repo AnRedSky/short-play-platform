@@ -106,6 +106,15 @@ describe('分集规划领域逻辑', () => {
     expect(blocked.checks.find((row) => row.key === 'fields')?.note).toContain('第 2 集缺剧情推进结果、结尾悬念')
   })
 
+  it('阶段名写进七段之外时确认门禁不放行，并点名到集', () => {
+    const plan = basePlan(5)
+    const off = plan.map((row, index) => (index === 2 ? { ...row, stage: '矛盾升级' } : row))
+    const blocked = checkEpisodePlanGate({ items: off, targetCount: 5, story })
+    const structure = blocked.checks.find((row) => row.key === 'structure')
+    expect(structure?.ok).toBe(false)
+    expect(structure?.note).toContain('第 3 集阶段名不在七段内')
+  })
+
   it('集纲进度区分已排初稿与八项齐备，并给出未排集次', () => {
     const plan = basePlan(6)
     const partial = plan.map((row, index) => (index === 5 ? { ...row, hook: '', result: '' } : row))

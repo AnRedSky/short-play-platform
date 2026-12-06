@@ -19,6 +19,7 @@
         <div><span>目标集数</span><b>{{ targetCount }} 集</b></div>
         <div><span>确认状态</span><b>{{ confirmed ? '已确认' : '待确认' }}</b></div>
         <div><span>时间线</span><b>{{ conflicts.length ? `${conflicts.length} 处待确认` : '未见冲突' }}</b></div>
+        <div v-if="offStageNos.length"><span>阶段名</span><b class="is-warn">第 {{ offStageNos.join('、') }} 集不在七段内</b></div>
       </div>
       <button type="button" class="epb-link" @click="emit('select', 'task')">← 返回六区总览</button>
     </aside>
@@ -236,12 +237,14 @@ import {
   checkEpisodePlanGate,
   episodePlanProgress,
   generateEpisodePlan,
+  isStandardStage,
   mergePlan,
   readEpisodeBoard,
   readEpisodeCandidate,
   reorderPlan,
   resizeEpisodePlan,
   splitPlan,
+  stageFor,
   timelineConflicts,
   type EpisodePlanItem,
   type PlanChangePreview,
@@ -313,7 +316,13 @@ const structure = computed(() => {
     { key: 'ending', label: '最终结局', note: '收束主线并回扣开场' },
   ]
   return defs.map((row, index) => {
-    const list = board.value.filter((item) => item.stage === row.label)
+    // 标准名用包含匹配（容忍「04 剧情冲突升级」这种前缀）；手写成七段之外的名字，
+    // 按集号位置归入对应阶段，否则这一集在结构卡里会凭空消失。
+    const list = board.value.filter((item) =>
+      isStandardStage(item.stage)
+        ? item.stage.includes(row.label)
+        : stageFor(item.no, targetCount.value || board.value.length).label === row.label,
+    )
     const first = list[0]?.no
     const last = list.at(-1)?.no
     return {
@@ -324,6 +333,8 @@ const structure = computed(() => {
     }
   })
 })
+/** 阶段名不在七段内的集次：结构卡按集号兜底归位，侧栏仍点名提醒改回标准名。 */
+const offStageNos = computed(() => board.value.filter((item) => !isStandardStage(item.stage)).map((item) => String(item.no)))
 
 function pick(no: number) {
   emit('episode', no)
@@ -512,6 +523,7 @@ watch(confirmed, (value) => {
 .epb-aside-facts { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
 .epb-aside-facts div { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--ds-text-muted); }
 .epb-aside-facts b { font-weight: 600; color: var(--ds-text-primary); text-align: right; }
+.epb-aside-facts b.is-warn { color: var(--ds-warning); font-weight: 600; }
 .epb-link { padding: 7px 4px 0; font-size: 10.5px; color: var(--ds-text-muted); text-align: left; cursor: pointer; background: transparent; border: 0; border-top: 1px solid var(--ds-border); }
 .epb-link:hover { color: var(--ds-interactive); }
 .epb-main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
