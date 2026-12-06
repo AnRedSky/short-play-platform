@@ -156,6 +156,7 @@
             @baseline="makeBaseline"
             @baseline-apply="applyBaseline"
             @prop-create="openPropCreate"
+            @scene-create="openSceneCreate"
           />
           <StoryboardCanvas
             v-else-if="stage === 'storyboard'"
@@ -468,6 +469,7 @@ import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readFinalRecords, readEpisodeScenes, type FinalCheckTarget, type FinalRecord } from './domain/final-cut'
+import { isUnfilled } from './domain/unfilled'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
 import { shotPrompt } from './domain/video-actions'
@@ -686,6 +688,17 @@ const impactScenes = computed(() =>
     readEpisodeScenes(content.value, no, allShots.value).map((scene) => ({ ep: no, scene })),
   ),
 )
+/** 正文里出现过、但还没有场景档案的地点：建档时直接把名字给出来，避免手打后对不上需求。 */
+const pendingSceneNames = computed(() => {
+  const known = new Set(locations.value.map((row) => String(row.name ?? '').trim()))
+  const names = new Set<string>()
+  for (const row of impactScenes.value) {
+    const name = String(row.scene.location ?? '').trim()
+    if (isUnfilled(name) || known.has(name)) continue
+    names.add(name)
+  }
+  return [...names]
+})
 const impactReport = computed(() => {
   const pending = impactPending.value
   if (!pending) return null
@@ -2109,6 +2122,75 @@ function openPropCreate() {
       })
       await refreshWorkflow()
       ui.toast(`「${name}」已加入道具台账`, 'ok')
+    },
+  })
+}
+
+/**
+ * 新增场景档案：名称与正文地点一致，定稿页的场景描述与状态变化才取得到这一份。
+ * 内外景、布局、光线、色调、陈设一次写全，避免建完仍是一张空卡片。
+ */
+function openSceneCreate() {
+  const projectId = currentProjectId()
+  if (!projectId) return
+  const pending = pendingSceneNames.value
+  ui.openDialog({
+    title: '新增场景档案',
+    subtitle: '按正文里的地点名建档；与正文同名后，定稿页的场景描述与状态变化就取这一份。',
+    submitLabel: '建立档案',
+    fields: [
+      {
+        key: 'name',
+        label: '地点名称',
+        required: true,
+        placeholder: '例如 金光观 · 偏殿',
+        hint: pending.length
+          ? `正文里还没建档的地点：${pending.slice(0, 4).join('、')}${pending.length > 4 ? ` 等 ${pending.length} 处` : ''}`
+          : '与正文地点保持完全一致，含中间的分隔符。',
+      },
+      {
+        key: 'scene_type',
+        label: '内外景',
+        type: 'select',
+        options: [
+          { value: '内景', label: '内景' },
+          { value: '外景', label: '外景' },
+          { value: '内外景', label: '内外景' },
+        ],
+        value: '内景',
+        required: true,
+        hint: '决定分镜与出图按室内还是室外组织光线。',
+      },
+      {
+        key: 'layout',
+        label: '空间与陈设',
+        type: 'textarea',
+        rows: 2,
+        placeholder: '空间结构、出入口、固定家具与陈设。',
+      },
+      { key: 'lighting', label: '光线', placeholder: '例如 烛火从左侧打，梁上有漏光' },
+      { key: 'color_tone', label: '色调', placeholder: '例如 冷青灰，木色偏暗' },
+      {
+        key: 'props_note',
+        label: '可移动道具',
+        type: 'textarea',
+        rows: 2,
+        placeholder: '本场会用到、需要跨集保持一致的道具。',
+      },
+    ],
+    onSubmit: async (values) => {
+      const name = String(values.name ?? '').trim()
+      if (!name) return false
+      await workbenchApi.createScene(projectId, {
+        name,
+        scene_type: String(values.scene_type ?? '内景'),
+        layout: String(values.layout ?? '').trim(),
+        lighting: String(values.lighting ?? '').trim(),
+        color_tone: String(values.color_tone ?? '').trim(),
+        props_note: String(values.props_note ?? '').trim(),
+      })
+      await refreshWorkflow()
+      ui.toast(`场景档案「${name}」已建立`, 'ok')
     },
   })
 }

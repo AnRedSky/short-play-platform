@@ -50,7 +50,10 @@
     <!-- 场景与道具 -->
     <div v-else-if="step === 'scene'" class="scene-board">
       <section class="board-col">
-        <h3 class="board-title">场景 <small>{{ locations.length }} 处</small></h3>
+        <h3 class="board-title">
+          场景 <small>{{ locations.length }} 处</small>
+          <button type="button" class="open-btn board-add" @click="emit('scene-create')">新增场景档案</button>
+        </h3>
         <article v-for="row in locations" :key="row.id" class="mini-card">
           <header>
             <b>{{ row.name }}</b>
@@ -66,7 +69,9 @@
             <span class="pill" :class="statusTone(row.status)">{{ row.status }}</span>
           </footer>
         </article>
-        <p v-if="!locations.length" class="empty">还没有场景档案。</p>
+        <p v-if="!locations.length" class="empty">
+          还没有场景档案。按正文里的地点名建档（例如 金光观 · 偏殿），定稿页的场景描述与状态变化就从这里取。
+        </p>
       </section>
 
       <section class="board-col">
@@ -141,6 +146,7 @@ const emit = defineEmits<{
   (event: 'baseline', row: Record<string, unknown>): void
   (event: 'baseline-apply', row: Record<string, unknown>): void
   (event: 'prop-create'): void
+  (event: 'scene-create'): void
 }>()
 
 /** 角色 id 到基线行的映射：卡片用角色 id 取自己的基线，不必再按顺序对齐。 */

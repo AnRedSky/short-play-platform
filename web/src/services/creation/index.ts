@@ -46,6 +46,17 @@ export const creationApi = {
       kind: String(payload.kind ?? '道具'),
       owner: String(payload.owner ?? '').trim(),
     }),
+  /** 场景档案：与正文地点同名，定稿页的场景描述、状态变化才取得到这一段。 */
+  createScene: (projectId: string, payload: Record<string, unknown>) =>
+    http.post<Row>(`/projects/${projectRef(projectId)}/scenes`, {
+      name: String(payload.name ?? '').trim(),
+      description: String(payload.description ?? '').trim(),
+      scene_type: String(payload.scene_type ?? '内景'),
+      layout: String(payload.layout ?? '').trim(),
+      lighting: String(payload.lighting ?? '').trim(),
+      color_tone: String(payload.color_tone ?? '').trim(),
+      props_note: String(payload.props_note ?? '').trim(),
+    }),
   deleteCharacter: (id: string) => http.del(`/characters/${encodeURIComponent(id)}`),
   /** 人物外观版本：后端只存外观要点与提示词，版本号由后端递增。 */
   addCharacterVersion: (id: string, payload: { appearance: string; prompt: string }) =>

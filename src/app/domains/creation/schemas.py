@@ -218,6 +218,13 @@ class AssetCreate(BaseModel):
     # 仅道具台账使用：分类决定进「道具」还是「服装」需求，归属人物用于交接定位。
     kind: str = Field(default="", max_length=20)
     owner: str = Field(default="", max_length=120)
+    # 仅场景档案使用：建档时就把内外景、布局、光线、色调与陈设一次写全，
+    # 定稿页的场景描述与状态变化取的就是这几项。
+    scene_type: str = Field(default="", max_length=20)
+    layout: str = Field(default="", max_length=5000)
+    lighting: str = Field(default="", max_length=80)
+    color_tone: str = Field(default="", max_length=40)
+    props_note: str = Field(default="", max_length=5000)
 
 
 class AssetRead(BaseModel):

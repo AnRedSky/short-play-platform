@@ -147,10 +147,28 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     production_scene = client.post(
         f"/api/v1/projects/{project_id}/scenes",
         headers=_headers(admin),
-        json={"name": "Harbor Docks", "description": "Wet concrete at night"},
+        json={
+            "name": "Harbor Docks",
+            "description": "Wet concrete at night",
+            "scene_type": "外景",
+            "layout": "卸货平台与吊机，左侧仓库门半开",
+            "lighting": "码头钠灯压低，水面反光",
+            "color_tone": "冷蓝压暗",
+            "props_note": "沾水的木箱与一卷缆绳",
+        },
     )
     assert production_scene.status_code == 201
     production_scene_id = production_scene.json()["data"]["id"]
+
+    # 场景档案建档即写全：定稿页的场景需求靠这几项，建完不能还是空卡片。
+    scene_rows = client.get(f"/api/v1/projects/{project_id}/summary", headers=_headers(admin))
+    assert scene_rows.status_code == 200, scene_rows.text
+    located = [row for row in scene_rows.json()["data"]["locations"] if row["name"] == "Harbor Docks"][0]
+    assert located["type"] == "外景"
+    assert located["layout"] == "卸货平台与吊机，左侧仓库门半开"
+    assert located["light"] == "码头钠灯压低，水面反光"
+    assert located["color"] == "冷蓝压暗"
+    assert located["props"] == "沾水的木箱与一卷缆绳"
 
     prop = client.post(
         f"/api/v1/projects/{project_id}/props",

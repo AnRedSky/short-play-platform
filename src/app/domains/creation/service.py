@@ -1328,6 +1328,11 @@ def create_production_asset(
     description: str = "",
     prop_kind: str = "",
     prop_owner: str = "",
+    scene_type: str = "",
+    layout: str = "",
+    lighting: str = "",
+    color_tone: str = "",
+    props_note: str = "",
 ) -> Any:
     model, _, _, _ = _asset_spec(kind)
     if creation_repo.project_asset_name_exists(db, model, project_id, name):
@@ -1335,6 +1340,12 @@ def create_production_asset(
     row = model(project_id=project_id, name=name, description=description)
     if kind == "scene":
         row.code = creation_repo.next_scene_code(db)
+        # 建档时一次写全：这几项直接决定定稿页场景需求里有没有描述与状态变化。
+        row.scene_type = scene_type.strip() or "内景"
+        row.layout = layout.strip()
+        row.lighting = lighting.strip()
+        row.color_tone = color_tone.strip()
+        row.props_note = props_note.strip()
     if kind == "prop":
         row.kind = prop_kind.strip() or PROP_KIND_DEFAULT
         row.owner = prop_owner.strip()

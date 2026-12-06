@@ -1481,6 +1481,11 @@ def _create_asset(
         description=payload.description,
         prop_kind=payload.kind,
         prop_owner=payload.owner,
+        scene_type=payload.scene_type,
+        layout=payload.layout,
+        lighting=payload.lighting,
+        color_tone=payload.color_tone,
+        props_note=payload.props_note,
     )
     audit_service.record(
         db,
