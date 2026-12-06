@@ -669,10 +669,15 @@
               <header><b>{{ person.name }}</b><span class="pill">{{ content[`cast.${person.id}`]?.identity || person.role || person.status }}</span></header>
               <p>{{ content[`cast.${person.id}`]?.personality || person.look }}</p>
               <small>目标：{{ content[`cast.${person.id}`]?.goal || content[`cast.${person.id}`]?.motivation || '待补充' }}</small>
+              <small v-if="castGaps(person).length" class="sfc-cast-gap">
+                档案缺 {{ castGaps(person).length }} 项：{{ castGaps(person).slice(0, 4).map((row) => row.label).join('、') }}{{ castGaps(person).length > 4 ? ' 等' : '' }}
+              </small>
+              <small v-else class="sfc-cast-ok">档案七项已齐</small>
               <small>{{ person.costume }} · {{ person.version }}</small>
               <footer>
                 <span>{{ person.reuse }}</span>
                 <span>{{ person.refs }} 张参考</span>
+                <button type="button" class="sfc-cast-edit" :aria-label="`补档案：${person.name}`" @click.stop="openCastEditor(person)">补档案</button>
                 <button type="button" class="sfc-cast-del" @click.stop="emit('cast-delete', String(person.id))">删除</button>
               </footer>
             </article>
@@ -1115,7 +1120,7 @@
       :active-episode="activeEpisode"
       :ep="ep"
       :content="content"
-      :start-cast-id="startCastId"
+      :start-cast-id="editorCastId || startCastId"
       :focus-key="editorFocus"
       @close="editorOpen = false"
       @apply="applyContent"
@@ -1127,6 +1132,7 @@
 /** 剧本阶段中央工作区：六个工作区共用同一份项目数据，只切换视图，不跳独立页面。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
+import { castEditorKey, missingCastFields } from '../domain/cast-fields'
 import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import ScriptDocEditor from './ScriptDocEditor.vue'
@@ -1181,6 +1187,8 @@ const props = defineProps<{
   saving?: boolean
   content: Record<string, Record<string, string>>
   startCastId?: string
+  /** 素材页点「去补档案」带过来的请求；at 变化就打开对应人物的编辑面板。 */
+  openCastFor?: { id: string; at: number } | null
   script?: Row
   shots: Row[]
   allShots: Row[]
@@ -1220,6 +1228,7 @@ const emit = defineEmits<{
   (event: 'need-go', group: NeedKey): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
+  (event: 'cast-fix-done'): void
   (event: 'select-shot', id: string): void
   (event: 'update', payload: { id: string; field: 'desc' | 'line'; value: string }): void
   (event: 'version-save', payload: { name: string; reason: string }): void
@@ -1864,6 +1873,32 @@ function openStoryField(key: StoryFieldKey) {
   openEditor('manual', 'story', key)
 }
 
+/** 人物档案的缺口：与定稿页需求用同一份字段表，卡片上直接告诉人还缺哪几项。 */
+function castGaps(person: Row) {
+  return missingCastFields(person, props.content[`cast.${person.id}`] ?? {})
+}
+const editorCastId = ref('')
+function openCastEditor(person: Row) {
+  editorCastId.value = String(person.id)
+  openEditor('manual', 'cast', castEditorKey(castGaps(person)[0]?.key ?? ''))
+}
+// 从素材页「去补档案」过来：切到人物体系后直接把这位人物的编辑面板打开。
+watch(
+  () => props.openCastFor?.at,
+  () => {
+    const request = props.openCastFor
+    if (!request) return
+    const person = props.characters.find((row) => String(row.id) === request.id)
+    if (person) openCastEditor(person)
+    else {
+      editorCastId.value = request.id
+      openEditor('manual', 'cast')
+    }
+    emit('cast-fix-done')
+  },
+  { immediate: true },
+)
+
 /** 门禁逐项给落点：缺字段就地开编辑面板，人物、关系、事件去各自页，不让红字只能看。 */
 function goStoryGate(key: string) {
   if (key === 'story') {
@@ -2217,6 +2252,11 @@ function removeRelation(index: number) {
 .sfc-gate-go:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-cast-del { padding: 2px 7px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-danger-line, var(--ds-border)); border-radius: var(--radius-s); }
 .sfc-cast-del:hover { background: var(--ds-danger-soft); }
+.sfc-cast-gap { color: var(--ds-warning); }
+.sfc-cast-ok { color: var(--ds-success); }
+.sfc-cast-edit { min-height: 24px; padding: 0 8px; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: var(--radius-s); }
+.sfc-cast-edit:hover { background: var(--ds-interactive-soft); }
+.sfc-cast-edit:focus-visible, .sfc-cast-del:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-relation-list { display: flex; flex-direction: column; gap: 8px; }
 .sfc-event-list { display: flex; flex-direction: column; gap: 6px; }
 .sfc-event-row { display: grid; grid-template-columns: 24px 76px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--ds-surface-2); border-radius: var(--radius-s); }

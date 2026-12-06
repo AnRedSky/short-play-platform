@@ -29,6 +29,13 @@
           <dt>服装</dt><dd>{{ row.costume }}</dd>
           <dt>禁用</dt><dd class="warn-text">{{ row.forbid }}</dd>
         </dl>
+        <p class="cast-gap" :class="{ 'is-ok': !castGaps(row).length }">
+          <template v-if="castGaps(row).length">
+            档案缺 {{ castGaps(row).length }} 项：{{ castGaps(row).slice(0, 4).map((item) => item.label).join('、') }}{{ castGaps(row).length > 4 ? ' 等' : '' }}
+          </template>
+          <template v-else>档案七项已齐</template>
+          <button v-if="castGaps(row).length" type="button" class="open-btn ghost" :aria-label="`去补档案：${row.name}`" @click="emit('cast-fix', String(row.id))">去补档案</button>
+        </p>
         <p class="baseline-line" :class="`tone-${row.baseline?.tone ?? 'idle'}`">
           {{ row.baseline?.versionText ?? '未定基线' }} · {{ row.baseline?.coverageText ?? '未挂到任何集' }}
           <span v-if="row.baseline?.alert">｜{{ row.baseline?.alert }}</span>
@@ -122,10 +129,12 @@ import { computed } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { baselineActionHint } from '../../../../composables/visualBaseline'
 import { statusTone } from '../helpers'
+import { missingCastFields } from '../domain/cast-fields'
 
 const props = defineProps<{
   step: string
   characters: Row[]
+  content?: Record<string, Record<string, string>>
   locations: Row[]
   propsList: Row[]
   assets: Row[]
@@ -143,6 +152,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (event: 'select', id: string): void
+  (event: 'cast-fix', id: string): void
   (event: 'baseline', row: Record<string, unknown>): void
   (event: 'baseline-apply', row: Record<string, unknown>): void
   (event: 'prop-create'): void
@@ -176,6 +186,11 @@ const castRows = computed<Row[]>(() =>
 
 const confirmed = computed(() => props.characters.filter((row) => /已确认/.test(String(row.status))).length)
 
+/** 档案缺口与人物体系用同一份字段表，避免这边说齐、定稿页说缺。 */
+function castGaps(row: Row) {
+  return missingCastFields(row, props.content?.[`cast.${row.id}`] ?? {})
+}
+
 const title = computed(() => ({
   cast: '素材设定 · 角色档案',
   scene: '素材设定 · 场景与道具',
@@ -206,6 +221,9 @@ const metaText = computed(() => ({
 .cast-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .cast-card h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ds-text-primary); }
 .cast-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--ds-text-muted); }
+.cast-gap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-warning); }
+.cast-gap.is-ok { color: var(--ds-success); }
+.cast-gap .open-btn { min-height: 24px; padding: 0 8px; font-size: 10.5px; }
 .cast-card dl { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 8px; margin: 0; font-size: 12px; }
 .cast-card dt { color: var(--ds-text-muted); }
 .cast-card dd { margin: 0; color: var(--ds-text-secondary); line-height: 1.55; }

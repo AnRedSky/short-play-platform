@@ -176,6 +176,7 @@ const fields = computed<FieldDef[]>(() => {
       { key: 'name', label: '姓名', rows: 1 },
       { key: 'identity', label: '身份与职业', rows: 2, placeholder: '他在故事里的社会位置。' },
       { key: 'age', label: '年龄', rows: 1 },
+      { key: 'build', label: '体型', rows: 1, placeholder: '身高体态，供分镜保持一致。' },
       { key: 'personality', label: '性格与行为', rows: 3, placeholder: '遇到压力时的固定反应。' },
       { key: 'look', label: '外观与气质', rows: 3, placeholder: '脸型、身形、标志性细节。' },
       { key: 'costume', label: '服装与造型', rows: 2 },
@@ -183,6 +184,7 @@ const fields = computed<FieldDef[]>(() => {
       { key: 'goal', label: '人物目标', rows: 2, placeholder: '他这一季最想得到什么。' },
       { key: 'motivation', label: '动机与关系', rows: 3, placeholder: '他想要什么、害怕什么、与谁对立。' },
       { key: 'growth', label: '人物成长', rows: 3, placeholder: '从第几集开始发生不可逆的变化。' },
+      { key: 'state', label: '状态变化', rows: 2, placeholder: '从哪一集起处境或立场变了。' },
     ]
   }
   if (props.step === 'plot') {
@@ -233,6 +235,10 @@ function baseValue(key: string): string {
   if (props.step === 'state') return String(props.content.story?.[key as keyof typeof props.content.story] ?? '')
   if (props.step === 'cast') {
     const person = props.characters.find((item) => String(item.id) === targetId.value)
+    // 人物记录里身份常记在角色栏：和需求、卡片用同一份兜底，打开面板别显示成空白。
+    if (key === 'identity') {
+      return props.content[`cast.${targetId.value}`]?.identity ?? String(person?.identity ?? person?.role ?? '')
+    }
     return props.content[`cast.${targetId.value}`]?.[key] ?? String(person?.[key] ?? '')
   }
   if (props.step === 'plot') {

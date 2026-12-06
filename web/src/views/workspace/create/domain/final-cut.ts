@@ -278,13 +278,19 @@ export function extractNeedGroups(input: {
       name: name || `人物 ${index + 1}`,
       subtitle: ids(patch.identity, patch.role, '身份待补'),
       fields: [
-        field('identity', '人物身份', text(patch.identity) || text(patch.role)),
-        field('setting', '基础设定', [person.age && `${person.age} 岁`, person.build].filter(Boolean).join(' · ')),
-        field('look', '外形描述', text(person.look)),
+        field('identity', '人物身份', text(patch.identity) || text(patch.role) || text(person.role)),
+        field(
+          'setting',
+          '基础设定',
+          [(text(patch.age) || text(person.age)) && `${text(patch.age) || text(person.age)} 岁`, text(patch.build) || text(person.build)]
+            .filter(Boolean)
+            .join(' · '),
+        ),
+        field('look', '外形描述', text(person.look) || text(patch.look)),
         field('personality', '性格特征', text(patch.personality)),
         field('episodes', '出场剧集', episodeSpan(rows)),
         field('scenes', '出场场次', rows.length ? `${rows.length} 场（${rows.slice(0, 3).map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`).join('、')}）` : '待补'),
-        field('arc', '剧情变化', text(patch.arc)),
+        field('arc', '剧情变化', text(patch.arc) || text(patch.growth)),
         field('costume', '服装变化', text(person.costume) || text(patch.costume)),
         field('state', '状态变化', text(patch.state)),
       ],

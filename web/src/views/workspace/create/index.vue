@@ -96,6 +96,7 @@
             :entry-choice="entryChoice"
             :content="content"
             :start-cast-id="selectedCastId"
+            :open-cast-for="castFix"
             :project="project"
             :saving="saving"
             :script="script"
@@ -132,6 +133,7 @@
             @locate="locateReviewIssue"
             @episode="switchEpisode"
             @cast="openCast"
+            @cast-fix-done="castFix = null"
             @select-shot="selectShot"
             @update="updateField"
             @version-save="saveVersion"
@@ -147,6 +149,7 @@
             v-else-if="stage === 'assets'"
             :step="step"
             :characters="characters"
+            :content="content"
             :locations="locations"
             :props-list="projectProps"
             :assets="projectAssets"
@@ -154,6 +157,7 @@
             :baselines="baselineRows"
             :baseline-text="baselineText"
             @select="selectCast"
+            @cast-fix="openCastFix"
             @baseline="makeBaseline"
             @baseline-apply="applyBaseline"
             @prop-create="openPropCreate"
@@ -556,6 +560,8 @@ const content = ref<ContentStore>({})
 const versions = ref<ScriptVersionRecord[]>([])
 const selectedShotId = ref('')
 const selectedCastId = ref('')
+/** 素材页「去补档案」：切回人物体系并把这位人物的编辑面板直接打开。 */
+const castFix = ref<{ id: string; at: number } | null>(null)
 const selectedSceneId = ref('')
 
 const saving = ref(false)
@@ -2486,6 +2492,14 @@ async function refreshWorkflow() {
 function openCast(id: string) {
   selectCast(id)
   panelOpen.value = true
+}
+
+/** 素材页点「去补档案」：先切到人物体系，再让画布按请求打开对应人物的编辑面板。 */
+function openCastFix(id: string) {
+  selectCast(id)
+  castFix.value = { id, at: Date.now() }
+  switchStage('script')
+  switchStep('cast')
 }
 
 function selectShot(id: string) {
