@@ -155,7 +155,7 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     prop = client.post(
         f"/api/v1/projects/{project_id}/props",
         headers=_headers(admin),
-        json={"name": "Case File", "description": "Water damaged"},
+        json={"name": "Case File", "description": "Water damaged", "kind": "服装", "owner": "Lin"},
     )
     assert prop.status_code == 201
     prop_id = prop.json()["data"]["id"]
@@ -166,6 +166,15 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
         json={"appearance": "folded paper", "prompt": "noir prop"},
     )
     assert prop_version.status_code == 201
+
+    # 道具台账要能回答「这是道具还是服装、归谁、外观取哪一版」，否则前端六类需求分不出来。
+    prop_rows = client.get(f"/api/v1/projects/{project_id}/props", headers=_headers(admin))
+    assert prop_rows.status_code == 200
+    listed = [row for row in prop_rows.json()["data"] if row["id"] == prop_id][0]
+    assert listed["type"] == "服装"
+    assert listed["owner"] == "Lin"
+    assert listed["look"] == "folded paper"
+    assert listed["version"] == "v1"
 
     storyboard = client.post(
         f"/api/v1/episodes/{episode_id}/storyboards",

@@ -154,6 +154,7 @@
             @select="selectCast"
             @baseline="makeBaseline"
             @baseline-apply="applyBaseline"
+            @prop-create="openPropCreate"
           />
           <StoryboardCanvas
             v-else-if="stage === 'storyboard'"
@@ -2062,8 +2063,56 @@ async function confirmEpisodePlan() {
   ui.toast(`分集规划已确认，共 ${items.length} 集，可以进入分集剧本`, 'ok')
 }
 
-/** 新增人物走正式角色接口，创建后刷新工作区；身份、外观与服装字段同时写入人物档案。 */
-function openCastCreate() {
+/**
+ * 新增道具或服装：分类决定它进定稿页的哪一类需求，归属人物用于交接时定位使用人；
+ * 外观描述落到最新版本的「外观」字段，便于出图时直接引用。
+ */
+function openPropCreate() {
+  const projectId = currentProjectId()
+  if (!projectId) return
+  ui.openDialog({
+    title: '新增道具 / 服装',
+    subtitle: '道具与服装共用一张台账，分类决定它进「道具」还是「服装」需求。',
+    submitLabel: '加入台账',
+    fields: [
+      {
+        key: 'kind',
+        label: '分类',
+        type: 'select',
+        options: [
+          { value: '道具', label: '道具' },
+          { value: '服装', label: '服装' },
+        ],
+        value: '道具',
+        required: true,
+        hint: '服装会进入「服装」需求，其余进入「道具」。',
+      },
+      { key: 'name', label: '名称', required: true, placeholder: '例如 和田玉镯' },
+      { key: 'owner', label: '归属人物', placeholder: '例如 苏晴，可留空' },
+      {
+        key: 'description',
+        label: '外观与变化',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '材质、颜色、磨损痕迹，或跨集的变化。',
+      },
+    ],
+    onSubmit: async (values) => {
+      const name = String(values.name ?? '').trim()
+      if (!name) return false
+      await workbenchApi.createProp(projectId, {
+        kind: String(values.kind ?? '道具'),
+        name,
+        owner: String(values.owner ?? '').trim(),
+        description: String(values.description ?? '').trim(),
+      })
+      await refreshWorkflow()
+      ui.toast(`「${name}」已加入道具台账`, 'ok')
+    },
+  })
+}
+
+/** 新增人物走正式角色接口，创建后刷新工作区；身份、外观与服装字段同时写入人物档案。 */function openCastCreate() {
   const projectId = currentProjectId()
   if (!projectId) return
   ui.openDialog({

@@ -158,6 +158,8 @@ export const workbenchApi = {
   // --- 素材 -------------------------------------------------------------------
   createCharacter: (payload: Row) => creationApi.createCharacter(payload),
   deleteCharacter: (id: string) => creationApi.deleteCharacter(id),
+  /** 道具台账：分类（道具/服装）、归属人物与外观描述，建完由工作台重取汇总。 */
+  createProp: (projectId: string, payload: Row) => creationApi.createProp(projectId, payload),
 
   // --- 视频阶段 ---------------------------------------------------------------
   /** 视频阶段一次读完：分镜版本、逐镜候选、最近任务与失败原因。 */

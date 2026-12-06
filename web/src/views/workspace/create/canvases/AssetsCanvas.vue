@@ -70,7 +70,10 @@
       </section>
 
       <section class="board-col">
-        <h3 class="board-title">道具 <small>{{ propsList.length }} 件</small></h3>
+        <h3 class="board-title">
+          道具 <small>{{ propsList.length }} 件</small>
+          <button type="button" class="open-btn board-add" @click="emit('prop-create')">新增道具 / 服装</button>
+        </h3>
         <article v-for="row in propsList" :key="row.id" class="mini-card">
           <header>
             <b>{{ row.name }}</b>
@@ -84,7 +87,9 @@
             <span class="tag">{{ row.refs }} 张参考</span>
           </footer>
         </article>
-        <p v-if="!propsList.length" class="empty">还没有道具台账。</p>
+        <p v-if="!propsList.length" class="empty">
+          还没有道具台账。新增一件道具或服装后，定稿页的「道具」「服装」需求就从这里提取。
+        </p>
       </section>
     </div>
 
@@ -135,6 +140,7 @@ const emit = defineEmits<{
   (event: 'select', id: string): void
   (event: 'baseline', row: Record<string, unknown>): void
   (event: 'baseline-apply', row: Record<string, unknown>): void
+  (event: 'prop-create'): void
 }>()
 
 /** 角色 id 到基线行的映射：卡片用角色 id 取自己的基线，不必再按顺序对齐。 */
@@ -213,6 +219,9 @@ const metaText = computed(() => ({
 .board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .board-title { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; font-weight: 640; color: var(--ds-text-secondary); }
 .board-title small { font-size: 10.5px; color: var(--ds-text-muted); }
+.board-add { margin-left: auto; font-size: 11px; }
+.board-add:hover { background: var(--ds-interactive-soft); }
+.board-add:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
 .mini-card { display: grid; gap: 4px; padding: 10px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .mini-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mini-card header b { font-size: 12.5px; color: var(--ds-text-primary); }

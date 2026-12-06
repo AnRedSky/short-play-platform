@@ -368,6 +368,20 @@ def _project_shots(db: Session, project: Project) -> list[dict[str, Any]]:
     return creation_service.list_project_shots(db, project=project, limit=400)
 
 
+def _project_locations(db: Session, project: Project) -> list[dict[str, Any]]:
+    """场景档案：工作台要按地点名补场景描述与光线，此前只有场地页取得到。"""
+    from app.domains.creation import service as creation_service
+
+    return creation_service.list_project_locations(db, project.id)
+
+
+def _project_props(db: Session, project: Project) -> list[dict[str, Any]]:
+    """道具与服装台账：六类需求里的「道具」「服装」靠这一份数据。"""
+    from app.domains.creation import service as creation_service
+
+    return creation_service.list_project_props(db, project.id)
+
+
 def _script_rows(db: Session, project: Project) -> list[dict[str, Any]]:
     """剧本页要「一集一份、带最新版本」：这里给最新版本摘要，场次单独给。"""
     from app.domains.creation.models import Script, ScriptVersion
@@ -483,6 +497,8 @@ def build_summary(db: Session, project: Project) -> dict[str, Any]:
         "stages": view["stages"],
         "kpis": _kpis(project, counts, progress, _quality_text(db, project)),
         "characters": _characters(db, project),
+        "locations": _project_locations(db, project),
+        "props": _project_props(db, project),
         "creativePlans": _creative_plans(db, project),
         "episodes": episodes,
         "episodeStates": _episode_state_rows(db, project),

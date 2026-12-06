@@ -455,6 +455,32 @@ def list_project_locations(db: Session, project_id: UUID) -> list[dict]:
     return [serialize_location(scene, versions.get(scene.id)) for scene in scenes]
 
 
+PROP_KINDS = ("道具", "服装")
+PROP_KIND_DEFAULT = "道具"
+PROP_VERSION_LABELS = {"draft": "草稿", "approved": "已定稿", "archived": "已归档"}
+
+
+def serialize_prop(prop: Prop, version: PropVersion | None) -> dict:
+    """道具台账行：分类决定进「道具」还是「服装」需求，外观取最新一版。"""
+    return {
+        "id": str(prop.id),
+        "name": prop.name,
+        "type": prop.kind or PROP_KIND_DEFAULT,
+        "owner": prop.owner,
+        "look": (version.appearance if version else "") or prop.description,
+        "state": PROP_VERSION_LABELS.get(version.status, "草稿") if version else "未出外观版本",
+        "refs": 1 if version and version.reference_storage_key else 0,
+        "version": f"v{version.version_number}" if version else "—",
+    }
+
+
+def list_project_props(db: Session, project_id: UUID) -> list[dict]:
+    """道具与服装共用一张台账：工作台场景道具页与六类需求都读这一份。"""
+    props = creation_repo.list_project_assets(db, Prop, project_id)
+    versions = creation_repo.latest_prop_versions(db, [prop.id for prop in props])
+    return [serialize_prop(prop, versions.get(prop.id)) for prop in props]
+
+
 STORYBOARD_STATUS_LABELS = {
     "draft": "编排中",
     "approved": "已固化",
@@ -1291,7 +1317,14 @@ def read_episode_script(db: Session, episode: Episode) -> dict:
 
 
 def create_production_asset(
-    db: Session, *, kind: str, project_id: UUID, name: str, description: str = ""
+    db: Session,
+    *,
+    kind: str,
+    project_id: UUID,
+    name: str,
+    description: str = "",
+    prop_kind: str = "",
+    prop_owner: str = "",
 ) -> Any:
     model, _, _, _ = _asset_spec(kind)
     if creation_repo.project_asset_name_exists(db, model, project_id, name):
@@ -1299,6 +1332,9 @@ def create_production_asset(
     row = model(project_id=project_id, name=name, description=description)
     if kind == "scene":
         row.code = creation_repo.next_scene_code(db)
+    if kind == "prop":
+        row.kind = prop_kind.strip() or PROP_KIND_DEFAULT
+        row.owner = prop_owner.strip()
     return creation_repo.add_row(db, row)
 
 

@@ -38,6 +38,14 @@ export const creationApi = {
     )
     return toCharacterRow(created)
   },
+  /** 道具与服装共用一张台账：分类由页面选，后端只存名称、分类、归属与描述。 */
+  createProp: (projectId: string, payload: Record<string, unknown>) =>
+    http.post<Row>(`/projects/${projectRef(projectId)}/props`, {
+      name: String(payload.name ?? '').trim(),
+      description: String(payload.description ?? '').trim(),
+      kind: String(payload.kind ?? '道具'),
+      owner: String(payload.owner ?? '').trim(),
+    }),
   deleteCharacter: (id: string) => http.del(`/characters/${encodeURIComponent(id)}`),
   /** 人物外观版本：后端只存外观要点与提示词，版本号由后端递增。 */
   addCharacterVersion: (id: string, payload: { appearance: string; prompt: string }) =>

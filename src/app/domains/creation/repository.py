@@ -424,6 +424,26 @@ def list_prop_versions(db: Session, prop_id: UUID) -> list[PropVersion]:
     )
 
 
+def latest_prop_versions(db: Session, prop_ids: list[UUID]) -> dict[UUID, PropVersion]:
+    """每个道具取最新一版：台账只需要外观与版本号，不必回全部历史。"""
+    if not prop_ids:
+        return {}
+    rows = db.execute(
+        select(PropVersion.prop_id, func.max(PropVersion.version_number))
+        .where(PropVersion.prop_id.in_(prop_ids))
+        .group_by(PropVersion.prop_id)
+    ).all()
+    wanted = {(prop_id, int(number)) for prop_id, number in rows}
+    versions = db.scalars(
+        select(PropVersion).where(PropVersion.prop_id.in_(prop_ids))
+    ).all()
+    return {
+        row.prop_id: row
+        for row in versions
+        if (row.prop_id, row.version_number) in wanted
+    }
+
+
 def list_shots(db: Session, storyboard_id: UUID) -> list[Shot]:
     return list(
         db.scalars(

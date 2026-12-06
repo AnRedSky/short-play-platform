@@ -215,6 +215,9 @@ class ScriptBlockRead(BaseModel):
 class AssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=5000)
+    # 仅道具台账使用：分类决定进「道具」还是「服装」需求，归属人物用于交接定位。
+    kind: str = Field(default="", max_length=20)
+    owner: str = Field(default="", max_length=120)
 
 
 class AssetRead(BaseModel):

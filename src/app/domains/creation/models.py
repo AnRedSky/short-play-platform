@@ -234,6 +234,9 @@ class Prop(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 道具与服装同表：分类决定它进「道具」还是「服装」需求，归属人物用于交接时定位使用人。
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="道具")
+    owner: Mapped[str] = mapped_column(String(120), nullable=False, default="")
 
 
 class PropVersion(Base, UUIDPrimaryKeyMixin, TimestampMixin):

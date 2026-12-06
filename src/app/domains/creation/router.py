@@ -1440,12 +1440,7 @@ def list_props(
     db: Session = Depends(get_db),
 ) -> dict:
     _access(db, principal, project_id)
-    return envelope(
-        [
-            AssetRead.model_validate(row).model_dump(mode="json")
-            for row in creation_service.list_project_assets(db, "prop", project_id)
-        ]
-    )
+    return envelope(creation_service.list_project_props(db, project_id))
 
 
 @router.post("/projects/{project_id}/props", status_code=201)
@@ -1479,7 +1474,13 @@ def _create_asset(
 ) -> dict:
     _access(db, principal, project_id, need="creation.write")
     asset = creation_service.create_production_asset(
-        db, kind=kind, project_id=project_id, name=payload.name, description=payload.description
+        db,
+        kind=kind,
+        project_id=project_id,
+        name=payload.name,
+        description=payload.description,
+        prop_kind=payload.kind,
+        prop_owner=payload.owner,
     )
     audit_service.record(
         db,
