@@ -1055,6 +1055,7 @@
         @final-confirm="onFinalConfirm"
         @handoff-confirm="onHandoffConfirm"
         @locate="emit('locate', $event)"
+        @check-go="emit('check-go', $event)"
       />
     </div>
 
@@ -1104,7 +1105,7 @@ import { countReviewConclusions } from '../domain/review-track'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import { parseScriptDoc, readScriptDoc, type ScriptOutline } from '../domain/episode-script'
 import { scriptTrack, scriptTrackNextLabel } from '../domain/script-progress'
-import type { FinalRecord, HandoffSnapshot } from '../domain/final-cut'
+import type { FinalCheckTarget, FinalRecord, HandoffSnapshot } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
 import { analyzeImportWithAdapter } from '../domain/import-adapter'
@@ -1172,6 +1173,7 @@ const emit = defineEmits<{
   (event: 'review'): void
   (event: 'review-round', payload: ReviewRoundPayload): void
   (event: 'locate', payload: { ep: number; scene?: string; block?: string }): void
+  (event: 'check-go', target: FinalCheckTarget): void
   (event: 'episode', ep: number): void
   (event: 'cast', id: string): void
   (event: 'select-shot', id: string): void

@@ -61,6 +61,15 @@
           <li v-for="check in finalChecks" :key="check.key" :class="{ 'is-ok': check.ok }">
             <span>{{ check.ok ? '✓' : '!' }}</span>
             <b>{{ check.label }}</b>
+            <button
+              v-if="!check.ok && check.target"
+              type="button"
+              class="fin-go"
+              :aria-label="`去处理：${check.label}`"
+              @click="emit('check-go', check.target)"
+            >
+              去处理
+            </button>
             <small>{{ check.note }}</small>
           </li>
         </ul>
@@ -299,6 +308,7 @@ import {
   readFinalRecords,
   readHandoffSnapshot,
   type FinalRecord,
+  type FinalCheckTarget,
   type HandoffSnapshot,
   type NeedKey,
   type NeedGroup,
@@ -332,6 +342,7 @@ const emit = defineEmits<{
   (event: 'final-confirm', payload: { at: string; record: FinalRecord }): void
   (event: 'handoff-confirm', payload: { at: string; note: string; snapshot: HandoffSnapshot }): void
   (event: 'locate', payload: { ep: number; scene?: string; block?: string }): void
+  (event: 'check-go', target: FinalCheckTarget): void
 }>()
 
 const blockLabels = new Map(SCRIPT_BLOCK_TYPES.map((row) => [row.key, row.label]))
@@ -710,11 +721,14 @@ function submitHandoff() {
 .fin-scene li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
 .fin-scene li span { font-size: 9px; color: var(--ds-text-muted); }
 .fin-checks { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.fin-checks li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 2px 6px; padding: 5px 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
+.fin-checks li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px 6px; padding: 5px 7px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
 .fin-checks li > span { font-size: 10px; color: var(--ds-danger); }
 .fin-checks li.is-ok > span { color: var(--ds-success); }
 .fin-checks li b { font-size: 10.5px; color: var(--ds-text-primary); }
-.fin-checks li small { grid-column: 2; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.fin-checks li small { grid-column: 2 / -1; font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.fin-go { align-self: start; justify-self: end; padding: 1px 6px; font-size: 9.5px; cursor: pointer; color: var(--ds-interactive); background: transparent; border: 1px solid var(--ds-interactive-line); border-radius: 4px; }
+.fin-go:hover { background: var(--ds-interactive-soft); }
+.fin-go:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
 .fin-issues { display: flex; flex-direction: column; gap: 4px; }
 .fin-issues header { display: flex; align-items: baseline; justify-content: space-between; }
 .fin-issues header b { font-size: 11px; color: var(--ds-text-primary); }

@@ -14,7 +14,15 @@ export interface FinalCheck {
   label: string
   ok: boolean
   note: string
+  /** 未过时去哪处理：集、具体场次或某个工作步骤；已过项不带。 */
+  target?: FinalCheckTarget
 }
+
+/** 定稿前检查的落点：能直接带回对应页面，不给「自己去找」。 */
+export type FinalCheckTarget =
+  | { kind: 'episode'; ep: number }
+  | { kind: 'scene'; ep: number; scene: string; block?: string }
+  | { kind: 'step'; step: 'script' | 'review' | 'story' | 'episode' }
 
 export interface FinalSummary {
   episodes: number
@@ -120,6 +128,8 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
       .slice(0, 3)
       .map((row) => `E${String(row.ep).padStart(2, '0')} 第 ${row.scene.no} 场`)
       .join('、')
+  const missing: number[] = []
+  for (let no = 1; no <= total; no += 1) if (!input.written.includes(no)) missing.push(no)
   const upstream = [
     input.storyConfirmed ? '' : '故事方案',
     input.planConfirmed ? '' : '分集规划',
@@ -130,36 +140,42 @@ export function buildFinalChecks(input: FinalCheckInput): FinalCheck[] {
       label: '剧集已完成',
       ok: input.written.length >= total,
       note: input.written.length >= total ? `${total}/${total} 集有正文` : `${input.written.length}/${total} 集有正文，${missingLabel(input.written, total)}`,
+      target: missing.length ? { kind: 'episode', ep: missing[0] } : undefined,
     },
     {
       key: 'empty-scene',
       label: '分镜场次都有内容块',
       ok: empty.length === 0,
       note: empty.length ? `${empty.length} 个场次没有任何内容块：${label(empty)}` : '全部场次都有内容块',
+      target: empty.length ? { kind: 'scene', ep: empty[0].ep, scene: empty[0].scene.id } : undefined,
     },
     {
       key: 'blank-block',
       label: '内容块都写了文字',
       ok: blank.length === 0,
       note: blank.length ? `${blank.length} 个场次内容块为空：${label(blank)}` : '每个内容块都写了内容',
+      target: blank.length ? { kind: 'scene', ep: blank[0].ep, scene: blank[0].scene.id } : undefined,
     },
     {
       key: 'severe',
       label: '严重问题已处理',
       ok: input.severeOpen === 0,
       note: input.severeOpen ? `待处理 ${input.severeOpen} 条` : '审核严重问题已清零',
+      target: input.severeOpen ? { kind: 'step', step: 'review' } : undefined,
     },
     {
       key: 'upstream',
       label: '上游修改已确认',
       ok: upstream.length === 0,
       note: upstream.length ? `${upstream.join('、')}还有未确认修改` : '故事方案与分集规划均已确认',
+      target: upstream.length ? { kind: 'step', step: input.storyConfirmed ? 'episode' : 'story' } : undefined,
     },
     {
       key: 'saved',
       label: '内容已保存',
       ok: !input.dirty,
       note: input.dirty ? '还有正文未保存，保存后再定稿' : '工作区内容均已保存',
+      target: input.dirty ? { kind: 'step', step: 'script' } : undefined,
     },
   ]
 }

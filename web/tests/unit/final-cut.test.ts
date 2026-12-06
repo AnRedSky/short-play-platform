@@ -102,6 +102,43 @@ describe('buildFinalChecks', () => {
     expect(rows[0].note).toContain('1/3 集有正文')
     expect(rows[4].note).toContain('故事方案')
   })
+
+  it('未过项带落点：缺集去第一处缺的集，空白场次进该场，严重问题进审核', () => {
+    const rows = buildFinalChecks({
+      written: [1],
+      total: 3,
+      scenes: [
+        { ep: 1, scene: scene({ blocks: [] }) },
+        { ep: 1, scene: scene({ id: 's2', blocks: [{ id: 'b2', type: 'action', speaker: '', tone: '', text: '  ' }] }) },
+      ],
+      severeOpen: 2,
+      storyConfirmed: false,
+      planConfirmed: true,
+      dirty: true,
+    })
+    const of = (key: string) => rows.find((row) => row.key === key)?.target
+    expect(of('episodes')).toEqual({ kind: 'episode', ep: 2 })
+    expect(of('empty-scene')).toEqual({ kind: 'scene', ep: 1, scene: 's1' })
+    expect(of('blank-block')).toEqual({ kind: 'scene', ep: 1, scene: 's2' })
+    expect(of('severe')).toEqual({ kind: 'step', step: 'review' })
+    expect(of('upstream')).toEqual({ kind: 'step', step: 'story' })
+    expect(of('saved')).toEqual({ kind: 'step', step: 'script' })
+  })
+
+  it('已过项不带落点，故事已确认时上游落点改分集规划', () => {
+    const rows = buildFinalChecks({
+      written: [1, 2],
+      total: 2,
+      scenes: [{ ep: 1, scene: scene() }, { ep: 2, scene: scene() }],
+      severeOpen: 0,
+      storyConfirmed: true,
+      planConfirmed: false,
+      dirty: false,
+    })
+    expect(rows.find((row) => row.key === 'episodes')?.target).toBeUndefined()
+    expect(rows.find((row) => row.key === 'severe')?.target).toBeUndefined()
+    expect(rows.find((row) => row.key === 'upstream')?.target).toEqual({ kind: 'step', step: 'episode' })
+  })
 })
 
 describe('buildFinalSummary', () => {

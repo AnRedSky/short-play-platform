@@ -138,6 +138,7 @@
             @version-restore="restoreVersion"
             @final-confirm="confirmFinal"
             @handoff-confirm="confirmHandoff"
+            @check-go="goFinalCheck"
             @script-dirty="scriptDraftDirty = $event"
             @structure-confirm="recordScriptStructure"
           />
@@ -466,7 +467,7 @@ import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, ty
 import { checkReviewGate, checkStoryGate } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
-import { readFinalRecords, readEpisodeScenes, type FinalRecord } from './domain/final-cut'
+import { readFinalRecords, readEpisodeScenes, type FinalCheckTarget, type FinalRecord } from './domain/final-cut'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
 import { buildBundle, retryTargets, runMigration } from './domain/workspace-migration'
 import { shotPrompt } from './domain/video-actions'
@@ -2220,6 +2221,24 @@ function locateReviewIssue(payload: { ep: number; scene?: string; block?: string
   switchStep('script')
 }
 
+/**
+ * 定稿前检查的「去处理」：按落点带回对应页面。
+ * 集或场次进写作区并定位；严重问题进审核；上游未确认进故事或分集规划。
+ * 先切步骤再切集：切集会重写地址栏，反过来会把刚切好的步骤覆盖回原页。
+ */
+function goFinalCheck(target: FinalCheckTarget) {
+  if (target.kind === 'episode') {
+    switchStep('script')
+    switchEpisode(target.ep)
+    return
+  }
+  if (target.kind === 'scene') {
+    locateReviewIssue({ ep: target.ep, scene: target.scene, block: target.block })
+    return
+  }
+  switchStep(target.step)
+}
+
 function recordVersion(name: string, reason: string, source: ContentStore = content.value) {
   const projectId = workspaceKey()
   if (!projectId) return
@@ -3044,7 +3063,8 @@ watch(ep, () => {
   void loadVideoStage()
   void loadVoiceStage()
   void loadCutStage()
-  void router.replace({ query: { ...route.query, ep: String(ep.value) } })
+  // 换集只改集号：地址里的阶段与步骤取当前值，否则会把刚跳过去的页面覆盖回旧步骤。
+  void router.replace({ query: { ...route.query, stage: stage.value, step: step.value, ep: String(ep.value) } })
 })
 
 /** 集列表就绪后补一次云端正文回填：本地没有正文的旧项目由此接上云端内容。 */
