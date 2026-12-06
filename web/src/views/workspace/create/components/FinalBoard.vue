@@ -56,7 +56,7 @@
       </article>
 
       <article class="fin-card">
-        <header><b>定稿前检查</b><small>{{ passedChecks }}/{{ finalChecks.length }} 项通过</small></header>
+        <header><b>定稿前检查</b><small>本页确认定稿的操作条件 · {{ passedChecks }}/{{ finalChecks.length }} 项通过</small></header>
         <ul class="fin-checks">
           <li v-for="check in finalChecks" :key="check.key" :class="{ 'is-ok': check.ok }">
             <span>{{ check.ok ? '✓' : '!' }}</span>
@@ -101,7 +101,7 @@
 
     <article class="fin-card">
       <header>
-        <div><b>生产需求交接</b><small>六类需求按锁定剧本提取，可改描述、补说明，确认后交给资产生产</small></div>
+        <div><b>生产需求交接</b><small>六类需求按锁定剧本提取，可改描述、补说明，确认后交给资产生产；这一项单独判，不影响六区里的剧本定稿</small></div>
         <span v-if="handoffAt" class="fin-tag">已交接 {{ handoffAt }}</span>
         <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">确认交接</button>
       </header>

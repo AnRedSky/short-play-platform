@@ -1230,7 +1230,7 @@ interface ReviewRoundPayload {
   episode: { title: '剧本创作 · 分集规划', desc: '逐集确认集名、剧情目标、核心冲突与结尾悬念。' },
   script: { title: '剧本创作 · 分集剧本', desc: '按集 → 场次 → 动作与对白组织正文，改动进入保存队列。' },
   review: { title: '剧本创作 · 剧本审核', desc: '按故事、人物、分集、场次与内容质量定位问题并留下处理记录。' },
-  deliver: { title: '剧本创作 · 剧本定稿', desc: '核对全剧覆盖、审核结果与版本，再确认生产需求交接。' },
+  deliver: { title: '剧本创作 · 剧本定稿', desc: '先过定稿前检查（本页确认定稿的操作条件），再确认定稿；六区进度按整块算，生产需求交接单独一张卡，不影响定稿结论。' },
 }
 
 const view = computed(() => VIEWS[props.step] ?? VIEWS.task)

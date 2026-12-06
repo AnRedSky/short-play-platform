@@ -41,7 +41,7 @@ export const stages: StageDef[] = [
       { key: 'episode', label: '分集规划', hint: '每集目标与悬念' },
       { key: 'script', label: '分集剧本', hint: '场次、动作与对白' },
       { key: 'review', label: '剧本审核', hint: '单集与全剧检查' },
-      { key: 'deliver', label: '剧本定稿', hint: '正式版本与交接' },
+      { key: 'deliver', label: '剧本定稿', hint: '正式版本与定稿记录' },
     ],
   },
   {
@@ -140,7 +140,7 @@ export const scriptNavGroups: ScriptNavGroup[] = [
   { key: 'episode', label: '分集规划', hint: '每集目标与悬念', defaultStep: 'episode', steps: ['episode'] },
   { key: 'script', label: '分集剧本', hint: '场次、动作与对白', defaultStep: 'script', steps: ['script'] },
   { key: 'review', label: '剧本审核', hint: '全剧与单集问题', defaultStep: 'review', steps: ['review'] },
-  { key: 'deliver', label: '剧本定稿', hint: '正式版本与交接', defaultStep: 'deliver', steps: ['deliver'] },
+  { key: 'deliver', label: '剧本定稿', hint: '正式版本与定稿记录', defaultStep: 'deliver', steps: ['deliver'] },
 ]
 
 export function scriptNavGroupOf(step: string): ScriptNavGroup {
@@ -380,3 +380,4 @@ export function layOutAudio(rows: Row[], total: number, minimum = 2): AudioClip[
     duration: Math.max(minimum, Math.round(step * 10) / 10),
   }))
 }
+
