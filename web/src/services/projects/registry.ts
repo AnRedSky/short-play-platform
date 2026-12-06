@@ -1,4 +1,5 @@
 const codeToRecord = new Map<string, string>()
+const recordToCode = new Map<string, string>()
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 /** 只匹配项目下的子资源路径：`/projects/{编号}/...`，不含项目列表本身。 */
 const PROJECT_PATH_RE = /\/projects\/([^/?#]+)(?=\/)/g
@@ -19,7 +20,10 @@ const readyPromise = new Promise<void>((resolve) => {
 export function rememberProject(row: ProjectRefSource) {
   const code = String(row.id ?? row.code ?? '')
   const recordId = String(row.record_id ?? '')
-  if (code && recordId) codeToRecord.set(code, recordId)
+  if (code && recordId) {
+    codeToRecord.set(code, recordId)
+    recordToCode.set(recordId, code)
+  }
 }
 
 export function rememberProjects(rows: ProjectRefSource[]) {
@@ -48,6 +52,11 @@ export function whenProjectRefsReady(): Promise<void> {
 export function projectRef(value: string): string {
   if (UUID_RE.test(value)) return value
   return codeToRecord.get(value) ?? value
+}
+
+/** 反查：地址里放的是内部编号时，下拉框要拿它对应的业务编号才能对上选项。 */
+export function projectCodeOf(value: string): string {
+  return recordToCode.get(value) ?? value
 }
 
 /**
@@ -81,4 +90,5 @@ export async function resolveProjectPath(path: string): Promise<string> {
 
 export function clearProjectRefs() {
   codeToRecord.clear()
+  recordToCode.clear()
 }

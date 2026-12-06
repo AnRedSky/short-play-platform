@@ -22,7 +22,7 @@
 
       <label class="tb-project">
         <span>当前项目</span>
-        <select :value="project.currentId" @change="selectProject">
+        <select :value="activeProjectId" @change="selectProject">
           <option v-for="option in project.options" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </label>
@@ -67,6 +67,7 @@ import AppIcon from '../components/ds/AppIcon.vue'
 import routesMeta from '../config/routes.json'
 import { useInboxStore } from '../stores/inbox'
 import { useProjectStore } from '../stores/project'
+import { projectCodeOf, projectRef } from '../services/projects/registry'
 import { useSessionStore } from '../stores/session'
 import { isReadOnlyPermissions } from '../config/permissions'
 import { activeNavKey, navLabel } from './navigation'
@@ -102,8 +103,23 @@ const modeTitle = '真实后端数据'
 const READ_ONLY_HINT = '当前角色没有任何写入权限：可以查看与导出，改动类按钮会保持可见但不可点；需要写入请联系管理员在「组织与成员 · 角色与权限」里授予'
 const readOnly = computed(() => session.ready && isReadOnlyPermissions(session.permissions))
 
+/**
+ * 工作台把项目放在地址里，顶栏却只认本地记住的那个：
+ * 同一个页面会显示成两个项目，甚至因为本地编号不在列表里而空白。
+ * 有地址时以地址为准；没有地址的页面才退回本地记住的项目。
+ */
+const routedProjectId = computed(() => {
+  const value = route.query.project
+  return typeof value === 'string' && value ? value : ''
+})
+const activeProjectId = computed(() => (routedProjectId.value ? projectCodeOf(routedProjectId.value) : project.currentId))
+
 function selectProject(event: Event) {
-  project.select((event.target as HTMLSelectElement).value)
+  const id = (event.target as HTMLSelectElement).value
+  project.select(id)
+  if (!routedProjectId.value || id === activeProjectId.value) return
+  // 工作台跟着地址走：换项目就换地址，集号回到第 1 集，阶段与步骤保持不变。
+  void router.replace({ query: { ...route.query, project: projectRef(id), ep: '1' } })
 }
 
 /** 退出：撤销刷新令牌并清空本地令牌，回到登录页。 */
