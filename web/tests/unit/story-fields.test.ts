@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStoryFieldViews } from '../../src/views/workspace/create/domain/story-fields'
+import { buildStoryFieldViews, readStoryEvents, writeStoryEvents } from '../../src/views/workspace/create/domain/story-fields'
 
 describe('buildStoryFieldViews', () => {
   it('正式字段有值时只用正式值，不带素材来源', () => {
@@ -35,5 +35,17 @@ describe('buildStoryFieldViews', () => {
       'conflict',
       'ending',
     ])
+  })
+})
+
+describe('关键事件读写', () => {
+  it('三种分隔都能拆开，空白行不算事件', () => {
+    expect(readStoryEvents('第一件\n\n第二件；第三件; 第四件 ')).toEqual(['第一件', '第二件', '第三件', '第四件'])
+    expect(readStoryEvents(undefined)).toEqual([])
+  })
+
+  it('写回一行一件，丢掉空行与首尾空格', () => {
+    expect(writeStoryEvents([' 第一件 ', '', '第二件'])).toBe('第一件\n第二件')
+    expect(writeStoryEvents(['', '  '])).toBe('')
   })
 })

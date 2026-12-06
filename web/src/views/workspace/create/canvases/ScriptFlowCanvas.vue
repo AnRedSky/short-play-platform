@@ -14,7 +14,7 @@
           </span>
         </div>
         <div v-if="editableSteps.includes(step)" class="sfc-actions">
-          <button type="button" class="sfc-action" @click="openEditor('manual')">手动编辑</button>
+          <button type="button" class="sfc-action" @click="openManual()">手动编辑</button>
           <button
             type="button"
             class="sfc-action is-primary"
@@ -744,17 +744,21 @@
     <div v-else-if="step === 'plot'" class="sfc-board is-story">
       <article class="sfc-card is-focus">
         <header class="sfc-card-head">
-          <div><b>关键事件链</b><small>按时间顺序排：谁做了什么、因此什么变了</small></div>
-          <span class="sfc-tag">{{ storyEvents.length }} 件</span>
+          <div><b>关键事件链</b><small>按时间顺序排：谁做了什么、因此什么变了；改动自动保存到故事方案</small></div>
+          <div class="sfc-actions">
+            <span class="sfc-tag">{{ eventRows.length }} 件</span>
+            <button type="button" class="sfc-mini is-primary" @click="addStoryEvent">+ 新增事件</button>
+          </div>
         </header>
-        <ol v-if="storyEvents.length" class="sfc-beats">
-          <li v-for="(event, index) in storyEvents" :key="event">
+        <div v-if="eventRows.length" class="sfc-event-list">
+          <div v-for="(event, index) in eventRows" :key="index" class="sfc-event-row">
             <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
-            <div><b>{{ event }}</b></div>
-          </li>
-        </ol>
+            <input :value="event" :placeholder="`第 ${index + 1} 件：谁做了什么，因此什么变了`" @input="onStoryEventInput(index, $event)" />
+            <button type="button" class="sfc-link is-danger" :aria-label="`删除第 ${index + 1} 件事件`" @click="removeStoryEvent(index)">删除</button>
+          </div>
+        </div>
         <p v-else class="sfc-empty">
-          还没有关键事件。在右栏点「生成关键事件」，它会顺着故事主线与结局排出 5 到 8 件；也可以先手动写两件，再用模型补。
+          还没有关键事件。点「新增事件」先写两件，或在右栏点「生成关键事件」按故事主线与结局排出 5 到 8 件。
         </p>
       </article>
 
@@ -1118,7 +1122,7 @@ import { episodeStateText, stepDone } from '../../../../composables/episodeState
 import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryRelation } from '../domain/contracts'
-import { buildStoryFieldViews, type StoryDraft, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
+import { buildStoryFieldViews, readStoryEvents, writeStoryEvents, type StoryDraft, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
@@ -1731,6 +1735,15 @@ function openEditor(mode: 'manual' | 'ai', target = props.step, focusKey = '') {
   editorOpen.value = true
 }
 
+/** 顶栏「手动编辑」：关键事件步骤要编辑的是故事事件，不是某一集的场次。 */
+function openManual() {
+  if (props.step === 'plot') {
+    openEditor('manual', 'story', 'events')
+    return
+  }
+  openEditor('manual')
+}
+
 /** 引导面板：能直接编辑的步骤打开智能补齐，其余跳到对应工作区。 */
 function fixAudit(target: string) {
   if (editableSteps.includes(target)) {
@@ -1933,11 +1946,34 @@ const storyEnding = computed(() => {
   return `第 ${last.no} 集${shown}收束全剧，回扣开场钩子。`
 })
 
-const storyEvents = computed(() =>
-  String(storyValues.value.events ?? '')
-    .split(/\n|；|;/)
-    .map((row) => row.trim())
-    .filter(Boolean),
+const storyEvents = computed(() => readStoryEvents(storyValues.value.events))
+
+/* 关键事件就地编辑：草稿保留空行，落库时再按行整理。 */
+const eventDraft = ref<string[] | null>(null)
+const eventRows = computed(() => eventDraft.value ?? storyEvents.value)
+function saveStoryEvents(rows: string[]) {
+  eventDraft.value = rows
+  emit('apply', { scope: 'story', source: 'auto', values: { events: writeStoryEvents(rows) } })
+}
+function addStoryEvent() {
+  saveStoryEvents([...eventRows.value, ''])
+}
+function onStoryEventInput(index: number, event: Event) {
+  const rows = [...eventRows.value]
+  rows[index] = (event.target as HTMLInputElement).value
+  saveStoryEvents(rows)
+}
+function removeStoryEvent(index: number) {
+  saveStoryEvents(eventRows.value.filter((_, at) => at !== index))
+}
+// 外部（例如右栏生成）改了事件时同步草稿；自己保存引起的回流不打断输入中的空行。
+watch(
+  () => storyValues.value.events,
+  (value) => {
+    const parsed = readStoryEvents(value)
+    const current = (eventDraft.value ?? []).map((row) => row.trim()).filter(Boolean)
+    if (parsed.join('\n') !== current.join('\n')) eventDraft.value = parsed
+  },
 )
 const storyRelations = computed<StoryRelation[]>(() => readStoryRelations(props.content))
 const relationNodes = computed(() => [...new Set(storyRelations.value.flatMap((row) => [row.from, row.to]).filter(Boolean))])
@@ -2120,6 +2156,10 @@ function removeRelation(index: number) {
 .sfc-cast-del { padding: 2px 7px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-danger-line, var(--ds-border)); border-radius: var(--radius-s); }
 .sfc-cast-del:hover { background: var(--ds-danger-soft); }
 .sfc-relation-list { display: flex; flex-direction: column; gap: 8px; }
+.sfc-event-list { display: flex; flex-direction: column; gap: 6px; }
+.sfc-event-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-event-row input { height: 32px; padding: 0 9px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-event-row input:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-relation-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .sfc-relation-card header { display: flex; align-items: center; justify-content: space-between; }
 .sfc-relation-no { font-size: 10px; color: var(--ds-text-muted); }
@@ -2333,6 +2373,8 @@ function removeRelation(index: number) {
 .sfc-card-foot span { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-link { display: inline-flex; align-items: center; min-height: 24px; flex: none; padding: 4px 0; font-size: 11px; line-height: 1.2; color: var(--ds-interactive); cursor: pointer; background: none; border: 0; }
 .sfc-link:hover { text-decoration: underline; }
+.sfc-link.is-danger { color: var(--ds-danger); }
+.sfc-link:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
 .sfc-mini { flex: none; padding: 3px 8px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-mini:hover { border-color: var(--ds-border-strong); color: var(--ds-text-primary); }
 .sfc-empty { margin: 0; padding: 12px 0; font-size: 11.5px; color: var(--ds-text-muted); }

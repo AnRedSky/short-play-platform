@@ -25,8 +25,7 @@ export interface StoryFieldView extends StoryFieldMeta {
   missing: boolean
 }
 
-export const STORY_FIELDS: StoryFieldMeta[] = [
-  { key: 'oneLine', label: '一句话故事' },
+export const STORY_FIELDS: StoryFieldMeta[] = [  { key: 'oneLine', label: '一句话故事' },
   { key: 'synopsis', label: '故事梗概' },
   { key: 'theme', label: '故事主题' },
   { key: 'background', label: '故事背景' },
@@ -51,4 +50,20 @@ export function buildStoryFieldViews(
       missing: true,
     }
   })
+}
+
+/** 关键事件按行存：换行、全角分号与半角分号都当作分隔，空白行丢掉。 */
+export function readStoryEvents(text: string | undefined): string[] {
+  return String(text ?? '')
+    .split(/\n|；|;/)
+    .map((row) => row.trim())
+    .filter(Boolean)
+}
+
+/** 写回时一行一件；空行不落库，避免列表里出现看不见的空条目。 */
+export function writeStoryEvents(rows: string[]): string {
+  return rows
+    .map((row) => row.trim())
+    .filter(Boolean)
+    .join('\n')
 }
