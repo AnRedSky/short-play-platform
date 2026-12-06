@@ -118,8 +118,9 @@
           >
             <span class="sde-scene-no">{{ scene.no }}</span>
             <span class="sde-scene-main">
-              <b>{{ scene.location || '未写场景' }}</b>
+              <b>{{ isUnfilled(scene.location) ? '未写场景' : scene.location }}</b>
               <small>{{ scene.space || '内外景待定' }} · {{ scene.time || '时间待定' }} · {{ scene.blocks.length }} 段</small>
+              <small v-if="gapOfScene(scene).length" class="sde-warn">{{ gapOfScene(scene).join(' · ') }}</small>
             </span>
           </button>
           <span class="sde-scene-tools">
@@ -136,9 +137,15 @@
             <span>场次号</span>
             <input v-model="activeScene.no" aria-label="场次号" @input="touch" />
           </label>
-          <label>
+          <label :class="{ 'is-warn': isUnfilled(activeScene.location) }">
             <span>场景 / 地点</span>
-            <input v-model="activeScene.location" placeholder="例如 旧城邮局 · 柜台" @input="touch" />
+            <input
+              v-model="activeScene.location"
+              placeholder="例如 旧城邮局 · 柜台"
+              :aria-describedby="isUnfilled(activeScene.location) ? 'sde-loc-warn' : undefined"
+              @input="touch"
+            />
+            <em v-if="isUnfilled(activeScene.location)" id="sde-loc-warn" class="sde-field-warn">地点没写，下游场景需求会算作待补</em>
           </label>
           <label>
             <span>内外景</span>
@@ -183,10 +190,11 @@
               <select v-model="block.type" aria-label="内容类型" @change="touch">
                 <option v-for="type in SCRIPT_BLOCK_TYPES" :key="type.key" :value="type.key">{{ type.label }}</option>
               </select>
-              <select v-if="block.type === 'dialogue'" v-model="block.speaker" aria-label="说话人" @change="touch">
+              <select v-if="block.type === 'dialogue'" v-model="block.speaker" aria-label="说话人" :class="{ 'is-warn': speakerGap(block) }" :aria-describedby="speakerGap(block) ? `sde-spk-${block.id}` : undefined" @change="touch">
                 <option value="">选择人物</option>
                 <option v-for="person in castOptions" :key="person" :value="person">{{ person }}</option>
               </select>
+              <span v-if="speakerGap(block)" :id="`sde-spk-${block.id}`" class="sde-block-warn">未标说话人</span>
               <input
                 v-if="block.type === 'dialogue'"
                 v-model="block.tone"
@@ -336,6 +344,7 @@ import {
   type ScriptOutline,
   type ScriptScene,
 } from '../domain/episode-script'
+import { isUnfilled, sceneFieldGaps } from '../domain/unfilled'
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
 
@@ -434,6 +443,15 @@ const availableCast = computed(() => {
 })
 const draftCastOptions = computed(() => castOptions.value.filter((name) => !draft.value.chars.includes(name)))
 const activeScene = computed(() => scenes.value.find((scene) => scene.id === activeId.value) ?? scenes.value[0])
+/** 场次条上的缺口小字：缺地点、有对白没标说话人。与交接门禁的待补口径同源。 */
+function gapOfScene(scene: ScriptScene): string[] {
+  return sceneFieldGaps(scene)
+}
+
+/** 这一句有正文却没标说话人：下拉标橙框，旁边出一行小字。 */
+function speakerGap(block: ScriptBlock): boolean {
+  return block.type === 'dialogue' && String(block.text ?? '').trim() !== '' && isUnfilled(block.speaker)
+}
 const checks = computed(() => sceneChecks(scenes.value, characterNames.value))
 const gate = computed(() => checkEpisodeScriptGate(scriptDoc.value, characterNames.value))
 /** 交付门禁只展示未通过项，避免把已满足的检查堆在正文上方。 */
@@ -1203,6 +1221,7 @@ onBeforeUnmount(() => {
 .sde-scene-main { display: grid; gap: 2px; min-width: 0; }
 .sde-scene-main b { overflow: hidden; font-size: 13px; color: var(--ds-text-primary); text-overflow: ellipsis; white-space: nowrap; }
 .sde-scene-main small { overflow: hidden; font-size: 11px; color: var(--ds-text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.sde-scene-main small.sde-warn { color: var(--ds-warn); white-space: normal; text-overflow: clip; }
 .sde-scene-tools { display: flex; flex-direction: column; gap: 2px; }
 /* 工具按钮按规范最小目标尺寸 24×24 起步：原来 10 像素宽的文字箭头既难点也点不准。 */
 .sde-tool { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; font-family: inherit; font-size: 12px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 5px; }
@@ -1214,6 +1233,17 @@ onBeforeUnmount(() => {
 .sde-scene-head { display: grid; grid-template-columns: 68px minmax(0, 1fr) 88px 88px auto; gap: 8px; align-items: end; }
 .sde-scene-head label, .sde-goal, .sde-form label { display: grid; gap: 4px; min-width: 0; }
 .sde-scene-head span, .sde-goal span, .sde-form span { font-size: 11px; color: var(--ds-text-muted); }
+.sde-field-warn { font-size: var(--text-2xs); font-style: normal; line-height: 1.45; color: var(--ds-warn); }
+.sde-scene-head label.is-warn input { border-color: color-mix(in srgb, var(--ds-warn) 55%, transparent); }
+.sde-block-warn {
+  padding: 0 var(--space-half);
+  font-size: var(--text-2xs);
+  line-height: 18px;
+  color: var(--ds-warn);
+  border: 1px solid color-mix(in srgb, var(--ds-warn) 55%, transparent);
+  border-radius: var(--radius-s);
+}
+.sde-block header select.is-warn { border-color: color-mix(in srgb, var(--ds-warn) 55%, transparent); }
 .sde-scene-head input, .sde-scene-head select, .sde-goal input, .sde-form input, .sde-form select {
   width: 100%; height: 32px; padding: 0 8px; font-size: 13px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-radius: 5px;
 }

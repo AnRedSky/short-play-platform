@@ -5,6 +5,7 @@
 import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { docFromShots, readScriptDoc, type ScriptScene } from './episode-script'
+import { isUnfilled } from './unfilled'
 
 export type NeedKey = '人物' | '场景' | '道具' | '服装' | '声音' | '视觉'
 
@@ -207,12 +208,11 @@ function field(key: string, label: string, value: string): NeedField {
 /**
  * 导入时给没写地点、没标说话人的场次自动填的占位名。
  * 这类名字不是真的生产需求：它非空，会让门禁把「什么都没写」判成「已提取」，所以提取时直接跳过、只记缺口。
+ * 判据统一放在 `unfilled.ts`，与写作区标记、门禁共用一份。
  */
-const PLACEHOLDER_NEEDS = new Set(['未标注场景', '未标注地点', '未标注说话人', '未标注', '待定', '待补', '未知'])
-
 function realName(value: unknown): string {
   const name = text(value)
-  return PLACEHOLDER_NEEDS.has(name) ? '' : name
+  return isUnfilled(name) ? '' : name
 }
 
 function sceneSpan(rows: Array<{ ep: number; scene: ScriptScene }>): string {
