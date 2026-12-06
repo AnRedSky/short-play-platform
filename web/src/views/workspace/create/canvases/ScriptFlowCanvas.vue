@@ -626,10 +626,10 @@
       <div class="sfc-cols">
         <article class="sfc-card">
           <header class="sfc-card-head"><div><b>关键事件</b><small>按事件顺序检查因果与升级</small></div><span class="sfc-tag">{{ storyEvents.length }} 件</span></header>
-          <ol v-if="storyEvents.length" class="sfc-beats">
-            <li v-for="(event, index) in storyEvents" :key="event">
+          <ol v-if="storyEventLines.length" class="sfc-beats">
+            <li v-for="(event, index) in storyEventLines" :key="index">
               <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
-              <div><b>{{ event }}</b></div>
+              <div><b>{{ event.text }}</b><small v-if="event.episode">第 {{ event.episode }} 集</small></div>
             </li>
           </ol>
           <p v-else class="sfc-empty">还没有关键事件，手动编辑或智能补齐至少两件。</p>
@@ -761,7 +761,11 @@
         <div v-if="eventRows.length" class="sfc-event-list">
           <div v-for="(event, index) in eventRows" :key="index" class="sfc-event-row">
             <span class="sfc-beat-no">{{ String(index + 1).padStart(2, '0') }}</span>
-            <input :value="event" :placeholder="`第 ${index + 1} 件：谁做了什么，因此什么变了`" @input="onStoryEventInput(index, $event)" />
+            <select class="sfc-event-ep" :value="event.episode ?? ''" :aria-label="`第 ${index + 1} 件所属集`" @change="onStoryEventEpisode(index, $event)">
+              <option value="">全剧</option>
+              <option v-for="no in episodeNumbers" :key="no" :value="no">第 {{ no }} 集</option>
+            </select>
+            <input :value="event.text" :placeholder="`第 ${index + 1} 件：谁做了什么，因此什么变了`" @input="onStoryEventInput(index, $event)" />
             <div class="sfc-event-ops">
               <button type="button" class="sfc-icon-btn" :disabled="index === 0" :aria-label="`上移第 ${index + 1} 件`" title="上移" @click="moveStoryEvent(index, -1)">↑</button>
               <button type="button" class="sfc-icon-btn" :disabled="index === eventRows.length - 1" :aria-label="`下移第 ${index + 1} 件`" title="下移" @click="moveStoryEvent(index, 1)">↓</button>
@@ -1137,7 +1141,7 @@ import { episodeStateText, stepDone } from '../../../../composables/episodeState
 import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, relationSummary, type StoryRelation } from '../domain/contracts'
-import { buildStoryFieldViews, moveStoryEvents, readStoryEvents, writeStoryEvents, type StoryDraft, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
+import { buildStoryFieldViews, moveRow, readStoryEventLines, readStoryEvents, writeStoryEventLines, type StoryDraft, type StoryEventLine, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
 import { checkReviewGate, checkStoryGate } from '../domain/gates'
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
@@ -1959,25 +1963,32 @@ const pending = computed(() => {
 })
 
 const storyEvents = computed(() => readStoryEvents(storyValues.value.events))
+const storyEventLines = computed(() => readStoryEventLines(storyValues.value.events))
 
 /* 关键事件就地编辑：草稿保留空行，落库时再按行整理。 */
-const eventDraft = ref<string[] | null>(null)
-const eventRows = computed(() => eventDraft.value ?? storyEvents.value)
-function saveStoryEvents(rows: string[]) {
+const eventDraft = ref<StoryEventLine[] | null>(null)
+const eventRows = computed(() => eventDraft.value ?? storyEventLines.value)
+function saveStoryEvents(rows: StoryEventLine[]) {
   eventDraft.value = rows
-  emit('apply', { scope: 'story', source: 'auto', values: { events: writeStoryEvents(rows) } })
+  emit('apply', { scope: 'story', source: 'auto', values: { events: writeStoryEventLines(rows) } })
 }
 function addStoryEvent() {
-  saveStoryEvents([...eventRows.value, ''])
+  saveStoryEvents([...eventRows.value, { episode: null, text: '' }])
 }
 function onStoryEventInput(index: number, event: Event) {
   const rows = [...eventRows.value]
-  rows[index] = (event.target as HTMLInputElement).value
+  rows[index] = { ...rows[index], text: (event.target as HTMLInputElement).value }
+  saveStoryEvents(rows)
+}
+function onStoryEventEpisode(index: number, event: Event) {
+  const raw = (event.target as HTMLSelectElement).value
+  const rows = [...eventRows.value]
+  rows[index] = { ...rows[index], episode: raw ? Number(raw) : null }
   saveStoryEvents(rows)
 }
 
 /* 删除给八秒撤销，和写作区删块的口径一致；顺序改动直接生效，可再挪回来。 */
-const eventUndo = ref<{ label: string; row: string; index: number } | null>(null)
+const eventUndo = ref<{ label: string; row: StoryEventLine; index: number } | null>(null)
 let eventUndoTimer: ReturnType<typeof setTimeout> | undefined
 function dismissEventUndo() {
   if (eventUndoTimer) clearTimeout(eventUndoTimer)
@@ -1988,9 +1999,9 @@ function removeStoryEvent(index: number) {
   const row = eventRows.value[index]
   if (row === undefined) return
   saveStoryEvents(eventRows.value.filter((_, at) => at !== index))
-  if (!row.trim()) return
+  if (!row.text.trim()) return
   dismissEventUndo()
-  const brief = row.trim().length > 16 ? `${row.trim().slice(0, 16)}…` : row.trim()
+  const brief = row.text.trim().length > 16 ? `${row.text.trim().slice(0, 16)}…` : row.text.trim()
   eventUndo.value = { label: `已删除第 ${index + 1} 件：${brief}`, row, index }
   eventUndoTimer = setTimeout(() => {
     eventUndo.value = null
@@ -2006,7 +2017,7 @@ function undoEventRemove() {
   saveStoryEvents(rows)
 }
 function moveStoryEvent(index: number, delta: number) {
-  const rows = moveStoryEvents(eventRows.value, index, index + delta)
+  const rows = moveRow(eventRows.value, index, index + delta)
   if (rows === eventRows.value) return
   saveStoryEvents(rows)
   dismissEventUndo()
@@ -2016,9 +2027,9 @@ onBeforeUnmount(dismissEventUndo)
 watch(
   () => storyValues.value.events,
   (value) => {
-    const parsed = readStoryEvents(value)
-    const current = (eventDraft.value ?? []).map((row) => row.trim()).filter(Boolean)
-    if (parsed.join('\n') !== current.join('\n')) eventDraft.value = parsed
+    const parsed = readStoryEventLines(value)
+    const current = (eventDraft.value ?? []).filter((row) => row.text.trim())
+    if (writeStoryEventLines(parsed) !== writeStoryEventLines(current)) eventDraft.value = parsed
   },
 )
 const storyRelations = computed<StoryRelation[]>(() => readStoryRelations(props.content))
@@ -2049,6 +2060,8 @@ const totalEpisodes = computed(() => {
     board.length,
   )
 })
+/** 事件标集号时不让人选择还不存在的集，最多列出 30 集。 */
+const episodeNumbers = computed(() => Array.from({ length: Math.min(totalEpisodes.value, 30) }, (_, at) => at + 1))
 const reviewIssues = computed(() =>
   buildReviewIssues({
     project: props.project,
@@ -2206,7 +2219,9 @@ function removeRelation(index: number) {
 .sfc-cast-del:hover { background: var(--ds-danger-soft); }
 .sfc-relation-list { display: flex; flex-direction: column; gap: 8px; }
 .sfc-event-list { display: flex; flex-direction: column; gap: 6px; }
-.sfc-event-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-event-row { display: grid; grid-template-columns: 24px 76px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
+.sfc-event-ep { height: 32px; padding: 0 4px; font-size: 11px; color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-event-ep:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-event-row input { height: 32px; padding: 0 9px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-event-row input:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-event-ops { display: flex; align-items: center; gap: 4px; }

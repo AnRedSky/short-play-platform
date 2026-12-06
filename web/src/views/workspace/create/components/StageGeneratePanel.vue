@@ -324,7 +324,7 @@ import { readScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/epi
 import { readEpisodeBoard } from '../domain/episode-plan'
 import { clearPending, elapsedSince, readPending, savePending } from '../domain/assist-task-store'
 import { candidateShelfNote } from '../domain/candidate-shelf'
-import { readStoryEvents } from '../domain/story-fields'
+import { readStoryEventLines } from '../domain/story-fields'
 
 const props = defineProps<{
   stage: StageDef
@@ -789,7 +789,9 @@ function buildInput() {
     mainline: String(story.mainline ?? ''),
     conflict: String(story.conflict ?? ''),
     ending: String(story.ending ?? ''),
-    events: readStoryEvents(story.events).slice(0, 10),
+    events: readStoryEventLines(story.events)
+      .slice(0, 10)
+      .map((row) => (row.episode ? `第${row.episode}集｜${row.text}` : row.text)),
     relations: existingRelations(),
     targetEpisodes: String(story.targetEpisodes ?? ''),
     targetDuration: String(story.targetDuration ?? ''),

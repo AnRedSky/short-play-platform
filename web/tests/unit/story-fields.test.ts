@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { buildStoryFieldViews, moveStoryEvents, readStoryEvents, writeStoryEvents } from '../../src/views/workspace/create/domain/story-fields'
+import {
+  buildStoryFieldViews,
+  moveRow,
+  readStoryEventLines,
+  readStoryEvents,
+  storyEventsForEpisode,
+  writeStoryEventLines,
+} from '../../src/views/workspace/create/domain/story-fields'
 
 describe('buildStoryFieldViews', () => {
   it('正式字段有值时只用正式值，不带素材来源', () => {
@@ -39,22 +46,43 @@ describe('buildStoryFieldViews', () => {
 })
 
 describe('关键事件读写', () => {
-  it('三种分隔都能拆开，空白行不算事件', () => {
-    expect(readStoryEvents('第一件\n\n第二件；第三件; 第四件 ')).toEqual(['第一件', '第二件', '第三件', '第四件'])
-    expect(readStoryEvents(undefined)).toEqual([])
+  it('三种分隔都能拆开，空白行不算事件，没标集号的按全剧处理', () => {
+    const rows = readStoryEventLines('第一件\n\n第2集｜第二件；第 3 集：第三件; 第四件 ')
+    expect(rows).toEqual([
+      { episode: null, text: '第一件' },
+      { episode: 2, text: '第二件' },
+      { episode: 3, text: '第三件' },
+      { episode: null, text: '第四件' },
+    ])
+    expect(readStoryEventLines(undefined)).toEqual([])
   })
 
-  it('写回一行一件，丢掉空行与首尾空格', () => {
-    expect(writeStoryEvents([' 第一件 ', '', '第二件'])).toBe('第一件\n第二件')
-    expect(writeStoryEvents(['', '  '])).toBe('')
+  it('写回一行一件：有集号带前缀，空行与首尾空格丢掉', () => {
+    expect(
+      writeStoryEventLines([
+        { episode: 1, text: ' 第一件 ' },
+        { episode: null, text: '' },
+        { episode: null, text: '第二件' },
+      ]),
+    ).toBe('第1集｜第一件\n第二件')
+    expect(writeStoryEventLines([{ episode: 2, text: '  ' }])).toBe('')
+  })
+
+  it('取事件文字时不把集号混进正文，按集筛选只认标了该集的那件', () => {
+    const text = '第1集｜甲；乙；第2集｜丙'
+    expect(readStoryEvents(text)).toEqual(['甲', '乙', '丙'])
+    expect(storyEventsForEpisode(text, 1)).toEqual(['甲'])
+    expect(storyEventsForEpisode(text, 2)).toEqual(['丙'])
+    expect(storyEventsForEpisode(text, 3)).toEqual([])
   })
 
   it('上移下移换位置，越界与原地不动不改数据', () => {
     const rows = ['甲', '乙', '丙']
-    expect(moveStoryEvents(rows, 2, 0)).toEqual(['丙', '甲', '乙'])
-    expect(moveStoryEvents(rows, 0, 1)).toEqual(['乙', '甲', '丙'])
-    expect(moveStoryEvents(rows, 1, 1)).toBe(rows)
-    expect(moveStoryEvents(rows, -1, 0)).toBe(rows)
-    expect(moveStoryEvents(rows, 0, 3)).toBe(rows)
+    expect(moveRow(rows, 2, 0)).toEqual(['丙', '甲', '乙'])
+    expect(moveRow(rows, 0, 1)).toEqual(['乙', '甲', '丙'])
+    expect(moveRow(rows, 1, 1)).toBe(rows)
+    expect(moveRow(rows, -1, 0)).toBe(rows)
+    expect(moveRow(rows, 0, 3)).toBe(rows)
+    expect(moveRow([{ text: '甲' }, { text: '乙' }], 1, 0)).toEqual([{ text: '乙' }, { text: '甲' }])
   })
 })

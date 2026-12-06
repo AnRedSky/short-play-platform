@@ -52,24 +52,53 @@ export function buildStoryFieldViews(
   })
 }
 
+export interface StoryEventLine {
+  /** 空表示全剧通用、不绑某一集。 */
+  episode: number | null
+  text: string
+}
+
+const EPISODE_PREFIX = /^第\s*(\d+)\s*集\s*[｜|:：]\s*/
+
 /** 关键事件按行存：换行、全角分号与半角分号都当作分隔，空白行丢掉。 */
-export function readStoryEvents(text: string | undefined): string[] {
+export function readStoryEventLines(text: string | undefined): StoryEventLine[] {
   return String(text ?? '')
     .split(/\n|；|;/)
     .map((row) => row.trim())
     .filter(Boolean)
+    .map((row) => {
+      const hit = EPISODE_PREFIX.exec(row)
+      return hit ? { episode: Number(hit[1]), text: row.slice(hit[0].length).trim() } : { episode: null as number | null, text: row }
+    })
+    .filter((row) => row.text)
 }
 
-/** 写回时一行一件；空行不落库，避免列表里出现看不见的空条目。 */
-export function writeStoryEvents(rows: string[]): string {
+/** 写回时一行一件；有集号写成「第 N 集｜事件」，空行一律丢掉。 */
+export function writeStoryEventLines(rows: StoryEventLine[]): string {
   return rows
-    .map((row) => row.trim())
+    .map((row) => {
+      const text = row.text.trim()
+      if (!text) return ''
+      return row.episode ? `第${row.episode}集｜${text}` : text
+    })
     .filter(Boolean)
     .join('\n')
 }
 
+/** 只取事件文字，给条数统计与生成上下文用，不把集号混进正文。 */
+export function readStoryEvents(text: string | undefined): string[] {
+  return readStoryEventLines(text).map((row) => row.text)
+}
+
+/** 某一集自己的事件：分集规划与分集剧本据此对照，不必自己再解析一遍。 */
+export function storyEventsForEpisode(text: string | undefined, episode: number): string[] {
+  return readStoryEventLines(text)
+    .filter((row) => row.episode === episode)
+    .map((row) => row.text)
+}
+
 /** 调整第几件：越界或原地不动都原样返回，调用方不必先判断边界。 */
-export function moveStoryEvents(rows: string[], from: number, to: number): string[] {
+export function moveRow<T>(rows: T[], from: number, to: number): T[] {
   if (from < 0 || from >= rows.length || to < 0 || to >= rows.length || from === to) return rows
   const next = [...rows]
   const [moved] = next.splice(from, 1)

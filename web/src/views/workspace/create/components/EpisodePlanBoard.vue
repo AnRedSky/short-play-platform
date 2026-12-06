@@ -107,6 +107,16 @@
           <label class="epb-field is-wide"><span>剧情推进结果</span><textarea rows="2" :value="active.result" @change="saveField('result', $event)" /></label>
           <label class="epb-field is-wide"><span>结尾悬念</span><textarea rows="2" :value="active.hook" @change="saveField('hook', $event)" /></label>
         </div>
+        <div class="epb-story-events">
+          <div class="epb-story-events-head">
+            <b>故事方案里本集的事件</b>
+            <span>{{ storyEventsHere.length }} 件</span>
+          </div>
+          <ul v-if="storyEventsHere.length">
+            <li v-for="(item, index) in storyEventsHere" :key="index">{{ item }}</li>
+          </ul>
+          <p v-else>故事方案没有标到第 {{ active.no }} 集的事件；在关键事件页把事件标上本集后，这里会同步显示。</p>
+        </div>
       </article>
 
       <article class="epb-card epb-confirm">
@@ -232,6 +242,7 @@ import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { secondsOf } from '../helpers'
 import { readStoryPlan } from '../domain/contracts'
+import { storyEventsForEpisode } from '../domain/story-fields'
 import {
   changePreview,
   checkEpisodePlanGate,
@@ -302,6 +313,8 @@ const missingText = computed(() => {
   const head = nos.slice(0, 6).join('、')
   return nos.length > 6 ? `第 ${head} 集起，共 ${nos.length} 集` : `第 ${head} 集`
 })
+/** 故事方案里标到本集的事件，和本页的事件栏并排看，避免两处各写一套对不上。 */
+const storyEventsHere = computed(() => storyEventsForEpisode(props.content.story?.events, active.value?.no ?? 0))
 const impact = computed(() => changePreview(board.value, draftCount.value, secondsOf(props.project?.duration, 90)))
 const active = computed(() => board.value.find((row) => row.no === props.ep) ?? board.value[0])
 
@@ -565,6 +578,14 @@ watch(confirmed, (value) => {
 .epb-field span { font-size: 10px; color: var(--ds-text-muted); }
 .epb-field input, .epb-field textarea { width: 100%; padding: 6px 8px; font-size: 11.5px; line-height: 1.55; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); resize: vertical; }
 .epb-field input:focus, .epb-field textarea:focus { outline: none; border-color: var(--ds-interactive-line); }
+.epb-story-events { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--ds-surface-1); border: 1px dashed var(--ds-border); border-radius: var(--radius-m); }
+.epb-story-events-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.epb-story-events-head b { font-size: 11px; color: var(--ds-text-primary); }
+.epb-story-events-head span { font-size: 10px; color: var(--ds-text-muted); }
+.epb-story-events ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.epb-story-events li { font-size: 11px; line-height: 1.5; color: var(--ds-text-secondary); }
+.epb-story-events li::before { margin-right: 6px; color: var(--ds-interactive); content: '·'; }
+.epb-story-events p { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
 .epb-confirm { gap: 8px; }
 .epb-gate { display: flex; flex-wrap: wrap; gap: 5px 10px; }
 .epb-gate span { font-size: 10px; line-height: 1.5; color: var(--ds-warning); }
