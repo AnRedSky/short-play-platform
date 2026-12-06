@@ -60,9 +60,13 @@
 
       <div class="canvas-area" :class="{ 'is-loading': loading }">
         <div v-if="!loading && !error && isDraftProject" class="draft-banner" role="status">
-          <span>
+          <span v-if="isScriptFinalized">
+            <b>剧本已定稿，项目仍在草稿</b>
+            定稿与交接记录已保存在工作台；要进入拍摄排期与后续生产，仍需在生命周期里启动创意策划并推进项目状态。
+          </span>
+          <span v-else>
             <b>项目仍在草稿</b>
-            现在写的内容会照常保存，但项目状态要点「启动创意策划」才会进入创意策划；不启动时，剧本审核与后续生产都走不下去。
+            现在写的内容会照常保存，但项目状态要点「启动创意策划」才会进入创意策划；工作台里的审核与交接记录不替代项目流转。
           </span>
           <button
             class="btn primary"
@@ -611,6 +615,8 @@ const ai = ref<AiParams>({
 const project = computed<Row | undefined>(() => workflow.value?.project)
 /** 草稿项目能写内容但状态不前进：在这一层说明白，并给一条去启动的路。 */
 const isDraftProject = computed(() => String(project.value?.status ?? '') === '草稿')
+/** 定稿已经完成时，草稿提示改为「记录已在工作台、项目流转另走生命周期」，不再说审核做不下去。 */
+const isScriptFinalized = computed(() => Boolean(content.value['final.confirm']?.confirmed))
 
 function openLifecycle() {
   router.push('/projects/lifecycle')
