@@ -61,6 +61,14 @@ export interface FinalRecord {
   note: string
 }
 
+/** 生产交接快照：确认当时六类需求的条目名与数量，下游按这份排期，不随剧本后续改动漂移。 */
+export interface HandoffSnapshot {
+  at: string
+  by: string
+  version: string
+  groups: Array<{ key: string; note: string; items: string[] }>
+}
+
 function text(value: unknown): string {
   return String(value ?? '').trim()
 }
@@ -390,5 +398,70 @@ export function buildFinalRecord(input: {
 export function readFinalDrift(content: ContentStore): { at: string; ep: string } {
   const row = content['final.drift'] ?? {}
   return { at: text(row.at), ep: text(row.ep) }
+}
+
+/** 交接时留快照：条目名按序存下来，下游按这份单子排期，本页据此判是否过期。 */
+export function buildHandoffSnapshot(input: {
+  at: string
+  by: string
+  version: string
+  groups: NeedGroup[]
+}): HandoffSnapshot {
+  return {
+    at: input.at,
+    by: input.by,
+    version: text(input.version) || '未建立版本',
+    groups: input.groups.map((row) => ({ key: row.key, note: row.note, items: row.items.map((item) => item.name) })),
+  }
+}
+
+/** 读交接快照；老记录只存了时间与计数，没有明细，按「无快照」处理。明细以 JSON 字符串存在 final.handoff.groups。 */
+export function readHandoffSnapshot(content: ContentStore): HandoffSnapshot | null {
+  const row = content['final.handoff']
+  if (!row) return null
+  const raw = text(row.groups)
+  if (!raw) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(parsed)) return null
+  const groups = parsed.map((group: { key?: unknown; note?: unknown; items?: unknown }) => ({
+    key: text(group?.key),
+    note: text(group?.note),
+    items: Array.isArray(group?.items) ? group.items.map(text) : [],
+  }))
+  return { at: text(row.confirmed), by: text(row.by), version: text(row.version), groups }
+}
+
+/** 交接后需求变没变：比条目名、比各类条数、比剧本版本，任一处不同就要重新确认。 */
+export function handoffDrift(
+  snapshot: HandoffSnapshot | null,
+  groups: NeedGroup[],
+  version: string,
+): { changed: boolean; reasons: string[] } {
+  if (!snapshot) return { changed: false, reasons: [] }
+  const reasons: string[] = []
+  if (snapshot.version && text(version) && snapshot.version !== text(version)) {
+    reasons.push(`剧本版本 ${snapshot.version} → ${text(version)}`)
+  }
+  const current = groups.map((row) => ({ key: row.key, items: row.items.map((item) => item.name) }))
+  for (const group of current) {
+    const before = snapshot.groups.find((row) => row.key === group.key)
+    if (!before) {
+      reasons.push(`新增${group.key}需求`)
+      continue
+    }
+    const added = group.items.filter((name) => !before.items.includes(name))
+    const removed = before.items.filter((name) => !group.items.includes(name))
+    if (added.length) reasons.push(`${group.key}新增 ${added.length} 项（${added.slice(0, 3).join('、')}）`)
+    if (removed.length) reasons.push(`${group.key}减少 ${removed.length} 项（${removed.slice(0, 3).join('、')}）`)
+  }
+  for (const before of snapshot.groups) {
+    if (!current.some((row) => row.key === before.key)) reasons.push(`${before.key}需求整类消失`)
+  }
+  return { changed: reasons.length > 0, reasons }
 }
 

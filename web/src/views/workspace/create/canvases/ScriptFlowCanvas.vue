@@ -1103,7 +1103,7 @@ import { countReviewConclusions } from '../domain/review-track'
 import { readEpisodeBoard } from '../domain/episode-plan'
 import { parseScriptDoc, readScriptDoc, type ScriptOutline } from '../domain/episode-script'
 import { scriptTrack, scriptTrackNextLabel } from '../domain/script-progress'
-import type { FinalRecord } from '../domain/final-cut'
+import type { FinalRecord, HandoffSnapshot } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
 import { analyzeImportWithAdapter } from '../domain/import-adapter'
@@ -1178,7 +1178,7 @@ const emit = defineEmits<{
   (event: 'version-save', payload: { name: string; reason: string }): void
   (event: 'version-restore', id: string): void
   (event: 'final-confirm', payload: { at: string; record: FinalRecord }): void
-  (event: 'handoff-confirm', payload: { at: string; note: string }): void
+  (event: 'handoff-confirm', payload: { at: string; note: string; snapshot: HandoffSnapshot }): void
   (event: 'script-dirty', value: boolean): void
   (event: 'structure-confirm'): void
 }>()
@@ -1997,7 +1997,7 @@ function onFinalConfirm(payload: { at: string; record: FinalRecord }) {
   emit('final-confirm', payload)
 }
 
-function onHandoffConfirm(payload: { at: string; note: string }) {
+function onHandoffConfirm(payload: { at: string; note: string; snapshot: HandoffSnapshot }) {
   emit('handoff-confirm', payload)
 }
 
@@ -2505,6 +2505,7 @@ function removeRelation(index: number) {
 .sfc-result-evidence li { font-size: 10.5px; }
 .sfc-draft { font-size: 10.5px; }
 </style>
+
 
 
 

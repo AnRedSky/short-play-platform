@@ -3,12 +3,16 @@ import {
   buildFinalChecks,
   buildFinalRecord,
   buildFinalSummary,
+  buildHandoffSnapshot,
   extractNeedGroups,
+  handoffDrift,
   missingLabel,
   needGaps,
   readEpisodeScenes,
   readFinalDrift,
   readFinalRecords,
+  readHandoffSnapshot,
+  type NeedGroup,
 } from '../../src/views/workspace/create/domain/final-cut'
 import type { ContentStore } from '../../src/views/workspace/create/model'
 import type { ScriptDoc, ScriptScene } from '../../src/views/workspace/create/domain/episode-script'
@@ -197,5 +201,60 @@ describe('定稿记录与漂移', () => {
   it('漂移登记读出时间与集数', () => {
     expect(readFinalDrift({ 'final.drift': { at: '2026-11-29 12:00:00', ep: '17' } })).toEqual({ at: '2026-11-29 12:00:00', ep: '17' })
     expect(readFinalDrift(empty)).toEqual({ at: '', ep: '' })
+  })
+})
+
+describe('生产交接快照', () => {
+  function groupsOf(): NeedGroup[] {
+    const characters = [{ id: 'CH-01', name: '顾沉', look: '清瘦' }] as Row[]
+    const locations = [{ id: 'LC-01', name: '旧邮局 · 柜台', layout: '木质柜台' }] as Row[]
+    const props = [{ id: 'PR-01', name: '第三封信', type: '关键道具', owner: '顾沉' }] as Row[]
+    return extractNeedGroups({
+      content: {},
+      characters,
+      locations,
+      props,
+      shots: [shot({ voice: '远处火车鸣笛', quality: '雨夜高反差' })],
+      scenes: [{ ep: 1, scene: scene() }],
+    })
+  }
+
+  it('交接时把六类需求的条目名存成快照', () => {
+    const snapshot = buildHandoffSnapshot({ at: '2026-12-06 10:00:00', by: '林知远', version: 'v4', groups: groupsOf() })
+    expect(snapshot.version).toBe('v4')
+    expect(snapshot.groups.map((row) => row.key)).toEqual(['人物', '场景', '道具', '服装', '声音', '视觉'])
+    expect(snapshot.groups[0].items).toContain('顾沉')
+    expect(snapshot.groups[1].items).toEqual(['旧邮局 · 柜台'])
+  })
+
+  it('快照存成字符串后可原样读回，老记录与坏数据按无快照处理', () => {
+    const snapshot = buildHandoffSnapshot({ at: '2026-12-06 10:00:00', by: '林知远', version: 'v4', groups: groupsOf() })
+    const content: ContentStore = {
+      'final.handoff': { confirmed: snapshot.at, by: snapshot.by, version: 'v4', groups: JSON.stringify(snapshot.groups) },
+    }
+    const back = readHandoffSnapshot(content)
+    expect(back?.groups[1].items).toEqual(['旧邮局 · 柜台'])
+    expect(readHandoffSnapshot({ 'final.handoff': { confirmed: '2026-12-01 09:00:00', note: '已交接：人物 6 项' } })).toBeNull()
+    expect(readHandoffSnapshot({ 'final.handoff': { confirmed: 'x', groups: '不是数组' } })).toBeNull()
+    expect(readHandoffSnapshot(empty)).toBeNull()
+  })
+
+  it('需求条目或剧本版本变了就判过期，并写明变了什么', () => {
+    const groups = groupsOf()
+    const snapshot = buildHandoffSnapshot({ at: '2026-12-06 10:00:00', by: '林知远', version: 'v4', groups })
+    expect(handoffDrift(snapshot, groups, 'v4').changed).toBe(false)
+
+    expect(handoffDrift(snapshot, groups, 'v5').reasons).toEqual(['剧本版本 v4 → v5'])
+
+    const replaced: NeedGroup[] = groups.map((row) =>
+      row.key === '人物' ? { ...row, items: [...row.items, { ...row.items[0], id: '人物-新', name: '老邮差' }] } : row,
+    )
+    const drift = handoffDrift(snapshot, replaced, 'v4')
+    expect(drift.changed).toBe(true)
+    expect(drift.reasons[0]).toBe('人物新增 1 项（老邮差）')
+
+    const dropped = groups.filter((row) => row.key !== '声音')
+    expect(handoffDrift(snapshot, dropped, 'v4').reasons).toContain('声音需求整类消失')
+    expect(handoffDrift(null, groups, 'v4').changed).toBe(false)
   })
 })

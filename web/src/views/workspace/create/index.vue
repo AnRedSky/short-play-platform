@@ -2212,15 +2212,21 @@ function confirmFinal(payload: { at: string; record: FinalRecord }) {
   ui.toast(`剧本已定稿：${record.version} 已锁定为下游基准，定稿记录已留档`, 'ok')
 }
 
-/** 生产交接：把六类需求的交接时间与数量写入工作区，供下游按需求排期。 */
-function confirmHandoff(payload: { at: string; note: string }) {
+/** 生产交接：把六类需求明细存成快照，下游按快照排期；之后改剧本不会回头改这份快照，只在本页提示过期。 */
+function confirmHandoff(payload: { at: string; note: string; snapshot?: { version: string; groups: Array<{ key: string; note: string; items: string[] }> } }) {
   content.value = {
     ...content.value,
-    'final.handoff': { confirmed: payload.at, note: payload.note, by: String(project.value?.owner ?? '当前用户') },
+    'final.handoff': {
+      confirmed: payload.at,
+      note: payload.note,
+      by: String(project.value?.owner ?? '当前用户'),
+      version: payload.snapshot?.version ?? String(script.value?.version ?? ''),
+      groups: JSON.stringify(payload.snapshot?.groups ?? []),
+    },
   }
   persistWorkspace()
   savedAt.value = '刚刚'
-  ui.toast('生产需求已交接，下游可按六类需求排期', 'ok')
+  ui.toast('生产需求已交接，六类需求明细已留快照，下游按此排期', 'ok')
 }
 
 /** 恢复历史版本前先给当前内容留一份快照，恢复动作也生成新版本。 */function restoreVersion(id: string) {

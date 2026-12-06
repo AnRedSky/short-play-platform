@@ -101,10 +101,17 @@
 
     <article class="fin-card">
       <header>
-        <div><b>生产需求交接</b><small>六类需求按锁定剧本提取，可改描述、补说明，确认后交给资产生产；这一项单独判，不影响六区里的剧本定稿</small></div>
+        <div>
+          <b>生产需求交接</b><small>六类需求按锁定剧本提取，可改描述、补说明，确认后交给资产生产；这一项单独判，不影响六区里的剧本定稿</small>
+          <small v-if="handoffSummary" class="fin-snap">快照 {{ handoffSnapshot?.version }}：{{ handoffSummary }}</small>
+        </div>
         <span v-if="handoffAt" class="fin-tag">已交接 {{ handoffAt }}</span>
         <button type="button" class="fin-btn is-primary" :disabled="saving || !handoffGate.ok" :title="handoffBlockers.join('；')" @click="openHandoff">确认交接</button>
       </header>
+      <p v-if="handoffChanges.changed" class="fin-drift">
+        <b>已交接，但需求已变</b>
+        <span>{{ handoffChanges.reasons.join('；') }}——请核对后重新确认交接，下游按新快照排期。</span>
+      </p>
       <div class="fin-tabs">
         <button
           v-for="group in needGroups"
@@ -189,7 +196,7 @@
               <small>{{ group.items.length }} 项{{ gapOf(group.key).missing ? ` · ${gapOf(group.key).missing} 项字段待补` : ' · 字段已齐' }}</small>
             </li>
           </ul>
-          <p class="fin-empty-text">确认后生成交接记录，资产生产工作台按这六类需求排期；未补齐的字段会随交接一起标记为待补充。</p>
+          <p class="fin-empty-text">确认后生成交接快照，把六类需求的条目明细一起存下来，下游按这份快照排期；快照不随之后改的剧本漂移，需求有变时这里会提示重新确认。</p>
         </div>
         <footer>
           <button type="button" class="fin-btn" @click="handoffOpen = false">取消</button>
@@ -265,12 +272,16 @@ import {
   buildFinalChecks,
   buildFinalRecord,
   buildFinalSummary,
+  buildHandoffSnapshot,
   extractNeedGroups,
+  handoffDrift,
   needGaps,
   readEpisodeScenes,
   readFinalDrift,
   readFinalRecords,
+  readHandoffSnapshot,
   type FinalRecord,
+  type HandoffSnapshot,
   type NeedKey,
   type NeedGroup,
 } from '../domain/final-cut'
@@ -301,7 +312,7 @@ const emit = defineEmits<{
   (event: 'version-restore', id: string): void
   (event: 'need-save', payload: { id: string; values: Record<string, string> }): void
   (event: 'final-confirm', payload: { at: string; record: FinalRecord }): void
-  (event: 'handoff-confirm', payload: { at: string; note: string }): void
+  (event: 'handoff-confirm', payload: { at: string; note: string; snapshot: HandoffSnapshot }): void
 }>()
 
 const blockLabels = new Map(SCRIPT_BLOCK_TYPES.map((row) => [row.key, row.label]))
@@ -567,6 +578,12 @@ const countOf = (key: NeedKey) => needGroups.value.find((row) => row.key === key
 
 const finalConfirmedAt = computed(() => String(props.content['final.confirm']?.confirmed ?? ''))
 const handoffAt = computed(() => String(props.content['final.handoff']?.confirmed ?? ''))
+const handoffSnapshot = computed(() => readHandoffSnapshot(props.content))
+const handoffChanges = computed(() => handoffDrift(handoffSnapshot.value, needGroups.value, String(props.script?.version ?? '')))
+/** 已交接过就把快照里的六类条数摆出来，证明下游拿到的是当时那份单子。 */
+const handoffSummary = computed(() =>
+  (handoffSnapshot.value?.groups ?? []).map((row) => `${row.key} ${row.items.length}`).join(' · '),
+)
 const handoffGate = computed(() =>
   checkHandoffGate({
     hasScript: Boolean(props.script),
@@ -608,7 +625,13 @@ function openHandoff() {
 function submitHandoff() {
   const at = new Date().toLocaleString('zh-CN', { hour12: false })
   const counts = needGroups.value.map((row) => `${row.key} ${row.items.length} 项`).join('、')
-  emit('handoff-confirm', { at, note: `已交接：${counts}` })
+  const snapshot = buildHandoffSnapshot({
+    at,
+    by: props.operator || '当前用户',
+    version: String(props.script?.version ?? ''),
+    groups: needGroups.value,
+  })
+  emit('handoff-confirm', { at, note: `已交接：${counts}`, snapshot })
   handoffOpen.value = false
 }
 </script>
@@ -619,6 +642,7 @@ function submitHandoff() {
 .fin-head b { font-size: 13px; color: var(--ds-text-primary); }
 .fin-head small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--ds-text-muted); }
 .fin-tag { padding: 2px 7px; font-size: 9.5px; color: var(--ds-success); background: var(--ds-success-soft); border-radius: 999px; }
+.fin-snap { display: block; color: var(--ds-text-secondary) !important; font-variant-numeric: tabular-nums; }
 .fin-actions { display: flex; gap: 6px; }
 .fin-btn { height: 26px; padding: 0 11px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
 .fin-btn:disabled { cursor: not-allowed; opacity: 0.5; }
@@ -637,6 +661,7 @@ function submitHandoff() {
 .fin-card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
 .fin-card > header b { font-size: 12px; color: var(--ds-text-primary); }
 .fin-card > header small { font-size: 9.5px; color: var(--ds-text-muted); }
+.fin-card > header > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fin-preview { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow: auto; }
 .fin-preview button { display: grid; gap: 1px; padding: 4px 7px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 5px; }
 .fin-preview button.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
