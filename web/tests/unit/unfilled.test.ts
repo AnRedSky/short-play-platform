@@ -73,14 +73,17 @@ describe('整集缺口汇总', () => {
         scene({ id: 's3', no: '03', location: '阁楼', blocks: [{ id: 'b3', type: 'dialogue', speaker: '', tone: '', text: '照片背面有地址。' }] }),
       ],
     }
-    const gaps = docFieldGaps(doc)
+    const gaps = docFieldGaps(doc, 3)
     expect(gaps.places).toBe(1)
     expect(gaps.speakers).toBe(2)
-    expect(gaps.scenes).toEqual(['第 02 场 缺地点、1 句未标说话人', '第 03 场 1 句未标说话人'])
+    expect(gaps.items).toEqual([
+      { ep: 3, sceneId: 's2', no: '02', blockId: 'b2', label: '缺地点、1 句未标说话人' },
+      { ep: 3, sceneId: 's3', no: '03', blockId: 'b3', label: '1 句未标说话人' },
+    ])
     expect(describeDocGaps(gaps)).toBe('1 场缺地点、2 句未标说话人（第 02 场 缺地点、1 句未标说话人；第 03 场 1 句未标说话人）')
 
     expect(describeDocGaps(docFieldGaps({ scenes: [scene()] }))).toBe('')
-    expect(docFieldGaps(null)).toEqual({ places: 0, speakers: 0, scenes: [] })
+    expect(docFieldGaps(null)).toEqual({ places: 0, speakers: 0, items: [] })
   })
 
   it('点名超过三场时只列前三场并写「等」', () => {

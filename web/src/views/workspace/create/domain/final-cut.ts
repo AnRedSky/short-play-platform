@@ -5,7 +5,7 @@
 import type { Row } from '../../../../services/types.ts'
 import type { ContentStore } from '../model'
 import { docFromShots, readScriptDoc, type ScriptScene } from './episode-script'
-import { isUnfilled } from './unfilled'
+import { isUnfilled, type GapSpot } from './unfilled'
 
 export type NeedKey = '人物' | '场景' | '道具' | '服装' | '声音' | '视觉'
 
@@ -50,6 +50,8 @@ export interface NeedGroup {
   items: NeedItem[]
   /** 待补条数：没写地点、没标说话人的正文，不计需求项，但交接前要补齐。 */
   pending?: number
+  /** 待补落在哪几场：让「另有 N 场未写地点」可以直接点进去补。 */
+  gaps?: GapSpot[]
 }
 
 export interface FinalRecord {
@@ -308,6 +310,7 @@ export function extractNeedGroups(input: {
 
   const voices: NeedItem[] = []
   const speakerLines = new Map<string, number>()
+  const voiceGaps: GapSpot[] = []
   let unlabelledLines = 0
   for (const row of input.scenes) {
     for (const block of row.scene.blocks) {
@@ -315,6 +318,7 @@ export function extractNeedGroups(input: {
       const speaker = realName(block.speaker)
       if (!speaker) {
         unlabelledLines += 1
+        voiceGaps.push({ ep: row.ep, sceneId: row.scene.id, no: row.scene.no, blockId: block.id, label: '未标说话人' })
         continue
       }
       speakerLines.set(speaker, (speakerLines.get(speaker) ?? 0) + 1)
@@ -377,6 +381,7 @@ export function extractNeedGroups(input: {
         : '按锁定正文去重，含类型、位置与时间条件',
       items: scenesNeeds,
       pending: unplaced.length,
+      gaps: unplaced.map((row) => ({ ep: row.ep, sceneId: row.scene.id, no: row.scene.no, label: '地点未写' })),
     },
     { key: '道具', note: '按道具档案提取，标明使用人物与状态变化', items: propNeeds },
     { key: '服装', note: '服装类道具单列，保证同一场次内一致', items: costumeNeeds },
@@ -387,6 +392,7 @@ export function extractNeedGroups(input: {
         : '对白与音效分开列，便于配音排期',
       items: voices,
       pending: unlabelledLines,
+      gaps: voiceGaps,
     },
     { key: '视觉', note: '特殊画面与一致性要求', items: visuals },
   ]

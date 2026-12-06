@@ -225,6 +225,31 @@ describe('extractNeedGroups', () => {
     expect(voices[4].items.map((row) => row.name)).toEqual(['苏眠 对白'])
     expect(voices[4].note).toContain('另有 1 段对白未标说话人')
   })
+
+  it('待补位置带集号与场次，可据此跳回去补', () => {
+    const rows = extractNeedGroups({
+      content: {},
+      characters: [],
+      locations: [],
+      props: [],
+      shots: [],
+      scenes: [
+        { ep: 1, scene: scene() },
+        { ep: 2, scene: scene({ id: 's2', no: '02', location: '未标注场景', chars: [] }) },
+        {
+          ep: 3,
+          scene: scene({
+            id: 's3',
+            no: '05',
+            blocks: [{ id: 'b9', type: 'dialogue', speaker: '', tone: '', text: '谁在外面？' }],
+          }),
+        },
+      ],
+    })
+    expect(rows[1].gaps).toEqual([{ ep: 2, sceneId: 's2', no: '02', label: '地点未写' }])
+    expect(rows[4].gaps).toEqual([{ ep: 3, sceneId: 's3', no: '05', blockId: 'b9', label: '未标说话人' }])
+    expect(rows[0].gaps).toBeUndefined()
+  })
 })
 
 describe('定稿记录与漂移', () => {

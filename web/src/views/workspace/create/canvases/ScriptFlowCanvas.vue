@@ -1054,6 +1054,7 @@
         @need-save="saveNeedNote"
         @final-confirm="onFinalConfirm"
         @handoff-confirm="onHandoffConfirm"
+        @locate="emit('locate', $event)"
       />
     </div>
 

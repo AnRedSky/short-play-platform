@@ -30,36 +30,47 @@ export function sceneFieldGaps(scene: ScriptScene | null | undefined): string[] 
   return gaps
 }
 
+/** 一处缺口落在哪儿：够用来跳到那一集、那一场、那一段。 */
+export interface GapSpot {
+  ep: number
+  sceneId: string
+  no: string
+  /** 有对白没标说话人时指向第一句，方便跳到那一段。 */
+  blockId?: string
+  /** 这一场缺什么，例如「缺地点、2 句未标说话人」。 */
+  label: string
+}
+
 export interface DocFieldGaps {
   /** 地点没写的场次数。 */
   places: number
   /** 没标说话人的对白句数。 */
   speakers: number
-  /** 有点名的场次：第 03 场 2 场缺地点、3 句未标说话人，按场列一句。 */
-  scenes: string[]
+  /** 逐场缺口，按场次顺序；点击可定位。 */
+  items: GapSpot[]
 }
 
 /** 整集缺口汇总：审核与提交门禁判「能不能往下交」时用同一份统计。 */
-export function docFieldGaps(doc: { scenes: ScriptScene[] } | null | undefined): DocFieldGaps {
+export function docFieldGaps(doc: { scenes: ScriptScene[] } | null | undefined, ep = 0): DocFieldGaps {
   const scenes = doc?.scenes ?? []
   let places = 0
   let speakers = 0
-  const named: string[] = []
+  const items: GapSpot[] = []
   for (const scene of scenes) {
     const placeGap = isUnfilled(scene.location)
-    const unlabelled = scene.blocks.filter(
+    const unlabelledBlocks = scene.blocks.filter(
       (block) => block.type === 'dialogue' && String(block.text ?? '').trim() && isUnfilled(block.speaker),
-    ).length
+    )
     if (placeGap) places += 1
-    speakers += unlabelled
-    if (placeGap || unlabelled) {
+    speakers += unlabelledBlocks.length
+    if (placeGap || unlabelledBlocks.length) {
       const parts: string[] = []
       if (placeGap) parts.push('缺地点')
-      if (unlabelled) parts.push(`${unlabelled} 句未标说话人`)
-      named.push(`第 ${scene.no} 场 ${parts.join('、')}`)
+      if (unlabelledBlocks.length) parts.push(`${unlabelledBlocks.length} 句未标说话人`)
+      items.push({ ep, sceneId: scene.id, no: scene.no, blockId: unlabelledBlocks[0]?.id, label: parts.join('、') })
     }
   }
-  return { places, speakers, scenes: named }
+  return { places, speakers, items }
 }
 
 /** 一句话说清整集缺口，没有缺口时返回空串。 */
@@ -69,6 +80,6 @@ export function describeDocGaps(gaps: DocFieldGaps): string {
   if (gaps.places) parts.push(`${gaps.places} 场缺地点`)
   if (gaps.speakers) parts.push(`${gaps.speakers} 句未标说话人`)
   const head = parts.join('、')
-  const named = gaps.scenes.slice(0, 3).join('；')
-  return gaps.scenes.length > 3 ? `${head}（${named} 等）` : `${head}（${named}）`
+  const named = gaps.items.slice(0, 3).map((item) => `第 ${item.no} 场 ${item.label}`).join('；')
+  return gaps.items.length > 3 ? `${head}（${named} 等）` : `${head}（${named}）`
 }

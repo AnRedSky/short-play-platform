@@ -65,6 +65,9 @@
       <span>正文缺口</span>
       <b>{{ scope === '全剧' ? `${gapRows.length} 集待补` : '本集待补' }}</b>
       <em>{{ gapNote }}</em>
+      <button v-if="firstGap" type="button" class="rvb-btn rvb-gap-jump" @click="emit('locate', { ep: firstGap.ep, scene: firstGap.sceneId, block: firstGap.blockId })">
+        去补第 {{ firstGap.ep }} 集 第 {{ firstGap.no }} 场
+      </button>
       <small>缺口只影响「通过」，可以先退回返工</small>
     </div>
 
@@ -399,14 +402,16 @@ const episodeOptions = computed(() => Array.from({ length: Math.max(1, props.tot
 // 正文缺口与写作区、定稿页同源：地点占位与没标说话人都算没写。只拦「通过」，退回不受影响——退回本身就是去补它。
 const gapRows = computed(() =>
   (scope.value === '全剧' ? episodeOptions.value : [ep.value])
-    .map((no) => ({ no, text: describeDocGaps(docFieldGaps(readScriptDoc(props.content, no))) }))
-    .filter((row) => row.text),
+    .map((no) => ({ no, gaps: docFieldGaps(readScriptDoc(props.content, no), no) }))
+    .filter((row) => row.gaps.items.length),
 )
 const gapNote = computed(() =>
   gapRows.value.length
-    ? `${gapRows.value.slice(0, 2).map((row) => `第 ${row.no} 集 ${row.text}`).join('；')}${gapRows.value.length > 2 ? ` 等 ${gapRows.value.length} 集` : ''}`
+    ? `${gapRows.value.slice(0, 2).map((row) => `第 ${row.no} 集 ${describeDocGaps(row.gaps)}`).join('；')}${gapRows.value.length > 2 ? ` 等 ${gapRows.value.length} 集` : ''}`
     : '各集场次地点与说话人都已写清',
 )
+/** 第一处缺口：直接跳到那一场，省去在审核页与正文之间来回找。 */
+const firstGap = computed(() => gapRows.value[0]?.gaps.items[0])
 
 /** 逐集审核结论：已通过、退回待改、待审、未写正文四种，二十集一眼看完，不用一集集点开。 */
 const track = computed(() =>
@@ -669,6 +674,8 @@ function submitRound() {
 .rvb-gaps b { font-size: 11.5px; }
 .rvb-gaps em { flex: 1 1 320px; min-width: 0; font-style: normal; line-height: 1.5; }
 .rvb-gaps small { font-size: var(--text-2xs); color: var(--ds-text-muted); }
+.rvb-gap-jump { height: 22px; padding: 0 9px; font-size: var(--text-2xs); color: var(--ds-warn); background: var(--ds-surface-1); border-color: color-mix(in srgb, var(--ds-warn) 45%, transparent); }
+.rvb-gap-jump:hover { border-color: var(--ds-warn); }
 .rvb-track-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 11px; color: var(--ds-text-muted); }
 .rvb-track-sum { color: var(--ds-text-secondary); }
 .rvb-track-cells { display: flex; flex-wrap: wrap; gap: 3px; }

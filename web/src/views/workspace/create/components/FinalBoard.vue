@@ -128,6 +128,20 @@
         </button>
       </div>
       <p class="fin-need-note">{{ activeGroup?.note }}<span v-if="gapOf(activeNeed).missing"> · 还有 {{ gapOf(activeNeed).missing }} 项字段待补</span></p>
+      <!-- 待补落在哪几场：点一下直接跳到那一集那一场，不用回正文里一集集翻。 -->
+      <div v-if="activeGroup?.gaps?.length" class="fin-gaps">
+        <b>待补位置</b>
+        <button
+          v-for="spot in activeGroup.gaps.slice(0, 6)"
+          :key="`${spot.ep}-${spot.sceneId}-${spot.blockId ?? ''}`"
+          type="button"
+          class="fin-gap"
+          @click="emit('locate', { ep: spot.ep, scene: spot.sceneId, block: spot.blockId })"
+        >
+          E{{ String(spot.ep).padStart(2, '0') }} 第 {{ spot.no }} 场 · {{ spot.label }}
+        </button>
+        <small v-if="activeGroup.gaps.length > 6">另有 {{ activeGroup.gaps.length - 6 }} 处，补完上一批会继续列出</small>
+      </div>
       <div class="fin-needs">
         <div v-for="item in activeGroup?.items ?? []" :key="item.id" class="fin-need">
           <header><b>{{ item.name }}</b><small>{{ item.desc || item.subtitle }}</small></header>
@@ -317,6 +331,7 @@ const emit = defineEmits<{
   (event: 'need-save', payload: { id: string; values: Record<string, string> }): void
   (event: 'final-confirm', payload: { at: string; record: FinalRecord }): void
   (event: 'handoff-confirm', payload: { at: string; note: string; snapshot: HandoffSnapshot }): void
+  (event: 'locate', payload: { ep: number; scene?: string; block?: string }): void
 }>()
 
 const blockLabels = new Map(SCRIPT_BLOCK_TYPES.map((row) => [row.key, row.label]))
@@ -653,6 +668,12 @@ function submitHandoff() {
 .fin-tag { padding: 2px 7px; font-size: 9.5px; color: var(--ds-success); background: var(--ds-success-soft); border-radius: 999px; }
 .fin-snap { display: block; color: var(--ds-text-secondary) !important; font-variant-numeric: tabular-nums; }
 .fin-block { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 7px 10px; font-size: 10.5px; line-height: 1.6; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.fin-gaps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; background: var(--ds-warn-soft); border: 1px solid color-mix(in srgb, var(--ds-warn) 45%, transparent); border-radius: var(--radius-s); }
+.fin-gaps > b { font-size: var(--text-2xs); color: var(--ds-warn); }
+.fin-gaps > small { font-size: var(--text-2xs); color: var(--ds-text-muted); }
+.fin-gap { padding: 2px 8px; font-size: var(--text-2xs); color: var(--ds-warn); cursor: pointer; background: var(--ds-surface-1); border: 1px solid color-mix(in srgb, var(--ds-warn) 45%, transparent); border-radius: var(--radius-pill); }
+.fin-gap:hover { border-color: var(--ds-warn); }
+.fin-gap:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .fin-block b { color: var(--ds-text-primary); font-weight: 600; }
 .fin-actions { display: flex; gap: 6px; }
 .fin-btn { height: 26px; padding: 0 11px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 6px; }
