@@ -74,7 +74,19 @@
           </li>
         </ul>
         <div class="fin-issues">
-          <header><b>未处理问题</b><small>{{ openIssues.length }} 条</small></header>
+          <header>
+            <b>未处理问题</b>
+            <!-- 这里只列前 5 条：条数更多时给一条去审核页看全量的路，别让人以为问题只有这些。 -->
+            <button
+              v-if="openIssues.length > 5"
+              type="button"
+              class="fin-link"
+              @click="emit('check-go', { kind: 'step', step: 'review' })"
+            >
+              查看全部 {{ openIssues.length }} 条
+            </button>
+            <small v-else>{{ openIssues.length }} 条</small>
+          </header>
           <ul>
             <li v-for="row in openIssues.slice(0, 5)" :key="row.id">
               <span class="fin-level" :class="{ 'is-severe': row.level === '严重' }">{{ row.level }}</span>
@@ -83,6 +95,9 @@
             </li>
             <li v-if="!openIssues.length" class="fin-empty">没有未处理问题，可以进入定稿。</li>
           </ul>
+          <small v-if="openIssues.length > 5" class="fin-issues-more">
+            这里只列前 5 条，其余 {{ openIssues.length - 5 }} 条在剧本审核页逐条处理
+          </small>
         </div>
       </article>
 
@@ -706,6 +721,7 @@ function submitHandoff() {
 .fin-btn:disabled { cursor: not-allowed; opacity: 0.5; }
 .fin-btn.is-primary { color: var(--ds-on-interactive); background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .fin-link { padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: transparent; border: 0; }
+.fin-link:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
 .fin-drift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 8px 11px; font-size: 10.5px; line-height: 1.6; color: var(--ds-warning); background: var(--ds-warning-soft); border: 1px solid var(--ds-warning-line, var(--ds-border)); border-radius: var(--radius-s); }
 .fin-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .fin-kpis article { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
@@ -752,6 +768,7 @@ function submitHandoff() {
 .fin-issues li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 5px; align-items: baseline; font-size: 10px; color: var(--ds-text-secondary); }
 .fin-issues li small { grid-column: 2; font-size: 9px; color: var(--ds-text-muted); }
 .fin-issues li.fin-empty { grid-template-columns: minmax(0, 1fr); text-align: left; }
+.fin-issues-more { font-size: 9px; color: var(--ds-text-muted); }
 .fin-level { font-size: 9px; color: var(--ds-warning); }
 .fin-level.is-severe { color: var(--ds-danger); }
 .fin-records, .fin-versions { display: flex; flex-direction: column; gap: 5px; }
