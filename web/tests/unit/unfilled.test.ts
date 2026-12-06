@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isUnfilled, sceneFieldGaps } from '../../src/views/workspace/create/domain/unfilled'
+import { describeDocGaps, docFieldGaps, isUnfilled, sceneFieldGaps } from '../../src/views/workspace/create/domain/unfilled'
 import type { ScriptScene } from '../../src/views/workspace/create/domain/episode-script'
 
 function scene(partial: Partial<ScriptScene> = {}): ScriptScene {
@@ -61,5 +61,35 @@ describe('场次缺口', () => {
       sceneFieldGaps(scene({ location: '未标注场景', blocks: [{ id: 'b1', type: 'dialogue', speaker: '', tone: '', text: '是我。' }] })),
     ).toEqual(['地点未写', '1 句未标说话人'])
     expect(sceneFieldGaps(null)).toEqual([])
+  })
+})
+
+describe('整集缺口汇总', () => {
+  it('按场点名并给出合计，没有缺口时描述为空', () => {
+    const doc = {
+      scenes: [
+        scene(),
+        scene({ id: 's2', no: '02', location: '未标注场景', blocks: [{ id: 'b2', type: 'dialogue', speaker: '', tone: '', text: '谁在外面？' }] }),
+        scene({ id: 's3', no: '03', location: '阁楼', blocks: [{ id: 'b3', type: 'dialogue', speaker: '', tone: '', text: '照片背面有地址。' }] }),
+      ],
+    }
+    const gaps = docFieldGaps(doc)
+    expect(gaps.places).toBe(1)
+    expect(gaps.speakers).toBe(2)
+    expect(gaps.scenes).toEqual(['第 02 场 缺地点、1 句未标说话人', '第 03 场 1 句未标说话人'])
+    expect(describeDocGaps(gaps)).toBe('1 场缺地点、2 句未标说话人（第 02 场 缺地点、1 句未标说话人；第 03 场 1 句未标说话人）')
+
+    expect(describeDocGaps(docFieldGaps({ scenes: [scene()] }))).toBe('')
+    expect(docFieldGaps(null)).toEqual({ places: 0, speakers: 0, scenes: [] })
+  })
+
+  it('点名超过三场时只列前三场并写「等」', () => {
+    const doc = {
+      scenes: ['01', '02', '03', '04'].map((no, index) =>
+        scene({ id: `s${index}`, no, location: '未标注场景', blocks: [] }),
+      ),
+    }
+    const text = describeDocGaps(docFieldGaps(doc))
+    expect(text).toBe('4 场缺地点（第 01 场 缺地点；第 02 场 缺地点；第 03 场 缺地点 等）')
   })
 })

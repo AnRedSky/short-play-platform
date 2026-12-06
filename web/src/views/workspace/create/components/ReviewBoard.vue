@@ -18,7 +18,7 @@
           type="button"
           class="rvb-btn is-primary"
           :disabled="saving || !canOpenSubmit"
-          :title="roundGate.blockers.join('；')"
+          :title="roundGate.openBlockers.join('；') || '可以发起审核'"
           @click="openSubmit"
         >
           发起{{ scope === '全剧' ? '全剧' : '单集' }}审核
@@ -60,6 +60,14 @@
       </div>
     </div>
 
+    <!-- 正文缺口直接用可见条摆出来：它只拦「通过」，不拦「退回」，所以不放在按钮的禁用原因里。 -->
+    <div v-if="gapRows.length" class="rvb-gaps" role="status">
+      <span>正文缺口</span>
+      <b>{{ scope === '全剧' ? `${gapRows.length} 集待补` : '本集待补' }}</b>
+      <em>{{ gapNote }}</em>
+      <small>缺口只影响「通过」，可以先退回返工</small>
+    </div>
+
     <div class="rvb-grid">
       <aside class="rvb-scope">
         <b>问题范围</b>
@@ -95,7 +103,7 @@
         </header>
         <div v-if="locateScene" class="rvb-scene">
           <div class="rvb-scene-head">
-            <b>第 {{ locateScene.no }} 场 · {{ locateScene.location || '地点待定' }}</b>
+            <b :class="{ 'is-warn': isUnfilled(locateScene.location) }">第 {{ locateScene.no }} 场 · {{ isUnfilled(locateScene.location) ? '地点待定' : locateScene.location }}</b>
             <span>{{ locateScene.space || '内外景待定' }} · {{ locateScene.time || '时间待定' }} · {{ locateScene.chars.join('、') || '人物待定' }}</span>
             <p>{{ locateScene.goal || '本场还没有场次目标' }}</p>
           </div>
@@ -287,6 +295,7 @@ import {
   type ReviewScope,
 } from '../domain/review-center'
 import { docFromShots, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from '../domain/episode-script'
+import { describeDocGaps, docFieldGaps, isUnfilled } from '../domain/unfilled'
 import { reviewStateLabel, reviewTrack, reviewTrackSummary } from '../domain/review-track'
 
 const props = defineProps<{
@@ -387,6 +396,18 @@ const layerCounts = computed(() => {
 
 const episodeOptions = computed(() => Array.from({ length: Math.max(1, props.totalEpisodes) }, (_, index) => index + 1))
 
+// 正文缺口与写作区、定稿页同源：地点占位与没标说话人都算没写。只拦「通过」，退回不受影响——退回本身就是去补它。
+const gapRows = computed(() =>
+  (scope.value === '全剧' ? episodeOptions.value : [ep.value])
+    .map((no) => ({ no, text: describeDocGaps(docFieldGaps(readScriptDoc(props.content, no))) }))
+    .filter((row) => row.text),
+)
+const gapNote = computed(() =>
+  gapRows.value.length
+    ? `${gapRows.value.slice(0, 2).map((row) => `第 ${row.no} 集 ${row.text}`).join('；')}${gapRows.value.length > 2 ? ` 等 ${gapRows.value.length} 集` : ''}`
+    : '各集场次地点与说话人都已写清',
+)
+
 /** 逐集审核结论：已通过、退回待改、待审、未写正文四种，二十集一眼看完，不用一集集点开。 */
 const track = computed(() =>
   reviewTrack({
@@ -480,6 +501,7 @@ const roundGate = computed(() => {
   const open = scopeIssues.value.filter((row) => row.handle === '待处理').length
   const passChecks = [
     ...checks,
+    { key: 'gaps', label: scope.value === '全剧' ? '全剧正文缺口已补' : '本集正文缺口已补', ok: gapRows.value.length === 0, note: gapNote.value },
     { key: 'severe', label: '严重问题已处理', ok: severe === 0, note: severe ? `还有 ${severe} 条待处理` : '严重问题已清零' },
     { key: 'handled', label: '问题处理记录完整', ok: open === 0, note: open ? `还有 ${open} 条未留处理记录` : '所有问题都有结论' },
   ]
@@ -488,6 +510,8 @@ const roundGate = computed(() => {
     checks: passChecks,
     ok: passChecks.every((check) => check.ok),
     backOk,
+    // 打开弹层只受这四项限制；严重问题与缺口只影响「通过」，不该出现在「点不了」的原因里。
+    openBlockers: checks.filter((check) => !check.ok).map((check) => `${check.label}：${check.note}`),
     blockers: passChecks.filter((check) => !check.ok).map((check) => `${check.label}：${check.note}`),
   }
 })
@@ -641,6 +665,10 @@ function submitRound() {
 .rvb-summary b { font-size: 12px; color: var(--ds-text-primary); }
 .rvb-summary b.is-bad { color: var(--ds-danger); }
 .rvb-track { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.rvb-gaps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px; font-size: 11px; color: var(--ds-warn); background: var(--ds-warn-soft); border: 1px solid color-mix(in srgb, var(--ds-warn) 45%, transparent); border-radius: var(--radius-s); }
+.rvb-gaps b { font-size: 11.5px; }
+.rvb-gaps em { flex: 1 1 320px; min-width: 0; font-style: normal; line-height: 1.5; }
+.rvb-gaps small { font-size: var(--text-2xs); color: var(--ds-text-muted); }
 .rvb-track-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 11px; color: var(--ds-text-muted); }
 .rvb-track-sum { color: var(--ds-text-secondary); }
 .rvb-track-cells { display: flex; flex-wrap: wrap; gap: 3px; }
@@ -677,6 +705,7 @@ function submitRound() {
 .rvb-locate > header small { font-size: 9.5px; color: var(--ds-text-muted); }
 .rvb-scene { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .rvb-scene-head b { font-size: 11px; color: var(--ds-text-primary); }
+.rvb-scene-head b.is-warn { color: var(--ds-warn); }
 .rvb-scene-head span { display: block; margin-top: 1px; font-size: 9.5px; color: var(--ds-text-muted); }
 .rvb-scene-head p { margin: 4px 0 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-secondary); }
 .rvb-blocks { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }

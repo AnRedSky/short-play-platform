@@ -144,6 +144,45 @@ describe('分集剧本领域', () => {
     expect(passed.checks.every((check) => check.ok)).toBe(true)
   })
 
+  it('地点是占位值时不算字段完整，门禁点名是哪几场', () => {
+    const doc: ScriptDoc = {
+      scenes: [
+        scene(),
+        scene({ id: 's2', no: '02', location: '未标注场景', blocks: [{ id: 'b2', type: 'dialogue', speaker: '顾沉', tone: '', text: '信是谁寄的？' }] }),
+      ],
+      structureConfirmed: '2026-11-29 10:00',
+    }
+    const result = checkEpisodeScriptGate(doc, ['顾沉'])
+    const scenes = result.checks.find((check) => check.key === 'scenes')
+    expect(result.ok).toBe(false)
+    expect(scenes?.ok).toBe(false)
+    expect(scenes?.note).toContain('1/2 场具备')
+    expect(scenes?.note).toContain('第 02 场')
+    expect(scenes?.note).toContain('占位')
+  })
+
+  it('有对白没标说话人时门禁拦住并报句数', () => {
+    const doc: ScriptDoc = {
+      scenes: [
+        scene(),
+        scene({
+          id: 's2',
+          no: '02',
+          blocks: [
+            { id: 'b2', type: 'dialogue', speaker: '', tone: '', text: '谁在外面？' },
+            { id: 'b3', type: 'dialogue', speaker: '顾沉', tone: '', text: '是我。' },
+          ],
+        }),
+      ],
+      structureConfirmed: '2026-11-29 10:00',
+    }
+    const result = checkEpisodeScriptGate(doc, ['顾沉'])
+    const blocks = result.checks.find((check) => check.key === 'blocks')
+    expect(result.ok).toBe(false)
+    expect(blocks?.ok).toBe(false)
+    expect(blocks?.note).toContain('1 句对白没标说话人')
+  })
+
   it('序列化后能无损读回，工作区缺省时不抛错', () => {
     const doc: ScriptDoc = { scenes: [scene()], structureConfirmed: '2026-11-29 10:00' }
     const round = parseScriptDoc(serializeScriptDoc(doc))

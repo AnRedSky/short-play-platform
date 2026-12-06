@@ -44,6 +44,15 @@ html[data-theme="light"] {
   --ds-info: #1d5f9e;
   --ds-info-soft: #eaf3fc;
 
+  /* 旧名别名：--ds-warning / --ds-success 映射到状态令牌正名，避免引用失效后颜色退回继承色。 */
+  --ds-warning: var(--ds-warn);
+  --ds-warning-soft: var(--ds-warn-soft);
+  --ds-warning-line: #e8d4a8;
+  --ds-success: var(--ds-ok);
+  --ds-success-soft: var(--ds-ok-soft);
+  --ds-success-line: #b8e0cd;
+  --ds-danger-line: #f2c9c6;
+
   --shadow-1: 0 1px 2px rgba(23, 35, 52, 0.06);
   --shadow-2: 0 8px 24px rgba(23, 35, 52, 0.1), 0 1px 0 rgba(255, 255, 255, 0.8) inset;
   --shadow-3: 0 28px 72px rgba(23, 35, 52, 0.2);

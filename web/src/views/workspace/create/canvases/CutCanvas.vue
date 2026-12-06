@@ -365,7 +365,7 @@ const stageHint = computed(() => ({
 .track-row { color: var(--ds-text-secondary); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .track-name { color: var(--ds-text-primary); }
 .track-src { color: var(--ds-text-muted); }
-.track-note.warn { color: var(--ds-warning-text, var(--ds-text-secondary)); }
+.track-note.warn { color: var(--ds-warn); }
 .track-note { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--ds-text-muted); }
 .track-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .cut-action { padding: 6px 10px; font-size: 12px; cursor: pointer; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }

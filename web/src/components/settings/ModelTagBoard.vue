@@ -312,7 +312,7 @@ function openEditor(profile: TagProfile) {
 
 .model-category.is-active span {
   background: var(--ds-interactive);
-  color: var(--ds-bg-deep);
+  color: var(--ds-on-interactive);
 }
 
 .model-category:focus-visible {

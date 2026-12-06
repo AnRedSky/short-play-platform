@@ -1464,7 +1464,7 @@ async function signOut() {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--ds-bg-deep);
+  background: var(--ds-sidebar);
   border-right: 1px solid var(--ds-border);
 }
 
@@ -2646,7 +2646,7 @@ async function signOut() {
   gap: 16px;
   padding: 12px 24px;
   border-top: 1px solid var(--ds-border);
-  background: var(--ds-bg-deep);
+  background: var(--ds-sidebar);
   box-shadow: 0 -16px 28px -22px rgba(0, 0, 0, 0.9);
 }
 

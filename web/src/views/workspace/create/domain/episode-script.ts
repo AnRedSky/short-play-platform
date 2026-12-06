@@ -4,6 +4,7 @@
  */
 import type { ContentStore } from '../model'
 import type { GateCheck, GateResult } from './gates'
+import { isUnfilled } from './unfilled'
 import type { Row } from '../../../../services/types.ts'
 
 export type ScriptBlockType = 'action' | 'dialogue' | 'behavior' | 'narration' | 'context' | 'transition'
@@ -418,24 +419,32 @@ export function blockDiff(before: string, after: string): string[] {
 /** 场次字段、内容块、顺序与结构确认四项齐备，才认为本集剧本可交付审核。 */
 export function checkEpisodeScriptGate(doc: ScriptDoc, characters: string[] = []): GateResult {
   const scenes = doc.scenes
-  const filled = scenes.filter((scene) => scene.location && scene.time && scene.space && scene.goal && scene.chars.length)
+  // 地点是「未标注场景」这类占位值时，字段看着非空，实际没写；判齐必须按占位口径来。
+  const filled = scenes.filter((scene) => !isUnfilled(scene.location) && scene.time && scene.space && scene.goal && scene.chars.length)
+  const placeholderScenes = scenes.filter((scene) => isUnfilled(scene.location)).map((scene) => `第 ${scene.no} 场`)
   const blocks = scenes.flatMap((scene) => scene.blocks).filter((block) => text(block.text))
   const hasAction = blocks.some((block) => block.type === 'action')
   const hasDialogue = blocks.some((block) => block.type === 'dialogue')
+  const unlabelled = blocks.filter((block) => block.type === 'dialogue' && isUnfilled(block.speaker)).length
   const checks4 = sceneChecks(scenes, characters)
   const blocking = checks4.filter((check) => check.key === 'timeline' || check.key === 'link')
+  const sceneNote = `${filled.length}/${scenes.length} 场具备地点、内外景、时间、目标与人物`
   const checks: GateCheck[] = [
     {
       key: 'scenes',
       label: '场次字段完整',
       ok: scenes.length > 0 && filled.length === scenes.length,
-      note: `${filled.length}/${scenes.length} 场具备地点、内外景、时间、目标与人物`,
+      note: placeholderScenes.length
+        ? `${sceneNote}；${placeholderScenes.slice(0, 3).join('、')}${placeholderScenes.length > 3 ? ` 等 ${placeholderScenes.length} 场` : ''}地点仍是占位`
+        : sceneNote,
     },
     {
       key: 'blocks',
       label: '内容块可用',
-      ok: blocks.length > 0 && hasAction && hasDialogue,
-      note: blocks.length ? `${blocks.length} 段内容，${hasAction ? '含动作' : '缺动作'}、${hasDialogue ? '含对白' : '缺对白'}` : '还没有写入任何内容',
+      ok: blocks.length > 0 && hasAction && hasDialogue && unlabelled === 0,
+      note: blocks.length
+        ? `${blocks.length} 段内容，${hasAction ? '含动作' : '缺动作'}、${hasDialogue ? '含对白' : '缺对白'}${unlabelled ? `；${unlabelled} 句对白没标说话人` : ''}`
+        : '还没有写入任何内容',
     },
     {
       key: 'order',

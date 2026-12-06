@@ -56,6 +56,17 @@
   --ds-info: #8fb8ff;
   --ds-info-soft: #131d2b;
 
+  /* ---------- 旧名别名 ----------
+     页面里有不少地方写的是 --ds-warning / --ds-success，而状态令牌的正名是 --ds-warn / --ds-ok。
+     别名补在这里，未定义的自定义属性会让整条声明失效、颜色退回继承色，告警与通过状态就看不出来了。 */
+  --ds-warning: var(--ds-warn);
+  --ds-warning-soft: var(--ds-warn-soft);
+  --ds-warning-line: color-mix(in srgb, var(--ds-warn) 45%, transparent);
+  --ds-success: var(--ds-ok);
+  --ds-success-soft: var(--ds-ok-soft);
+  --ds-success-line: color-mix(in srgb, var(--ds-ok) 40%, transparent);
+  --ds-danger-line: color-mix(in srgb, var(--ds-danger) 45%, transparent);
+
   /* ---------- 间距：8px 基础栅格 ---------- */
   --space-half: 4px;
   --space-1: 8px;

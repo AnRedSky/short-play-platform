@@ -1181,7 +1181,7 @@ onBeforeUnmount(() => {
 .sde-more { position: relative; }
 .sde-btn.is-more { display: inline-flex; align-items: center; gap: 4px; }
 .sde-more.is-open .sde-btn.is-more { border-color: var(--ds-interactive-line); color: var(--ds-interactive); }
-.sde-more-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: grid; gap: 2px; width: 258px; padding: 5px; background: var(--ds-surface-1); border: 1px solid var(--ds-border-strong); border-radius: var(--radius-s); box-shadow: var(--ds-shadow-pop, 0 12px 28px rgba(0, 0, 0, 0.28)); }
+.sde-more-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: grid; gap: 2px; width: 258px; padding: 5px; background: var(--ds-surface-1); border: 1px solid var(--ds-border-strong); border-radius: var(--radius-s); box-shadow: var(--shadow-3); }
 .sde-more-menu button { display: grid; gap: 2px; padding: 7px 9px; text-align: left; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 5px; }
 .sde-more-menu button:hover, .sde-more-menu button:focus-visible { background: var(--ds-surface-2); border-color: var(--ds-border); outline: none; }
 .sde-more-menu button:disabled { cursor: not-allowed; opacity: 0.5; }

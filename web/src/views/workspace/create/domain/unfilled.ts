@@ -29,3 +29,46 @@ export function sceneFieldGaps(scene: ScriptScene | null | undefined): string[] 
   if (unlabelled) gaps.push(`${unlabelled} 句未标说话人`)
   return gaps
 }
+
+export interface DocFieldGaps {
+  /** 地点没写的场次数。 */
+  places: number
+  /** 没标说话人的对白句数。 */
+  speakers: number
+  /** 有点名的场次：第 03 场 2 场缺地点、3 句未标说话人，按场列一句。 */
+  scenes: string[]
+}
+
+/** 整集缺口汇总：审核与提交门禁判「能不能往下交」时用同一份统计。 */
+export function docFieldGaps(doc: { scenes: ScriptScene[] } | null | undefined): DocFieldGaps {
+  const scenes = doc?.scenes ?? []
+  let places = 0
+  let speakers = 0
+  const named: string[] = []
+  for (const scene of scenes) {
+    const placeGap = isUnfilled(scene.location)
+    const unlabelled = scene.blocks.filter(
+      (block) => block.type === 'dialogue' && String(block.text ?? '').trim() && isUnfilled(block.speaker),
+    ).length
+    if (placeGap) places += 1
+    speakers += unlabelled
+    if (placeGap || unlabelled) {
+      const parts: string[] = []
+      if (placeGap) parts.push('缺地点')
+      if (unlabelled) parts.push(`${unlabelled} 句未标说话人`)
+      named.push(`第 ${scene.no} 场 ${parts.join('、')}`)
+    }
+  }
+  return { places, speakers, scenes: named }
+}
+
+/** 一句话说清整集缺口，没有缺口时返回空串。 */
+export function describeDocGaps(gaps: DocFieldGaps): string {
+  if (!gaps.places && !gaps.speakers) return ''
+  const parts: string[] = []
+  if (gaps.places) parts.push(`${gaps.places} 场缺地点`)
+  if (gaps.speakers) parts.push(`${gaps.speakers} 句未标说话人`)
+  const head = parts.join('、')
+  const named = gaps.scenes.slice(0, 3).join('；')
+  return gaps.scenes.length > 3 ? `${head}（${named} 等）` : `${head}（${named}）`
+}
