@@ -70,10 +70,15 @@
           <p class="mini-line">光线：{{ row.light }}</p>
           <p class="mini-line">色彩：{{ row.color }}</p>
           <p class="mini-line">陈设：{{ row.props }}</p>
+          <p class="mini-gap" :class="{ 'is-ok': !sceneGaps(row).length }">
+            <template v-if="sceneGaps(row).length">档案缺 {{ sceneGaps(row).length }} 项：{{ sceneGaps(row).join('、') }}</template>
+            <template v-else>档案四项已齐</template>
+          </p>
           <footer>
             <span class="tag">{{ row.version }}</span>
             <span class="tag">{{ row.refs }} 张参考</span>
             <span class="pill" :class="statusTone(row.status)">{{ row.status }}</span>
+            <button type="button" class="open-btn ghost" :aria-label="`编辑场景档案：${row.name}`" @click="emit('scene-edit', row)">编辑档案</button>
           </footer>
         </article>
         <p v-if="!locations.length" class="empty">
@@ -94,9 +99,14 @@
           <p class="mini-line">外观：{{ row.look }}</p>
           <p class="mini-line">状态：{{ row.state }}</p>
           <p class="mini-line">归属：{{ row.owner }}</p>
+          <p class="mini-gap" :class="{ 'is-ok': !propGaps(row).length }">
+            <template v-if="propGaps(row).length">档案缺 {{ propGaps(row).length }} 项：{{ propGaps(row).join('、') }}</template>
+            <template v-else>档案三项已齐</template>
+          </p>
           <footer>
             <span class="tag">{{ row.version }}</span>
             <span class="tag">{{ row.refs }} 张参考</span>
+            <button type="button" class="open-btn ghost" :aria-label="`编辑道具档案：${row.name}`" @click="emit('prop-edit', row)">编辑档案</button>
           </footer>
         </article>
         <p v-if="!propsList.length" class="empty">
@@ -130,6 +140,7 @@ import type { Row } from '../../../../services/types.ts'
 import { baselineActionHint } from '../../../../composables/visualBaseline'
 import { statusTone } from '../helpers'
 import { missingCastFields } from '../domain/cast-fields'
+import { propArchiveGaps, sceneArchiveGaps } from '../domain/asset-fields'
 
 const props = defineProps<{
   step: string
@@ -157,6 +168,8 @@ const emit = defineEmits<{
   (event: 'baseline-apply', row: Record<string, unknown>): void
   (event: 'prop-create'): void
   (event: 'scene-create'): void
+  (event: 'prop-edit', row: Row): void
+  (event: 'scene-edit', row: Row): void
 }>()
 
 /** 角色 id 到基线行的映射：卡片用角色 id 取自己的基线，不必再按顺序对齐。 */
@@ -189,6 +202,16 @@ const confirmed = computed(() => props.characters.filter((row) => /已确认/.te
 /** 档案缺口与人物体系用同一份字段表，避免这边说齐、定稿页说缺。 */
 function castGaps(row: Row) {
   return missingCastFields(row, props.content?.[`cast.${row.id}`] ?? {})
+}
+
+/** 场景档案四项：定稿页取布局作场景描述、取光线作状态变化，都得在卡上可见。 */
+function sceneGaps(row: Row) {
+  return sceneArchiveGaps(row)
+}
+
+/** 道具三项：外观取最新版本、说明与归属决定交接时怎么用。 */
+function propGaps(row: Row) {
+  return propArchiveGaps(row)
 }
 
 const title = computed(() => ({
@@ -250,6 +273,8 @@ const metaText = computed(() => ({
 .mini-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mini-card header b { font-size: 12.5px; color: var(--ds-text-primary); }
 .mini-line { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--ds-text-muted); }
+.mini-gap { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-warning); }
+.mini-gap.is-ok { color: var(--ds-success); }
 .mini-card footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .asset-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
 .asset-head, .asset-row { display: grid; grid-template-columns: minmax(0, 2.2fr) 72px 108px 48px 72px 52px; gap: 8px; align-items: center; padding: 8px 10px; font-size: 11.5px; }

@@ -16,6 +16,7 @@ from app.domains.creation.schemas import (
     AssetCreate,
     AssetDetailRead,
     AssetRead,
+    AssetUpdate,
     AssetVersionCreate,
     AssetVersionRead,
     BlankScriptCreate,
@@ -1423,6 +1424,17 @@ def create_production_scene(
     return _create_asset(db, principal, project_id, payload, "scene", request)
 
 
+@router.patch("/scenes/{scene_id}")
+def update_scene(
+    scene_id: UUID,
+    payload: AssetUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    return _update_asset(db, principal, "scene", scene_id, payload, request)
+
+
 @router.post("/scenes/{scene_id}/versions", status_code=201)
 def create_scene_version(
     scene_id: UUID,
@@ -1454,6 +1466,17 @@ def create_prop(
     return _create_asset(db, principal, project_id, payload, "prop", request)
 
 
+@router.patch("/props/{prop_id}")
+def update_prop(
+    prop_id: UUID,
+    payload: AssetUpdate,
+    request: Request,
+    principal: Principal = Depends(require_permission("creation.write")),
+    db: Session = Depends(get_db),
+) -> dict:
+    return _update_asset(db, principal, "prop", prop_id, payload, request)
+
+
 @router.post("/props/{prop_id}/versions", status_code=201)
 def create_prop_version(
     prop_id: UUID,
@@ -1462,6 +1485,42 @@ def create_prop_version(
     db: Session = Depends(get_db),
 ) -> dict:
     return _create_asset_version(db, principal, "prop", prop_id, payload)
+
+
+def _update_asset(
+    db: Session,
+    principal: Principal,
+    kind: str,
+    asset_id: UUID,
+    payload: AssetUpdate,
+    request: Request,
+) -> dict:
+    asset = creation_service.get_asset_or_404(db, kind, asset_id)
+    _access(db, principal, asset.project_id, need="creation.write")
+    updated = creation_service.update_production_asset(
+        db,
+        kind=kind,
+        asset_id=asset_id,
+        name=payload.name,
+        description=payload.description,
+        prop_kind=payload.kind,
+        prop_owner=payload.owner,
+        scene_type=payload.scene_type,
+        layout=payload.layout,
+        lighting=payload.lighting,
+        color_tone=payload.color_tone,
+        props_note=payload.props_note,
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action=f"{kind}.updated",
+        resource_type=kind,
+        resource_id=str(asset.id),
+        request_id=_request_id(request),
+    )
+    db.commit()
+    return envelope(AssetRead.model_validate(updated).model_dump(mode="json"))
 
 
 def _create_asset(

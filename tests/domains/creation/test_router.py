@@ -170,6 +170,41 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     assert located["color"] == "冷蓝压暗"
     assert located["props"] == "沾水的木箱与一卷缆绳"
 
+    # 档案建完还要能改：补录时漏掉的陈设、光线与色调都应就地补上。
+    scene_patch = client.patch(
+        f"/api/v1/scenes/{production_scene_id}",
+        headers=_headers(admin),
+        json={
+            "name": "Harbor Docks",
+            "description": "Wet concrete at night",
+            "scene_type": "外景",
+            "layout": "卸货平台、吊机与半开的仓库门",
+            "lighting": "码头钠灯压低压暗",
+            "color_tone": "冷蓝偏青",
+            "props_note": "沾水的木箱、一卷缆绳与一只铁皮桶",
+        },
+    )
+    assert scene_patch.status_code == 200, scene_patch.text
+    scene_rows = client.get(f"/api/v1/projects/{project_id}/summary", headers=_headers(admin))
+    located = [row for row in scene_rows.json()["data"]["locations"] if row["name"] == "Harbor Docks"][0]
+    assert located["layout"] == "卸货平台、吊机与半开的仓库门"
+    assert located["light"] == "码头钠灯压低压暗"
+    assert located["color"] == "冷蓝偏青"
+    assert located["props"] == "沾水的木箱、一卷缆绳与一只铁皮桶"
+
+    # 改名撞上同项目已有场景要拦住，不能悄悄建出两张同名档案。
+    client.post(
+        f"/api/v1/projects/{project_id}/scenes",
+        headers=_headers(admin),
+        json={"name": "Pier Office"},
+    )
+    rename_conflict = client.patch(
+        f"/api/v1/scenes/{production_scene_id}",
+        headers=_headers(admin),
+        json={"name": "Pier Office"},
+    )
+    assert rename_conflict.status_code == 409
+
     prop = client.post(
         f"/api/v1/projects/{project_id}/props",
         headers=_headers(admin),
@@ -193,6 +228,18 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     assert listed["owner"] == "Lin"
     assert listed["look"] == "folded paper"
     assert listed["version"] == "v1"
+
+    # 道具分类与归属也会填错，编辑档案要能改回「道具」并换归属人。
+    prop_patch = client.patch(
+        f"/api/v1/props/{prop_id}",
+        headers=_headers(admin),
+        json={"name": "Case File", "description": "Water damaged", "kind": "道具", "owner": "Su"},
+    )
+    assert prop_patch.status_code == 200, prop_patch.text
+    prop_rows = client.get(f"/api/v1/projects/{project_id}/props", headers=_headers(admin))
+    listed = [row for row in prop_rows.json()["data"] if row["id"] == prop_id][0]
+    assert listed["type"] == "道具"
+    assert listed["owner"] == "Su"
 
     storyboard = client.post(
         f"/api/v1/episodes/{episode_id}/storyboards",

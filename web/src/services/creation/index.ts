@@ -46,9 +46,28 @@ export const creationApi = {
       kind: String(payload.kind ?? '道具'),
       owner: String(payload.owner ?? '').trim(),
     }),
+  /** 编辑已建好的道具档案：整份提交，改分类、归属与描述都走这一处。 */
+  updateProp: (id: string, payload: Record<string, unknown>) =>
+    http.patch<Row>(`/props/${encodeURIComponent(id)}`, {
+      name: String(payload.name ?? '').trim(),
+      description: String(payload.description ?? '').trim(),
+      kind: String(payload.kind ?? '道具'),
+      owner: String(payload.owner ?? '').trim(),
+    }),
   /** 场景档案：与正文地点同名，定稿页的场景描述、状态变化才取得到这一段。 */
   createScene: (projectId: string, payload: Record<string, unknown>) =>
     http.post<Row>(`/projects/${projectRef(projectId)}/scenes`, {
+      name: String(payload.name ?? '').trim(),
+      description: String(payload.description ?? '').trim(),
+      scene_type: String(payload.scene_type ?? '内景'),
+      layout: String(payload.layout ?? '').trim(),
+      lighting: String(payload.lighting ?? '').trim(),
+      color_tone: String(payload.color_tone ?? '').trim(),
+      props_note: String(payload.props_note ?? '').trim(),
+    }),
+  /** 编辑已建好的场景档案：漏写的光线、色调、陈设都从这里补。 */
+  updateScene: (id: string, payload: Record<string, unknown>) =>
+    http.patch<Row>(`/scenes/${encodeURIComponent(id)}`, {
       name: String(payload.name ?? '').trim(),
       description: String(payload.description ?? '').trim(),
       scene_type: String(payload.scene_type ?? '内景'),

@@ -436,12 +436,15 @@ def serialize_location(scene: ProductionScene, latest_version: int | None) -> di
     urls = scene.reference_urls or []
     return {
         "id": scene.code,
+        # 卡片上的编号是业务编号，编辑档案要的是内部编号，两个都给出。
+        "record_id": str(scene.id),
         "name": scene.name,
         "type": scene.scene_type,
         "layout": scene.layout,
         "light": scene.lighting,
         "color": scene.color_tone,
         "props": scene.props_note,
+        "description": scene.description,
         "refs": len(urls),
         "version": f"v{latest_version}" if latest_version else "—",
         "rights": scene.rights_note,
@@ -467,6 +470,7 @@ def serialize_prop(prop: Prop, version: PropVersion | None) -> dict:
         "name": prop.name,
         "type": prop.kind or PROP_KIND_DEFAULT,
         "owner": prop.owner,
+        "description": prop.description,
         "look": (version.appearance if version else "") or prop.description,
         "state": PROP_VERSION_LABELS.get(version.status, "草稿") if version else "未出外观版本",
         "refs": 1 if version and version.reference_storage_key else 0,
@@ -1350,6 +1354,42 @@ def create_production_asset(
         row.kind = prop_kind.strip() or PROP_KIND_DEFAULT
         row.owner = prop_owner.strip()
     return creation_repo.add_row(db, row)
+
+
+def update_production_asset(
+    db: Session,
+    *,
+    kind: str,
+    asset_id: UUID,
+    name: str,
+    description: str = "",
+    prop_kind: str = "",
+    prop_owner: str = "",
+    scene_type: str = "",
+    layout: str = "",
+    lighting: str = "",
+    color_tone: str = "",
+    props_note: str = "",
+) -> Any:
+    """编辑已建好的场景或道具档案：整份覆盖，页面不用凑半份补丁。"""
+    row = get_asset_or_404(db, kind, asset_id)
+    clean_name = name.strip()
+    if clean_name and clean_name != row.name:
+        if creation_repo.project_asset_name_exists(db, type(row), row.project_id, clean_name):
+            raise conflict("Asset name already exists in this project", {"name": clean_name})
+        row.name = clean_name
+    row.description = description
+    if kind == "scene":
+        row.scene_type = scene_type.strip() or "内景"
+        row.layout = layout.strip()
+        row.lighting = lighting.strip()
+        row.color_tone = color_tone.strip()
+        row.props_note = props_note.strip()
+    if kind == "prop":
+        row.kind = prop_kind.strip() or PROP_KIND_DEFAULT
+        row.owner = prop_owner.strip()
+    db.flush()
+    return row
 
 
 def create_production_asset_version(

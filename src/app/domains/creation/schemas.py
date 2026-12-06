@@ -227,6 +227,20 @@ class AssetCreate(BaseModel):
     props_note: str = Field(default="", max_length=5000)
 
 
+class AssetUpdate(BaseModel):
+    """编辑档案：字段与建档一致，整份提交，避免半份补丁把其余字段清空。"""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=5000)
+    kind: str = Field(default="", max_length=20)
+    owner: str = Field(default="", max_length=120)
+    scene_type: str = Field(default="", max_length=20)
+    layout: str = Field(default="", max_length=5000)
+    lighting: str = Field(default="", max_length=80)
+    color_tone: str = Field(default="", max_length=40)
+    props_note: str = Field(default="", max_length=5000)
+
+
 class AssetRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

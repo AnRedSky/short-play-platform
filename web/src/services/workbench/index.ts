@@ -162,6 +162,9 @@ export const workbenchApi = {
   createProp: (projectId: string, payload: Row) => creationApi.createProp(projectId, payload),
   /** 场景档案：内外景、布局、光线、色调与陈设一起写，建完由工作台重取汇总。 */
   createScene: (projectId: string, payload: Row) => creationApi.createScene(projectId, payload),
+  /** 编辑档案：整份提交，改分类、归属、光线与陈设都走这一处。 */
+  updateProp: (id: string, payload: Row) => creationApi.updateProp(id, payload),
+  updateScene: (id: string, payload: Row) => creationApi.updateScene(id, payload),
 
   // --- 视频阶段 ---------------------------------------------------------------
   /** 视频阶段一次读完：分镜版本、逐镜候选、最近任务与失败原因。 */

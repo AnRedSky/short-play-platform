@@ -162,6 +162,8 @@
             @baseline-apply="applyBaseline"
             @prop-create="openPropCreate"
             @scene-create="openSceneCreate"
+            @prop-edit="openPropEdit"
+            @scene-edit="openSceneEdit"
           />
           <StoryboardCanvas
             v-else-if="stage === 'storyboard'"
@@ -2131,6 +2133,53 @@ function openPropCreate() {
   })
 }
 
+/** 编辑道具档案：分类填错、归属人换人、外观说明漏写，都在这一处改回。 */
+function openPropEdit(row: Row) {
+  const recordId = String(row.id ?? '')
+  if (!recordId) return
+  ui.openDialog({
+    title: '编辑道具档案',
+    subtitle: '整份保存：分类决定它进「道具」还是「服装」需求，说明与归属用于交接定位。',
+    submitLabel: '保存档案',
+    fields: [
+      {
+        key: 'kind',
+        label: '分类',
+        type: 'select',
+        options: [
+          { value: '道具', label: '道具' },
+          { value: '服装', label: '服装' },
+        ],
+        value: String(row.type ?? '道具'),
+        required: true,
+        hint: '服装会进入「服装」需求，其余进入「道具」。',
+      },
+      { key: 'name', label: '名称', required: true, value: String(row.name ?? '') },
+      { key: 'owner', label: '归属人物', value: String(row.owner ?? ''), placeholder: '例如 苏晴，可留空' },
+      {
+        key: 'description',
+        label: '外观与变化',
+        type: 'textarea',
+        rows: 3,
+        value: String(row.description ?? ''),
+        placeholder: '材质、颜色、磨损痕迹，或跨集的变化。',
+      },
+    ],
+    onSubmit: async (values) => {
+      const name = String(values.name ?? '').trim()
+      if (!name) return false
+      await workbenchApi.updateProp(recordId, {
+        kind: String(values.kind ?? '道具'),
+        name,
+        owner: String(values.owner ?? '').trim(),
+        description: String(values.description ?? '').trim(),
+      })
+      await refreshWorkflow()
+      ui.toast(`「${name}」档案已更新`, 'ok')
+    },
+  })
+}
+
 /**
  * 新增场景档案：名称与正文地点一致，定稿页的场景描述与状态变化才取得到这一份。
  * 内外景、布局、光线、色调、陈设一次写全，避免建完仍是一张空卡片。
@@ -2196,6 +2245,68 @@ function openSceneCreate() {
       })
       await refreshWorkflow()
       ui.toast(`场景档案「${name}」已建立`, 'ok')
+    },
+  })
+}
+
+/** 编辑场景档案：补录时漏掉的布局、光线、色调与陈设，保存后定稿页立即取新值。 */
+function openSceneEdit(row: Row) {
+  const recordId = String(row.record_id ?? '')
+  if (!recordId) {
+    ui.toast('这处场景缺少内部编号，请刷新页面后重试', 'bad')
+    return
+  }
+  ui.openDialog({
+    title: '编辑场景档案',
+    subtitle: '整份保存：定稿页的场景描述取「空间与陈设」，状态变化取「光线」。',
+    submitLabel: '保存档案',
+    fields: [
+      { key: 'name', label: '地点名称', required: true, value: String(row.name ?? '') },
+      {
+        key: 'scene_type',
+        label: '内外景',
+        type: 'select',
+        options: [
+          { value: '内景', label: '内景' },
+          { value: '外景', label: '外景' },
+          { value: '内外景', label: '内外景' },
+        ],
+        value: String(row.type ?? '内景'),
+        required: true,
+      },
+      {
+        key: 'layout',
+        label: '空间与陈设',
+        type: 'textarea',
+        rows: 2,
+        value: String(row.layout ?? ''),
+        placeholder: '空间结构、出入口、固定家具与陈设。',
+      },
+      { key: 'lighting', label: '光线', value: String(row.light ?? ''), placeholder: '例如 烛火从左侧打，梁上有漏光' },
+      { key: 'color_tone', label: '色调', value: String(row.color ?? ''), placeholder: '例如 冷青灰，木色偏暗' },
+      {
+        key: 'props_note',
+        label: '可移动道具',
+        type: 'textarea',
+        rows: 2,
+        value: String(row.props ?? ''),
+        placeholder: '本场会用到、需要跨集保持一致的道具。',
+      },
+    ],
+    onSubmit: async (values) => {
+      const name = String(values.name ?? '').trim()
+      if (!name) return false
+      await workbenchApi.updateScene(recordId, {
+        name,
+        description: String(row.description ?? ''),
+        scene_type: String(values.scene_type ?? '内景'),
+        layout: String(values.layout ?? '').trim(),
+        lighting: String(values.lighting ?? '').trim(),
+        color_tone: String(values.color_tone ?? '').trim(),
+        props_note: String(values.props_note ?? '').trim(),
+      })
+      await refreshWorkflow()
+      ui.toast(`场景档案「${name}」已更新`, 'ok')
     },
   })
 }
