@@ -30,6 +30,8 @@
         </span>
         <span class="shot-meta">{{ shot.angle }} · {{ shot.move }}</span>
         <span class="shot-desc">{{ shot.desc }}</span>
+        <span v-if="shot.vfx" class="shot-note">视觉：{{ shot.vfx }}</span>
+        <span v-if="shot.ambience" class="shot-note">环境声：{{ shot.ambience }}</span>
         <span class="shot-foot">
           <span>{{ shotDurationText(shot.duration) }}</span>
           <span>{{ shot.chars || '空镜' }}</span>
@@ -132,6 +134,7 @@ const subtitle = computed(() => ({
 .shot-meta { font-size: 11.5px; color: var(--ds-text-muted); }
 .shot-desc { font-size: 12px; line-height: 1.55; color: var(--ds-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .shot-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: auto; font-size: 11px; color: var(--ds-text-muted); }
+.shot-note { font-size: 11px; line-height: 1.5; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prop-board { flex: 1; min-height: 0; overflow: auto; }
 .prop-main { display: grid; gap: 12px; padding: 14px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .prop-frame {

@@ -37,7 +37,7 @@ function doc(scenes: ScriptScene[]): ScriptDoc {
 }
 
 function shot(partial: Partial<Row> = {}): Row {
-  return { id: 'SH-01', ep: 1, scene: '01', chars: '顾沉', voice: '', quality: '', ...partial } as Row
+  return { id: 'SH-01', ep: 1, scene: '01', chars: '顾沉', ambience: '', vfx: '', ...partial } as Row
 }
 
 const empty: ContentStore = {}
@@ -149,7 +149,7 @@ describe('extractNeedGroups', () => {
   ]
 
   it('提取六类需求，服装类道具单列', () => {
-    const groups = extractNeedGroups({ content, characters, locations, props, shots: [shot({ voice: '远处火车鸣笛', quality: '雨夜高反差' })], scenes })
+    const groups = extractNeedGroups({ content, characters, locations, props, shots: [shot({ ambience: '远处火车鸣笛', vfx: '雨夜高反差' })], scenes })
     expect(groups.map((group) => group.key)).toEqual(['人物', '场景', '道具', '服装', '声音', '视觉'])
     expect(groups[0].items[0].fields.map((row) => row.key)).toEqual([
       'identity',
@@ -286,7 +286,7 @@ describe('生产交接快照', () => {
       characters,
       locations,
       props,
-      shots: [shot({ voice: '远处火车鸣笛', quality: '雨夜高反差' })],
+      shots: [shot({ ambience: '远处火车鸣笛', vfx: '雨夜高反差' })],
       scenes: [{ ep: 1, scene: scene() }],
     })
   }

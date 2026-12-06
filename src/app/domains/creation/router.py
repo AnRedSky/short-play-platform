@@ -1581,6 +1581,8 @@ def create_shot(
         camera_angle=payload.camera_angle,
         camera_move=payload.camera_move,
         prompt=payload.prompt,
+        vfx_note=payload.vfx_note,
+        ambience_note=payload.ambience_note,
     )
     audit_service.record(
         db,

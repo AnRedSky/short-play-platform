@@ -339,7 +339,7 @@ export function extractNeedGroups(input: {
       note: needNote(input.content, `声音-${speaker}`),
     })
   }
-  const ambience = [...new Set(input.shots.map((shot) => text(shot.voice)).filter(Boolean))]
+  const ambience = [...new Set(input.shots.map((shot) => text(shot.ambience)).filter(Boolean))]
   ambience.slice(0, 6).forEach((line, index) => {
     voices.push({
       id: `声音-环境-${index + 1}`,
@@ -356,7 +356,7 @@ export function extractNeedGroups(input: {
     })
   })
 
-  const visuals: NeedItem[] = [...new Set(input.shots.map((shot) => text(shot.quality)).filter(Boolean))]
+  const visuals: NeedItem[] = [...new Set(input.shots.map((shot) => text(shot.vfx)).filter(Boolean))]
     .slice(0, 6)
     .map((line, index) => ({
       id: `视觉-${index + 1}`,

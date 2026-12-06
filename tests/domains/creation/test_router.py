@@ -192,10 +192,14 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
             "scene_id": production_scene_id,
             "shot_size": "wide",
             "description": "Harbor establishing shot",
+            "vfx_note": "Rain streaks on glass",
+            "ambience_note": "Distant thunder",
         },
     )
     assert shot.status_code == 201, shot.text
     shot_id = shot.json()["data"]["id"]
+    assert shot.json()["data"]["vfx_note"] == "Rain streaks on glass"
+    assert shot.json()["data"]["ambience_note"] == "Distant thunder"
 
     duplicate_shot = client.post(
         f"/api/v1/storyboards/{storyboard_id}/shots",

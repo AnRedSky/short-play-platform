@@ -311,6 +311,9 @@ class Shot(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     camera_angle: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     camera_move: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 视觉要求与环境声是交接用的需求来源，不能拿质检状态顶替。
+    vfx_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ambience_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # 镜级生成参数覆盖：只存这一镜需要改的键，其余仍按项目默认值继承。
     generation_overrides: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")

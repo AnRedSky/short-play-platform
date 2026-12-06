@@ -839,6 +839,9 @@ def list_project_shots(
                 "angle": shot.camera_angle or "—",
                 "move": shot.camera_move or "—",
                 "prompt": shot.prompt,
+                # 交接需求用这两项：视觉要求与环境声，和质检状态分开。
+                "vfx": shot.vfx_note,
+                "ambience": shot.ambience_note,
                 "status": shot.status,
             }
         )
@@ -1379,6 +1382,8 @@ def create_shot(
     camera_angle: str = "",
     camera_move: str = "",
     prompt: str = "",
+    vfx_note: str = "",
+    ambience_note: str = "",
 ) -> Shot:
     get_storyboard_or_404(db, storyboard_id)
     storyboard = get_storyboard_or_404(db, storyboard_id)
@@ -1398,6 +1403,8 @@ def create_shot(
         camera_angle=camera_angle,
         camera_move=camera_move,
         prompt=prompt,
+        vfx_note=vfx_note,
+        ambience_note=ambience_note,
     )
     return creation_repo.add_row(db, shot)
 

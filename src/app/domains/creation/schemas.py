@@ -320,6 +320,9 @@ class ShotCreate(BaseModel):
     camera_angle: str = Field(default="", max_length=40)
     camera_move: str = Field(default="", max_length=40)
     prompt: str = Field(default="", max_length=5000)
+    # 交接需求的来源：视觉要求与环境声各存一份，不拿质检状态当视觉描述。
+    vfx_note: str = Field(default="", max_length=500)
+    ambience_note: str = Field(default="", max_length=500)
 
 
 class ShotGrammarPatch(BaseModel):
@@ -358,6 +361,8 @@ class ShotRead(BaseModel):
     camera_angle: str
     camera_move: str
     prompt: str
+    vfx_note: str
+    ambience_note: str
     status: str
 
 
