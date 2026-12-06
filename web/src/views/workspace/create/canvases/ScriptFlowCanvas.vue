@@ -561,9 +561,17 @@
           </div>
         </header>
         <div class="sfc-story-gate">
-          <span v-for="check in storyGate.checks" :key="check.key" :class="{ 'is-ok': check.ok }">
-            {{ check.label }} · {{ check.note }}
-          </span>
+          <template v-for="check in storyGate.checks" :key="check.key">
+            <button
+              v-if="!check.ok"
+              type="button"
+              class="sfc-gate-go"
+              :aria-label="`去补：${check.label}`"
+              :title="`去补：${check.note}`"
+              @click="goStoryGate(check.key)"
+            >{{ check.label }} · {{ check.note }} →</button>
+            <span v-else class="is-ok">{{ check.label }} · {{ check.note }}</span>
+          </template>
         </div>
         <div class="sfc-facts">
           <div v-for="row in storyRows(['oneLine', 'synopsis', 'theme'])" :key="row.key" class="is-wide">
@@ -1103,8 +1111,6 @@
       :active-episode="activeEpisode"
       :ep="ep"
       :content="content"
-      :story-mainline="storyMainline"
-      :story-ending="storyEnding"
       :start-cast-id="startCastId"
       :focus-key="editorFocus"
       @close="editorOpen = false"
@@ -1854,6 +1860,18 @@ function openStoryField(key: StoryFieldKey) {
   openEditor('manual', 'story', key)
 }
 
+/** 门禁逐项给落点：缺字段就地开编辑面板，人物、关系、事件去各自页，不让红字只能看。 */
+function goStoryGate(key: string) {
+  if (key === 'story') {
+    const first = storyViews.value.find((row) => row.missing)
+    if (first) openStoryField(first.key as StoryFieldKey)
+    return
+  }
+  if (key === 'cast') emit('select', 'cast')
+  else if (key === 'relations') emit('select', 'relations')
+  else if (key === 'events') emit('select', 'plot')
+}
+
 /** 正文写到第几集：分集记录为空但正文已有场次时，页头不能还显示 0 集。 */
 const writtenThrough = computed(() => {
   let last = 0
@@ -1938,21 +1956,6 @@ const pending = computed(() => {
   if (conclusions.value.total === 0) list.push({ key: 'review', title: '尚未发起剧本审核', note: '正式版本需要审核通过后才能作为下游基准。', level: '中', step: 'review' })
   if (epScenes.value.length === 0) list.push({ key: 'plot', title: `第 ${props.ep} 集没有场次正文`, note: '本集镜头未建立，先补场次与动作。', level: '中', step: 'script' })
   return list.slice(0, 3)
-})
-
-const storyMainline = computed(() => {
-  if (storyValues.value.mainline) return storyValues.value.mainline
-  const groups = new Set(displayEpisodes.value.slice(0, 8).map((row) => String(row.title ?? '')).filter(Boolean))
-  return groups.size ? `前八集依次铺开：${[...groups].join('、')}；后续按分集规划推进。` : '尚未建立分集主线。'
-})
-
-const storyEnding = computed(() => {
-  if (storyValues.value.ending) return storyValues.value.ending
-  const last = displayEpisodes.value.at(-1)
-  if (!last) return '尚未确定结局集。'
-  const title = String(last.title ?? '').trim()
-  const shown = title && title !== `第 ${last.no} 集` ? `《${title}》` : ''
-  return `第 ${last.no} 集${shown}收束全剧，回扣开场钩子。`
 })
 
 const storyEvents = computed(() => readStoryEvents(storyValues.value.events))
@@ -2193,9 +2196,12 @@ function removeRelation(index: number) {
 .sfc-story-no { font-family: var(--mono); font-size: 9.5px; color: var(--ds-text-muted); }
 .sfc-story-tabs button.sfc-story-back { display: block; margin-top: 4px; padding: 7px 8px; font-size: 10.5px; color: var(--ds-text-muted); text-align: left; cursor: pointer; background: transparent; border: 0; border-top: 1px solid var(--ds-border); }
 .sfc-story-tabs button.sfc-story-back:hover { color: var(--ds-interactive); }
-.sfc-story-gate { display: flex; flex-wrap: wrap; gap: 5px 10px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
+.sfc-story-gate { display: flex; flex-wrap: wrap; gap: 6px 8px; padding-top: 8px; border-top: 1px dashed var(--ds-border); }
 .sfc-story-gate span { font-size: 10px; color: var(--ds-warning); }
 .sfc-story-gate span.is-ok { color: var(--ds-success); }
+.sfc-gate-go { min-height: 24px; padding: 2px 8px; font-size: 11px; line-height: 1.4; text-align: left; color: var(--ds-warning); cursor: pointer; background: transparent; border: 1px dashed var(--ds-warning-line); border-radius: var(--radius-s); }
+.sfc-gate-go:hover { background: var(--ds-warning-soft); text-decoration: underline; }
+.sfc-gate-go:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
 .sfc-cast-del { padding: 2px 7px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-danger-line, var(--ds-border)); border-radius: var(--radius-s); }
 .sfc-cast-del:hover { background: var(--ds-danger-soft); }
 .sfc-relation-list { display: flex; flex-direction: column; gap: 8px; }

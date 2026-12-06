@@ -85,8 +85,6 @@ const props = defineProps<{
   activeEpisode?: Row
   ep: number
   content: Record<string, Record<string, string>>
-  storyMainline: string
-  storyEnding: string
   startCastId?: string
   /** 从具体字段进来时，打开后把焦点放到该字段，不用再自己找。 */
   focusKey?: string
@@ -225,20 +223,14 @@ function baseValue(key: string): string {
     if (key === 'style') return props.content['idea']?.style ?? ''
   }
   if (props.step === 'story') {
-    if (key === 'oneLine') return props.content.story?.oneLine ?? String(props.chosenPlan?.selling ?? '')
-    if (key === 'synopsis') return props.content.story?.synopsis ?? String(props.briefs[0]?.note ?? '')
-    if (key === 'theme') return props.content.story?.theme ?? String(props.chosenPlan?.theme ?? '')
+    // 七项故事字段只带正式值进编辑框：现用素材在页面上标注来源，不能一打开就当成已写内容。
     if (key === 'selling') return props.content.story?.selling ?? String(props.chosenPlan?.selling ?? '')
     if (key === 'style') return props.content.story?.style ?? ''
-    if (key === 'background') return props.content.story?.background ?? String(props.briefs[0]?.note ?? '')
-    if (key === 'mainline') return props.content.story?.mainline ?? props.storyMainline
-    if (key === 'conflict') return props.content.story?.conflict ?? String(props.chosenPlan?.risk ?? '')
-    if (key === 'events') return props.content.story?.events ?? ''
-    if (key === 'ending') return props.content.story?.ending ?? props.storyEnding
+    return String(props.content.story?.[key as keyof typeof props.content.story] ?? '')
   }
   if (props.step === 'relations') return props.content.story?.relations ?? ''
-  if (props.step === 'ending') return props.content.story?.[key] ?? (key === 'ending' ? props.storyEnding : '')
-  if (props.step === 'state') return props.content.story?.[key] ?? ''
+  if (props.step === 'ending') return String(props.content.story?.[key as keyof typeof props.content.story] ?? '')
+  if (props.step === 'state') return String(props.content.story?.[key as keyof typeof props.content.story] ?? '')
   if (props.step === 'cast') {
     const person = props.characters.find((item) => String(item.id) === targetId.value)
     return props.content[`cast.${targetId.value}`]?.[key] ?? String(person?.[key] ?? '')
