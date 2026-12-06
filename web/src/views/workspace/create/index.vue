@@ -502,7 +502,15 @@ import { clearLegacyKeys, loadWorkspace, saveWorkspace, type ContentStore } from
 import { clockLabel, cloudSyncLabel, hydrateDecision, readCloudAutoLoad, writeCloudAutoLoad } from './domain/cloud-sync'
 import { CANDIDATE_LIMIT, appendCandidate, candidatesFileName, candidatesToJson, exportStamp, mergeCandidates, parseCandidateFile } from './domain/candidate-shelf'
 import { workspaceApi } from '../../../services/workspace'
-import { createVersion, loadVersions, type ScriptVersionRecord } from './versions'
+import {
+  createVersion,
+  loadVersions,
+  mergeVersions,
+  readCloudVersions,
+  withVersionLedger,
+  withoutVersionLedger,
+  type ScriptVersionRecord,
+} from './versions'
 
 const route = useRoute()
 const router = useRouter()
@@ -982,7 +990,7 @@ function persistWorkspace(next?: ContentStore, options: { push?: boolean; flush?
     choice: entryChoice.value,
     content: next ?? content.value,
   })
-  versions.value = loadVersions(projectId)
+  versions.value = mergeVersions(loadVersions(projectId), readCloudVersions(next ?? content.value))
   // 从云端读回来的自动回填只落本机，不再推回云端：否则刚读到的内容会被当成用户改动写一遍，
   // 在「云端更晚」的场景下等于用本机旧稿把云端新稿盖掉。
   if (options.push !== false) {
@@ -1079,6 +1087,8 @@ function applyCloudSnapshot(projectId: string, snapshot: { content: Record<strin
   content.value = (snapshot.content ?? {}) as ContentStore
   entry.value = normalizeEntryKey(snapshot.entry ?? undefined)
   entryChoice.value = normalizeChoiceKey(entry.value, snapshot.choice ?? undefined)
+  // 云端内容晚于本机版本列表到达：这里补一次账本合并，换设备后版本区不会仍显示「本机没有快照」。
+  versions.value = mergeVersions(versions.value, readCloudVersions(content.value))
   saveWorkspace({ projectId, entry: entry.value, choice: entryChoice.value, content: content.value })
 }
 
@@ -2599,16 +2609,21 @@ function recordVersion(name: string, reason: string, source: ContentStore = cont
   const projectId = workspaceKey()
   if (!projectId) return
   const total = Math.max(1, plannedEpisodes.value.length || Number(project.value?.episodes ?? 0))
+  // 快照里不复制版本账本，否则每存一版都会把上一版的账本套进来。
+  const clean = withoutVersionLedger(source)
   const record = createVersion({
     projectId,
     name,
     reason,
     by: String(project.value?.owner ?? '当前用户'),
-    content: source,
-    episodes: writtenEpisodeSet({ episodes: episodeRows.value, content: source }).length,
-    reviewed: reviewedEpisodeSet(reviews.value, total, source).length,
+    content: clean,
+    episodes: writtenEpisodeSet({ episodes: episodeRows.value, content: clean }).length,
+    reviewed: reviewedEpisodeSet(reviews.value, total, clean).length,
   })
   versions.value = [record, ...versions.value.filter((row) => row.id !== record.id)]
+  // 最近几份随项目内容一起上云，换设备后版本清单与恢复能力不再只留在本机。
+  content.value = withVersionLedger(content.value, versions.value)
+  persistWorkspace()
   ui.toast(`已创建版本「${record.name}」`, 'ok')
 }
 
@@ -3366,7 +3381,7 @@ async function load(id: string) {
     entry.value = normalizeEntryKey(saved?.entry)
     entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)
     content.value = saved?.content ?? {}
-    versions.value = loadVersions(id)
+    versions.value = mergeVersions(loadVersions(id), readCloudVersions(content.value))
     clearLegacyKeys()
     // 始终读一次云端：本地为空时用来恢复内容，本地有内容时只为拿到云端版本号，
     // 否则第一次推送会带着 null 基准，直接把别人写的内容盖掉。
