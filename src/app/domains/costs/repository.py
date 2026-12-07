@@ -152,7 +152,11 @@ def list_budget_projects(
     return list(
         db.scalars(
             select(Project)
-            .where(Project.organization_id == organization_id, Project.id.in_(project_ids))
+            .where(
+                Project.organization_id == organization_id,
+                Project.id.in_(project_ids),
+                Project.deleted_at.is_(None),
+            )
             .order_by(Project.created_at.desc())
         ).all()
     )

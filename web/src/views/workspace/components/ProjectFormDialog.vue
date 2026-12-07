@@ -3,8 +3,8 @@
     <form class="modal create-modal" role="dialog" aria-modal="true" :aria-labelledby="titleId" novalidate @submit.prevent="submit">
       <div class="modal-head">
         <div>
-          <h3 :id="titleId">新建项目</h3>
-          <p>基础信息、制作设定与预算团队同页填写；提交后直接进入剧本创作，也可先存草稿。</p>
+          <h3 :id="titleId">{{ editing ? '项目设置' : '新建项目' }}</h3>
+          <p>{{ editing ? '改名称、题材、集数、制作设定与预算；负责人转移与状态推进仍在各自入口完成。' : '基础信息、制作设定与预算团队同页填写；提交后直接进入剧本创作，也可先存草稿。' }}</p>
         </div>
         <button type="button" class="icon-btn modal-close" aria-label="关闭新建项目弹窗" @click="requestClose">
           <AppIcon name="close" :size="18" />
@@ -149,8 +149,9 @@
               </small>
             </div>
             <div class="field-wrap">
-              <label class="field-label" for="np-owner">项目负责人 <span class="text-bad">*</span></label>
+              <label class="field-label" for="np-owner">项目负责人 <span v-if="!editing" class="text-bad">*</span></label>
               <select
+                v-if="!editing"
                 id="np-owner"
                 v-model="form.ownerId"
                 class="field"
@@ -162,9 +163,11 @@
                 <option value="" disabled>请选择负责人</option>
                 <option v-for="user in owners" :key="user.id" :value="user.id">{{ user.name }}</option>
               </select>
+              <input v-else id="np-owner" class="field" :value="ownerName || '未指定'" disabled />
+              <small v-if="editing" class="field-hint">负责人转移在员工授权页单独完成，避免一表改多类受控信息。</small>
               <small v-if="errors.ownerId" id="np-owner-error" class="field-error">{{ errors.ownerId }}</small>
             </div>
-            <div class="field-wrap">
+            <div v-if="!editing" class="field-wrap">
               <label class="field-label" for="np-start-mode">启动方式</label>
               <select id="np-start-mode" v-model="form.startMode" class="field">
                 <option value="draft">先存草稿，稍后开始剧本创作</option>
@@ -179,10 +182,10 @@
       </div>
 
       <div class="modal-foot">
-        <span class="foot-note muted">3 段 · 13 项字段同页填写，窗口较矮时在弹窗内滚动查看</span>
+        <span class="foot-note muted">{{ editing ? '保存后立即生效；集数变化不会自动增删已写分集' : '3 段 · 13 项字段同页填写，窗口较矮时在弹窗内滚动查看' }}</span>
         <div class="foot-actions">
           <button type="button" class="btn" :disabled="saving" @click="requestClose">取消</button>
-          <button type="submit" class="btn primary" :disabled="saving">{{ saving ? '提交中…' : '创建项目' }}</button>
+          <button type="submit" class="btn primary" :disabled="saving">{{ saving ? '提交中…' : editing ? '保存设置' : '创建项目' }}</button>
         </div>
       </div>
     </form>
@@ -201,8 +204,8 @@ import type { Row } from '../../../services/types.ts'
 import AppIcon from '../../../components/ds/AppIcon.vue'
 import { audienceOptions, durationOptions, genreOptions, languageOptions, ratioOptions, styleOptions } from './projectOptions'
 
-const props = defineProps<{ open: boolean }>()
-const emit = defineEmits<{ (event: 'close'): void }>()
+const props = defineProps<{ open: boolean; project?: Row | null }>()
+const emit = defineEmits<{ (event: 'close'): void; (event: 'saved', row: Row): void }>()
 
 const projectStore = useProjectStore()
 const ui = useUiStore()
@@ -216,6 +219,7 @@ const errors = reactive<Record<string, string>>({})
 const departments = ref<{ id: string; name: string }[]>([])
 const owners = ref<Row[]>([])
 const session = useSessionStore()
+const editing = computed(() => Boolean(props.project?.recordId))
 let loadedOptions = false
 
 const form = reactive({
@@ -233,29 +237,56 @@ const form = reactive({
   ownerId: '',
   startMode: 'start',
 })
-const initialSnapshot = JSON.stringify(form)
-const dirty = computed(() => JSON.stringify(form) !== initialSnapshot)
+const initialSnapshot = ref(JSON.stringify(form))
+const dirty = computed(() => JSON.stringify(form) !== initialSnapshot.value)
+const ownerName = computed(
+  () =>
+    String(props.project?.owner || '') ||
+    owners.value.find((row) => String(row.id) === form.ownerId)?.name ||
+    '',
+)
 
 let previousFocus: HTMLElement | null = null
 let previousBodyOverflow = ''
 let ownsScrollLock = false
 
 function reset() {
-  Object.assign(form, {
-    name: '',
-    genre: '',
-    audience: '',
-    episodes: 24,
-    duration: '90 秒 / 集',
-    ratio: '9:16 · 1080×1920',
-    language: '普通话',
-    style: '',
-    constraints: '',
-    budget: 18000,
-    deptId: '',
-    ownerId: '',
-    startMode: 'start',
-  })
+  const project = props.project
+  Object.assign(
+    form,
+    project
+      ? {
+          name: String(project.name ?? ''),
+          genre: String(project.genre ?? ''),
+          audience: String(project.audience ?? ''),
+          episodes: Number(project.episodes || 24),
+          duration: String(project.duration || '90 秒 / 集'),
+          ratio: String(project.ratio || '9:16 · 1080×1920'),
+          language: String(project.language || '普通话'),
+          style: String(project.style || ''),
+          constraints: String(project.constraints || ''),
+          budget: Number(project.budget || 0),
+          deptId: String(project.deptId || ''),
+          ownerId: String(project.ownerId || ''),
+          startMode: 'draft',
+        }
+      : {
+          name: '',
+          genre: '',
+          audience: '',
+          episodes: 24,
+          duration: '90 秒 / 集',
+          ratio: '9:16 · 1080×1920',
+          language: '普通话',
+          style: '',
+          constraints: '',
+          budget: 18000,
+          deptId: '',
+          ownerId: '',
+          startMode: 'start',
+        },
+  )
+  initialSnapshot.value = JSON.stringify(form)
   saving.value = false
   error.value = ''
   clearErrors()
@@ -301,7 +332,7 @@ async function loadOptions() {
       }))
       .filter((row) => row.name)
     const currentUserId = session.identity?.userId ?? ''
-    if (!form.ownerId && currentUserId && owners.value.some((row) => row.id === currentUserId)) {
+    if (!editing.value && !form.ownerId && currentUserId && owners.value.some((row) => row.id === currentUserId)) {
       form.ownerId = currentUserId
     }
     loadedOptions = true
@@ -349,10 +380,21 @@ function validateAll() {
   if (!form.name.trim()) errors.name = '请填写项目名称'
   if (!form.genre.trim()) errors.genre = '请填写题材'
   const episodes = Number(form.episodes)
-  if (!Number.isInteger(episodes) || episodes < 1 || episodes > 60) errors.episodes = '集数需为 1–60 的整数'
-  if (!Number.isFinite(Number(form.budget)) || Number(form.budget) < 1000) errors.budget = '总预算不低于 1000 元'
-  if (!form.ownerId) errors.ownerId = '请选择项目负责人'
-  else if (!owners.value.some((row) => row.id === form.ownerId)) errors.ownerId = '负责人选项未加载，请稍后重试'
+  const minEpisodes = editing.value ? Math.max(1, Number(props.project?.done || 0)) : 1
+  if (!Number.isInteger(episodes) || episodes < minEpisodes || episodes > 60) {
+    errors.episodes =
+      minEpisodes > 1 ? `集数不能低于已成片的 ${minEpisodes} 集，且不超过 60 集` : '集数需为 1–60 的整数'
+  }
+  const budget = Number(form.budget)
+  const minBudget = editing.value ? Math.max(0, Number(props.project?.actual || 0)) : 1000
+  if (!Number.isFinite(budget) || budget < minBudget) {
+    errors.budget =
+      minBudget > 1000 ? `总预算不能低于已发生的 ${minBudget} 元` : '总预算不低于 1000 元'
+  }
+  if (!editing.value) {
+    if (!form.ownerId) errors.ownerId = '请选择项目负责人'
+    else if (!owners.value.some((row) => row.id === form.ownerId)) errors.ownerId = '负责人选项未加载，请稍后重试'
+  }
   const first = ['name', 'genre', 'episodes', 'budget', 'ownerId'].find((key) => errors[key])
   if (first) {
     error.value = '请修正标记字段后再提交'
@@ -367,7 +409,7 @@ async function submit() {
   saving.value = true
   error.value = ''
   try {
-    const created = await projectApi.create({
+    const payload = {
       name: form.name,
       genre: form.genre,
       audience: form.audience,
@@ -378,6 +420,17 @@ async function submit() {
       style: form.style,
       constraints: form.constraints,
       budget: Number(form.budget),
+      departmentId: form.deptId,
+    }
+    if (editing.value && props.project?.recordId) {
+      const updated = await projectApi.update(String(props.project.recordId), payload)
+      ui.toast(`「${updated.name}」设置已保存`)
+      emit('saved', updated)
+      emit('close')
+      return
+    }
+    const created = await projectApi.create({
+      ...payload,
       actual: 0,
       estimated: 0,
       status: form.startMode === 'start' ? '剧本创作中' : '草稿',
@@ -386,7 +439,6 @@ async function submit() {
       delivered: 0,
       quality: '未检测',
       ownerId: form.ownerId,
-      departmentId: form.deptId,
       startMode: form.startMode,
       budgetState: '正常',
       created: formatDateTime(new Date()).slice(0, 10),
@@ -399,7 +451,7 @@ async function submit() {
     emit('close')
     router.push({ path: '/workspace/create', query: { project: String(created.id) } })
   } catch (err) {
-    error.value = (err as Error).message || '创建失败，请稍后重试'
+    error.value = (err as Error).message || (editing.value ? '保存失败，请稍后重试' : '创建失败，请稍后重试')
   } finally {
     saving.value = false
   }

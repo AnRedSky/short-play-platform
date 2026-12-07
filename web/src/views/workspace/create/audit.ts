@@ -127,7 +127,6 @@ export function auditStorySteps(input: {
 
 interface AuditInput {
   project?: Row
-  entry: string
   briefs: Row[]
   creativePlans: Row[]
   characters: Row[]
@@ -165,7 +164,7 @@ function lines(value: unknown): number {
 
 /**
  * 剧本创作六区的统一完成度。
- * 左侧导航、创作首页、后续建议与定稿门禁全部读这一套口径；不再按十个页签另算。
+ * 左侧导航、后续建议与定稿门禁读这一套口径；创作首页只按集看稿件落点，不再重复这一层。
  */
 export function auditScriptFlow(input: AuditInput): FlowAudit {
   const episodes = input.episodeRows
@@ -252,12 +251,13 @@ export function auditScriptFlow(input: AuditInput): FlowAudit {
       'task',
       [
         { label: '作品名称', done: present(input.project?.name) },
-        { label: '题材与受众', done: present(input.project?.genre) && present(input.project?.audience) },
-        { label: '集数与单集时长', done: Number(input.project?.episodes ?? 0) > 0 && present(input.project?.duration) },
-        { label: '创作限制', done: present(input.project?.constraints) },
-        { label: '已选择创作入口', done: input.entry === 'idea' || input.entry === 'import' },
-        { label: '已有创作简报或一句话创意', done: input.briefs.length > 0 || present(idea.premise) },
+        {
+          label: `分集集数（${episodes.length || Number(input.project?.episodes ?? 0)} 集）`,
+          done: episodes.length > 0 || Number(input.project?.episodes ?? 0) > 0,
+        },
+        { label: `已开稿的集（${written.length}/${total}）`, done: written.length > 0 },
       ],
+      '进入本集剧本',
     ),
     item(
       'story',

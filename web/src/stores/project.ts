@@ -58,5 +58,13 @@ export const useProjectStore = defineStore('project', () => {
     localStorage.setItem(STORAGE_KEY, id)
   }
 
-  return { projects, currentId, current, options, loading, load, ensureReady, select }
+  /** 项目被删除或不再可见时，当前选择不能继续指向它；由页面决定下一个选中项。 */
+  function forget(id: string) {
+    projects.value = projects.value.filter((row) => String(row.id) !== String(id))
+    if (String(currentId.value) !== String(id)) return
+    currentId.value = ''
+    localStorage.removeItem(STORAGE_KEY)
+  }
+
+  return { projects, currentId, current, options, loading, load, ensureReady, select, forget }
 })

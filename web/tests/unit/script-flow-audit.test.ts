@@ -63,7 +63,6 @@ const complete = {
     duration: '90 秒',
     constraints: '无血腥镜头',
   },
-  entry: 'idea',
   briefs: [{ note: '雨夜与错认' }],
   creativePlans: [{ selling: '一封信三次错认', theme: '信任', chosen: true }],
   characters: [
@@ -157,7 +156,6 @@ describe('剧本创作六区审计', () => {
   it('空项目从创作首页开始，而不是直接指向定稿', () => {
     const audit = auditScriptFlow({
       project: {},
-      entry: '',
       briefs: [],
       creativePlans: [],
       characters: [],

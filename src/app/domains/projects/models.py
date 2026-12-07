@@ -24,7 +24,16 @@ from app.infrastructure.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "projects"
-    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_projects_org_code"),)
+    # 编号只在未删除项目里唯一：删除后的编号要能重新立项，恢复时若撞号由服务层报冲突。
+    __table_args__ = (
+        Index(
+            "uq_projects_org_code_active",
+            "organization_id",
+            "code",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
 
     organization_id: Mapped[UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
@@ -35,6 +44,14 @@ class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="草稿")
     # Set when a project is paused so ``resume`` can return to the exact state.
     previous_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 软删除：有值即视为在回收站，列表与详情默认都看不到，彻底删除才真正移除行。
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    deleted_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    delete_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
     # Brief fields persisted from the creation page. They are plain columns so
     # PATCH can store them without a second metadata table.
@@ -67,6 +84,7 @@ class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     owner = relationship("User", lazy="joined", foreign_keys=[owner_user_id])
     department = relationship("Department", lazy="joined")
+    deleted_by_user = relationship("User", lazy="joined", foreign_keys=[deleted_by])
 
 
 class ProjectMember(Base, UUIDPrimaryKeyMixin, TimestampMixin):

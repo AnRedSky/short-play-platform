@@ -1,0 +1,977 @@
+[
+  {
+    "at": "2026-12-07T05:16:08.441Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "entry.analysis.start",
+    "level": "info",
+    "detail": {
+      "chapters": 3,
+      "chars": 155,
+      "targetEpisodes": 4,
+      "genre": "选择与代价"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:08.722Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "entry.analysis.end",
+    "level": "info",
+    "detail": {
+      "characters": 2,
+      "relations": 1,
+      "events": 3,
+      "provisional": 3,
+      "readiness": "可进入",
+      "missing": []
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.338Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "entry.submit.start",
+    "level": "info",
+    "detail": {
+      "chapters": 3,
+      "storyFields": 12,
+      "characters": 2,
+      "relations": 1,
+      "boardItems": 3,
+      "readiness": "可进入"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.343Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "entry.submit.start",
+    "level": "info",
+    "detail": {
+      "method": "adapt",
+      "storyFields": 12,
+      "characters": 2,
+      "relations": 1,
+      "boardItems": 848,
+      "goStep": "story"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.345Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story",
+      "fields": 13,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.346Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story",
+      "fields": 13
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.347Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story.relationships",
+      "fields": 1,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.347Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story.relationships",
+      "fields": 1
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.348Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "episode.board",
+      "fields": 2,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.348Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "novel.import",
+      "fields": 6,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.349Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "cast.import.start",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "provisional": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.350Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "select",
+      "step": "story",
+      "cast": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.352Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 0/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.378Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "source.save",
+    "level": "info",
+    "detail": {
+      "ok": true,
+      "fallback": false,
+      "message": "原稿已保留在本机。"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.500Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "cast",
+      "fields": 8,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.502Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "cast.import.one",
+    "level": "info",
+    "detail": {
+      "name": "主角（待命名）",
+      "provisional": true
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.503Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 1/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.851Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "cast",
+      "fields": 8,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.854Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "cast.import.one",
+    "level": "info",
+    "detail": {
+      "name": "对手（待命名）",
+      "provisional": true
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:20.855Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 2/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:21.459Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.gate",
+    "level": "info",
+    "detail": {
+      "ok": true,
+      "checks": [
+        "story:通过",
+        "cast:通过",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:21.886Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "cast.import.end",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "written": 2,
+      "built": 2,
+      "failed": [],
+      "status": "ready"
+    }
+  },
+  {
+    "at": "2026-12-07T05:16:31.622Z",
+    "traceId": "story-mxcthyt5-vkh1",
+    "projectId": "f7e4ad48-7f79-4114-be7e-3b3217b88af4",
+    "stage": "story.confirm",
+    "level": "info",
+    "detail": {
+      "ok": true,
+      "checks": [
+        "故事字段完整",
+        "核心人物建立",
+        "人物关系可追踪",
+        "关键事件支撑主线"
+      ]
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:11.781Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "entry.analysis.start",
+    "level": "info",
+    "detail": {
+      "chapters": 3,
+      "chars": 155,
+      "targetEpisodes": 4,
+      "genre": ""
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:12.064Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "entry.analysis.end",
+    "level": "info",
+    "detail": {
+      "characters": 2,
+      "relations": 1,
+      "events": 3,
+      "provisional": 3,
+      "readiness": "可进入",
+      "missing": []
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.351Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "entry.submit.start",
+    "level": "info",
+    "detail": {
+      "chapters": 3,
+      "storyFields": 12,
+      "characters": 2,
+      "relations": 1,
+      "boardItems": 3,
+      "readiness": "可进入"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.352Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "entry.submit",
+      "method": "adapt",
+      "storyFields": 12,
+      "characters": 2,
+      "relations": 1,
+      "boardItems": 848,
+      "goStep": "story"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.353Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story",
+      "fields": 13,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.354Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story",
+      "fields": 13
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.355Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story.relationships",
+      "fields": 1,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.355Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story.relationships",
+      "fields": 1
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.357Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "episode.board",
+      "fields": 2,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.358Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "novel.import",
+      "fields": 6,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.359Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.start",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "provisional": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.361Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "select",
+      "step": "story",
+      "cast": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.364Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 0/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.374Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.failed",
+    "level": "error",
+    "detail": {
+      "name": "主角（待命名）",
+      "error": "无法连接服务：请确认后端已启动，或网络是否中断"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.376Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.failed",
+    "level": "error",
+    "detail": {
+      "name": "对手（待命名）",
+      "error": "无法连接服务：请确认后端已启动，或网络是否中断"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.377Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.end",
+    "level": "warn",
+    "detail": {
+      "total": 2,
+      "written": 0,
+      "built": 0,
+      "failed": [
+        "主角（待命名）",
+        "对手（待命名）"
+      ],
+      "status": "partial"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.377Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:2 位人物建档失败：主角（待命名）、对手（待命名）。可重试失败人物或手工新增。",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "partial"
+    }
+  },
+  {
+    "at": "2026-12-07T05:24:57.399Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "source.save",
+    "level": "info",
+    "detail": {
+      "ok": true,
+      "fallback": false,
+      "message": "原稿已保留在本机。"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.438Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.start",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "provisional": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.439Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 0/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.486Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "cast",
+      "fields": 8,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.488Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.one",
+    "level": "info",
+    "detail": {
+      "name": "主角（待命名）",
+      "provisional": true
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.489Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 1/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.850Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "cast",
+      "fields": 8,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.852Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.one",
+    "level": "info",
+    "detail": {
+      "name": "对手（待命名）",
+      "provisional": true
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:33.853Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 2/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:34.186Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "story.gate",
+    "level": "info",
+    "detail": {
+      "ok": true,
+      "checks": [
+        "story:通过",
+        "cast:通过",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:25:34.523Z",
+    "traceId": "story-mxctsbr9-caml",
+    "projectId": "e7925180-f51b-4a8b-9ba6-b2601eaca55c",
+    "stage": "cast.import.end",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "written": 2,
+      "built": 2,
+      "failed": [],
+      "status": "ready"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:39.621Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "entry.analysis.start",
+    "level": "info",
+    "detail": {
+      "chapters": 3,
+      "chars": 155,
+      "targetEpisodes": 4,
+      "genre": ""
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:39.895Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "entry.analysis.end",
+    "level": "info",
+    "detail": {
+      "characters": 2,
+      "relations": 1,
+      "events": 3,
+      "provisional": 3,
+      "readiness": "可进入",
+      "missing": []
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.084Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "entry.submit.start",
+    "level": "info",
+    "detail": {
+      "chapters": 3,
+      "storyFields": 12,
+      "characters": 2,
+      "relations": 1,
+      "boardItems": 3,
+      "readiness": "可进入"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.088Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "entry.submit",
+      "method": "adapt",
+      "storyFields": 12,
+      "characters": 2,
+      "relations": 1,
+      "boardItems": 848,
+      "goStep": "story"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.088Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story",
+      "fields": 13,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.089Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story",
+      "fields": 13
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.090Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story.relationships",
+      "fields": 1,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.091Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "story.relationships",
+      "fields": 1
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.091Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "episode.board",
+      "fields": 2,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.094Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "novel.import",
+      "fields": 6,
+      "source": "manual"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.095Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "cast.import.start",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "provisional": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.096Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "select",
+      "step": "story",
+      "cast": 2
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.100Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 0/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.110Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "source.save",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "fallback": false,
+      "message": "原稿没有保留成功；故事创作不受影响，可稍后重试。"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.150Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "cast",
+      "fields": 8,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.154Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "cast.import.one",
+    "level": "info",
+    "detail": {
+      "name": "主角（待命名）",
+      "provisional": true
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.155Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 1/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.514Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.apply",
+    "level": "info",
+    "detail": {
+      "scope": "cast",
+      "fields": 8,
+      "source": "auto"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.516Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "cast.import.one",
+    "level": "info",
+    "detail": {
+      "name": "对手（待命名）",
+      "provisional": true
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:52.517Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.gate",
+    "level": "warn",
+    "detail": {
+      "ok": false,
+      "checks": [
+        "story:通过",
+        "cast:人物建档中 2/2",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:53.118Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "story.gate",
+    "level": "info",
+    "detail": {
+      "ok": true,
+      "checks": [
+        "story:通过",
+        "cast:通过",
+        "relations:通过",
+        "events:通过"
+      ],
+      "castStatus": "loading"
+    }
+  },
+  {
+    "at": "2026-12-07T05:26:53.470Z",
+    "traceId": "story-mxctvhtw-k33e",
+    "projectId": "d8eeedd7-f0d0-451b-9862-1fec52a0788b",
+    "stage": "cast.import.end",
+    "level": "info",
+    "detail": {
+      "total": 2,
+      "written": 2,
+      "built": 2,
+      "failed": [],
+      "status": "ready"
+    }
+  }
+]

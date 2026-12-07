@@ -1,7 +1,7 @@
 /**
  * S3·WSP-03：工作台本地工作区的写入回读与旧缓存迁移。
  *
- * 本地数据层是断网续写的底座：写入必须能原样读回；升级前散在三个键里的草稿要在首次
+ * 本地数据层是断网续写的底座：写入必须能原样读回；升级前散在旧键里的草稿要在首次
  * 读取时并进新键并清掉旧键，否则同一份数据会长期存在两套；坏数据不得把页面打挂。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -56,8 +56,6 @@ describe('工作台本地工作区', () => {
   it('写入后能原样读回', () => {
     saveWorkspace({
       projectId: 'p1',
-      entry: 'script',
-      choice: 'adapt',
       content: { opening: { hook: '雨夜入店' }, episode: { items: '第一集\n第二集' } },
     })
 
@@ -65,20 +63,18 @@ describe('工作台本地工作区', () => {
 
     expect(loaded).not.toBeNull()
     expect(loaded?.version).toBe(2)
-    expect(loaded?.entry).toBe('script')
-    expect(loaded?.choice).toBe('adapt')
     expect(loaded?.content.opening.hook).toBe('雨夜入店')
     expect(readLines(loaded?.content ?? {}, 'episode')).toEqual(['第一集', '第二集'])
   })
 
   it('再次保存同一项目时覆盖而不是新增一份', () => {
-    saveWorkspace({ projectId: 'p1', entry: 'idea', choice: 'spark', content: {} })
-    saveWorkspace({ projectId: 'p1', entry: 'script', choice: 'adapt', content: {} })
+    saveWorkspace({ projectId: 'p1', content: { opening: { hook: '旧' } } })
+    saveWorkspace({ projectId: 'p1', content: { opening: { hook: '新' } } })
 
     const all = JSON.parse(store.get(WORKSPACE_KEY) ?? '{}') as Record<string, unknown>
 
     expect(Object.keys(all)).toEqual(['p1'])
-    expect(loadWorkspace('p1')?.entry).toBe('script')
+    expect(loadWorkspace('p1')?.content.opening.hook).toBe('新')
   })
 
   it('升级后旧缓存被并入新键并清理', () => {
@@ -89,8 +85,6 @@ describe('工作台本地工作区', () => {
 
     const loaded = loadWorkspace('p2')
 
-    expect(loaded?.entry).toBe('script')
-    expect(loaded?.choice).toBe('adapt')
     expect(loaded?.content.opening.hook).toBe('旧稿开头')
     expect(store.get(LEGACY_ENTRY_KEY)).toBeUndefined()
     expect(store.get(LEGACY_CHOICE_KEY)).toBeUndefined()

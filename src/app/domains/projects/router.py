@@ -10,6 +10,7 @@ from app.dependencies.auth import Principal, require_permission
 from app.dependencies.db import get_db
 from app.dependencies.pagination import PaginationParams, get_pagination
 from app.domains.audit import service as audit_service
+from app.domains.projects import deletion as deletion_service
 from app.domains.projects import episode_state as episode_state_service
 from app.domains.projects import profile_backfill
 from app.domains.projects import repository as projects_repo
@@ -26,6 +27,7 @@ from app.domains.projects.schemas import (
     TransitionRequest,
     WorkspaceContentWrite,
 )
+from app.public.exceptions import conflict, not_found
 from app.public.schemas import envelope
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -146,6 +148,22 @@ def project_profile_coverage(
         manage=manageable,
     )
     return envelope(profile_backfill.coverage(db, project_ids=project_ids))
+
+
+@router.get("/trash")
+def list_deleted_projects(
+    pagination: PaginationParams = Depends(get_pagination),
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """回收站：只列已删除项目；恢复与彻底删除都在这一页完成。"""
+    rows, total = projects_repo.list_deleted_projects(
+        db, principal.organization_id, pagination=pagination
+    )
+    return envelope(
+        [deletion_service.serialize_trash_row(project) for project in rows],
+        pagination.meta(total),
+    )
 
 
 @router.get("/{project_id}")
@@ -316,6 +334,148 @@ def update_project(
     db.commit()
     db.refresh(project)
     return envelope(projects_service.serialize_project(project))
+
+
+@router.delete("/{project_id}", status_code=204)
+def delete_project(
+    project_id: UUID,
+    request: Request,
+    reason: str = "",
+    confirm: str = "",
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """移入回收站：项目行保留、默认不可见；彻底删除走另一个接口。"""
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.manage",
+    )
+    if confirm.strip() != project.code:
+        raise conflict(
+            "请输入项目编号确认删除",
+            {"expected": project.code},
+        )
+    preview = deletion_service.preview(db, project)
+    if not preview["deletable"]:
+        raise conflict(
+            str(preview["blockedReason"]),
+            {
+                "status": project.status,
+                "runningTasks": preview["runningTasks"],
+            },
+        )
+    deletion_service.mark_deleted(
+        db, project, actor_user_id=principal.user.id, reason=reason
+    )
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="project.deleted",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=getattr(request.state, "request_id", None),
+        details={
+            "code": project.code,
+            "name": project.title,
+            "reason": reason,
+            "counts": preview["counts"],
+        },
+    )
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/{project_id}/deletion-preview")
+def preview_project_deletion(
+    project_id: UUID,
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = projects_service.get_accessible_project(
+        db,
+        project_id,
+        user_id=principal.user.id,
+        permissions=principal.permissions,
+        permission_needed="project.manage",
+    )
+    return envelope(deletion_service.preview(db, project))
+
+
+def _deleted_project_for_manage(db: Session, project_id: UUID, principal: Principal):
+    project = projects_repo.get_project(db, project_id, include_deleted=True)
+    if project is None or project.organization_id != principal.organization_id:
+        raise not_found("Project not found")
+    return project
+
+
+@router.post("/{project_id}/restore")
+def restore_project(
+    project_id: UUID,
+    request: Request,
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = _deleted_project_for_manage(db, project_id, principal)
+    deletion_service.restore(db, project)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="project.restored",
+        resource_type="project",
+        resource_id=str(project.id),
+        request_id=getattr(request.state, "request_id", None),
+        details={"code": project.code, "name": project.title},
+    )
+    db.commit()
+    db.refresh(project)
+    return envelope(projects_service.serialize_project(project))
+
+
+@router.delete("/{project_id}/purge", status_code=204)
+def purge_project(
+    project_id: UUID,
+    request: Request,
+    confirm: str = "",
+    principal: Principal = Depends(require_permission("project.manage")),
+    db: Session = Depends(get_db),
+) -> Response:
+    """彻底删除：只对回收站中的项目开放，数据库级联与素材文件一起清。"""
+    project = _deleted_project_for_manage(db, project_id, principal)
+    if confirm.strip() != project.code:
+        raise conflict("请输入项目编号确认彻底删除", {"expected": project.code})
+    code, name = project.code, project.title
+    counts, keys = deletion_service.purge(db, project)
+    audit_service.record(
+        db,
+        actor_user_id=principal.user.id,
+        action="project.purged",
+        resource_type="project",
+        resource_id=str(project_id),
+        request_id=getattr(request.state, "request_id", None),
+        details={
+            "code": code,
+            "name": name,
+            "counts": counts,
+            "files": len(keys),
+        },
+    )
+    db.commit()
+    failed = deletion_service.delete_files(keys)
+    if failed:
+        audit_service.record(
+            db,
+            actor_user_id=principal.user.id,
+            action="project.purge_files_failed",
+            resource_type="project",
+            resource_id=str(project_id),
+            request_id=getattr(request.state, "request_id", None),
+            details={"code": code, "count": len(failed), "keys": failed[:50]},
+        )
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{project_id}/transitions")

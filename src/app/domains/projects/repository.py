@@ -10,15 +10,22 @@ from app.dependencies.pagination import PaginationParams
 from app.domains.projects.models import Project, ProjectMember, ProjectTransition
 
 
-def get_project(db: Session, project_id: UUID) -> Project | None:
-    return db.get(Project, project_id)
+def get_project(db: Session, project_id: UUID, *, include_deleted: bool = False) -> Project | None:
+    """默认只取未删除项目；回收站的恢复与彻底删除显式带上已删除。"""
+    query = select(Project).where(Project.id == project_id)
+    if not include_deleted:
+        query = query.where(Project.deleted_at.is_(None))
+    return db.scalar(query)
 
 
-def get_project_for_update(db: Session, project_id: UUID) -> Project | None:
+def get_project_for_update(
+    db: Session, project_id: UUID, *, include_deleted: bool = False
+) -> Project | None:
     """Row lock: serializes concurrent transitions for optimistic checking."""
-    return db.scalar(
-        select(Project).where(Project.id == project_id).with_for_update(of=Project)
-    )
+    query = select(Project).where(Project.id == project_id)
+    if not include_deleted:
+        query = query.where(Project.deleted_at.is_(None))
+    return db.scalar(query.with_for_update(of=Project))
 
 
 def find_transition(
@@ -34,7 +41,11 @@ def find_transition(
 
 def get_project_by_code(db: Session, organization_id: UUID, code: str) -> Project | None:
     return db.scalar(
-        select(Project).where(Project.organization_id == organization_id, Project.code == code)
+        select(Project).where(
+            Project.organization_id == organization_id,
+            Project.code == code,
+            Project.deleted_at.is_(None),
+        )
     )
 
 
@@ -74,8 +85,12 @@ def create_project_row(
 
 
 def _scoped_query(organization_id: UUID, *, user_id: UUID | None, manage: bool):
-    query = select(Project).where(Project.organization_id == organization_id)
-    count_query = select(func.count(Project.id)).where(Project.organization_id == organization_id)
+    query = select(Project).where(
+        Project.organization_id == organization_id, Project.deleted_at.is_(None)
+    )
+    count_query = select(func.count(Project.id)).where(
+        Project.organization_id == organization_id, Project.deleted_at.is_(None)
+    )
     if not manage and user_id is not None:
         member_conditions = (
             ProjectMember.user_id == user_id,
@@ -156,7 +171,9 @@ def list_accessible_project_ids(
     db: Session, organization_id: UUID, *, user_id: UUID, manage: bool
 ) -> list[UUID]:
     """Project ids the principal may read, reused by cross-project ledgers."""
-    query = select(Project.id).where(Project.organization_id == organization_id)
+    query = select(Project.id).where(
+        Project.organization_id == organization_id, Project.deleted_at.is_(None)
+    )
     if not manage:
         query = query.join(ProjectMember, ProjectMember.project_id == Project.id).where(
             ProjectMember.user_id == user_id,
@@ -169,7 +186,13 @@ def list_by_ids(db: Session, project_ids: list[UUID]) -> list[Project]:
     """按标识批量取项目：跨项目巡检一次读齐，避免逐项目回表。"""
     if not project_ids:
         return []
-    return list(db.scalars(select(Project).where(Project.id.in_(project_ids))).all())
+    return list(
+        db.scalars(
+            select(Project).where(
+                Project.id.in_(project_ids), Project.deleted_at.is_(None)
+            )
+        ).all()
+    )
 
 
 def list_members(db: Session, project_id: UUID) -> list[ProjectMember]:
@@ -227,6 +250,7 @@ def list_owned_projects(db: Session, *, organization_id: UUID, user_id: UUID) ->
             select(Project).where(
                 Project.organization_id == organization_id,
                 Project.owner_user_id == user_id,
+                Project.deleted_at.is_(None),
             )
         ).all()
     )
@@ -234,7 +258,11 @@ def list_owned_projects(db: Session, *, organization_id: UUID, user_id: UUID) ->
 
 def list_all_owned_projects_for_user(db: Session, user_id: UUID) -> list[Project]:
     return list(
-        db.scalars(select(Project).where(Project.owner_user_id == user_id)).all()
+        db.scalars(
+            select(Project).where(
+                Project.owner_user_id == user_id, Project.deleted_at.is_(None)
+            )
+        ).all()
     )
 
 
@@ -247,6 +275,7 @@ def list_authorizations_for_user(
         .where(
             Project.organization_id == organization_id,
             ProjectMember.user_id == user_id,
+            Project.deleted_at.is_(None),
         )
         .order_by(ProjectMember.created_at)
     ).all()
@@ -264,6 +293,7 @@ def list_active_memberships(
                 Project.organization_id == organization_id,
                 ProjectMember.user_id == user_id,
                 ProjectMember.is_active.is_(True),
+                Project.deleted_at.is_(None),
             )
         ).all()
     )
@@ -272,9 +302,44 @@ def list_active_memberships(
 def list_all_active_memberships_for_user(db: Session, user_id: UUID) -> list[ProjectMember]:
     return list(
         db.scalars(
-            select(ProjectMember).where(
+            select(ProjectMember)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .where(
                 ProjectMember.user_id == user_id,
                 ProjectMember.is_active.is_(True),
+                Project.deleted_at.is_(None),
             )
         ).all()
+    )
+
+
+def list_deleted_projects(
+    db: Session,
+    organization_id: UUID,
+    *,
+    pagination: PaginationParams,
+) -> tuple[list[Project], int]:
+    """回收站：只列已删除项目，最近删除的在前，供恢复或彻底删除。"""
+    condition = (Project.organization_id == organization_id, Project.deleted_at.is_not(None))
+    rows = db.scalars(
+        select(Project)
+        .where(*condition)
+        .order_by(Project.deleted_at.desc())
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    ).all()
+    total = int(db.scalar(select(func.count(Project.id)).where(*condition)) or 0)
+    return list(rows), total
+
+
+def find_active_project_by_code(
+    db: Session, organization_id: UUID, code: str
+) -> Project | None:
+    """恢复前查重：只看未删除项目，避免恢复后两个同编号项目同时可见。"""
+    return db.scalar(
+        select(Project).where(
+            Project.organization_id == organization_id,
+            Project.code == code,
+            Project.deleted_at.is_(None),
+        )
     )

@@ -166,7 +166,7 @@ def backfill(
     dry_run: bool = False,
 ) -> dict:
     """存量回填：只补空白字段，解析不出的项目进人工清单。"""
-    query = select(Project).order_by(Project.created_at)
+    query = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.created_at)
     # 空列表表示「没有任何可读项目」而不是「全部项目」，否则越权读到别人的画像。
     if project_ids is not None:
         query = query.where(Project.id.in_(project_ids))
@@ -208,7 +208,7 @@ def backfill(
 
 def coverage(db: Session, *, project_ids: list | None = None) -> dict:
     """回填覆盖率：逐维度给已标注、未标注与覆盖率，并附仍缺画像的项目清单。"""
-    query = select(Project).order_by(Project.created_at)
+    query = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.created_at)
     if project_ids is not None:
         query = query.where(Project.id.in_(project_ids))
     rows = list(db.scalars(query).all())

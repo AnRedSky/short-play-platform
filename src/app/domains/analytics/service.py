@@ -96,6 +96,7 @@ def build_analytics(
                 .where(
                     Project.organization_id == organization_id,
                     Project.owner_user_id == user_id,
+                    Project.deleted_at.is_(None),
                 )
                 .order_by(Project.created_at.desc())
             ).all()
@@ -104,7 +105,10 @@ def build_analytics(
         projects = list(
             db.scalars(
                 select(Project)
-                .where(Project.organization_id == organization_id)
+                .where(
+                    Project.organization_id == organization_id,
+                    Project.deleted_at.is_(None),
+                )
                 .order_by(Project.created_at.desc())
             ).all()
         )

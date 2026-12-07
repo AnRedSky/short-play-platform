@@ -53,6 +53,7 @@
         :reviews="reviews"
         :ep="ep"
         :audit="flowAudit"
+        :focus-mode="step === 'task'"
         @select="switchStep"
         @episode="switchEpisode"
       />
@@ -97,8 +98,6 @@
             v-if="!loading && !error && stage === 'script'"
             ref="scriptCanvas"
             :step="step"
-            :entry="entry"
-            :entry-choice="entryChoice"
             :content="content"
             :start-cast-id="selectedCastId"
             :open-cast-for="castFix"
@@ -113,6 +112,7 @@
             :states="episodeStates"
             :reviews="reviews"
             :characters="characters"
+            :cast-import-state="castImportState"
             :locations="locations"
             :creative-plans="creativePlans"
             :briefs="briefs"
@@ -125,14 +125,13 @@
             :project-props="projectProps"
             :script-dirty="scriptDraftDirty"
             @select="switchStep"
-            @entry="openEntry"
-            @entry-choice="pickEntryChoice"
-            @entry-submit="submitEntry"
-            @start="startEntry"
             @apply="applyContent"
+            @entry-cast="applyImportedCast"
+            @notice="ui.toast($event, 'ok')"
             @story-confirm="confirmStory"
             @episode-confirm="confirmEpisodePlan"
             @cast-create="openCastCreate"
+            @cast-retry="retryImportedCast"
             @cast-delete="deleteCast"
             @review="runReview"
             @review-round="runReview"
@@ -457,31 +456,25 @@ import CutCanvas from './canvases/CutCanvas.vue'
 import DeliveryCanvas from './canvases/DeliveryCanvas.vue'
 import {
   buildShotClips,
-  creationEntries,
-  creationEntryOf,
-  normalizeChoiceKey,
-  normalizeEntryKey,
   scriptNavGroupOf,
   stageOf,
   stages,
   statusTone,
   storyCreationSteps,
   type AiParams,
-  type CreationChoiceKey,
-  type CreationEntryKey,
   type ResourceTab,
   type StageKey,
 } from './helpers'
-import type { EntrySubmitPayload, ImportMode } from './entry'
-import { draftToScriptDoc } from './entry'
 import { auditScriptFlow } from './audit'
 import { buildReviewIssues, reviewedEpisodeSet, writtenEpisodeSet } from './review'
 import { parseRelationText, readStoryPlan, readStoryRelations, relationSummary } from './domain/contracts'
+import type { NovelCastProfile } from './domain/novel-analysis'
 import { parseScriptDoc, readScriptDoc, serializeScriptDoc, type ScriptBlock, type ScriptScene } from './domain/episode-script'
 import { checkReviewGate, checkStoryGate, missingStoryFields } from './domain/gates'
 import { checkEpisodePlanGate, readEpisodeBoard, resizeEpisodePlan, stageFor } from './domain/episode-plan'
 import { readReviewRounds, type ReviewRound } from './domain/review-center'
 import { readStoryEvents } from './domain/story-fields'
+import { logStoryFlow } from './domain/story-flow'
 import { readFinalRecords, readEpisodeScenes, type FinalCheckTarget, type FinalRecord } from './domain/final-cut'
 import { isUnfilled } from './domain/unfilled'
 import { loadEpisodeDoc, saveEpisodeDoc } from './domain/episode-script-bridge'
@@ -568,11 +561,17 @@ const timelineCollapsed = ref(false)
 const previewOpen = ref(false)
 
 const ep = ref(1)
-/** 当前创作入口：按项目记住入口与二级方式，切换阶段或刷新后仍保留。 */
-const entry = ref<CreationEntryKey>('idea')
-const entryChoice = ref<CreationChoiceKey>('spark')
 /** 剧本阶段手动编辑/智能草稿的结构化内容，按项目整份保存。 */
 const content = ref<ContentStore>({})
+/** 小说分析人物建档的可见状态：故事页门禁据此区分“建档中/失败/确实缺失”。 */
+const castImportState = ref<{
+  status: 'idle' | 'loading' | 'ready' | 'partial' | 'failed'
+  done: number
+  total: number
+  failed: string[]
+  message: string
+}>({ status: 'idle', done: 0, total: 0, failed: [], message: '' })
+const lastImportedCast = ref<NovelCastProfile[]>([])
 const versions = ref<ScriptVersionRecord[]>([])
 const selectedShotId = ref('')
 const selectedCastId = ref('')
@@ -650,11 +649,10 @@ const episodeStates = computed<Row[]>(() => (workflow.value?.episodeStates ?? []
 const reviews = computed<Row[]>(() => (workflow.value?.reviews ?? []) as Row[])
 const creativePlans = computed<Row[]>(() => (workflow.value?.creativePlans ?? []) as Row[])
 const briefs = computed<Row[]>(() => (workflow.value?.briefs ?? []) as Row[])
-/** 全剧十步的唯一完成度口径，导航、引导与页头共用。 */
+/** 剧本创作的唯一完成度口径，左侧导航、后续建议与定稿门禁共用。 */
 const flowAudit = computed(() =>
   auditScriptFlow({
     project: project.value,
-    entry: entry.value,
     briefs: briefs.value,
     creativePlans: creativePlans.value,
     characters: characters.value,
@@ -772,7 +770,6 @@ const reviewGateIssues = computed(() =>
     totalEpisodes: totalEpisodes.value,
   }).filter((issue) => issue.id !== 'review-coverage'),
 )
-const chosenPlan = computed<Row | undefined>(() => creativePlans.value.find((row) => row.chosen))
 const reviewGate = computed(() =>
   checkReviewGate({
     story: readStoryPlan(content.value),
@@ -986,8 +983,6 @@ function persistWorkspace(next?: ContentStore, options: { push?: boolean; flush?
   if (!projectId) return
   saveWorkspace({
     projectId,
-    entry: entry.value,
-    choice: entryChoice.value,
     content: next ?? content.value,
   })
   versions.value = mergeVersions(loadVersions(projectId), readCloudVersions(next ?? content.value))
@@ -1062,8 +1057,6 @@ async function pushCloud(): Promise<void> {
   cloud.value = { ...cloud.value, state: 'syncing' }
   try {
     const saved = await workspaceApi.writeContent(projectId, {
-      entry: entry.value,
-      choice: entryChoice.value,
       payload: content.value,
       baseRevision: cloud.value.revision || null,
     })
@@ -1083,13 +1076,11 @@ async function pushCloud(): Promise<void> {
  * 把云端快照铺到本机：只在「本机没有内容」或「云端更晚且用户允许自动载入」时调用。
  * 铺完立刻落盘，避免刷新后又认为本机为空。
  */
-function applyCloudSnapshot(projectId: string, snapshot: { content: Record<string, unknown> | null; entry?: string | null; choice?: string | null }) {
+function applyCloudSnapshot(projectId: string, snapshot: { content: Record<string, unknown> | null }) {
   content.value = (snapshot.content ?? {}) as ContentStore
-  entry.value = normalizeEntryKey(snapshot.entry ?? undefined)
-  entryChoice.value = normalizeChoiceKey(entry.value, snapshot.choice ?? undefined)
   // 云端内容晚于本机版本列表到达：这里补一次账本合并，换设备后版本区不会仍显示「本机没有快照」。
   versions.value = mergeVersions(versions.value, readCloudVersions(content.value))
-  saveWorkspace({ projectId, entry: entry.value, choice: entryChoice.value, content: content.value })
+  saveWorkspace({ projectId, content: content.value })
 }
 
 /** 进场那一刻本机内容的写入时间：之后页面自己写回会刷新它，不能拿刷新后的值判断谁更新。 */
@@ -1296,210 +1287,6 @@ function switchStep(key: string) {
   void router.replace({ query: { ...route.query, stage: stage.value, step: key } })
 }
 
-/** 选择顶级入口：只切换入口，不清空已有内容；二级方式与入口一起按项目记住。 */
-function openEntry(key: string) {
-  if (!creationEntries.some((item) => item.key === key)) return
-  const next = normalizeEntryKey(key)
-  entry.value = next
-  entryChoice.value = normalizeChoiceKey(next, entryChoice.value)
-  persistWorkspace()
-  switchStep('task')
-  ui.toast(`已切到「${creationEntryOf(next).label}」，请选择下面的一种具体方式`, 'ok')
-}
-
-function pickEntryChoice(key: string) {
-  const next = normalizeChoiceKey(entry.value, key)
-  entryChoice.value = next
-  persistWorkspace()
-}
-
-/** 从入口流程进入具体工作区；落点仍然在同一个六区主线内。 */
-function startEntry(key: string) {
-  const target = activeStage.value.steps.find((item) => item.key === key)
-  if (!target) return
-  switchStep(key)
-  ui.toast(`已进入「${target.label}」`, 'ok')
-}
-
-/** 入口提交：按阶段执行写简报、生成方向、确认方案与进入工作区，不在生成方向时提前跳页。 */
-async function submitEntry(payload: EntrySubmitPayload) {
-  const projectId = String(project.value?.id ?? route.query.project ?? '')
-  if (!projectId) return
-  entry.value = payload.entry
-  entryChoice.value = payload.choice
-  saving.value = true
-  const current: ContentStore = { ...content.value }
-  const briefBase = {
-    project: projectId,
-    genre: String(project.value?.genre ?? '都市情感'),
-    audience: String(project.value?.audience ?? '泛人群'),
-    style: String(project.value?.style ?? '写实'),
-    constraints: String(project.value?.constraints ?? '无额外限制'),
-    duration: String(project.value?.duration ?? ''),
-    ratio: String(project.value?.ratio ?? ''),
-    language: String(project.value?.language ?? ''),
-  }
-
-  try {
-    if (payload.action === 'generate-directions') {
-      if (!payload.proposal) return
-      current.idea = {
-        ...(current.idea ?? {}),
-        premise: payload.proposal.premise,
-        selling: payload.proposal.selling,
-        theme: payload.proposal.theme,
-        hook: payload.proposal.hook,
-      }
-      content.value = current
-      persistWorkspace()
-      await workbenchApi.createBrief({
-        ...briefBase,
-        note: payload.proposal.premise,
-        mode: payload.proposal.source,
-        status: '已确认',
-      })
-      await workbenchApi.generateCreativePlans({ project: projectId, idea: payload.proposal.premise, count: 3 })
-      await refreshWorkflow()
-      ui.toast('三套故事方向已生成，请比较卖点与风险后选定一套', 'ok')
-      return
-    }
-
-    if (payload.action === 'select-direction') {
-      if (payload.planId) await workbenchApi.selectCreativePlan(payload.planId, projectId)
-      await refreshWorkflow()
-      ui.toast('故事方向已选定，下一步生成故事方案', 'ok')
-      return
-    }
-
-    if (payload.action === 'apply-idea') {
-      if (!payload.proposal || !payload.storyPlan) return
-      if (payload.planId) await workbenchApi.selectCreativePlan(payload.planId, projectId)
-      current.idea = {
-        ...(current.idea ?? {}),
-        premise: payload.proposal.premise,
-        selling: payload.proposal.selling,
-        theme: payload.proposal.theme,
-        hook: payload.proposal.hook,
-      }
-      current.story = {
-        ...(current.story ?? {}),
-        ...payload.storyPlan,
-        oneLine: payload.proposal.selling,
-        synopsis: payload.proposal.premise,
-        theme: payload.proposal.theme,
-        style: String(project.value?.style ?? ''),
-        selling: payload.proposal.selling,
-        events: [
-          `开场：${payload.proposal.hook}`,
-          `升级：${payload.storyPlan.conflict}`,
-          `收束：${payload.storyPlan.ending}`,
-        ].join('\n'),
-      }
-      content.value = current
-      persistWorkspace()
-      await refreshWorkflow()
-      switchStep('story')
-      ui.toast('故事方案已写入，已进入故事创作', 'ok')
-      return
-    }
-
-    if (payload.action !== 'apply-import') return
-    const analysis = payload.analysis
-    if (!analysis) return
-    current.import = {
-      ...(current.import ?? {}),
-      summary: analysis.summary,
-      target: analysis.target,
-      label: analysis.label,
-      score: String(analysis.score),
-      fileName: payload.fileName ?? '',
-      evidence: analysis.evidence.join('；'),
-      excerpt: analysis.excerpt,
-    }
-    if (payload.storyPlan) {
-      current.story = {
-        ...(current.story ?? {}),
-        ...payload.storyPlan,
-        oneLine: analysis.summary,
-        synopsis: analysis.excerpt,
-        style: String(project.value?.style ?? ''),
-        events: analysis.evidence.join('\n'),
-      }
-    }
-    content.value = current
-    persistWorkspace()
-
-    await workbenchApi.createBrief({
-      ...briefBase,
-      note: `${analysis.summary} ${analysis.excerpt}`,
-      mode: payload.choice === 'script' ? '导入剧本' : '导入故事',
-      status: '已导入',
-    })
-    /** 导入正文按用户选的方式落：重排先清旧正文，合并只换同号集，仅存方案一集都不写。 */
-    const importMode = (payload.importMode ?? 'replace') as ImportMode
-    let importedEpisodes = 0
-    if (analysis.target === 'script' && analysis.drafts.length && importMode !== 'plan-only') {
-      const next: ContentStore = { ...content.value }
-      if (importMode === 'replace') {
-        for (const key of Object.keys(next)) {
-          if (/^script\.\d+$/.test(key)) delete next[key]
-        }
-      }
-      for (const draft of analysis.drafts) {
-        next[`script.${draft.no}`] = {
-          ...(importMode === 'merge' ? next[`script.${draft.no}`] ?? {} : {}),
-          doc: draftToScriptDoc(draft),
-        }
-      }
-      content.value = next
-      persistWorkspace(next)
-      importedEpisodes = analysis.drafts.length
-      /** 只给还没有分集记录的集建稿，重复导入不会把同一集建出两套。 */
-      for (const draft of analysis.drafts) {
-        if (episodeRows.value.some((row) => Number(row.no) === draft.no)) continue
-        await workbenchApi.createBlankScript({
-          project: projectId,
-          episode: draft.no,
-          title: draft.title,
-          note: `${payload.fileName || '粘贴内容'} · 系统识别 ${analysis.stats.episodes} 集 ${analysis.stats.scenes} 场 ${analysis.stats.lines} 条对白`,
-          source: {
-            kind: 'import',
-            label: payload.choice === 'script' ? '导入剧本' : '导入故事',
-            fileName: payload.fileName ?? '',
-          },
-        })
-      }
-    }
-    await refreshWorkflow()
-    /** 正文双写：本地工作区即时可用，同时推到云端，换个浏览器打开也还在。 */
-    let syncedEpisodes = 0
-    if (importedEpisodes) {
-      for (const draft of analysis.drafts) {
-        const episodeId = String(
-          episodeRows.value.find((row) => Number(row.no) === draft.no)?.record_id
-            ?? episodeRows.value.find((row) => Number(row.no) === draft.no)?.id
-            ?? '',
-        )
-        if (!episodeId) continue
-        const saved = await saveEpisodeDoc(episodeDeps, episodeId, draftToScriptDoc(draft)).catch(() => null)
-        if (saved?.ok) syncedEpisodes += 1
-      }
-    }
-    const stepKey = analysis.target === 'story' ? 'story' : analysis.target
-    switchStep(stepKey)
-    const importTail = analysis.target === 'script' && analysis.drafts.length
-      ? importMode === 'plan-only'
-        ? '，方案已存好，正文未落'
-        : `，正文已落 ${importedEpisodes} 集${syncedEpisodes < importedEpisodes ? `（云端同步 ${syncedEpisodes} 集，其余留本地）` : ''}`
-      : ''
-    ui.toast(`已分析 ${payload.fileName || '粘贴内容'}，判定完整度 ${analysis.score}%，进入「${analysis.label}」${importTail}`, 'ok')
-  } catch (err) {
-    ui.toast(err instanceof Error ? err.message : '入口内容保存失败', 'bad')
-  } finally {
-    saving.value = false
-  }
-}
-
 /** 保存手动编辑或智能草稿；故事构思同时写入创作简报，智能草稿再生成三套方案。 */
 async function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }) {
   const projectId = currentProjectId()
@@ -1602,7 +1389,7 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
       impactFrom = String(content.value.story?.[impactField] ?? '')
     }
   }
-  if (impactObject && impactField && String(payload.values[impactField] ?? '') !== impactFrom) {
+  if (impactObject && impactField && impactFrom && String(payload.values[impactField] ?? '') !== impactFrom) {
     current['impact.pending'] = {
       object: impactObject,
       field: impactLabels[impactField],
@@ -1629,7 +1416,14 @@ async function applyContent(payload: { scope: string; id?: string; source: 'manu
     // 自动保存也要排一次云同步：以前只落本机，关系、事件这类自动保存的改动
     // 要等到下一次手动操作才顺带推上去，换台机器就看不到。手动改动仍立即推。
     persistWorkspace(current, { push: true, flush: payload.source !== 'auto' })
-  } catch {
+    logStoryFlow('story.apply', { scope: payload.scope, fields: Object.keys(payload.values).length, source: payload.source })
+  } catch (reason) {
+    logStoryFlow('story.apply', {
+      scope: payload.scope,
+      fields: Object.keys(payload.values).length,
+      error: reason instanceof Error ? reason.message : '本机保存失败',
+    }, 'error')
+    ui.toast('内容没有写进本机，请检查浏览器存储空间后重试', 'bad')
     return
   }
   content.value = current
@@ -2106,10 +1900,12 @@ async function confirmStory() {
   if (!projectId) return
   const gate = storyGate.value
   if (!gate.ok) {
+    logStoryFlow('story.confirm', { ok: false, blockers: gate.blockers }, 'warn')
     switchStep('story')
     ui.toast(`故事方案未确认：${gate.blockers.slice(0, 3).join('；')}`, 'bad')
     return
   }
+  logStoryFlow('story.confirm', { ok: true, checks: gate.checks.map((check) => check.label) })
   const confirmed = await ui.confirm(
     '确认故事方案',
     `将通过 ${gate.checks.length} 项检查：${gate.checks.map((check) => check.label).join('、')}。确认后生成正式故事版本，后续修改会形成新版本。`,
@@ -2408,6 +2204,138 @@ function openSceneEdit(row: Row) {
   })
 }
 
+/** 小说导入分析出的人物：按姓名去重建档，再把身份、性格、目标、变化、外形与造型写进档案。 */
+async function applyImportedCast(cast: NovelCastProfile[]) {
+  const projectId = currentProjectId()
+  lastImportedCast.value = cast
+  if (!projectId) {
+    castImportState.value = { status: 'failed', done: 0, total: cast.length, failed: [], message: '当前项目编号缺失，人物档案无法建立。' }
+    logStoryFlow('cast.import.failed', { reason: '缺少项目编号' }, 'error')
+    return
+  }
+  if (!cast.length) {
+    castImportState.value = { status: 'failed', done: 0, total: 0, failed: [], message: '分析结果没有识别到可建档人物，请在人物体系手工补齐。' }
+    logStoryFlow('cast.import.failed', { reason: '分析结果没有人物', total: 0 }, 'error')
+    ui.toast('小说分析没有识别到人物，请在人物体系手工补齐', 'bad')
+    return
+  }
+
+  castImportState.value = { status: 'loading', done: 0, total: cast.length, failed: [], message: '' }
+  logStoryFlow('cast.import.start', { total: cast.length, provisional: cast.filter((person) => person.provisional).length })
+  let written = 0
+  let built = 0
+  const failedNames: string[] = []
+  for (const person of cast) {
+    const name = String(person.name ?? '').trim()
+    if (!name) {
+      failedNames.push('未命名人物')
+      castImportState.value = { ...castImportState.value, failed: [...failedNames] }
+      continue
+    }
+    const existing = characters.value.find((row) => String(row.name ?? '').trim() === name)
+    let castId = existing ? String(existing.id) : ''
+    const age = person.setting.match(/(\d{1,2})\s*岁/)?.[1] ?? ''
+    const build = person.setting.replace(/\d{1,2}\s*岁\s*·?\s*/, '').trim()
+    if (!castId) {
+      try {
+        const created = await workbenchApi.createCharacter({
+          project: projectId,
+          name,
+          role: person.identity || '配角',
+          age,
+          look: person.look || '',
+          costume: person.costume || '',
+          goal: person.goal || '',
+          status: '草稿',
+          refs: 0,
+          version: 'v1',
+          reuse: '待定',
+        })
+        castId = String(created?.id ?? '')
+        if (castId) built += 1
+      } catch (reason) {
+        failedNames.push(name)
+        logStoryFlow('cast.import.failed', {
+          name,
+          error: reason instanceof Error ? reason.message : '创建接口失败',
+        }, 'error')
+        castImportState.value = { ...castImportState.value, failed: [...failedNames] }
+        continue
+      }
+    }
+    if (!castId) {
+      failedNames.push(name)
+      castImportState.value = { ...castImportState.value, failed: [...failedNames] }
+      continue
+    }
+    const values: Record<string, string> = {}
+    if (person.identity) values.identity = person.identity
+    if (person.personality) values.personality = person.personality
+    if (person.goal) values.goal = person.goal
+    if (person.arc) values.arc = person.arc
+    if (person.look) values.look = person.look
+    if (person.costume) values.costume = person.costume
+    if (person.arc) values.state = person.arc
+    if (age) values.age = age
+    if (build) values.build = build
+    if (Object.keys(values).length) {
+      await applyContent({ scope: 'cast', id: castId, source: 'auto', values })
+    }
+    written += 1
+    logStoryFlow('cast.import.one', { name, provisional: Boolean(person.provisional) })
+    castImportState.value = { ...castImportState.value, done: written, failed: [...failedNames] }
+  }
+
+  if (built) {
+    try {
+      await refreshWorkflow()
+    } catch {
+      castImportState.value = {
+        status: 'failed',
+        done: written,
+        total: cast.length,
+        failed: failedNames,
+        message: '人物已创建，但工作区刷新失败；请点重试刷新，或刷新页面后继续。',
+      }
+      ui.toast('人物已创建，但工作区刷新失败，请重试', 'bad')
+      return
+    }
+  }
+
+  const partial = failedNames.length > 0
+  castImportState.value = {
+    status: partial ? 'partial' : 'ready',
+    done: written + failedNames.length,
+    total: cast.length,
+    failed: failedNames,
+    message: partial
+      ? `${failedNames.length} 位人物建档失败：${failedNames.join('、')}。可重试失败人物或手工新增。`
+      : `已按小说分析写入 ${written} 位人物档案。`,
+  }
+  logStoryFlow('cast.import.end', {
+    total: cast.length,
+    written,
+    built,
+    failed: failedNames,
+    status: castImportState.value.status,
+  }, partial ? 'warn' : 'info')
+  if (!written) {
+    ui.toast('小说分析没有写入人物档案，可在人物体系手工补齐', 'bad')
+    return
+  }
+  const tail = [built ? `新建 ${built} 位` : '', failedNames.length ? `${failedNames.length} 位失败` : ''].filter(Boolean).join('，')
+  ui.toast(`已按小说分析写入 ${written} 位人物档案${tail ? `（${tail}）` : ''}`, partial ? 'bad' : 'ok')
+}
+
+/** 人物建档失败后的重试入口：复用同一份分析结果，只补失败或尚未建立的人物。 */
+function retryImportedCast() {
+  if (!lastImportedCast.value.length) {
+    ui.toast('没有可重试的人物分析结果，请回到创作首页重新分析', 'bad')
+    return
+  }
+  void applyImportedCast(lastImportedCast.value)
+}
+
 /** 新增人物走正式角色接口，创建后刷新工作区；身份、外观与服装字段同时写入人物档案。 */function openCastCreate() {
   const projectId = currentProjectId()
   if (!projectId) return
@@ -2544,8 +2472,6 @@ async function appendReviewRound(payload: ReviewPayload) {
         }
         rows = [...merged.values()].sort((left, right) => right.round - left.round).slice(0, 20)
         const saved = await workspaceApi.writeContent(projectId, {
-          entry: entry.value,
-          choice: entryChoice.value,
           payload: { ...latest.content, 'review.round': { items: JSON.stringify(rows) } },
           baseRevision: latest.revision,
         })
@@ -3372,14 +3298,12 @@ async function load(id: string) {
     if (!saved && shortId && shortId !== id) {
       const legacy = loadWorkspace(shortId)
       if (legacy) {
-        saveWorkspace({ projectId: id, entry: legacy.entry, choice: legacy.choice, content: legacy.content })
+        saveWorkspace({ projectId: id, content: legacy.content })
         saved = loadWorkspace(id)
       }
     }
     // 进场读对的写入时间，供云端更新判断使用；页面随后自己写回会刷新记录里的时间。
     bootLocalStamp = saved?.updatedAt ?? ''
-    entry.value = normalizeEntryKey(saved?.entry)
-    entryChoice.value = normalizeChoiceKey(entry.value, saved?.choice)
     content.value = saved?.content ?? {}
     versions.value = mergeVersions(loadVersions(id), readCloudVersions(content.value))
     clearLegacyKeys()
@@ -3673,8 +3597,10 @@ onBeforeUnmount(() => {
     grid-template-columns: 176px minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) 28px;
   }
-  /* 剧本十步在中等宽度改为整行横向，避免 176 像素窄栏把中文竖排。 */
-  .create-body.is-script {
+  /* 剧本十步在中等宽度改为整行横向，避免 176 像素窄栏把中文竖排。
+     右栏收起时的三列规则特异性更高，这里必须一起覆盖，否则中等宽度仍是三列。 */
+  .create-body.is-script,
+  .create-body.is-script.is-assistant-closed {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr) 28px;
   }
@@ -3700,7 +3626,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 860px) {
   .create-body,
-  .create-body.is-script {
+  .create-body.is-script,
+  .create-body.is-script.is-assistant-closed {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr) 28px;
   }

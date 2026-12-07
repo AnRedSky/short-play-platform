@@ -19,12 +19,21 @@
       <div class="card ws-projects">
         <div class="card-head">
           <div>
-            <h3 class="card-title">项目</h3>
-            <p class="card-sub">按关联关系、状态与部门筛选；点击行查看详情，右侧动作直接进入创作工作台。</p>
+            <h3 class="card-title">{{ trashMode ? '回收站' : '项目' }}</h3>
+            <p class="card-sub">
+              {{ trashMode ? '已删除的项目默认不可见；可恢复，也可彻底删除。系统不会自动清理。' : '按关联关系、状态与部门筛选；点击行查看详情，右侧动作直接进入创作工作台。' }}
+            </p>
           </div>
-          <span class="filter-count">{{ visible.length }} / {{ projects.length }} 个</span>
+          <div class="head-tools">
+            <span v-if="!trashMode" class="filter-count">{{ visible.length }} / {{ projects.length }} 个</span>
+            <span v-else class="filter-count">{{ trashRows.length }} 个</span>
+            <button class="btn ghost" type="button" @click="toggleTrash">
+              {{ trashMode ? '返回项目列表' : '回收站' }}
+            </button>
+          </div>
         </div>
 
+        <template v-if="!trashMode">
         <div class="tabs ws-tabs">
           <button v-for="tab in relationTabs" :key="tab.key" class="tab" :class="{ active: query.relation === tab.key }" @click="query.relation = tab.key">
             {{ tab.label }}<span class="count-badge">{{ tab.count }}</span>
@@ -74,6 +83,30 @@
         @row-click="openRow"
         @retry="load"
       />
+        </template>
+
+        <DataTable
+          v-else
+          :columns="trashColumns"
+          :rows="trashRows"
+          row-key="id"
+          :loading="trashLoading"
+          :error="trashError"
+          empty-title="回收站是空的"
+          empty-hint="移入回收站的项目会出现在这里，可恢复或彻底删除。"
+          @retry="loadTrash"
+        >
+          <template #actions="{ row }">
+            <div class="row-actions">
+              <button class="btn ghost" type="button" :disabled="trashBusy === row.recordId" @click="restoreRow(row)">
+                恢复
+              </button>
+              <button class="btn ghost text-bad" type="button" :disabled="trashBusy === row.recordId" @click="askPurge(row)">
+                彻底删除
+              </button>
+            </div>
+          </template>
+        </DataTable>
       </div>
 
       <aside class="ws-side">
@@ -148,6 +181,24 @@
           <button class="btn primary" @click="openCreate(selected.id)">进入创作工作台</button>
           <button class="btn" @click="go('projects/lifecycle', selected.id)">项目生命周期</button>
           <button class="btn" @click="goStudio('manage')">剧本版本</button>
+          <button
+            class="btn"
+            type="button"
+            :disabled="!session.can('project.manage')"
+            :title="session.can('project.manage') ? '改基础信息' : permissionHint('project.manage')"
+            @click="openSettings(selected)"
+          >
+            项目设置
+          </button>
+          <button
+            class="btn text-bad"
+            type="button"
+            :disabled="!canDeleteSelected"
+            :title="deleteHint"
+            @click="askDelete(selected)"
+          >
+            移入回收站
+          </button>
         </div>
         <dl class="kv-lite">
           <dt>题材</dt><dd>{{ selected.genre }}</dd>
@@ -200,7 +251,29 @@
       </div>
     </AppDrawer>
 
-    <ProjectCreateDialog :open="createOpen" @close="createOpen = false" />
+    <ProjectFormDialog
+      :open="createOpen"
+      @close="createOpen = false"
+    />
+    <ProjectFormDialog
+      :open="settingsOpen"
+      :project="pendingSettings"
+      @close="settingsOpen = false"
+      @saved="onSettingsSaved"
+    />
+    <ProjectDeleteDialog
+      :open="deleteOpen"
+      :project="pendingDelete"
+      @close="deleteOpen = false"
+      @deleted="onDeleted"
+      @lifecycle="goLifecycle(pendingDelete)"
+    />
+    <ProjectPurgeDialog
+      :open="purgeOpen"
+      :project="pendingPurge"
+      @close="purgeOpen = false"
+      @purged="onPurged"
+    />
   </section>
 </template>
 
@@ -230,11 +303,15 @@ import StatusPill from '../../components/ui/StatusPill.vue'
 import AppDrawer from '../../components/ui/AppDrawer.vue'
 import AppIcon from '../../components/ds/AppIcon.vue'
 import type { IconName } from '../../components/ds/icons'
-import ProjectCreateDialog from './components/ProjectCreateDialog.vue'
+import ProjectFormDialog from './components/ProjectFormDialog.vue'
+import ProjectDeleteDialog from './components/ProjectDeleteDialog.vue'
+import ProjectPurgeDialog from './components/ProjectPurgeDialog.vue'
+import { useUiStore } from '../../stores/ui'
 
 const session = useSessionStore()
 const project = useProjectStore()
 const inbox = useInboxStore()
+const ui = useUiStore()
 const router = useRouter()
 // 未挂部门的项目在列表、筛选与抽屉里都写同一句话，避免一处空白一处破折号。
 const UNASSIGNED_DEPARTMENT = '未归属部门'
@@ -244,6 +321,18 @@ const loading = ref(false)
 /** 列表读取失败的说明：与「没有项目」是两回事，不能都显示成空表。 */
 const loadError = ref('')
 const createOpen = ref(false)
+const settingsOpen = ref(false)
+const pendingSettings = ref<Row | null>(null)
+/** 回收站与项目列表共用一张卡，切换时只换数据源，不新开页面。 */
+const trashMode = ref(false)
+const trashRows = ref<Row[]>([])
+const trashLoading = ref(false)
+const trashError = ref('')
+const trashBusy = ref('')
+const deleteOpen = ref(false)
+const pendingDelete = ref<Row | null>(null)
+const purgeOpen = ref(false)
+const pendingPurge = ref<Row | null>(null)
 const showAudits = ref(false)
 const { activeId, isOpen, open: openPanel, close: closePanel } = useRoutePanel('project')
 const selected = computed(() => projects.value.find((row) => String(row.id) === activeId.value) ?? null)
@@ -294,6 +383,31 @@ const columns: Column[] = [
   { key: 'quality', label: '质量', pill: true, width: '58px', nowrap: true },
   { key: 'updated', label: '最近更新', width: '112px', nowrap: true, format: (row) => formatDateTime(row.updated) },
 ]
+
+const trashColumns: Column[] = [
+  { key: 'name', label: '项目', width: '200px' },
+  { key: 'status', label: '原状态', pill: true, width: '96px', nowrap: true },
+  { key: 'deletedAt', label: '删除时间', width: '132px', nowrap: true, format: (row) => formatDateTime(row.deletedAt) },
+  { key: 'deletedBy', label: '删除人', width: '96px', nowrap: true },
+  { key: 'remainingDays', label: '建议处理', width: '96px', nowrap: true, format: (row) => Number(row.remainingDays ?? 0) > 0 ? `${Number(row.remainingDays)} 天内` : '已到期' },
+  { key: 'deleteReason', label: '删除原因', wrap: true },
+]
+
+/** 删除入口只对草稿与已终止开放；其余状态把原因写清楚，不让按钮静默失效。 */
+const canDeleteSelected = computed(
+  () =>
+    session.can('project.manage') &&
+    Boolean(selected.value) &&
+    ['草稿', '已终止'].includes(String(selected.value?.status ?? '')),
+)
+const deleteHint = computed(() => {
+  if (!session.can('project.manage')) return permissionHint('project.manage')
+  if (!selected.value) return '先选择项目'
+  if (!['草稿', '已终止'].includes(String(selected.value.status))) {
+    return '只有草稿或已终止项目可以移入回收站；在制项目请先在生命周期终止'
+  }
+  return '移入回收站，可恢复'
+})
 
 const runningTasks = computed(() => Number((home.value.metrics || []).find((item: Row) => item.label === '运行任务')?.value ?? 0))
 const taskGroups = computed(() => {
@@ -441,6 +555,89 @@ function openRow(row: Row) {
   openPanel(String(row.id))
 }
 
+async function toggleTrash() {
+  trashMode.value = !trashMode.value
+  if (trashMode.value) await loadTrash()
+}
+
+async function loadTrash() {
+  trashLoading.value = true
+  trashError.value = ''
+  try {
+    const result = await projectApi.trash()
+    trashRows.value = result.rows
+  } catch (cause) {
+    trashError.value = describeError(cause)
+  } finally {
+    trashLoading.value = false
+  }
+}
+
+function askDelete(row: Row | null) {
+  if (!row) return
+  pendingDelete.value = row
+  deleteOpen.value = true
+}
+
+function openSettings(row: Row | null) {
+  if (!row) return
+  pendingSettings.value = row
+  settingsOpen.value = true
+}
+
+async function onSettingsSaved() {
+  settingsOpen.value = false
+  pendingSettings.value = null
+  await load()
+}
+
+function askPurge(row: Row) {
+  pendingPurge.value = row
+  purgeOpen.value = true
+}
+
+async function onDeleted() {
+  const row = pendingDelete.value
+  deleteOpen.value = false
+  pendingDelete.value = null
+  if (row) {
+    const id = String(row.id)
+    project.forget(id)
+    projects.value = projects.value.filter((item) => String(item.id) !== id)
+    if (activeId.value === id) closePanel()
+  }
+  ui.toast('项目已移入回收站')
+  await Promise.all([load(), trashMode.value ? loadTrash() : Promise.resolve()])
+}
+
+async function restoreRow(row: Row) {
+  if (trashBusy.value) return
+  trashBusy.value = String(row.recordId || '')
+  try {
+    await projectApi.restore(String(row.recordId))
+    ui.toast(`已恢复「${row.name}」`)
+    await Promise.all([loadTrash(), load()])
+  } catch (cause) {
+    ui.toast(describeError(cause), 'bad')
+  } finally {
+    trashBusy.value = ''
+  }
+}
+
+async function onPurged() {
+  const row = pendingPurge.value
+  purgeOpen.value = false
+  pendingPurge.value = null
+  if (row) ui.toast(`已彻底删除「${row.name}」`)
+  await loadTrash()
+}
+
+function goLifecycle(row: Row | null) {
+  if (!row) return
+  deleteOpen.value = false
+  go('projects/lifecycle', row.recordId || row.id)
+}
+
 async function load() {
   loading.value = true
   loadError.value = ''
@@ -491,6 +688,8 @@ onMounted(load)
 .dept-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dept-cell .filter { min-width: 160px; }
 .dept-cell .field-error { flex-basis: 100%; color: var(--danger, #ff6b6b); font-size: 12px; }
+.head-tools { display: flex; align-items: center; gap: 8px; }
+.row-actions { display: flex; justify-content: flex-end; gap: 4px; white-space: nowrap; }
 @media (max-width: 1280px) {
   .ws-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -29,6 +29,29 @@ export const projectApi = {
     rememberProject(dto)
     return toProjectRow(dto)
   },
+  /** 回收站：只列已删除项目，页面按删除时间与剩余天数展示。 */
+  trash: async (params: Record<string, unknown> = { limit: 100 }) => {
+    const result = await http.list<ProjectDto>('/projects/trash', params)
+    return { ...result, rows: result.rows.map(toProjectRow) }
+  },
+  /** 删除预览：能删不能删、会带走多少关联对象，都在确认弹窗里先给用户看。 */
+  deletionPreview: (id: string) =>
+    http.get<Record<string, unknown>>(`/projects/${projectRef(id)}/deletion-preview`),
+  /** 移入回收站：编号确认与原因走查询串，成功回空体。 */
+  remove: (id: string, confirm: string, reason = '') => {
+    const query = new URLSearchParams({ confirm, reason })
+    return http.del<void>(`/projects/${projectRef(id)}?${query.toString()}`)
+  },
+  restore: async (id: string) => {
+    const dto = await http.post<ProjectDto>(`/projects/${projectRef(id)}/restore`)
+    rememberProject(dto)
+    return toProjectRow(dto)
+  },
+  /** 彻底删除：只对回收站里的项目开放，仍要再输一次编号。 */
+  purge: (id: string, confirm: string) => {
+    const query = new URLSearchParams({ confirm })
+    return http.del<void>(`/projects/${projectRef(id)}/purge?${query.toString()}`)
+  },
   summary: async (id: string) =>
     toProjectSummary(await http.get<Record<string, unknown>>(`/projects/${projectRef(id)}/summary`)),
   /** 画像分布：题材、受众、风格、时长的项目数分布，与列表筛选同一可见范围。 */

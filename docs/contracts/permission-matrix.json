@@ -145,6 +145,12 @@
       "actions": [
         {
           "domain": "costs",
+          "handler": "repair_cost_ledger",
+          "method": "POST",
+          "path": "/costs/ledger-repair"
+        },
+        {
+          "domain": "costs",
           "handler": "update_budget",
           "method": "PATCH",
           "path": "/projects/{project_id}/budget"
@@ -167,6 +173,12 @@
           "handler": "cost_summary",
           "method": "GET",
           "path": "/costs/summary"
+        },
+        {
+          "domain": "costs",
+          "handler": "cost_ledger_check",
+          "method": "GET",
+          "path": "/costs/ledger-check"
         },
         {
           "domain": "costs",
@@ -234,6 +246,18 @@
           "handler": "create_export",
           "method": "POST",
           "path": "/projects/{project_id}/exports"
+        },
+        {
+          "domain": "assist",
+          "handler": "run_assist_generation",
+          "method": "POST",
+          "path": "/projects/{project_id}/assist/generate"
+        },
+        {
+          "domain": "assist",
+          "handler": "cancel_assist_task",
+          "method": "POST",
+          "path": "/projects/{project_id}/assist/tasks/{task_id}/cancel"
         },
         {
           "domain": "creation",
@@ -357,6 +381,12 @@
         },
         {
           "domain": "creation",
+          "handler": "update_scene",
+          "method": "PATCH",
+          "path": "/scenes/{scene_id}"
+        },
+        {
+          "domain": "creation",
           "handler": "create_scene_version",
           "method": "POST",
           "path": "/scenes/{scene_id}/versions"
@@ -366,6 +396,12 @@
           "handler": "create_prop",
           "method": "POST",
           "path": "/projects/{project_id}/props"
+        },
+        {
+          "domain": "creation",
+          "handler": "update_prop",
+          "method": "PATCH",
+          "path": "/props/{prop_id}"
         },
         {
           "domain": "creation",
@@ -438,6 +474,12 @@
           "handler": "cancel_generation_task",
           "method": "POST",
           "path": "/generation/tasks/{task_id}/cancel"
+        },
+        {
+          "domain": "projects",
+          "handler": "write_workspace_content",
+          "method": "PUT",
+          "path": "/{project_id}/workspace-content"
         },
         {
           "domain": "workflow",
@@ -1209,9 +1251,39 @@
         },
         {
           "domain": "projects",
+          "handler": "list_deleted_projects",
+          "method": "GET",
+          "path": "/trash"
+        },
+        {
+          "domain": "projects",
           "handler": "update_project",
           "method": "PATCH",
           "path": "/{project_id}"
+        },
+        {
+          "domain": "projects",
+          "handler": "delete_project",
+          "method": "DELETE",
+          "path": "/{project_id}"
+        },
+        {
+          "domain": "projects",
+          "handler": "preview_project_deletion",
+          "method": "GET",
+          "path": "/{project_id}/deletion-preview"
+        },
+        {
+          "domain": "projects",
+          "handler": "restore_project",
+          "method": "POST",
+          "path": "/{project_id}/restore"
+        },
+        {
+          "domain": "projects",
+          "handler": "purge_project",
+          "method": "DELETE",
+          "path": "/{project_id}/purge"
         },
         {
           "domain": "projects",
@@ -1327,6 +1399,18 @@
           "handler": "list_project_asset_reuse",
           "method": "GET",
           "path": "/projects/{project_id}/asset-reuse"
+        },
+        {
+          "domain": "assist",
+          "handler": "read_assist_models",
+          "method": "GET",
+          "path": "/projects/{project_id}/assist/models"
+        },
+        {
+          "domain": "assist",
+          "handler": "read_assist_task",
+          "method": "GET",
+          "path": "/projects/{project_id}/assist/tasks/{task_id}"
         },
         {
           "domain": "audio",
@@ -1666,6 +1750,12 @@
         },
         {
           "domain": "projects",
+          "handler": "read_workspace_content",
+          "method": "GET",
+          "path": "/{project_id}/workspace-content"
+        },
+        {
+          "domain": "projects",
           "handler": "transition_project",
           "method": "POST",
           "path": "/{project_id}/transitions"
@@ -1855,6 +1945,6 @@
       "summary": "查看生产任务与调用记录"
     }
   ],
-  "route_count": 275,
+  "route_count": 290,
   "unguarded": []
 }

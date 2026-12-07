@@ -21,8 +21,6 @@
     "test:e2e:provider": "node scripts/run-real-e2e.mjs provider"
   },
   "dependencies": {
-    "mammoth": "^1.13.0",
-    "pdfjs-dist": "^4.10.38",
     "pinia": "^2.2.0",
     "vue": "^3.5.0",
     "vue-router": "^4.4.0"

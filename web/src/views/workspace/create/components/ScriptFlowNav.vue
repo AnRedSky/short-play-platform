@@ -6,7 +6,7 @@
       <small class="sf-sub">{{ project?.code || '—' }} · {{ episodeCount ?? episodeRows.length }} 集 · 六区创作</small>
     </header>
 
-    <div class="sf-progress">
+    <div v-if="!focusMode" class="sf-progress">
       <div class="sf-progress-top">
         <span>当前作品进度</span>
         <b>{{ percent }}%</b>
@@ -68,7 +68,7 @@
       </ol>
     </div>
 
-    <footer class="sf-foot">
+    <footer v-if="!focusMode" class="sf-foot">
       <span>{{ activeLabel }}</span>
       <b>第 {{ ep }} 集</b>
       <small>{{ script ? scriptVersionText(script.version) : '未建立版本' }} · {{ scriptStatusLabel(script, finalConfirmed) }}</small>
@@ -100,6 +100,8 @@ const props = defineProps<{
   episodeCount?: number
   /** 定稿结果：确认定稿后状态显示「已定稿」，不再显示后端原始状态。 */
   finalConfirmed?: boolean
+  /** 创作首页只回答本集写作，隐藏六区进度与版本页脚，避免和右侧稿件台账各解释一套进度。 */
+  focusMode?: boolean
 }>()
 
 const emit = defineEmits<{

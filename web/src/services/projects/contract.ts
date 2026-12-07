@@ -65,6 +65,7 @@ export function toProjectRow(dto: ProjectDto): Row {
     ...dto,
     id,
     name: String(dto.name ?? dto.title ?? ''),
+    recordId,
     record_id: recordId,
     status: projectStatus(dto.status),
     genre: dto.genre ?? '',

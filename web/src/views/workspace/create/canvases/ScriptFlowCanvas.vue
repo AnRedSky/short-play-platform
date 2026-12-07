@@ -9,7 +9,7 @@
         <div class="sfc-meta">
           <span v-if="script" class="pill accent">{{ scriptVersionText(script.version) }} · {{ scriptStatusLabelText }}</span>
           <span class="pill" :title="episodeCountHint">{{ episodeCount }} 集</span>
-          <span class="pill" title="按已排定的分镜统计：组数取自分镜所属场号，不等于正文已写场次">
+          <span v-if="step !== 'task'" class="pill" title="按已排定的分镜统计：组数取自分镜所属场号，不等于正文已写场次">
             第 {{ ep }} 集 · 分镜 {{ shots.length }} 镜（{{ epScenes.length }} 个镜组）
           </span>
         </div>
@@ -21,7 +21,7 @@
             title="按当前项目信息与已有内容拼一份草稿，不调用模型；要模型生成请用右侧「模型生成」"
             @click="openEditor('ai')"
           >
-            {{ step === 'episode' ? '按模板补全' : '按模板起草' }}
+            {{ step === 'episode' ? '按模板补全' : step === 'story' ? '按模板补齐' : '按模板起草' }}
           </button>
         </div>
         <div v-else-if="step === 'script'" class="sfc-actions">
@@ -35,6 +35,11 @@
         </div>
         <div v-else-if="step === 'review'" class="sfc-actions">
           <span class="sfc-hint">本集还没有剧本版本：先在「分集剧本」写完场次与对白并保存版本，才能发起审核。</span>
+        </div>
+        <div v-if="hasImportedNovel && !entryRollback" class="sfc-actions">
+          <button type="button" class="sfc-action" @click="openNovelSource">小说原稿</button>
+          <button type="button" class="sfc-action" @click="copyDiagnostics">诊断信息</button>
+          <button type="button" class="sfc-action" @click="startRollback">回撤改编</button>
         </div>
       </div>
     </header>
@@ -56,429 +61,58 @@
     </nav>
 
 
-    <!-- 01 创作任务 -->
-    <div v-if="step === 'task'" class="sfc-board">
-      <article class="sfc-card sfc-entry-panel">
-        <header class="sfc-card-head">
-          <div><b>从这里开始</b><small>选好入口与方式即可动笔；已有内容不会被清空</small></div>
-          <button type="button" class="sfc-link" @click="startEntryFlow">直接开始 →</button>
-        </header>
+    <!-- 01 创作首页：创作入口。新作品从零开始，已有内容从上次停下处继续 -->
+    <div v-if="step === 'task'" class="sfc-board sfc-home">
+      <CreationEntry
+        v-if="!hasCreationBasics || entryRollback"
+        :project-id="String(project?.recordId || project?.id || '')"
+        :project-name="String(project?.name || '')"
+        :restore-source="entryRollback"
+        :initial-episodes="String(storyValues.targetEpisodes || '')"
+        :initial-genre="String(storyValues.theme || '')"
+        @submit="onEntrySubmit"
+        @skip="openEpisodeScript(1)"
+        @cancel="cancelRollback"
+      />
 
-        <!-- 入口与方式并排：原来上下两段各占一行，把输入区推到了首屏之外。 -->
-        <div class="sfc-entry-row">
-          <div class="sfc-entry-col">
-            <span class="sfc-col-label">入口</span>
-            <div class="sfc-entry-grid sfc-entry-grid--two">
-              <button
-                v-for="mode in creationEntries"
-                :key="mode.key"
-                type="button"
-                class="sfc-entry-item"
-                :class="{ 'is-on': mode.key === entry }"
-                :title="mode.note"
-                @click="chooseEntry(mode.key)"
-              >
-                <span class="sfc-entry-icon"><AppIcon :name="mode.icon" :size="16" /></span>
-                <span class="sfc-entry-text">
-                  <b>{{ mode.label }}</b>
-                  <small>{{ mode.badge }}</small>
-                </span>
-                <span class="sfc-entry-go" aria-hidden="true">→</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="sfc-entry-col">
-            <span class="sfc-col-label">方式</span>
-            <div class="sfc-choice-grid">
-              <button
-                v-for="item in currentEntry.choices"
-                :key="item.key"
-                type="button"
-                class="sfc-choice-item"
-                :class="{ 'is-on': item.key === choiceKey }"
-                @click="chooseChoice(item.key)"
-              >
-                <span class="sfc-choice-icon"><AppIcon :name="item.kind === 'upload' ? 'story' : 'spark'" :size="15" /></span>
-                <span class="sfc-choice-text">
-                  <b>{{ item.label }}</b>
-                  <small>{{ item.badge }}</small>
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <section v-if="activeChoice" class="sfc-entry-input">
-          <header class="sfc-entry-input-head">
+      <template v-else>
+        <article class="sfc-card sfc-resume">
+          <header class="sfc-card-head">
             <div>
-              <b>{{ activeChoice.inputTitle }}</b>
-              <small>{{ activeChoice.inputHint }}</small>
+              <b>继续创作</b>
+              <small>当前停在第 {{ ep }} 集；首页只负责进入，正文在分集剧本里写。</small>
             </div>
-            <span class="sfc-tag">{{ activeChoice.label }}</span>
+            <span class="sfc-tag">{{ homeNowState }}</span>
           </header>
 
-          <p v-if="draftRestored" class="sfc-draft">
-            <span>已恢复 {{ draftSavedAt }} 未完成的初始化，可接着上次这一步继续</span>
-            <button type="button" class="sfc-link" @click="dropDraft">放弃草稿重新开始</button>
-          </p>
-
-          <template v-if="activeChoice.kind === 'text'">
-            <textarea
-              v-if="!ideaProposal"
-              v-model="textInput"
-              class="sfc-entry-textarea"
-              :rows="activeChoice.key === 'spark' ? 3 : 5"
-              :placeholder="activeChoice.placeholder"
-              @input="resetResult"
-            />
-            <footer v-if="!ideaProposal" class="sfc-entry-actions">
-              <span>{{ textInput.trim().length }} 字 · {{ activeChoice.key === 'spark' ? '一句话足以开始' : '偏好越清楚，方向越可用' }}</span>
-              <button type="button" class="sfc-action is-primary" :disabled="!textInput.trim() || busy" @click="makeIdea">
-                生成故事创意方案
-              </button>
-            </footer>
-          </template>
-
-          <template v-else>
-            <div
-              class="sfc-upload"
-              :class="{ 'is-filled': Boolean(fileName), 'is-busy': busy }"
-              role="button"
-              tabindex="0"
-              @click="pickFile"
-              @keydown.enter.prevent="pickFile"
-              @dragover.prevent
-              @drop.prevent="onDrop"
-            >
-              <input ref="fileInput" type="file" class="sfc-file" :accept="activeChoice.accept" @change="onFileChange" />
-              <span class="sfc-upload-icon"><AppIcon name="download" :size="18" /></span>
-              <b>{{ fileName || '点击选择文件，或拖到这里' }}</b>
-              <small>{{ fileName ? `${fileSizeLabel} · 已读取正文 ${textInput.trim().length.toLocaleString('zh-CN')} 字` : activeChoice.inputHint }}</small>
-              <em v-if="fileName">重新选择</em>
+          <div class="sfc-resume-body">
+            <div class="sfc-resume-ep">
+              <b>第 {{ ep }} 集<template v-if="homeEpisodeTitle"> · {{ homeEpisodeTitle }}</template></b>
+              <small>{{ homeNowLine }}</small>
             </div>
-            <textarea
-              v-if="!analysisResult"
-              v-model="textInput"
-              class="sfc-entry-textarea is-import"
-              rows="4"
-              :placeholder="activeChoice.placeholder"
-              @input="resetResult"
-            />
-            <footer v-if="!analysisResult" class="sfc-entry-actions">
-              <span>{{ textInput.trim() ? `正文 ${textInput.trim().length.toLocaleString('zh-CN')} 字` : '上传文件或粘贴正文，二选一即可' }}</span>
-              <button type="button" class="sfc-action is-primary" :disabled="!textInput.trim() || busy" @click="analyzeContent">
-                {{ busy ? '正在分析…' : '分析内容完整度' }}
-              </button>
-            </footer>
-          </template>
-
-          <p v-if="entryError" class="sfc-entry-error">{{ entryError }}</p>
-
-          <div v-if="ideaProposal" class="sfc-entry-result">
-            <header>
-              <span class="sfc-result-badge">故事创意方案</span>
-              <b>{{ ideaProposal.title }}</b>
-              <small>{{ ideaProposal.source }}</small>
-            </header>
-            <p>{{ ideaProposal.premise }}</p>
-            <dl>
-              <div><dt>核心卖点</dt><dd>{{ ideaProposal.selling }}</dd></div>
-              <div><dt>主题</dt><dd>{{ ideaProposal.theme }}</dd></div>
-              <div><dt>开场钩子</dt><dd>{{ ideaProposal.hook }}</dd></div>
-            </dl>
-
-            <footer v-if="ideaPhase === 'proposal'" class="sfc-entry-actions">
-              <span>创意方案已形成，下一步生成三套可比方向</span>
-              <span class="sfc-result-actions">
-                <button type="button" class="sfc-link" @click="editIdea">重新输入</button>
-                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitIdea">生成三套故事方向</button>
-              </span>
-            </footer>
-
-            <section v-if="ideaPhase === 'directions'" ref="directionRef" class="sfc-direction">
-              <header class="sfc-direction-head">
-                <div><b>故事方向确认</b><small>比较卖点、主题与风险，选定一套再生成故事方案</small></div>
-                <span class="sfc-tag">{{ ideaDirections.length }} 套</span>
-              </header>
-              <div v-if="ideaDirections.length" class="sfc-direction-grid">
-                <button
-                  v-for="plan in ideaDirections"
-                  :key="String(plan.id)"
-                  type="button"
-                  class="sfc-direction-card"
-                  :class="{ 'is-on': Boolean(selectedDirectionId) && String(plan.id) === String(activeDirection?.id) }"
-                  @click="selectDirection(plan)"
-                >
-                  <span class="sfc-direction-top">
-                    <b>{{ plan.title }}</b>
-                    <em>{{ plan.score }} 分</em>
-                  </span>
-                  <small>{{ plan.selling }}</small>
-                  <span class="sfc-direction-meta">主题：{{ plan.theme }}</span>
-                  <span class="sfc-direction-hook">钩子：{{ plan.hook }}</span>
-                  <span class="sfc-direction-risk">风险：{{ plan.risk || '待评估' }}</span>
-                </button>
-              </div>
-              <p v-else class="sfc-empty">正在生成方向，稍等片刻；若接口失败可返回重新输入。</p>
-              <footer class="sfc-entry-actions">
-                <span>已选方向会作为后续故事方案的基准</span>
-                <button type="button" class="sfc-link" @click="editIdea">重新输入</button>
-              </footer>
-            </section>
-
-            <section v-if="ideaPhase === 'plan' && ideaStoryPlan" ref="planRef" class="sfc-plan-preview">
-              <header class="sfc-direction-head">
-                <div><b>故事方案已生成</b><small>按「{{ activeDirection?.title }}」补齐背景、主线、矛盾与结局</small></div>
-                <span class="sfc-tag">待确认</span>
-              </header>
-              <dl class="sfc-plan-fields">
-                <div><dt>世界观与背景</dt><dd>{{ ideaStoryPlan.background }}</dd></div>
-                <div><dt>故事主线</dt><dd>{{ ideaStoryPlan.mainline }}</dd></div>
-                <div><dt>核心矛盾</dt><dd>{{ ideaStoryPlan.conflict }}</dd></div>
-                <div><dt>结局方向</dt><dd>{{ ideaStoryPlan.ending }}</dd></div>
-              </dl>
-              <footer class="sfc-entry-actions">
-                <span>确认后写入故事方案，进入故事创作</span>
-                <span class="sfc-result-actions">
-                  <button type="button" class="sfc-link" @click="ideaPhase = 'directions'">重新选方向</button>
-                  <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="applyIdea">生成故事方案并进入</button>
-                </span>
-              </footer>
-            </section>
+            <div class="sfc-resume-meta">
+              <span>全剧 {{ episodeWrittenCount }}/{{ episodeLedger.length }} 集已开稿</span>
+              <span v-if="reviewedEpisodes">· {{ reviewedEpisodes }} 集已过审</span>
+            </div>
+            <div class="sfc-resume-actions">
+              <button type="button" class="sfc-action" @click="emit('select', 'episode')">看分集规划</button>
+              <button type="button" class="sfc-action is-primary" @click="emit('select', 'script')">继续写第 {{ ep }} 集</button>
+            </div>
           </div>
+        </article>
 
-          <div v-if="analysisResult" ref="resultRef" class="sfc-entry-result sfc-import-result">
+        <section class="sfc-entries" aria-label="创作起点">
+          <article v-for="entry in homeEntries" :key="entry.key" class="sfc-entry">
             <header>
-              <span class="sfc-result-badge">完整度 {{ analysisResult.score }}%</span>
-              <b>识别为「{{ importTypeLabel }}」</b>
-              <span class="sfc-source-tag" :class="`is-${importSource}`">{{ importSource === 'model' ? '模型分析' : '规则兜底' }}</span>
-              <small>{{ analysisResult.summary }}</small>
+              <span class="sfc-entry-no">{{ entry.no }}</span>
+              <b>{{ entry.title }}</b>
             </header>
-            <p>{{ analysisResult.excerpt }}</p>
-            <ul class="sfc-result-evidence">
-              <li v-for="item in analysisResult.evidence" :key="item">{{ item }}</li>
-            </ul>
-            <p v-if="importNote" class="sfc-source-note">{{ importNote }}</p>
-
-            <div v-if="analysisResult.characters.length || analysisResult.events.length" class="sfc-semantic">
-              <section v-if="analysisResult.characters.length">
-                <header><b>识别人物</b><small>{{ analysisResult.characters.length }} 位，确认后写入人物体系</small></header>
-                <ul>
-                  <li v-for="row in analysisResult.characters.slice(0, 8)" :key="row.name">
-                    <b>{{ row.name }}</b>
-                    <em>{{ row.role }}</em>
-                    <small>{{ row.note }}</small>
-                  </li>
-                </ul>
-              </section>
-              <section v-if="analysisResult.events.length">
-                <header><b>关键事件</b><small>{{ analysisResult.events.length }} 条，确认后落到分集大纲</small></header>
-                <ul>
-                  <li v-for="row in analysisResult.events.slice(0, 8)" :key="`${row.ep}-${row.title}`">
-                    <b>E{{ String(row.ep).padStart(2, '0') }} · {{ row.title }}</b>
-                    <small>{{ row.summary }}</small>
-                  </li>
-                </ul>
-              </section>
-            </div>
-
-            <div v-if="importPhase === 'confirm'" class="sfc-result-route">
-              <span>原始内容分析已生成，确认后再决定改编方案与工作区。</span>
-              <span class="sfc-result-actions">
-                <button type="button" class="sfc-link" @click="editImport">重新上传</button>
-                <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="confirmImport">
-                  确认分析结果
-                </button>
-              </span>
-            </div>
-
-            <section v-if="importPhase === 'plan'" ref="planRef" class="sfc-plan-preview">
-              <header class="sfc-direction-head">
-                <div>
-                  <b>{{ analysisResult.target === 'script' ? '剧本续写与优化方案' : '故事改编方案' }}</b>
-                  <small>{{ analysisResult.label }} · 已保留原内容结构，缺口在对应工作区继续补</small>
-                </div>
-                <span class="sfc-tag">待确认</span>
-              </header>
-
-              <div v-if="analysisResult.target === 'script'" class="sfc-structured">
-                <div class="sfc-structured-grid">
-                  <div><b>{{ analysisResult.stats.episodes }}</b><span>集</span></div>
-                  <div><b>{{ analysisResult.stats.scenes }}</b><span>场</span></div>
-                  <div><b>{{ analysisResult.stats.lines }}</b><span>句对白</span></div>
-                  <div><b>{{ analysisResult.stats.characters }}</b><span>个说话人</span></div>
-                </div>
-                <p v-if="analysisResult.drafts[0]">
-                  第 {{ analysisResult.drafts[0].no }} 集「{{ analysisResult.drafts[0].title }}」已整理 {{ analysisResult.drafts[0].scenes.length }} 场；
-                  第一场：{{ analysisResult.drafts[0].scenes[0]?.location }} · {{ analysisResult.drafts[0].scenes[0]?.time }} · {{ analysisResult.drafts[0].scenes[0]?.chars }}。
-                </p>
-                <p class="sfc-structured-note">确认后按以上集、场、对白创建分集稿，直接进入分集剧本续写。</p>
-
-                <fieldset v-if="episodeMismatch" class="sfc-import-mode">
-                  <legend>项目已有 {{ episodeMismatch.existing }} 集，本次识别出 {{ episodeMismatch.planned }} 集，选一种落法</legend>
-                  <label v-for="option in IMPORT_MODES" :key="option.key" :class="{ 'is-on': importMode === option.key }">
-                    <input v-model="importMode" type="radio" name="sfc-import-mode" :value="option.key" />
-                    <b>{{ option.label }}</b>
-                    <small>{{ option.hint }}</small>
-                  </label>
-                </fieldset>
-                <p v-else-if="episodeMismatchNote" class="sfc-structured-note">{{ episodeMismatchNote }}</p>
-              </div>
-
-              <dl v-else-if="importStoryPlan" class="sfc-plan-fields">
-                <div><dt>世界观与背景</dt><dd>{{ importStoryPlan.background }}</dd></div>
-                <div><dt>故事主线</dt><dd>{{ importStoryPlan.mainline }}</dd></div>
-                <div><dt>核心矛盾</dt><dd>{{ importStoryPlan.conflict }}</dd></div>
-                <div><dt>结局方向</dt><dd>{{ importStoryPlan.ending }}</dd></div>
-              </dl>
-
-              <footer class="sfc-entry-actions">
-                <span>确认后写入创作简报，并进入{{ analysisResult.label }}</span>
-                <span class="sfc-result-actions">
-                  <button type="button" class="sfc-link" @click="importPhase = 'confirm'">回到分析</button>
-                  <button type="button" class="sfc-action is-primary" :disabled="busy || saving" @click="submitImport">
-                    进入{{ analysisResult.label }}
-                  </button>
-                </span>
-              </footer>
-            </section>
-          </div>
+            <p>{{ entry.desc }}</p>
+            <small>{{ entry.state }}</small>
+            <button type="button" class="sfc-action" @click="entry.go()">{{ entry.action }}</button>
+          </article>
         </section>
-
-        <div class="sfc-flow">
-          <div class="sfc-flow-head">
-            <b>「{{ currentEntry.label }}」启动流程</b>
-            <small>按步骤落到六个工作区，所有入口最终共用同一份剧本数据</small>
-          </div>
-          <ol class="sfc-flow-steps">
-            <li
-              v-for="(item, index) in currentEntry.flow"
-              :key="item.key"
-              :class="{ 'is-done': flowDone(item.doneKey), 'is-current': index === currentFlowIndex }"
-            >
-                <button type="button" @click="emit('select', resolveFlowTarget(item.target))">
-                <span class="sfc-flow-top">
-                  <span class="sfc-flow-no">{{ String(index + 1).padStart(2, '0') }}</span>
-                  <span class="sfc-flow-state">{{ flowDone(item.doneKey) ? '已具备' : '待处理' }}</span>
-                </span>
-                <span class="sfc-flow-body">
-                  <b>{{ item.label }}</b>
-                  <small>{{ item.desc }}</small>
-                </span>
-              </button>
-            </li>
-          </ol>
-          <footer class="sfc-flow-foot">
-            <span>{{ flowSummary }}</span>
-            <button type="button" class="sfc-link" @click="startEntryFlow">{{ flowCta }} →</button>
-          </footer>
-        </div>
-      </article>
-
-      <article class="sfc-card sfc-guide">
-        <header class="sfc-card-head">
-          <div><b>创作引导</b><small>按内容完整度推导下一步，不按页面停留时间计算</small></div>
-          <span class="sfc-tag">{{ audit.percent }}% · {{ audit.score }}/{{ audit.total }} 项</span>
-        </header>
-        <div class="sfc-guide-top">
-          <div class="sfc-guide-score">
-            <b>{{ audit.percent }}<em>%</em></b>
-            <span class="sfc-guide-bar"><i :style="{ width: `${audit.percent}%` }" /></span>
-            <small>{{ audit.items.filter((row) => row.state === 'done').length }}/6 个工作区已定稿<template v-if="audit.awaiting"> · {{ audit.awaiting }} 区内容已写齐、等你确认</template></small>
-          </div>
-          <div class="sfc-guide-next">
-            <small>下一步建议</small>
-            <b>{{ audit.next?.label || '全部完成' }}</b>
-            <p>{{ audit.next?.missing[0] || '内容项已齐，可进入审核或交付。' }}</p>
-          </div>
-          <div class="sfc-guide-actions">
-            <button v-if="audit.next" type="button" class="sfc-action" @click="emit('select', audit.next.target)">去看看</button>
-            <button v-if="audit.next && editableSteps.includes(audit.next.target)" type="button" class="sfc-action is-primary" @click="fixAudit(audit.next.target)">智能补齐</button>
-            <button v-if="!audit.next" type="button" class="sfc-action is-primary" @click="emit('review')">发起审核</button>
-          </div>
-        </div>
-      </article>
-
-      <article class="sfc-card is-quiet">
-        <header class="sfc-card-head">
-          <div><b>六区进度</b><small>同一套完成度口径，左侧导航与此处数字一致</small></div>
-          <span class="sfc-tag">{{ audit.percent }}%</span>
-        </header>
-        <div class="sfc-zone-progress">
-          <button
-            v-for="row in audit.items"
-            :key="row.key"
-            type="button"
-            :class="`is-${row.state}`"
-            :title="zoneTitle(row)"
-            @click="emit('select', row.target)"
-          >
-            <span>{{ row.label }}</span>
-            <b>{{ row.score }}/{{ row.total }}</b>
-            <small>{{ row.state === 'done' ? '已完成' : row.state === 'review' ? '待确认' : row.missing[0] || '待补充' }}</small>
-          </button>
-        </div>
-      </article>
-
-      <div class="sfc-kpis">
-        <article v-for="item in taskKpis" :key="item.label" class="sfc-kpi">
-          <small>{{ item.label }}</small>
-          <b>{{ item.value }}<em>{{ item.unit }}</em></b>
-          <span>{{ item.note }}</span>
-        </article>
-      </div>
-
-      <div class="sfc-cols">
-        <article class="sfc-card">
-          <header class="sfc-card-head">
-            <div><b>当前集要做什么</b><small>数据来自第 {{ ep }} 集场次、镜头与状态</small></div>
-            <span class="sfc-tag">第 {{ ep }} 集</span>
-          </header>
-          <div class="sfc-facts">
-            <div><span>本集标题</span><b>{{ activeEpisode?.title || '未命名' }}</b></div>
-            <div><span>分镜</span><b>{{ shots.length }} 镜 · {{ epScenes.length }} 个镜组</b></div>
-            <div><span>台词</span><b>{{ lineCount }} 句</b></div>
-            <div><span>时长</span><b>{{ episodeSeconds }} 秒</b></div>
-            <div><span>时间线</span><b>{{ timeline?.version || episodeState?.timeline || activeEpisode?.timeline || '未建立' }}</b></div>
-            <div><span>状态</span><b>{{ episodeState?.status || activeEpisode?.status || '待生产' }}</b></div>
-          </div>
-          <footer class="sfc-card-foot">
-            <span>当前在「创作首页」，可沿六区主线继续往故事、分集与审核推进。</span>
-            <button type="button" class="sfc-link" @click="emit('select', 'script')">去本集剧本 →</button>
-          </footer>
-        </article>
-
-        <article class="sfc-card">
-          <header class="sfc-card-head">
-            <div><b>需要先处理</b><small>按剧本、审核与分集状态推导</small></div>
-            <span class="sfc-tag">{{ pending.length }} 项</span>
-          </header>
-          <ul v-if="pending.length" class="sfc-pending">
-            <li v-for="item in pending" :key="item.key">
-              <span class="sfc-level" :class="item.level">{{ item.level }}</span>
-              <div><b>{{ item.title }}</b><small>{{ item.note }}</small></div>
-              <button type="button" class="sfc-mini" @click="emit('select', item.step)">去处理</button>
-            </li>
-          </ul>
-          <p v-else class="sfc-empty">当前没有阻断项，可以继续推进分集剧本或发起审核。</p>
-        </article>
-      </div>
-
-      <article class="sfc-card is-quiet">
-        <header class="sfc-card-head">
-          <div><b>项目创作设定</b><small>来自立项信息，后续素材与分镜共用同一口径</small></div>
-          <span class="sfc-tag">{{ project?.status || '—' }}</span>
-        </header>
-        <div class="sfc-facts is-four">
-          <div><span>题材</span><b>{{ project?.genre || '—' }}</b></div>
-          <div><span>受众</span><b>{{ project?.audience || '—' }}</b></div>
-          <div><span>画幅</span><b>{{ project?.ratio || '—' }}</b></div>
-          <div><span>单集时长</span><b>{{ project?.duration || '—' }}</b></div>
-          <div class="is-wide"><span>影像风格</span><b>{{ project?.style || '—' }}</b></div>
-          <div class="is-wide"><span>创作限制</span><b>{{ project?.constraints || '—' }}</b></div>
-        </div>
-      </article>
+      </template>
     </div>
 
     <!-- 02 故事构思 -->
@@ -557,9 +191,19 @@
           <div><b>{{ chosenPlan?.title || '故事方案' }}</b><small>{{ storyHeadline }}</small></div>
           <div class="sfc-actions">
             <span class="sfc-badge">{{ content['story.confirm']?.confirmed ? '方案已确认' : '待确认' }}</span>
-            <button type="button" class="sfc-action is-primary" :disabled="!storyGate.ok" :title="storyGate.blockers.join('；')" @click="emit('story-confirm')">{{ content['story.confirm']?.confirmed ? '重新确认故事方案' : '确认故事方案' }}</button>
+            <button type="button" class="sfc-action is-primary" :disabled="!storyGate.ok" :title="storyGate.blockers.join('；')" aria-describedby="story-gate-help" @click="emit('story-confirm')">{{ content['story.confirm']?.confirmed ? '重新确认故事方案' : '确认故事方案' }}</button>
           </div>
         </header>
+        <div v-if="castImportNotice" class="sfc-flow-alert" :class="{ 'is-loading': castImportState?.status === 'loading' }" role="alert" aria-live="polite">
+          <div>
+            <b>{{ castImportState?.status === 'loading' ? '人物建档中' : '人物建档需要处理' }}</b>
+            <p>{{ castImportNotice }}</p>
+          </div>
+          <div v-if="castImportState?.status !== 'loading'" class="sfc-flow-alert-actions">
+            <button type="button" class="sfc-action" @click="emit('cast-retry')">重试建档</button>
+            <button type="button" class="sfc-action" @click="emit('cast-create')">手工新增</button>
+          </div>
+        </div>
         <div class="sfc-story-gate">
           <template v-for="check in storyGate.checks" :key="check.key">
             <button
@@ -573,6 +217,9 @@
             <span v-else class="is-ok">{{ check.label }} · {{ check.note }}</span>
           </template>
         </div>
+        <p id="story-gate-help" class="sfc-gate-help" :class="{ 'is-ready': storyGate.ok }">
+          {{ storyGate.ok ? '四项检查已通过，可以确认故事方案。' : `还不能确认：${storyGate.blockers.join('；')}。按左侧提示逐项补齐后再确认。` }}
+        </p>
         <div class="sfc-facts">
           <div v-for="row in storyRows(['oneLine', 'synopsis', 'theme'])" :key="row.key" class="is-wide">
             <span>
@@ -617,7 +264,7 @@
               </span>
               <b :class="{ 'is-gap': row.missing }">{{ storyText(row) }}</b>
             </div>
-            <div><span>集数</span><b>{{ episodeRows.length }} 集</b></div>
+            <div><span>集数</span><b>{{ storyValues.targetEpisodes || episodeRows.length }} 集</b></div>
             <div><span>单集时长</span><b>{{ project?.duration || '—' }}</b></div>
           </div>
         </article>
@@ -926,7 +573,7 @@
       <template v-else>
         <div class="sfc-ep-track" role="group" aria-label="分集剧本推进">
           <div class="sfc-ep-track-now">
-            <b>第 {{ ep }} 集</b>
+            <b>第 {{ ep }} 集 <em class="sfc-ep-state" :class="`is-${homeNowTone}`">{{ homeNowState }}</em></b>
             <small>{{ epTrackNow }}</small>
           </div>
           <div class="sfc-ep-track-mid">
@@ -941,6 +588,9 @@
               <i :style="{ width: `${trackPercent}%` }" />
             </span>
             <small>{{ epTrackNote }}</small>
+            <button type="button" class="sfc-track-toggle" :aria-expanded="ledgerOpen" @click="ledgerOpen = !ledgerOpen">
+              {{ ledgerOpen ? '收起全剧稿件' : '查看全剧稿件' }}
+            </button>
           </div>
           <div class="sfc-ep-track-actions">
             <button type="button" :disabled="ep <= 1" @click="goEpisode(ep - 1)">上一集</button>
@@ -955,6 +605,26 @@
               {{ nextTrackLabel }}
             </button>
           </div>
+        </div>
+
+        <div v-if="ledgerOpen" class="sfc-ledger" role="region" aria-label="全剧稿件">
+          <ul>
+            <li v-for="row in episodeLedger" :key="row.no">
+              <button
+                type="button"
+                :class="{ 'is-on': row.no === ep }"
+                :aria-current="row.no === ep ? 'true' : undefined"
+                :title="`第 ${row.no} 集 · ${row.title || '未命名'}`"
+                :aria-label="`第 ${row.no} 集，${row.state}，切到该集`"
+                @click="openEpisodeScript(row.no)"
+              >
+                <span class="sfc-ledger-no">{{ String(row.no).padStart(2, '0') }}</span>
+                <b>{{ row.heading }}</b>
+                <small>{{ row.note }}</small>
+                <em :class="`is-${row.tone}`">{{ row.state }}</em>
+              </button>
+            </li>
+          </ul>
         </div>
 
         <div
@@ -1128,6 +798,15 @@
       @close="editorOpen = false"
       @apply="applyContent"
     />
+
+    <NovelSourcePanel
+      :open="novelSourceOpen"
+      :source="novelSource"
+      :fallback="novelMeta"
+      :loading="novelSourceLoading"
+      :issue="novelSourceIssue"
+      @close="novelSourceOpen = false"
+    />
   </section>
 </template>
 
@@ -1136,10 +815,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Row } from '../../../../services/types.ts'
 import { castEditorKey, missingCastFields } from '../domain/cast-fields'
-import AppIcon from '../../../../components/ds/AppIcon.vue'
 import ScriptCanvas from './ScriptCanvas.vue'
 import ScriptDocEditor from './ScriptDocEditor.vue'
 import CreationEditor from '../components/CreationEditor.vue'
+import CreationEntry from '../components/CreationEntry.vue'
+import NovelSourcePanel from '../components/NovelSourcePanel.vue'
 import EpisodePlanBoard from '../components/EpisodePlanBoard.vue'
 import EpisodeChainBoard from '../components/EpisodeChainBoard.vue'
 import ReviewBoard from '../components/ReviewBoard.vue'
@@ -1147,7 +827,6 @@ import FinalBoard from '../components/FinalBoard.vue'
 import ContinuityBoard from '../components/ContinuityBoard.vue'
 import { auditScriptFlow, auditStorySteps, type FlowAudit } from '../audit'
 import { episodeStateText, stepDone } from '../../../../composables/episodeState'
-import { fileSizeText } from '../../../../composables/fileSize'
 import { buildReviewIssues, openIssueCount, reviewedEpisodeSet, writtenEpisodeSet } from '../review'
 import { readStoryPlan, readStoryRelations, type StoryRelation } from '../domain/contracts'
 import { buildStoryFieldViews, moveRow, readStoryEventLines, readStoryEvents, writeStoryEventLines, type StoryDraft, type StoryEventLine, type StoryFieldKey, type StoryFieldView } from '../domain/story-fields'
@@ -1155,38 +834,25 @@ import { checkReviewGate, checkStoryGate, type GateResult } from '../domain/gate
 import { readReviewRounds, type ReviewRound } from '../domain/review-center'
 import { countReviewConclusions } from '../domain/review-track'
 import { readEpisodeBoard } from '../domain/episode-plan'
+import type { EntryStartPayload } from '../domain/entry-draft'
+import type { NovelCastProfile } from '../domain/novel-analysis'
+import type { NovelImportMeta } from '../domain/novel-import'
+import { readNovelSource, readNovelSourceIssue, type NovelSourceSnapshot } from '../domain/novel-source'
+import { ensureStoryTrace, logStoryFlow, storyFlowText } from '../domain/story-flow'
 import { parseScriptDoc, readScriptDoc, type ScriptOutline } from '../domain/episode-script'
 import { scriptStatusLabel, scriptVersionText } from '../domain/script-status'
 import { scriptTrack, scriptTrackNextLabel } from '../domain/script-progress'
 import type { FinalCheckTarget, FinalRecord, HandoffSnapshot, NeedKey } from '../domain/final-cut'
 import { useSessionStore } from '../../../../stores/session'
 import type { ScriptVersionRecord } from '../versions'
-import { analyzeImportWithAdapter } from '../domain/import-adapter'
 import {
-  buildIdeaProposal,
-  buildImportedStoryPlan,
-  buildStoryPlan,
-  documentTextFromFile,
-  type EntryAnalysis,
-  type EntryStoryPlan,
-  type EntrySubmitPayload,
-  type IdeaProposal,
-  type ImportMode,
-} from '../entry'
-import {
-  creationEntries,
-  creationEntryOf,
-  normalizeChoiceKey,
   secondsOf,
   stageOf,
   storyCreationSteps,
-  type CreationChoiceKey,
 } from '../helpers'
 
 const props = defineProps<{
   step: string
-  entry: string
-  entryChoice: string
   project?: Row
   saving?: boolean
   content: Record<string, Record<string, string>>
@@ -1202,6 +868,14 @@ const props = defineProps<{
   states: Row[]
   reviews: Row[]
   characters: Row[]
+  /** 小说分析人物建档状态；由主页面统一编排，画布只负责显示与阻断说明。 */
+  castImportState?: {
+    status: 'idle' | 'loading' | 'ready' | 'partial' | 'failed'
+    done: number
+    total: number
+    failed: string[]
+    message: string
+  }
   locations: Row[]
   creativePlans: Row[]
   briefs: Row[]
@@ -1218,14 +892,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'select', key: string): void
-  (event: 'entry', key: string): void
-  (event: 'entry-choice', key: string): void
-  (event: 'entry-submit', payload: EntrySubmitPayload): void
-  (event: 'start', key: string): void
   (event: 'apply', payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }): void
+  (event: 'entry-cast', cast: NovelCastProfile[]): void
+  (event: 'notice', message: string): void
   (event: 'story-confirm'): void
   (event: 'episode-confirm'): void
   (event: 'cast-create'): void
+  (event: 'cast-retry'): void
   (event: 'cast-delete', id: string): void
   (event: 'review'): void
   (event: 'review-round', payload: ReviewRoundPayload): void
@@ -1286,7 +959,7 @@ interface ReviewRoundPayload {
   note: string
   round: ReviewRound
 }const VIEWS: Record<string, { title: string; desc: string }> = {
-  task: { title: '剧本创作 · 创作首页', desc: '查看作品概览、六区进度、待处理任务与下一步，再进入对应工作区。' },
+  task: { title: '剧本创作 · 创作首页', desc: '新作品从零开始选创作方式；已有内容从上次停下的集继续。' },
   idea: { title: '剧本创作 · 故事概述', desc: '用一句话、梗概、主题与背景确定故事要讲什么。' },
   story: { title: '剧本创作 · 故事主线', desc: '把主线、支线、冲突、转折与结局写成可分集的完整结构。' },
   cast: { title: '剧本创作 · 人物体系', desc: '人物档案、动机、关系变化与出场范围集中管理。' },
@@ -1308,401 +981,9 @@ const pageTitle = computed(() => (storyGroupActive.value ? '故事创作' : view
 const pageDesc = computed(() =>
   storyGroupActive.value ? `${activeStoryTab.value.label}：${view.value.desc}` : view.value.desc,
 )
-const currentEntry = computed(() => creationEntryOf(props.entry))
-const chosenPlanStrict = computed(() => props.creativePlans.find((row) => row.chosen))
-const ideaDirections = computed(() => props.creativePlans.slice(0, 3))
-const activeDirection = computed(() => {
-  const picked = ideaDirections.value.find((row) => String(row.id) === selectedDirectionId.value)
-  return picked ?? chosenPlanStrict.value ?? ideaDirections.value[0]
-})
-const ideaStoryPlan = computed<EntryStoryPlan | null>(() =>
-  ideaProposal.value ? buildStoryPlan(ideaProposal.value, activeDirection.value) : null,
-)
-const importStoryPlan = computed<EntryStoryPlan | null>(() =>
-  analysisResult.value ? buildImportedStoryPlan(analysisResult.value, fileName.value || '粘贴内容') : null,
-)
-const importTypeLabel = computed(() => {
-  if (!analysisResult.value) return ''
-  if (analysisResult.value.target === 'script') return '结构化剧本'
-  return analysisResult.value.target === 'episode' ? '分集框架' : '故事内容'
-})
-
-/** 入口的二级方式：切换入口或父级记录变化时同步，表单只保留当前方式的内容。 */
-const choiceKey = ref<CreationChoiceKey>(normalizeChoiceKey(creationEntryOf(props.entry).key, props.entryChoice))
-const activeChoice = computed(() => currentEntry.value.choices.find((item) => item.key === choiceKey.value) ?? currentEntry.value.choices[0])
-// 已写进工作区的一句话创意要回填到输入框，不能出现「进度已满、输入框还是空的」。
-const textInput = ref(String(props.content.idea?.premise ?? ''))
-const fileName = ref('')
-const fileSize = ref(0)
-const busy = ref(false)
-const entryError = ref('')
-const ideaProposal = ref<IdeaProposal | null>(null)
-const ideaPhase = ref<'proposal' | 'directions' | 'plan'>('proposal')
-const selectedDirectionId = ref('')
-const analysisResult = ref<EntryAnalysis | null>(null)
-const importSource = ref<'model' | 'rule'>('rule')
-const importNote = ref('')
-const importPhase = ref<'analysis' | 'confirm' | 'plan'>('analysis')
-const importPlan = ref<EntryStoryPlan | null>(null)
-/** 导入落在哪一集由用户选，默认重排，避免集数不一致时静默覆盖。 */
-const importMode = ref<ImportMode>('replace')
-const IMPORT_MODES: Array<{ key: ImportMode; label: string; hint: string }> = [
-  { key: 'replace', label: '按方案重排', hint: '清空原有正文，按本次识别的集号重新建稿，适合整本小说重新导入。' },
-  { key: 'merge', label: '合并进现有集', hint: '同集号用导入内容替换，方案多出来的集追加在后面，原有其它集不动。' },
-  { key: 'plan-only', label: '仅存方案', hint: '只留下分析结果与分集方案，正文一集都不写，进工作区后自己决定什么时候落。' },
-]
-const episodeMismatch = computed(() => {
-  const analysis = analysisResult.value
-  if (!analysis || analysis.target !== 'script' || !analysis.drafts.length) return null
-  const existing = props.episodeRows.length
-  if (!existing || existing === analysis.stats.episodes) return null
-  return { existing, planned: analysis.stats.episodes }
-})
-/** 集数对得上时也要说清会动到哪些集，避免用户以为只是“看看分析”。 */
-const episodeMismatchNote = computed(() => {
-  const analysis = analysisResult.value
-  if (!analysis || analysis.target !== 'script' || !analysis.drafts.length) return ''
-  if (!props.episodeRows.length) {
-    return `项目还没有分集记录，确认后按方案新建 ${analysis.drafts.length} 集正文。`
-  }
-  return `项目现有 ${props.episodeRows.length} 集，与方案 ${analysis.stats.episodes} 集一致，确认后直接覆盖这 ${analysis.drafts.length} 集的正文。`
-})
-const fileInput = ref<HTMLInputElement>()
-const resultRef = ref<HTMLElement>()
-const directionRef = ref<HTMLElement>()
-const planRef = ref<HTMLElement>()
-
-/** 初始化草稿：按项目保存入口方式、输入正文与已完成的分析，刷新或离开后可原地接着做。 */
-type EntryDraft = {
-  project: string
-  entry: string
-  choice: string
-  text: string
-  fileName: string
-  fileSize: number
-  analysis: EntryAnalysis | null
-  note: string
-  source: 'model' | 'rule'
-  phase: 'analysis' | 'confirm' | 'plan'
-  plan: EntryStoryPlan | null
-  idea: IdeaProposal | null
-  ideaPhase: 'proposal' | 'directions' | 'plan'
-  direction: string
-  savedAt: string
-}
-const DRAFT_KEY = 'sp_create_entry_draft_v1'
-const draftSavedAt = ref('')
-const draftRestored = ref(false)
-const draftProjectId = computed(() => String(props.project?.id ?? ''))
-
-function draftMap(): Record<string, EntryDraft> {
-  if (typeof localStorage === 'undefined') return {}
-  try {
-    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') as Record<string, EntryDraft>
-  } catch {
-    return {}
-  }
-}
-
-/** 空草稿不落盘，避免每次进入都提示恢复。 */
-function persistDraft() {
-  if (typeof localStorage === 'undefined' || !draftProjectId.value) return
-  const hasContent = Boolean(textInput.value.trim() || fileName.value || analysisResult.value || ideaProposal.value)
-  const map = draftMap()
-  if (!hasContent) {
-    delete map[draftProjectId.value]
-  } else {
-    map[draftProjectId.value] = {
-      project: draftProjectId.value,
-      entry: props.entry,
-      choice: choiceKey.value,
-      text: textInput.value,
-      fileName: fileName.value,
-      fileSize: fileSize.value,
-      analysis: analysisResult.value,
-      note: importNote.value,
-      source: importSource.value,
-      phase: importPhase.value,
-      plan: importPlan.value,
-      idea: ideaProposal.value,
-      ideaPhase: ideaPhase.value,
-      direction: selectedDirectionId.value,
-      savedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
-    }
-  }
-  try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(map))
-  } catch {
-    /* 存储超限时不影响当前编辑 */
-  }
-}
-
-function clearDraft() {
-  draftRestored.value = false
-  draftSavedAt.value = ''
-  if (typeof localStorage === 'undefined' || !draftProjectId.value) return
-  const map = draftMap()
-  delete map[draftProjectId.value]
-  try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(map))
-  } catch {
-    /* 忽略存储异常 */
-  }
-}
-
-/** 恢复只回填当前项目、当前入口的草稿，跨项目不串数据。 */
-function restoreDraft() {
-  const draft = draftMap()[draftProjectId.value]
-  if (!draft || !draft.project) return
-  choiceKey.value = normalizeChoiceKey(creationEntryOf(draft.entry || props.entry).key, draft.choice)
-  textInput.value = draft.text ?? ''
-  fileName.value = draft.fileName ?? ''
-  fileSize.value = draft.fileSize ?? 0
-  analysisResult.value = draft.analysis ?? null
-  importNote.value = draft.note ?? ''
-  importSource.value = draft.source ?? 'rule'
-  importPhase.value = draft.phase ?? 'analysis'
-  importPlan.value = draft.plan ?? null
-  ideaProposal.value = draft.idea ?? null
-  ideaPhase.value = draft.ideaPhase ?? 'proposal'
-  selectedDirectionId.value = draft.direction ?? ''
-  draftSavedAt.value = draft.savedAt ?? ''
-  draftRestored.value = true
-}
-
-/** 放弃草稿：清内容、清记录，回到还没开始的状态。 */
-function dropDraft() {
-  textInput.value = ''
-  fileName.value = ''
-  fileSize.value = 0
-  clearDraft()
-  resetResult()
-}
-
-restoreDraft()
-
-/** 新阶段插在结果下方，滚动到当前阶段，避免用户误以为没有下一步。 */
-function revealStage(kind: 'direction' | 'plan') {
-  void nextTick(() => {
-    window.setTimeout(() => {
-      const target = kind === 'direction' ? directionRef.value : planRef.value
-      target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    }, 80)
-  })
-}
-
-watch(
-  () => [props.entry, props.entryChoice] as const,
-  ([entry, choice]) => {
-    const next = normalizeChoiceKey(creationEntryOf(entry).key, choice)
-    if (next === choiceKey.value) return
-    choiceKey.value = next
-    resetResult()
-    textInput.value = ''
-    fileName.value = ''
-    fileSize.value = 0
-  },
-)
-
-watch(
-  () => props.content.idea?.premise,
-  (value) => {
-    const premise = String(value ?? '').trim()
-    // 云端内容晚于组件到达时补一次回填；用户已经把输入框改空就不再抢回控制权。
-    if (premise && !textInput.value.trim()) textInput.value = premise
-  },
-)
-
-watch(
-  [choiceKey, textInput, fileName, fileSize, analysisResult, importPhase, importPlan, ideaProposal, ideaPhase, selectedDirectionId, importNote, importSource],
-  persistDraft,
-  { deep: true },
-)
-
-function resetResult() {
-  ideaProposal.value = null
-  ideaPhase.value = 'proposal'
-  selectedDirectionId.value = ''
-  analysisResult.value = null
-  importPhase.value = 'analysis'
-  importPlan.value = null
-  entryError.value = ''
-}
-
-function chooseEntry(key: string) {
-  emit('entry', key)
-  resetResult()
-}
-
-function chooseChoice(key: CreationChoiceKey) {
-  choiceKey.value = key
-  emit('entry-choice', key)
-  resetResult()
-  textInput.value = ''
-  fileName.value = ''
-  fileSize.value = 0
-}
-
-function pickFile() {
-  fileInput.value?.click()
-}
-
-async function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  await loadFile(file)
-  input.value = ''
-}
-
-async function onDrop(event: DragEvent) {
-  const file = event.dataTransfer?.files?.[0]
-  if (!file) return
-  await loadFile(file)
-}
-
-/** 读取正文后立即给出字数和格式提示，分析仍由用户显式触发，便于先核对内容。 */
-async function loadFile(file: File) {
-  resetResult()
-  entryError.value = ''
-  if (file.size > 20 * 1024 * 1024) {
-    entryError.value = '文件超过 20 MB，请拆分后再上传。'
-    return
-  }
-  busy.value = true
-  fileName.value = file.name
-  fileSize.value = file.size
-  try {
-    const text = await documentTextFromFile(file)
-    textInput.value = text.trim().slice(0, 120000)
-    if (!textInput.value) entryError.value = '文件里没有读到正文，可以改用粘贴内容。'
-  } catch (err) {
-    entryError.value = err instanceof Error ? `正文读取失败：${err.message}` : '正文读取失败，请改用粘贴内容。'
-  } finally {
-    busy.value = false
-  }
-}
-
-const fileSizeLabel = computed(() => fileSizeText(fileSize.value))
-
-function makeIdea() {
-  if (!textInput.value.trim()) return
-  entryError.value = ''
-  proposeIdea()
-}
-
-/** 创意入口先本地形成同一个方案结构，再交给页面写入简报与三套方向。 */
-function proposeIdea() {
-  const preference = choiceKey.value === 'preference'
-  ideaProposal.value = buildIdeaProposal(textInput.value, preference)
-  ideaPhase.value = 'proposal'
-  selectedDirectionId.value = ''
-  analysisResult.value = null
-}
-
-function submitIdea() {
-  if (!ideaProposal.value) return
-  emit('entry-submit', {
-    action: 'generate-directions',
-    entry: 'idea',
-    choice: choiceKey.value,
-    text: textInput.value.trim(),
-    proposal: ideaProposal.value,
-  })
-  ideaPhase.value = 'directions'
-  revealStage('direction')
-}
-
-function selectDirection(row: Row) {
-  selectedDirectionId.value = String(row.id)
-  emit('entry-submit', {
-    action: 'select-direction',
-    entry: 'idea',
-    choice: choiceKey.value,
-    text: textInput.value.trim(),
-    proposal: ideaProposal.value ?? undefined,
-    planId: String(row.id),
-  })
-  ideaPhase.value = 'plan'
-  revealStage('plan')
-}
-
-function applyIdea() {
-  if (!ideaProposal.value || !ideaStoryPlan.value) return
-  clearDraft()
-  emit('entry-submit', {
-    action: 'apply-idea',
-    entry: 'idea',
-    choice: choiceKey.value,
-    text: textInput.value.trim(),
-    proposal: ideaProposal.value,
-    planId: String(activeDirection.value?.id ?? ''),
-    storyPlan: ideaStoryPlan.value,
-  })
-}
-
-function editIdea() {
-  ideaProposal.value = null
-  ideaPhase.value = 'proposal'
-  selectedDirectionId.value = ''
-}
-
-function editImport() {
-  analysisResult.value = null
-  importPhase.value = 'analysis'
-  importPlan.value = null
-}
-
-function confirmImport() {
-  if (!analysisResult.value) return
-  importPlan.value = importStoryPlan.value
-  importPhase.value = 'plan'
-  revealStage('plan')
-}
-
-function analyzeContent() {
-  const text = textInput.value.trim()
-  if (!text) return
-  busy.value = true
-  entryError.value = ''
-  ideaProposal.value = null
-  importPhase.value = 'confirm'
-  importPlan.value = null
-  const kind = choiceKey.value === 'script' ? 'script' : 'story'
-  /** 模型适配器未注册时自动回落到规则分析，来源与降级说明随结果一起展示。 */
-  void analyzeImportWithAdapter(text, kind).then((result) => {
-    analysisResult.value = result.analysis
-    importNote.value = result.note
-    importSource.value = result.source
-    busy.value = false
-    void nextTick(() => resultRef.value?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
-  })
-}
-
-function submitImport() {
-  if (!analysisResult.value) return
-  clearDraft()
-  emit('entry-submit', {
-    action: 'apply-import',
-    entry: 'import',
-    choice: choiceKey.value,
-    text: textInput.value.trim(),
-    fileName: fileName.value,
-    fileSize: fileSize.value,
-    analysis: analysisResult.value,
-    storyPlan: importPlan.value ?? importStoryPlan.value ?? undefined,
-    importMode: importMode.value,
-  })
-}
-
-/** 六区格子里只放得下第一条缺项，完整清单挂到提示上，避免「待完善」三个字没有下文。 */
-function zoneTitle(row: { label: string; state: string; missing: string[] }): string {
-  if (row.state === 'done') return `${row.label}：已完成`
-  if (row.state === 'review') return `${row.label}：内容已写齐，等你确认 ${row.missing.join('、')}`
-  return `${row.label}：还缺 ${row.missing.join('、')}`
-}
-
-/** 故事创作二级页签按自己的字段判状态：六区的 key 与页签 key 不是一套，直接查会全落到「待开始」。 */
+/**
+ * 故事创作二级页签按自己的字段判状态：六区的 key 与页签 key 不是一套，直接查会全落到「待开始」。
+ */
 function storyTabState(key: string): string {
   const step = storySteps.value[key]
   if (step) {
@@ -1714,73 +995,6 @@ function storyTabState(key: string): string {
   if (item.state === 'done') return '已成稿'
   if (item.state === 'review') return '待确认'
   return item.state === 'partial' ? '待完善' : '待开始'
-}
-
-/** 入口流程完成度直接取项目数据，避免入口自己维护第二套进度。 */
-function flowDone(key: string): boolean {
-  switch (key) {
-    case 'brief':
-      return (
-        props.briefs.length > 0 ||
-        Boolean(ideaProposal.value) ||
-        Boolean(String(props.content.idea?.premise ?? '').trim())
-      )
-    case 'directions':
-      // 已有故事方案也算走过方向比较：用户可能直接写了故事，不再回头挑三套方向。
-      return (
-        props.creativePlans.length > 0 ||
-        Boolean(ideaProposal.value) ||
-        Boolean(String(props.content.story?.oneLine ?? '').trim())
-      )
-    case 'chosen':
-      return Boolean(chosenPlanStrict.value) || Boolean(props.content['story.confirm']?.confirmed)
-    case 'imported':
-      return Boolean(textInput.value.trim() || props.content.import?.summary)
-    case 'analyzed':
-      return Boolean(analysisResult.value || props.content.import?.score)
-    case 'routed':
-      return Boolean(props.content.import?.target)
-    case 'cast':
-      return props.characters.length > 0
-    case 'plot':
-      return props.shots.length > 0
-    case 'episodes':
-      return props.episodeRows.length > 0
-    case 'script':
-      return Boolean(props.script)
-    case 'review':
-      return props.reviews.length > 0 || Boolean(props.content['review.round']?.items)
-    case 'scriptReady':
-      return (
-        String(props.script?.status ?? '').includes('通过') ||
-        props.script?.locked === true ||
-        Boolean(props.content['final.confirm']?.confirmed)
-      )
-    default:
-      return false
-  }
-}
-
-const currentFlowIndex = computed(() => currentEntry.value.flow.findIndex((item) => !flowDone(item.doneKey)))
-const flowTarget = computed(() => currentEntry.value.flow.find((item) => !flowDone(item.doneKey)) ?? currentEntry.value.flow[0])
-const flowCta = computed(() => (currentFlowIndex.value === -1 ? '查看启动流程' : `从「${flowTarget.value.label}」开始`))
-const flowSummary = computed(() =>
-  currentFlowIndex.value === -1
-    ? audit.value.next
-      ? `启动流程已就绪；内容还有 ${audit.value.items.filter((row) => row.state !== 'done').length} 项待补，下一步：${audit.value.next.label}。`
-      : '当前方式所需内容均已具备，可进入审核或定稿。'
-    : `共 ${currentEntry.value.flow.length} 步，已完成 ${currentEntry.value.flow.filter((item) => flowDone(item.doneKey)).length} 步；点击任一步可进入对应工作区。`,
-)
-
-/** 导入入口的第三步按分析结果落到匹配工作区，其余步骤用固定目标。 */
-function resolveFlowTarget(target: string): string {
-  if (target !== 'auto') return target
-  return analysisResult.value?.target || props.content.import?.target || 'story'
-}
-
-function startEntryFlow() {
-  const target = flowTarget.value
-  if (target) emit('start', resolveFlowTarget(target.target))
 }
 
 /** 手动编辑与按模板起草共用同一个右侧面板。 */
@@ -1806,15 +1020,7 @@ function openManual() {
   openEditor('manual')
 }
 
-/** 引导面板：能直接编辑的步骤打开智能补齐，其余跳到对应工作区。 */
-function fixAudit(target: string) {
-  if (editableSteps.includes(target)) {
-    openEditor('ai', target)
-    return
-  }
-  emit('select', target)
-}
-
+/** 编辑面板提交：关闭弹层后统一交给页面写入工作区内容。 */
 function applyContent(payload: { scope: string; id?: string; source: 'manual' | 'ai' | 'auto'; values: Record<string, string> }) {
   editorOpen.value = false
   emit('apply', payload)
@@ -1991,15 +1197,12 @@ const epScenes = computed(() => {
     })
 })
 
-const lineCount = computed(() => props.shots.filter((shot) => String(shot.line ?? '').trim()).length)
-const episodeSeconds = computed(() => epScenes.value.reduce((total, scene) => total + scene.seconds, 0))
 const epCast = computed(() => [...new Set(props.shots.flatMap((shot) => String(shot.chars ?? '').split('、')).filter(Boolean))])
 
 const audit = computed<FlowAudit>(() =>
   props.audit ??
   auditScriptFlow({
     project: props.project,
-    entry: props.entry,
     briefs: props.briefs,
     creativePlans: props.creativePlans,
     characters: props.characters,
@@ -2020,22 +1223,6 @@ const storySteps = computed(() =>
     characters: props.characters,
   }),
 )
-
-const taskKpis = computed(() => [
-  { label: '剧本体量', value: props.script?.episodes ?? props.episodeRows.length, unit: '集', note: `${props.script?.scenes ?? '—'} 场 · ${props.script?.shots ?? '—'} 镜` },
-  { label: '分镜场次', value: epScenes.value.length, unit: '组', note: `${props.shots.length} 镜 · ${episodeSeconds.value} 秒` },
-  { label: '全剧台词', value: props.script?.lines ?? '—', unit: '句', note: `本集 ${lineCount.value} 句已写` },
-  { label: '审核结论', value: conclusions.value.total, unit: '条', note: `按轮次计 · 通过 ${conclusions.value.passed} · 退回 ${conclusions.value.returned}` },
-])
-
-const pending = computed(() => {
-  const list: Array<{ key: string; title: string; note: string; level: '高' | '中' | '低'; step: string }> = []
-  if (!props.script) list.push({ key: 'script', title: '还没有剧本版本', note: '先在分集剧本建立正文，再进入审核。', level: '高', step: 'script' })
-  if (props.characters.length === 0) list.push({ key: 'cast', title: '人物档案缺失', note: '没有人物档案，后续分镜与生成无法锁定外观。', level: '高', step: 'cast' })
-  if (conclusions.value.total === 0) list.push({ key: 'review', title: '尚未发起剧本审核', note: '正式版本需要审核通过后才能作为下游基准。', level: '中', step: 'review' })
-  if (epScenes.value.length === 0) list.push({ key: 'plot', title: `第 ${props.ep} 集没有场次正文`, note: '本集镜头未建立，先补场次与动作。', level: '中', step: 'script' })
-  return list.slice(0, 3)
-})
 
 const storyEvents = computed(() => readStoryEvents(storyValues.value.events))
 const storyEventLines = computed(() => readStoryEventLines(storyValues.value.events))
@@ -2112,13 +1299,47 @@ const storyRelationRows = computed<StoryRelation[]>(() => readStoryRelations(pro
 const storyRelations = computed<StoryRelation[]>(() => storyRelationRows.value.filter((row) => row.from && row.to))
 const relationNodes = computed(() => [...new Set(storyRelations.value.flatMap((row) => [row.from, row.to]).filter(Boolean))])
 /** 门禁只认正式故事字段：方向与简报能帮起草，但不能替方案过检。 */
-const storyGate = computed(() =>
+const storyGateBase = computed(() =>
   checkStoryGate({
     story: readStoryPlan(props.content),
     characterCount: props.characters.length,
     relationCount: storyRelations.value.filter((row) => row.from && row.to).length,
     eventCount: storyEvents.value.length,
   }),
+)
+/** 小说人物建档是异步的：建档中或失败时不能把零人物说成“内容缺失”，要给出当前真实状态。 */
+const storyGate = computed(() => {
+  const base = storyGateBase.value
+  const state = props.castImportState
+  if (!state || state.status === 'idle' || state.status === 'ready') return base
+  const castCheck = base.checks.find((check) => check.key === 'cast')
+  if (!castCheck || castCheck.ok) return base
+  const note = state.status === 'loading'
+    ? `人物建档中 ${state.done}/${state.total || '—'}`
+    : state.status === 'partial'
+      ? state.message || '部分人物建档失败'
+      : state.message || '人物建档失败，可重试或手工新增'
+  const checks = base.checks.map((check) => (check.key === 'cast' ? { ...check, note } : check))
+  const blockers = checks.filter((check) => !check.ok).map((check) => `${check.label}：${check.note}`)
+  return { ok: blockers.length === 0, checks, blockers }
+})
+const castImportNotice = computed(() => {
+  const state = props.castImportState
+  if (!state || state.status === 'idle' || state.status === 'ready') return ''
+  if (state.status === 'loading') return `正在按小说分析建立人物档案：${state.done}/${state.total || '—'}。故事方案已写入，人物建档完成后即可确认。`
+  if (state.status === 'partial') return `部分人物建档失败：${state.failed.join('、')}。已成功的人物不会丢失，可重试失败人物或手工新增。`
+  return state.message || '人物建档失败，故事方案仍保留；请重试建档或手工新增人物。'
+})
+watch(
+  () => `${storyGate.value.ok}|${storyGate.value.blockers.join('|')}`,
+  (value, previous) => {
+    if (value === previous) return
+    logStoryFlow('story.gate', {
+      ok: storyGate.value.ok,
+      checks: storyGate.value.checks.map((check) => `${check.key}:${check.ok ? '通过' : check.note}`),
+      castStatus: props.castImportState?.status ?? 'idle',
+    }, storyGate.value.ok ? 'info' : 'warn')
+  },
 )
 
 const blockedEpisodes = computed(() => props.states.filter((row) => row.blocked).length)
@@ -2155,6 +1376,279 @@ const reviewedEpisodes = computed(() => reviewedEpisodeSet(props.reviews, totalE
 const writtenEpisodes = computed(() =>
   writtenEpisodeSet({ episodes: props.episodeRows, content: props.content }).length,
 )
+
+/** 单集正文统量：场次、对白与字数直接从结构化正文读，与编辑器里的内容同源。 */
+function episodeDocStats(no: number) {
+  const doc = readScriptDoc(props.content, no)
+  let dialogue = 0
+  let words = 0
+  for (const scene of doc.scenes) {
+    for (const block of scene.blocks) {
+      if (block.type === 'dialogue') dialogue += 1
+      words += String(block.text ?? '').replace(/\s/g, '').length
+    }
+  }
+  return { scenes: doc.scenes.length, dialogue, words }
+}
+
+/** 系统生成的「第 N 集」占位名不当作集名，避免标题、列表与集号重复。 */
+function cleanEpisodeTitle(title: unknown, no: number) {
+  const text = String(title ?? '').trim()
+  return text === `第 ${no} 集` ? '' : text
+}
+
+/** 集纲目标常带「第 N 集《…》：」前缀，当行标题时先剥掉这层壳。 */
+function goalBrief(goal: unknown, no: number) {
+  return String(goal ?? '')
+    .trim()
+    .replace(new RegExp(`^第\\s*${no}\\s*集\\s*(《[^》]*》)?\\s*[：:]\\s*`), '')
+    .replace(/^[「『"“]\s*/, '')
+    .replace(new RegExp(`^第\\s*${no}\\s*集\\s*[」』"”]\\s*`), '')
+    .trim()
+}
+
+/**
+ * 创作首页的稿件台账：只按集记录「正文写到哪」，
+ * 不再复用六区完成度，避免首页与左侧导航各自解释一套进度。
+ */
+const episodeLedger = computed(() => {
+  const total = Math.max(1, totalEpisodes.value)
+  const reviewed = new Set(reviewedEpisodeSet(props.reviews, total, props.content))
+  return Array.from({ length: total }, (_, index) => {
+    const no = index + 1
+    const plan = displayEpisodes.value.find((row) => row.no === no)
+    const record = props.episodeRows.find((row) => Number(row.no) === no)
+    const stats = episodeDocStats(no)
+    const passed = reviewed.has(no)
+    const title = cleanEpisodeTitle(plan?.title || record?.title, no)
+    const goal = goalBrief(plan?.goal, no)
+    return {
+      no,
+      title,
+      /** 没有集名时用例纲开头当行标题：四集都写「未命名」等于没信息。 */
+      heading: title || (goal ? `集纲：${goal.slice(0, 24)}` : '集纲还没写'),
+      note: stats.scenes
+        ? `${stats.scenes} 场 · ${stats.dialogue} 段对白 · 约 ${stats.words} 字`
+        : title && goal
+          ? `集纲：${goal.slice(0, 24)}`
+          : '正文还没开稿',
+      state: passed ? '已过审' : stats.scenes ? '写作中' : '未开稿',
+      tone: passed ? 'done' : stats.scenes ? 'active' : 'idle',
+      written: stats.scenes > 0,
+    }
+  })
+})
+const episodeWrittenCount = computed(() => episodeLedger.value.filter((row) => row.written).length)
+
+const homeNow = computed(() => episodeDocStats(props.ep))
+/** 集名等于「第 N 集」时是系统占位，标题里不再重复一遍。 */
+const homeEpisodeTitle = computed(() => cleanEpisodeTitle(activeEpisode.value?.title, props.ep))
+const homeNowLine = computed(() =>
+  homeNow.value.scenes
+    ? `本集正文 ${homeNow.value.scenes} 场、${homeNow.value.dialogue} 段对白，约 ${homeNow.value.words} 字。`
+    : '本集还没有正文；分集规划已定集纲，可以从第一场写起。',
+)
+
+/** 本集状态与色调直接取台账同一行，首页、分集剧本与台账不各算一套。 */
+const homeNowRow = computed(() => episodeLedger.value.find((row) => row.no === props.ep))
+const homeNowState = computed(() => homeNowRow.value?.state ?? '未开稿')
+const homeNowTone = computed(() => homeNowRow.value?.tone ?? 'idle')
+
+const plannedEpisodeCount = computed(() =>
+  displayEpisodes.value.filter((row) => String(row.goal ?? '').trim()).length,
+)
+const storyLineReady = computed(() => Boolean(String(storyValues.value.oneLine || ideaValues.value.premise || '').trim()))
+
+/** 三个创作起点：故事、分集、正文。只负责带路，不在首页展开表单。 */
+const homeEntries = computed(() => [
+  {
+    key: 'story',
+    no: '01',
+    title: '从故事开始',
+    desc: '先把故事说成一句话，再立人物与关键事件；后面每一集的正文都从这里取素材。',
+    state: `一句话${storyLineReady.value ? '已写' : '未写'} · 人物 ${displayCharacters.value.length} 位`,
+    action: '进入故事创作',
+    go: () => emit('select', 'story'),
+  },
+  {
+    key: 'episode',
+    no: '02',
+    title: '先定分集',
+    desc: '定总集数，再逐集写目标、核心冲突与结尾悬念；正文才知道每一集写到哪为止。',
+    state: `已定 ${plannedEpisodeCount.value}/${episodeLedger.value.length} 集集纲`,
+    action: '进入分集规划',
+    go: () => emit('select', 'episode'),
+  },
+  {
+    key: 'script',
+    no: '03',
+    title: '直接写正文',
+    desc: '不先补设定，从第一集第一场写起；写过的集会留在分集剧本的全剧稿件里。',
+    state: episodeWrittenCount.value ? `已开稿 ${episodeWrittenCount.value} 集` : '还没有开稿的集',
+    action: episodeWrittenCount.value ? `继续第 ${props.ep} 集` : '写第 1 集',
+    go: () => openEpisodeScript(episodeWrittenCount.value ? props.ep : 1),
+  },
+])
+const ledgerOpen = ref(false)
+
+/** 是否已有创作底子：一句话、梗概、集纲或正文任一存在，就不再显示「从零开始」。 */
+const hasCreationBasics = computed(
+  () =>
+    storyLineReady.value ||
+    Boolean(String(storyValues.value.synopsis ?? '').trim()) ||
+    plannedEpisodeCount.value > 0 ||
+    episodeWrittenCount.value > 0,
+)
+
+/** 导入来源：只存章节标题、字数与摘要，用于原稿按钮与跨设备降级提示。 */
+const novelMeta = computed<NovelImportMeta | null>(() => {
+  const row = props.content['novel.import']
+  if (!row) return null
+  try {
+    const chapters = JSON.parse(row.chapters || '[]') as NovelImportMeta['chapters']
+    if (!Array.isArray(chapters) || !chapters.length) return null
+    return {
+      fileName: String(row.fileName ?? ''),
+      fileType: String(row.fileType ?? ''),
+      charCount: Number(row.charCount) || 0,
+      chapterCount: Number(row.chapterCount) || chapters.length,
+      chapters,
+      importedAt: String(row.importedAt ?? ''),
+    }
+  } catch {
+    return null
+  }
+})
+const hasImportedNovel = computed(() => Boolean(novelMeta.value))
+const novelSourceOpen = ref(false)
+const novelSourceLoading = ref(false)
+const novelSourceIssue = ref('')
+const novelSource = ref<NovelSourceSnapshot | null>(null)
+const entryRollback = ref(false)
+const rollbackReturn = ref('task')
+
+function currentProjectId(): string {
+  return String(props.project?.recordId || props.project?.id || '')
+}
+
+async function openNovelSource() {
+  novelSourceOpen.value = true
+  novelSourceIssue.value = readNovelSourceIssue(currentProjectId())
+  if (novelSource.value) return
+  novelSourceLoading.value = true
+  try {
+    novelSource.value = await readNovelSource(currentProjectId())
+    if (!novelSource.value && !novelSourceIssue.value) {
+      novelSourceIssue.value = '本机没有找到这份原稿的全文；故事内容不受影响，可回到改编入口重新导入。'
+    }
+  } finally {
+    novelSourceLoading.value = false
+  }
+}
+
+async function copyDiagnostics() {
+  const text = storyFlowText(currentProjectId())
+  try {
+    await navigator.clipboard.writeText(text)
+    emit('notice', '已复制故事链路诊断信息')
+  } catch {
+    emit('notice', '浏览器未允许自动复制，请打开控制台查看“故事链路”日志')
+  }
+}
+
+/** 回撤只回入口，不立刻清空已有故事；重新提交时才覆盖方案与分集建议。 */
+function startRollback() {
+  rollbackReturn.value = props.step || 'task'
+  entryRollback.value = true
+  emit('select', 'task')
+}
+
+function cancelRollback() {
+  entryRollback.value = false
+  emit('select', rollbackReturn.value || 'task')
+}
+
+watch(
+  () => props.project?.recordId || props.project?.id,
+  () => {
+    novelSource.value = null
+    novelSourceIssue.value = ''
+    novelSourceOpen.value = false
+    entryRollback.value = false
+  },
+)
+
+/**
+ * 从零开始：入口组件只负责校验与导入，这里把故事起点与分集规划一次写入。
+ * 目标集数必须同时落故事与分集规划，否则分集规划会继续按项目建档集数显示。
+ */
+function onEntrySubmit(payload: EntryStartPayload) {
+  entryRollback.value = false
+  const projectId = currentProjectId()
+  ensureStoryTrace(projectId)
+  logStoryFlow('story.apply', {
+    scope: 'entry.submit',
+    method: payload.method,
+    storyFields: Object.keys(payload.story ?? {}).length,
+    characters: payload.cast?.length ?? 0,
+    relations: payload.relationRows?.length ?? 0,
+    boardItems: payload.boardItems ? payload.boardItems.length : 0,
+    goStep: payload.goStep,
+  })
+  const values: Record<string, string> = {
+    ...(payload.story ?? {}),
+    targetEpisodes: String(payload.targetEpisodes),
+  }
+  if (payload.theme) values.theme = payload.theme
+  if (payload.oneLine) values.oneLine = payload.oneLine
+  if (payload.synopsis) values.synopsis = payload.synopsis
+  if (!values.targetDuration && props.project?.duration) values.targetDuration = String(props.project.duration)
+  emit('apply', { scope: 'story', source: 'manual', values })
+  logStoryFlow('story.apply', { scope: 'story', fields: Object.keys(values).length })
+
+  if (payload.relationRows?.length) {
+    emit('apply', {
+      scope: 'story.relationships',
+      source: 'auto',
+      values: { items: JSON.stringify(payload.relationRows) },
+    })
+    logStoryFlow('story.apply', { scope: 'story.relationships', fields: payload.relationRows.length })
+  }
+
+  const board: Record<string, string> = { targetCount: String(payload.targetEpisodes) }
+  if (payload.boardItems) board.items = payload.boardItems
+  emit('apply', { scope: 'episode.board', source: 'manual', values: board })
+
+  if (payload.importMeta) {
+    try {
+      const meta = JSON.parse(payload.importMeta) as Record<string, unknown>
+      emit('apply', {
+        scope: 'novel.import',
+        source: 'manual',
+        values: {
+          fileName: String(meta.fileName ?? ''),
+          fileType: String(meta.fileType ?? ''),
+          charCount: String(meta.charCount ?? ''),
+          chapterCount: String(meta.chapterCount ?? ''),
+          chapters: JSON.stringify(meta.chapters ?? []),
+          importedAt: String(meta.importedAt ?? ''),
+        },
+      })
+    } catch {
+      emit('apply', { scope: 'novel.import', source: 'manual', values: { meta: payload.importMeta } })
+    }
+  }
+  emit('entry-cast', payload.cast ?? [])
+  if (payload.analysisSummary) emit('notice', payload.analysisSummary)
+  logStoryFlow('story.apply', { scope: 'select', step: payload.goStep, cast: payload.cast?.length ?? 0 })
+  emit('select', payload.goStep)
+}
+
+/** 点集号：先切到该集，再进入分集剧本，两件事合成一个动作。 */
+function openEpisodeScript(no: number) {
+  if (no !== props.ep) emit('episode', no)
+  emit('select', 'script')
+}
 
 /**
  * 分集剧本推进轨道：本集体量、全剧已写几集、下一待写集。
@@ -2200,9 +1694,6 @@ function goEpisode(no: number) {
 }
 const severeOpen = computed(() => openIssueCount(reviewIssues.value, '严重'))
 const allOpen = computed(() => openIssueCount(reviewIssues.value))
-const passedReviews = computed(() =>
-  props.reviews.filter((row) => /通过|交付/.test(String(row.result ?? '')) && !/退回|不通过|返工/.test(String(row.result ?? ''))).length,
-)
 /** 审核结论：后端记录与本机轮次合并，页头与面板不再各说各的。 */
 const localRounds = computed(() => readReviewRounds(props.content))
 const conclusions = computed(() =>
@@ -2296,6 +1787,14 @@ function removeRelation(index: number) {
 .sfc-gate-go { min-height: 24px; padding: 2px 8px; font-size: 11px; line-height: 1.4; text-align: left; color: var(--ds-warning); cursor: pointer; background: transparent; border: 1px dashed var(--ds-warning-line); border-radius: var(--radius-s); }
 .sfc-gate-go:hover { background: var(--ds-warning-soft); text-decoration: underline; }
 .sfc-gate-go:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-gate-help { margin: 7px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-warning); }
+.sfc-gate-help.is-ready { color: var(--ds-success); }
+.sfc-flow-alert { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 9px 10px; color: var(--ds-text-primary); background: var(--ds-warning-soft); border: 1px solid var(--ds-warning-line); border-radius: var(--radius-s); }
+.sfc-flow-alert.is-loading { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-flow-alert b { display: block; font-size: 11.5px; }
+.sfc-flow-alert p { margin: 3px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-secondary); }
+.sfc-flow-alert-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.sfc-flow-alert-actions .sfc-action { min-height: 28px; }
 .sfc-cast-del { padding: 2px 7px; font-size: 10px; color: var(--ds-danger); cursor: pointer; background: transparent; border: 1px solid var(--ds-danger-line, var(--ds-border)); border-radius: var(--radius-s); }
 .sfc-cast-del:hover { background: var(--ds-danger-soft); }
 .sfc-cast-gap { color: var(--ds-warning); }
@@ -2352,160 +1851,70 @@ function removeRelation(index: number) {
 .sfc-hint { font-size: 10px; color: var(--ds-text-muted); }
 .sfc-board { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-height: 0; }
 .sfc-board.is-script { gap: 8px; }
-.sfc-guide { gap: 10px; }
-.sfc-guide-top { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.2fr) auto; align-items: center; gap: 12px; }
-.sfc-guide-score { display: grid; gap: 4px; }
-.sfc-guide-score b { font-size: 26px; line-height: 1; color: var(--ds-text-primary); }
-.sfc-guide-score b em { font-size: 11px; font-style: normal; color: var(--ds-text-muted); }
-.sfc-guide-score small { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-guide-bar { display: block; height: 4px; overflow: hidden; background: var(--ds-surface-2); border-radius: 999px; }
-.sfc-guide-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--ds-interactive), var(--ds-warning)); border-radius: inherit; }
-.sfc-guide-next { display: grid; gap: 2px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--ds-border); }
-.sfc-guide-next small { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-guide-next b { font-size: 13px; color: var(--ds-text-primary); }
-.sfc-guide-next p { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-guide-actions { display: flex; flex-direction: column; gap: 5px; }
-.sfc-entry-panel { gap: 10px; background: var(--ds-surface-1); }
-.sfc-entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.sfc-entry-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-entry-item:hover { border-color: var(--ds-border-strong); }
-.sfc-entry-item.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.sfc-entry-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-entry-item.is-on .sfc-entry-icon { color: var(--ds-interactive); border-color: var(--ds-interactive-line); }
-.sfc-entry-text { display: grid; gap: 1px; min-width: 0; }
-.sfc-entry-text b { font-size: 11.5px; font-weight: 580; color: var(--ds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfc-entry-text small { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-entry-item.is-on .sfc-entry-text b { color: var(--ds-text-primary); }
-.sfc-entry-go { flex: none; margin-left: auto; font-size: 11px; color: var(--ds-text-muted); }
-.sfc-entry-item.is-on .sfc-entry-go { color: var(--ds-interactive); }
-.sfc-entry-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-/* 入口与方式并排，输入区紧跟其后，提交按钮才能落在首屏。 */
-.sfc-entry-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
-.sfc-entry-col { display: grid; gap: 5px; align-content: start; min-width: 0; }
-.sfc-col-label { font-size: 11px; color: var(--ds-text-muted); }
-@media (max-width: 1100px) { .sfc-entry-row { grid-template-columns: minmax(0, 1fr); } }
-.sfc-choice-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.sfc-choice-head b { font-size: 12px; color: var(--ds-text-primary); }
-.sfc-choice-head small { margin-left: 8px; font-size: 10px; color: var(--ds-text-muted); }
-.sfc-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.sfc-choice-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-choice-item:hover { border-color: var(--ds-border-strong); }
-.sfc-choice-item.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.sfc-choice-icon { flex: none; display: grid; place-items: center; width: 24px; height: 24px; color: var(--ds-text-muted); background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.sfc-choice-item.is-on .sfc-choice-icon { color: var(--ds-interactive); }
-.sfc-choice-text { display: grid; gap: 1px; min-width: 0; }
-.sfc-choice-text b { font-size: 11.5px; color: var(--ds-text-secondary); }
-.sfc-choice-text small { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-choice-item.is-on .sfc-choice-text b { color: var(--ds-text-primary); }
-.sfc-entry-input { display: grid; gap: 8px; padding: 11px 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
-.sfc-entry-input-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.sfc-entry-input-head b { display: block; font-size: 12px; color: var(--ds-text-primary); }
-.sfc-entry-input-head small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-entry-textarea { width: 100%; padding: 8px 10px; font: inherit; font-size: 11.5px; line-height: 1.6; color: var(--ds-text-primary); resize: vertical; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-entry-textarea:focus { outline: none; border-color: var(--ds-interactive-line); }
-.sfc-entry-textarea.is-import { max-height: 104px; }
-.sfc-entry-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.sfc-entry-actions > span { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-action:disabled { opacity: .55; cursor: not-allowed; }
-.sfc-upload { display: grid; place-items: center; gap: 4px; padding: 16px 12px; text-align: center; cursor: pointer; background: var(--ds-surface-2); border: 1px dashed var(--ds-border-strong); border-radius: var(--radius-s); }
-.sfc-upload:hover, .sfc-upload.is-filled { border-color: var(--ds-interactive-line); background: var(--ds-interactive-soft); }
-.sfc-upload.is-busy { opacity: .7; pointer-events: none; }
-.sfc-upload-icon { color: var(--ds-interactive); }
-.sfc-upload b { font-size: 12px; color: var(--ds-text-primary); }
-.sfc-upload small { max-width: 100%; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-upload em { margin-top: 2px; font-size: 9.5px; font-style: normal; color: var(--ds-interactive); }
-.sfc-file { display: none; }
-.sfc-entry-error { margin: 0; padding: 7px 9px; font-size: 10px; color: var(--ds-danger); background: var(--ds-danger-soft); border-radius: var(--radius-s); }
-.sfc-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 0; padding: 6px 9px; font-size: 10px; line-height: 1.5; color: var(--ds-text-secondary); background: var(--ds-surface-2); border: 1px dashed var(--ds-border); border-radius: var(--radius-s); }
-.sfc-draft span { min-width: 0; overflow-wrap: anywhere; }
-.sfc-entry-result { display: grid; gap: 8px; padding: 11px 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border-strong); border-left: 3px solid var(--ds-interactive); border-radius: var(--radius-s); }
-.sfc-entry-result header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sfc-entry-result header b { font-size: 13px; color: var(--ds-text-primary); }
-.sfc-entry-result header small { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-result-badge { padding: 2px 7px; font-size: 9px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
-.sfc-entry-result > p { margin: 0; font-size: 11px; line-height: 1.65; color: var(--ds-text-secondary); }
-.sfc-entry-result dl { display: grid; gap: 5px; margin: 0; }
-.sfc-entry-result dl div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
-.sfc-entry-result dt { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-entry-result dd { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--ds-text-muted); }
-.sfc-result-evidence { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.sfc-result-evidence li { padding: 3px 7px; font-size: 9.5px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 999px; }
-.sfc-source-tag { padding: 2px 7px; font-size: 9px; border-radius: 999px; border: 1px solid var(--ds-border); }
-.sfc-source-tag.is-model { color: var(--ds-success); background: var(--ds-surface-1); border-color: var(--ds-success); }
-.sfc-source-tag.is-rule { color: var(--ds-warning); background: var(--ds-surface-1); border-color: var(--ds-warning); }
-.sfc-source-note { margin: 0; font-size: 9.5px; line-height: 1.55; color: var(--ds-text-muted); }
-.sfc-semantic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.sfc-semantic section { display: flex; flex-direction: column; gap: 5px; padding: 8px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-semantic header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
-.sfc-semantic header b { font-size: 10.5px; color: var(--ds-text-primary); }
-.sfc-semantic header small { font-size: 9px; color: var(--ds-text-muted); }
-.sfc-semantic ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.sfc-semantic li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 6px; padding: 4px 6px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 4px; }
-.sfc-semantic li b { font-size: 10px; color: var(--ds-text-secondary); }
-.sfc-semantic li em { font-size: 9px; font-style: normal; color: var(--ds-interactive); }
-.sfc-semantic li small { font-size: 9px; line-height: 1.5; color: var(--ds-text-muted); }
-@media (max-width: 900px) {
-  .sfc-semantic { grid-template-columns: minmax(0, 1fr); }
+.sfc-home { gap: var(--space-2); }
+.sfc-boot { gap: 14px; border-color: var(--ds-interactive-line); }
+.sfc-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sfc-methods button { display: grid; gap: 4px; padding: 10px 12px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-methods button:hover { border-color: var(--ds-border-strong); }
+.sfc-methods button.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-methods button:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-methods b { font-size: 12px; font-weight: 600; color: var(--ds-text-primary); }
+.sfc-methods small { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
+.sfc-field { display: grid; gap: 5px; }
+.sfc-field > span { font-size: 10.5px; color: var(--ds-text-muted); }
+.sfc-field textarea,
+.sfc-field input { width: 100%; padding: 8px 10px; font-family: inherit; font-size: 12px; line-height: 1.6; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
+.sfc-field textarea { resize: vertical; }
+.sfc-field textarea:focus,
+.sfc-field input:focus { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-boot-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 8px; }
+.sfc-boot-error { margin: 0; font-size: 11px; color: var(--ds-danger); }
+.sfc-boot-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--ds-border); }
+.sfc-boot-foot small { font-size: 10.5px; color: var(--ds-text-muted); }
+.sfc-boot-actions { display: flex; align-items: center; gap: 8px; }
+.sfc-resume { gap: 12px; border-color: var(--ds-interactive-line); }
+.sfc-resume-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; }
+.sfc-resume-ep { display: grid; gap: 4px; min-width: 0; }
+.sfc-resume-ep b { font-size: 15px; font-weight: 640; color: var(--ds-text-primary); }
+.sfc-resume-ep small { font-size: 11.5px; line-height: 1.6; color: var(--ds-text-muted); }
+.sfc-resume-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ds-text-secondary); }
+.sfc-resume-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid var(--ds-border); }
+.sfc-entries { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.sfc-entry { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 10px; }
+.sfc-entry header { display: flex; align-items: baseline; gap: 8px; }
+.sfc-entry-no { font-family: var(--mono); font-size: 10.5px; color: var(--ds-interactive); }
+.sfc-entry b { font-size: 14px; font-weight: 640; color: var(--ds-text-primary); }
+.sfc-entry p { flex: 1; margin: 0; font-size: 11.5px; line-height: 1.65; color: var(--ds-text-muted); }
+.sfc-entry small { font-size: 10.5px; color: var(--ds-text-secondary); }
+.sfc-entry .sfc-action { align-self: flex-start; }
+.sfc-ledger { max-height: 240px; overflow: auto; padding: 6px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
+.sfc-ledger ul { list-style: none; display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; }
+.sfc-ledger button { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 2px 8px; width: 100%; padding: 6px 8px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid transparent; border-radius: var(--radius-s); }
+.sfc-ledger button:hover { border-color: var(--ds-border-strong); }
+.sfc-ledger button.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.sfc-ledger button:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 1px; }
+.sfc-ledger-no { grid-column: 1; grid-row: 1 / span 2; font-family: var(--mono); font-size: 10px; color: var(--ds-text-muted); }
+.sfc-ledger b { grid-column: 2; grid-row: 1; overflow: hidden; font-size: 11.5px; font-weight: 580; color: var(--ds-text-primary); text-overflow: ellipsis; white-space: nowrap; }
+.sfc-ledger small { grid-column: 2; grid-row: 2; overflow: hidden; font-size: 10px; color: var(--ds-text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.sfc-ledger em { grid-column: 3; grid-row: 1 / span 2; padding: 2px 7px; font-size: 9.5px; font-style: normal; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-ledger em.is-active { color: var(--ds-interactive); border-color: var(--ds-interactive-line); }
+.sfc-ledger em.is-done { color: var(--ds-success); border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
+.sfc-ep-state { margin-left: 6px; padding: 1px 6px; font-size: 9.5px; font-style: normal; font-weight: 500; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.sfc-ep-state.is-active { color: var(--ds-interactive); border-color: var(--ds-interactive-line); }
+.sfc-ep-state.is-done { color: var(--ds-success); border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
+.sfc-track-toggle { align-self: flex-start; padding: 0; font-size: 10px; color: var(--ds-interactive); cursor: pointer; background: none; border: 0; }
+.sfc-track-toggle:hover { text-decoration: underline; }
+@media (max-width: 860px) {
+  .sfc-entries { grid-template-columns: minmax(0, 1fr); }
 }
-.sfc-result-route { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px solid var(--ds-border); }
-.sfc-result-route span { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-result-actions { display: flex; flex: none; align-items: center; gap: 8px; }
-.sfc-result-actions .sfc-link { padding: 0; font-size: 10px; }
-.sfc-direction, .sfc-plan-preview { display: grid; gap: 8px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
-.sfc-direction-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.sfc-direction-head b { display: block; font-size: 12px; color: var(--ds-text-primary); }
-.sfc-direction-head small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-direction-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.sfc-direction-card { display: grid; gap: 4px; min-width: 0; padding: 9px; text-align: left; cursor: pointer; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-direction-card:hover { border-color: var(--ds-border-strong); }
-.sfc-direction-card.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.sfc-direction-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-.sfc-direction-top b { min-width: 0; overflow: hidden; font-size: 10.5px; color: var(--ds-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
-.sfc-direction-top em { flex: none; font-size: 9px; font-style: normal; color: var(--ds-interactive); }
-.sfc-direction-card.is-on .sfc-direction-top b { color: var(--ds-text-primary); }
-.sfc-direction-card small { font-size: 9.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-direction-meta, .sfc-direction-hook, .sfc-direction-risk { display: -webkit-box; overflow: hidden; font-size: 9px; line-height: 1.5; color: var(--ds-text-muted); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.sfc-direction-risk { color: var(--ds-warning); }
-.sfc-plan-fields { display: grid; gap: 6px; margin: 0; }
-.sfc-plan-fields div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
-.sfc-plan-fields dt { font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-plan-fields dd { margin: 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); }
-.sfc-structured { display: grid; gap: 7px; }
-.sfc-structured-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-.sfc-structured-grid div { display: flex; align-items: baseline; gap: 3px; padding: 7px 9px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-structured-grid b { font-size: 16px; color: var(--ds-text-primary); }
-.sfc-structured-grid span { font-size: 9px; color: var(--ds-text-muted); }
-.sfc-structured p { margin: 0; font-size: 10px; line-height: 1.55; color: var(--ds-text-muted); }
-.sfc-structured-note { color: var(--ds-interactive) !important; }
-/* 集数不一致时的三选一：整块可点，选中态靠边框与底色区分，键盘仍走原生单选。 */
-.sfc-import-mode { display: grid; gap: 6px; margin: 4px 0 0; padding: 9px 10px; border: 1px solid var(--ds-border); border-radius: var(--radius-s); background: var(--ds-surface-2); }
-.sfc-import-mode legend { padding: 0 4px; font-size: 11.5px; color: var(--ds-text-secondary); }
-.sfc-import-mode label { display: grid; grid-template-columns: 16px 1fr; grid-template-rows: auto auto; gap: 1px 7px; align-items: start; padding: 6px 8px; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-s); }
-.sfc-import-mode label:hover { background: var(--ds-surface-3); }
-.sfc-import-mode label.is-on { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.sfc-import-mode label input { grid-row: span 2; margin: 3px 0 0; accent-color: var(--ds-interactive); }
-.sfc-import-mode label b { font-size: 12px; font-weight: 580; color: var(--ds-text-primary); }
-.sfc-import-mode label small { font-size: 10.5px; line-height: 1.5; color: var(--ds-text-muted); }
-.sfc-flow { display: grid; gap: 6px; padding-top: 9px; border-top: 1px solid var(--ds-border); }
-.sfc-flow-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.sfc-flow-head b { font-size: 12px; color: var(--ds-text-primary); }
-.sfc-flow-head small { font-size: 10px; color: var(--ds-text-muted); text-align: right; }
-.sfc-flow-steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 5px; margin: 0; padding: 0; }
-.sfc-flow-steps li { min-width: 0; }
-.sfc-flow-steps li button { display: flex; flex-direction: column; gap: 3px; width: 100%; height: 100%; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-flow-steps li button:hover { border-color: var(--ds-border-strong); }
-.sfc-flow-steps li.is-current button { background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
-.sfc-flow-steps li.is-done button { border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
-.sfc-flow-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.sfc-flow-no { font-family: var(--mono); font-size: 9.5px; color: var(--ds-text-muted); }
-.sfc-flow-body { display: grid; gap: 2px; min-width: 0; }
-.sfc-flow-body b { font-size: 11.5px; font-weight: 580; color: var(--ds-text-primary); }
-.sfc-flow-body small { font-size: 9.5px; line-height: 1.45; color: var(--ds-text-muted); }
-.sfc-flow-state { margin-top: auto; font-size: 9px; color: var(--ds-text-muted); }
-.sfc-flow-steps li.is-done .sfc-flow-state { color: var(--ds-success); }
-.sfc-flow-steps li.is-current .sfc-flow-state { color: var(--ds-interactive); }
-.sfc-flow-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.sfc-flow-foot span { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
+@media (max-width: 620px) {
+  .sfc-resume-body { grid-template-columns: minmax(0, 1fr); }
+  .sfc-resume-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .sfc-methods,
+  .sfc-boot-row { grid-template-columns: minmax(0, 1fr); }
+  .sfc-boot-foot { align-items: flex-start; flex-direction: column; }
+  .sfc-boot-actions { flex-wrap: wrap; }
+}
 .sfc-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .sfc-kpi { display: grid; gap: 3px; padding: 12px; background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: var(--radius-m); }
 .sfc-kpi small { font-size: 10.5px; color: var(--ds-text-muted); }
@@ -2522,7 +1931,6 @@ function removeRelation(index: number) {
 .sfc-tag { flex: none; padding: 2px 7px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
 .sfc-badge { flex: none; padding: 2px 7px; font-size: 10px; color: var(--ds-interactive); background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); border-radius: 999px; }
 .sfc-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.sfc-facts.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .sfc-facts div { display: grid; gap: 2px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
 .sfc-facts .is-wide { grid-column: 1 / -1; }
 .sfc-facts span { font-size: 10px; color: var(--ds-text-muted); }
@@ -2541,14 +1949,6 @@ function removeRelation(index: number) {
 .sfc-mini { flex: none; padding: 3px 8px; font-size: 10.5px; color: var(--ds-text-secondary); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
 .sfc-mini:hover { border-color: var(--ds-border-strong); color: var(--ds-text-primary); }
 .sfc-empty { margin: 0; padding: 12px 0; font-size: 11.5px; color: var(--ds-text-muted); }
-.sfc-pending { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
-.sfc-pending li { display: flex; align-items: center; gap: 9px; padding: 8px 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
-.sfc-level { flex: none; width: 20px; height: 20px; display: grid; place-items: center; font-size: 10px; border-radius: 50%; background: var(--ds-surface-3); color: var(--ds-text-muted); }
-.sfc-level.高 { color: var(--ds-danger); background: var(--ds-danger-soft); }
-.sfc-level.中 { color: var(--ds-warning); background: var(--ds-warning-soft); }
-.sfc-pending li > div { min-width: 0; flex: 1; display: grid; gap: 2px; }
-.sfc-pending b { font-size: 12px; color: var(--ds-text-primary); }
-.sfc-pending small { font-size: 10.5px; line-height: 1.45; color: var(--ds-text-muted); }
 .sfc-briefs { display: flex; flex-direction: column; gap: 8px; }
 .sfc-brief { display: grid; gap: 5px; padding: 10px; background: var(--ds-surface-2); border-radius: var(--radius-s); }
 .sfc-brief.is-local { background: var(--ds-interactive-soft); border: 1px solid var(--ds-interactive-line); }
@@ -2691,16 +2091,6 @@ function removeRelation(index: number) {
 .sfc-needs ul { list-style: none; display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; }
 .sfc-needs li { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .sfc-needs li.is-empty { color: var(--ds-text-muted); }
-.sfc-zone-progress { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.sfc-zone-progress button { display: grid; gap: 2px; padding: 8px 9px; text-align: left; cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
-.sfc-zone-progress button:hover { border-color: var(--ds-border-strong); }
-.sfc-zone-progress button.is-done { border-color: color-mix(in srgb, var(--ds-success) 35%, var(--ds-border)); }
-.sfc-zone-progress button.is-review { border-color: color-mix(in srgb, var(--ds-warning) 40%, var(--ds-border)); }
-.sfc-zone-progress span { font-size: 10.5px; color: var(--ds-text-secondary); }
-.sfc-zone-progress b { font-size: 12px; color: var(--ds-text-primary); }
-.sfc-zone-progress small { font-size: 9px; line-height: 1.4; color: var(--ds-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfc-zone-progress button.is-done small { color: var(--ds-success); }
-.sfc-zone-progress button.is-review small { color: var(--ds-warning); }
 
 @media (max-width: 1100px) {
   /* 中等宽度把七项目录收回横向，中央编辑区优先保留可读宽度。 */
@@ -2713,25 +2103,17 @@ function removeRelation(index: number) {
   .sfc-review-layout { grid-template-columns: 140px minmax(0, 1fr); }
   .sfc-issue-detail { grid-column: 2; }
   .sfc-needs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sfc-zone-progress { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1100px) {
-  .sfc-facts.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sfc-ep-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 860px) {
   .sfc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sfc-entry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sfc-cols, .sfc-plan-grid, .sfc-cast-grid { grid-template-columns: minmax(0, 1fr); }
   .sfc-review-layout, .sfc-needs { grid-template-columns: minmax(0, 1fr); }
   .sfc-issue-detail { grid-column: auto; }
   .sfc-ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 620px) {
-  .sfc-entry-grid--two, .sfc-choice-grid, .sfc-direction-grid { grid-template-columns: minmax(0, 1fr); }
-  .sfc-entry-actions, .sfc-result-route { align-items: flex-start; flex-direction: column; }
-  .sfc-structured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* 可读性下限：画布是长时间停留的主工作区，
@@ -2740,41 +2122,9 @@ function removeRelation(index: number) {
 .sfc-sub { font-size: 12.5px; }
 .sfc-hint { font-size: 11px; }
 .sfc-action { height: 30px; padding: 0 12px; font-size: 11.5px; }
-.sfc-entry-text b { font-size: 12.5px; }
-.sfc-entry-text small { font-size: 11px; line-height: 1.5; }
-.sfc-entry-go { font-size: 11.5px; }
-.sfc-entry-input-head b { font-size: 13px; }
-.sfc-entry-input-head small { font-size: 11px; }
-.sfc-entry-textarea { font-size: 12.5px; line-height: 1.65; }
-.sfc-entry-actions > span { font-size: 10.5px; }
-.sfc-choice-text b { font-size: 12.5px; }
-.sfc-choice-text small { font-size: 11px; }
 .sfc-story-tabs b { font-size: 12px; }
 .sfc-story-tabs small { font-size: 10px; }
 .sfc-story-no { font-size: 10.5px; }
-.sfc-flow-body b { font-size: 12px; }
-.sfc-flow-body small { font-size: 10.5px; }
-.sfc-flow-state { font-size: 10px; }
-.sfc-flow-no { font-size: 10.5px; }
-.sfc-guide-score small,
-.sfc-guide-next small,
-.sfc-guide-next p { font-size: 11px; }
-.sfc-direction-head b { font-size: 12.5px; }
-.sfc-direction-head small { font-size: 11px; }
-.sfc-direction-card small,
-.sfc-direction-meta,
-.sfc-direction-hook,
-.sfc-direction-risk { font-size: 10.5px; }
-.sfc-plan-fields dt { font-size: 10.5px; }
-.sfc-plan-fields dd { font-size: 11px; }
-.sfc-structured p { font-size: 11px; }
-.sfc-result-badge { font-size: 10px; }
-.sfc-entry-result > p { font-size: 12px; }
-.sfc-entry-result dt { font-size: 10.5px; }
-.sfc-entry-result dd { font-size: 11.5px; }
-.sfc-source-note,
-.sfc-result-evidence li { font-size: 10.5px; }
-.sfc-draft { font-size: 10.5px; }
 </style>
 
 

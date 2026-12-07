@@ -7,8 +7,6 @@ import { toHomeSummary } from './contract'
 export interface WorkspaceContentSnapshot {
   content: Record<string, Record<string, string>> | null
   revision: number
-  entry: string
-  choice: string
   updatedAt: string | null
   updatedBy: string | null
 }
@@ -29,8 +27,6 @@ export const workspaceApi = {
   writeContent: (
     projectId: string,
     body: {
-      entry: string
-      choice: string
       payload: Record<string, Record<string, string>>
       baseRevision: number | null
     },

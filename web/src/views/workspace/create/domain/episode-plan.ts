@@ -140,7 +140,11 @@ export function readEpisodeBoard(content: ContentStore, episodes: Record<string,
       .sort((left, right) => left.no - right.no)
       .map((row, index) => ({ ...row, no: index + 1 }))
   }
-  const count = Math.max(total, episodes.length)
+  const virtualTarget = Math.max(
+    Number(String(content.story?.targetEpisodes ?? '').replace(/[^\d]/g, '')) || 0,
+    Number(String(content['episode.board']?.targetCount ?? '').replace(/[^\d]/g, '')) || 0,
+  )
+  const count = Math.max(total, episodes.length, virtualTarget)
   return Array.from({ length: count }, (_, index) => {
     const no = index + 1
     const row = episodes.find((item) => Number(item.no) === no) ?? {}

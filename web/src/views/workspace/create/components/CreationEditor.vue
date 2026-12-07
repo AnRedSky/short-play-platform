@@ -30,6 +30,12 @@
           </select>
         </div>
 
+        <div v-if="step === 'story' && source === 'ai'" class="ce-strategy" role="group" aria-label="模板起草方式">
+          <button type="button" :class="{ 'is-on': !rewrite }" :aria-pressed="!rewrite" @click="setRewrite(false)">只补空白</button>
+          <button type="button" :class="{ 'is-on': rewrite }" :aria-pressed="rewrite" @click="setRewrite(true)">重写七项</button>
+          <small>{{ rewrite ? '会覆盖七项故事字段，应用前还需确认一次。' : '只补空字段，已有内容不动。' }}</small>
+        </div>
+
         <div class="ce-fields">
           <label v-for="field in fields" :key="field.key" class="ce-field">
             <span>{{ field.label }}<em v-if="field.hint">{{ field.hint }}</em></span>
@@ -43,11 +49,11 @@
 
         <footer class="ce-foot">
           <button type="button" class="ce-btn" :disabled="generating" @click="generateDraft" title="按当前项目信息与已有内容拼一份草稿，不调用模型">
-            {{ generating ? '正在起草…' : step === 'episode' ? '按模板补全' : '按模板起草' }}
+            {{ generating ? '正在起草…' : step === 'episode' ? '按模板补全' : step === 'story' ? (rewrite ? '按模板重写七项' : '按模板补齐') : '按模板起草' }}
           </button>
           <div>
             <button type="button" class="ce-btn" @click="emit('close')">取消</button>
-            <button type="button" class="ce-btn is-primary" :disabled="!canApply" @click="apply">应用修改</button>
+            <button type="button" class="ce-btn is-primary" :disabled="!canApply" @click="apply">{{ applyLabel }}</button>
           </div>
         </footer>
       </section>
@@ -116,6 +122,9 @@ const draft = ref<Record<string, string>>({})
 const attempt = ref(1)
 /** 模板草稿只补空白字段，这里说明补了几项、原有内容不动。 */
 const draftNote = ref('')
+/** 故事方案允许从“只补空白”切换为“重写七项”，重写必须再点一次确认。 */
+const rewrite = ref(false)
+const rewriteConfirm = ref(false)
 
 const titles: Record<string, string> = {
   idea: '编辑故事概述',
@@ -266,6 +275,15 @@ function resetDraft() {
   draft.value = next
   source.value = props.mode
   draftNote.value = ''
+  rewriteConfirm.value = false
+}
+
+function setRewrite(value: boolean) {
+  if (rewrite.value === value) return
+  rewrite.value = value
+  rewriteConfirm.value = false
+  // 只要当前面板来自模板草稿，切换补空白/重写就立即重算，避免提示与按钮停在上一种模式。
+  if (source.value === 'ai') generateDraft()
 }
 
 /** 生成可编辑的智能草稿；内容取自当前项目的简报、选定方向、人物与当前场次。 */
@@ -306,11 +324,16 @@ function generateDraft() {
       // 故事结局指全剧最后一集，不能拿当前正在看的这一集顶替。
       lastEpisodeTitle: String(props.lastEpisodeTitle ?? '').trim() || `第 ${Number(props.project?.episodes ?? props.ep) || props.ep} 集`,
     })
-    const merged = fillEmptyFields(draft.value, template)
+    const merged = rewrite.value
+      ? { values: { ...draft.value, ...template }, filled: Object.keys(template) }
+      : fillEmptyFields(draft.value, template)
     draft.value = merged.values
-    draftNote.value = merged.filled.length
-      ? `按现有材料补了 ${merged.filled.length} 项空白字段，原有内容未被覆盖；请逐项核对后再应用。`
-      : '七项字段都已有内容，模板草稿没有覆盖；需要重写请手动清空对应字段。'
+    rewriteConfirm.value = false
+    draftNote.value = rewrite.value
+      ? `已按现有材料重写 ${merged.filled.length} 项故事字段；应用后会覆盖原有内容，请逐项核对。`
+      : merged.filled.length
+        ? `按现有材料补了 ${merged.filled.length} 项空白字段，原有内容未被覆盖；请逐项核对后再应用。`
+        : '七项字段都已有内容，模板草稿没有覆盖；如需重写请切换到「重写七项」。'
   } else if (props.step === 'relations') {
     draft.value = {
       relations: [
@@ -384,8 +407,16 @@ function generateDraft() {
 }
 
 const canApply = computed(() => String(draft.value[fields.value[0]?.key ?? ''] ?? '').trim().length > 0)
+const applyLabel = computed(() =>
+  props.step === 'story' && rewrite.value && !rewriteConfirm.value ? '确认覆盖并应用' : '应用修改',
+)
 
 function apply() {
+  if (props.step === 'story' && rewrite.value && !rewriteConfirm.value) {
+    rewriteConfirm.value = true
+    draftNote.value = '重写会覆盖故事七项正式字段。请再点一次「确认覆盖并应用」；只改个别字段请切回「只补空白」或直接手动编辑。'
+    return
+  }
   const values = Object.fromEntries(
     Object.entries(draft.value).filter(([, value]) => String(value ?? '').trim().length > 0),
   )
@@ -403,6 +434,8 @@ watch(
   (open) => {
     if (!open) return
     attempt.value = 1
+    rewrite.value = false
+    rewriteConfirm.value = false
     targetId.value = props.step === 'cast' ? props.startCastId || String(props.characters[0]?.id ?? '') : String(props.scenes[0]?.no ?? '')
     resetDraft()
     if (props.mode === 'ai') generateDraft()
@@ -430,6 +463,10 @@ watch(
 .ce-source-badge { padding: 2px 7px; font-size: 10px; color: var(--ds-text-muted); background: var(--ds-surface-1); border: 1px solid var(--ds-border); border-radius: 999px; }
 .ce-source-badge.is-ai { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
 .ce-source small { font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
+.ce-strategy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 18px; border-bottom: 1px solid var(--ds-border); }
+.ce-strategy button { height: 26px; padding: 0 9px; font-size: 10.5px; color: var(--ds-text-muted); cursor: pointer; background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: 999px; }
+.ce-strategy button.is-on { color: var(--ds-interactive); background: var(--ds-interactive-soft); border-color: var(--ds-interactive-line); }
+.ce-strategy small { flex-basis: 100%; font-size: 10px; line-height: 1.5; color: var(--ds-text-muted); }
 .ce-picker { display: grid; gap: 5px; padding: 12px 18px 0; }
 .ce-picker label { font-size: 11px; color: var(--ds-text-muted); }
 .ce-picker select { height: 34px; padding: 0 9px; font-size: 12px; color: var(--ds-text-primary); background: var(--ds-surface-2); border: 1px solid var(--ds-border); border-radius: var(--radius-s); }
