@@ -15,4 +15,10 @@ storage
 backups
 docs
 tests
+# 以下目录不进入镜像，也就不必随构建上下文上传
+prototype
+data
+.trae
+.trae-html-share-packages
+.bench*
 *.md
