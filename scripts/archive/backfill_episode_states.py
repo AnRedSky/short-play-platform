@@ -3,7 +3,7 @@
 集状态是派生值，不落库：历史项目不需要改数据，需要的是按统一口径全部重算一遍，
 确认存量项目在新口径下的集状态分布可以解释、页面与报表读到的也是同一份结果。可重复执行。
 
-    uv run python scripts/backfill_episode_states.py --json docs/contracts/episode-states.json
+    uv run python scripts/archive/backfill_episode_states.py --json docs/04-接口与契约/contracts/episode-states.json
 """
 
 import argparse

@@ -1,6 +1,6 @@
 """Persistent workflow engine.
 
-Invariants (see docs/10-development/WORKFLOW_AND_TASKS.md):
+Invariants (see docs/05-生产流程与质量/工作流与任务.md):
 
 * The API writes business state, node runs and outbox events in one transaction.
 * A dispatcher publishes outbox events; duplicate delivery is allowed.

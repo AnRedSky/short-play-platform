@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from app.domains.roles import permission_matrix  # noqa: E402
 
-SNAPSHOT = REPO_ROOT / "docs" / "contracts" / "permission-matrix.json"
+SNAPSHOT = REPO_ROOT / "docs" / "04-接口与契约" / "contracts" / "permission-matrix.json"
 
 
 def main() -> int:

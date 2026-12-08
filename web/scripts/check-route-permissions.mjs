@@ -2,7 +2,7 @@
 /**
  * 门禁：前端路由权限与后端权限目录必须一一对得上（BAS-10）。
  *
- * 后端是权限的唯一来源：`docs/contracts/permission-matrix.json` 由
+ * 后端是权限的唯一来源：`docs/04-接口与契约/contracts/permission-matrix.json` 由
  * `python scripts/check_permission_matrix.py --update` 从路由代码生成。
  * 这里只做两件事：
  *   1. 前端路由声明的每个权限码，后端目录里必须存在；
@@ -20,7 +20,7 @@ const webRoot = path.resolve(here, '..')
 const repoRoot = path.resolve(webRoot, '..')
 
 const routes = JSON.parse(fs.readFileSync(path.join(webRoot, 'src/config/routes.json'), 'utf8'))
-const matrixPath = path.join(repoRoot, 'docs/contracts/permission-matrix.json')
+const matrixPath = path.join(repoRoot, 'docs/04-接口与契约/contracts/permission-matrix.json')
 
 if (!fs.existsSync(matrixPath)) {
   console.error(

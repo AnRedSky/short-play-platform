@@ -5,7 +5,7 @@
 需要留存差异清单时用 --csv 指定输出路径。
 
     uv run python scripts/consistency_audit.py
-    uv run python scripts/consistency_audit.py --csv docs/巡检/一致性-20261202.csv
+    uv run python scripts/consistency_audit.py --csv storage/巡检/一致性-20261202.csv
 """
 
 import argparse
