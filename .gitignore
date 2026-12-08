@@ -49,6 +49,17 @@ docker/certs/
 .bench-vp/
 .bench-sync/
 
+# 走查与验收截图：由 web/scripts 下的截图脚本生成，留在本机，不入库
+web/docs/rebuild/screenshots/
+docs/audit-shots-*/
+
+# 示例小说原文：第三方版权素材，本地备查用，不入库
+data/story/
+
+# 编辑器与分享临时产物
+.trae/
+.trae-html-share-packages/
+
 # IDE / OS
 .idea/
 .vscode/
