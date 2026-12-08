@@ -105,10 +105,6 @@ def get_project_or_404(db: Session, project_id: UUID) -> Project:
     return project
 
 
-def is_project_member(db: Session, project_id: UUID, user_id: UUID) -> bool:
-    return projects_repo.member_role(db, project_id, user_id) is not None
-
-
 def project_role(db: Session, project_id: UUID, user_id: UUID) -> str | None:
     return projects_repo.member_role(db, project_id, user_id)
 

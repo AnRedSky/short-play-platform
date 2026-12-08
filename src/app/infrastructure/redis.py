@@ -28,11 +28,6 @@ def get_redis_client() -> redis.Redis:
     )
 
 
-def get_cache() -> redis.Redis:
-    """FastAPI dependency for cache access."""
-    return get_redis_client()
-
-
 def check_connection() -> str:
     """Readiness probe for Redis: ``ok`` or ``unavailable``."""
     try:

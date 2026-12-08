@@ -2292,8 +2292,3 @@ def require_output(db: Session, output_id: UUID) -> EpisodeOutput:
     return output
 
 
-def require_package(db: Session, package_id: UUID) -> DeliveryPackage:
-    package = delivery_repo.get_package(db, package_id)
-    if package is None:
-        raise not_found("Delivery package not found")
-    return package

@@ -6,7 +6,6 @@ Only metadata and storage keys enter the database; file bodies stay on disk unde
 
 import hashlib
 import hmac
-import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,15 +43,6 @@ def write_bytes(storage_key: str, data: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_bytes(data)
-    tmp.replace(path)
-    return path
-
-
-def copy_into(storage_key: str, source: Path) -> Path:
-    path = resolve(storage_key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    shutil.copyfile(source, tmp)
     tmp.replace(path)
     return path
 

@@ -209,12 +209,6 @@ def get_upload_session(db: Session, upload_id: UUID) -> AssetUploadSession | Non
     return db.get(AssetUploadSession, upload_id)
 
 
-def find_upload_by_token_hash(db: Session, token_hash: str) -> AssetUploadSession | None:
-    return db.scalar(
-        select(AssetUploadSession).where(AssetUploadSession.token_hash == token_hash)
-    )
-
-
 def search_assets(
     db: Session,
     *,

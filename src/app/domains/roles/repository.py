@@ -13,10 +13,6 @@ def list_permissions(db: Session) -> list[Permission]:
     return list(db.scalars(select(Permission).order_by(Permission.code)).all())
 
 
-def get_permission_by_code(db: Session, code: str) -> Permission | None:
-    return db.scalar(select(Permission).where(Permission.code == code))
-
-
 def get_role(db: Session, role_id: UUID) -> Role | None:
     return db.get(Role, role_id)
 

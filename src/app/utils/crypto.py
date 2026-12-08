@@ -40,10 +40,6 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def checksum_of_text(value: str) -> str:
-    return sha256_hex(value.encode("utf-8"))
-
-
 def _secret_cipher() -> Fernet:
     """Build the credential cipher from the dedicated key or a derived one.
 
