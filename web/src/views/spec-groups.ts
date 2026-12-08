@@ -1,5 +1,3 @@
-import type { PageSpec } from './specs'
-
 export interface SpecTab {
   path: string
   label: string
@@ -34,8 +32,3 @@ export function groupFor(path: string): { group: SpecGroup; tab: SpecTab } | nul
   return null
 }
 
-/** 规格键必须全部落在分组内，避免新增页面又退回散装形态。 */
-export function ungrouped(specs: Record<string, PageSpec>, routes: string[]): string[] {
-  const grouped = new Set(SPEC_GROUPS.flatMap((group) => group.tabs.map((tab) => tab.path)))
-  return routes.filter((path) => !grouped.has(path))
-}

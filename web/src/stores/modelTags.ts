@@ -252,4 +252,3 @@ export const useModelTagsStore = defineStore('modelTags', () => {
   }
 })
 
-export const MODEL_TAG_STORAGE_KEY = STORAGE_KEY

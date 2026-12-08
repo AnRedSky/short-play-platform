@@ -121,10 +121,3 @@ export function capabilitySubmitBlockReason(capability: Row | undefined): string
   }
   return ''
 }
-
-export function modelProfileStatusTone(status: unknown): 'ok' | 'warn' | 'bad' {
-  const value = String(status ?? '')
-  if (value === '启用') return 'ok'
-  if (value === '待验证') return 'warn'
-  return 'bad'
-}

@@ -8,9 +8,6 @@ import type { Row, StageRow, GateAction, StageTone } from '../services/types'
 
 export type { GateAction, StageRow, StageTone }
 
-/** 七段阶段顺序：与后端状态机同序（剧本创作→导演规划→视频生产→音频字幕→后期合成→质量检测→终审交付）。 */
-export const PROJECT_STAGE_ORDER = ['script', 'plan', 'video', 'audio', 'post', 'qc', 'delivery'] as const
-
 /**
  * 七段阶段链的展示状态。
  *

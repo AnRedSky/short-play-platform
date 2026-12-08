@@ -29,7 +29,6 @@ export interface FinecutItemDraft {
 
 export const FINECUT_SPEED_MIN = 0.5
 export const FINECUT_SPEED_MAX = 2
-export const FINECUT_SPEED_STEP = 0.05
 export const FINECUT_TRANSITION_MIN_MS = 200
 export const FINECUT_TRANSITION_MAX_MS = 1500
 export const FINECUT_COLOR_MIN = -100
@@ -59,11 +58,6 @@ export function clampSpeed(value: number): number {
 export function clampColor(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.min(Math.max(Math.round(value), FINECUT_COLOR_MIN), FINECUT_COLOR_MAX)
-}
-
-export function clampTransitionMs(value: number): number {
-  if (!Number.isFinite(value)) return FINECUT_TRANSITION_MIN_MS
-  return Math.min(Math.max(Math.round(value), FINECUT_TRANSITION_MIN_MS), FINECUT_TRANSITION_MAX_MS)
 }
 
 export function emptyColor(): FinecutColorDraft {

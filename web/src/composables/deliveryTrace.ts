@@ -1,8 +1,6 @@
 /** 追溯索引的呈现口径：一集六环，断在哪一环、上游漂没漂，都说清楚。 */
 import type { Row } from '../services/types.ts'
 
-export const TRACE_STEPS = ['成片', '时间线', '计划版本', '剧本版本', '质检报告', '终审'] as const
-
 /** 一集追溯链的抬头：完整／缺哪几环／上游漂移，一句话给出，不埋在明细里。 */
 export function traceHeadline(row: Row): string {
   const episode = Number(row.episode ?? 0)

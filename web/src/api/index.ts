@@ -1,4 +1,4 @@
-import type { ApiEnvelope, ApiErrorBody } from '../types/api'
+import type { ApiErrorBody } from '../types/api'
 import { resolveProjectPath } from '../services/projects/registry'
 
 /**
@@ -127,15 +127,6 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
-
-export const apiGet = <T>(path: string, options: ApiRequestOptions = {}) =>
-  apiRequest<ApiEnvelope<T>>(path, options)
-
-export const apiPost = <T, B>(path: string, body: B, options: ApiRequestOptions = {}) =>
-  apiRequest<ApiEnvelope<T>>(path, { ...options, method: 'POST', body: JSON.stringify(body) })
-
-export const apiPatch = <T, B>(path: string, body: B, options: ApiRequestOptions = {}) =>
-  apiRequest<ApiEnvelope<T>>(path, { ...options, method: 'PATCH', body: JSON.stringify(body) })
 
 /** Download a protected binary resource without attempting to parse it as JSON. */
 export async function apiDownload(path: string, options: Pick<ApiRequestOptions, 'signal' | 'auth'> = {}): Promise<Blob> {

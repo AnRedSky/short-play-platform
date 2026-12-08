@@ -37,16 +37,6 @@ export function markProjectRefsReady() {
   releaseReady?.()
 }
 
-/** 等一次项目列表就绪，最多 3 秒；页面在启动竞态窗口里取数时先调这个。 */
-export function whenProjectRefsReady(): Promise<void> {
-  if (ready) return Promise.resolve()
-  return Promise.race([
-    readyPromise,
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, 3000)
-    }),
-  ])
-}
 
 /** Real APIs address projects by UUID; pages keep using their business code. */
 export function projectRef(value: string): string {
@@ -88,7 +78,3 @@ export async function resolveProjectPath(path: string): Promise<string> {
   })
 }
 
-export function clearProjectRefs() {
-  codeToRecord.clear()
-  recordToCode.clear()
-}

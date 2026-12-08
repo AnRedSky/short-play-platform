@@ -1,6 +1,5 @@
 import { http } from '../../api/client'
 import { apiDownload } from '../../api'
-import { describeError } from '../../api/errors'
 import type { Row } from '../types.ts'
 import { projectRef } from '../projects/registry'
 import { qualityApi } from '../quality'
@@ -164,7 +163,3 @@ export const postApi = {
     http.post<Row>(`/projects/${projectRef(String(payload.project ?? ''))}/deliveries`, toDeliveryBody(payload)),
 }
 
-/** 导出失败提示：后端原文加「下一步去哪儿」，不在页面里另写一套话术。 */
-export function exportFailureReason(error: unknown): string {
-  return describeError(error)
-}

@@ -50,23 +50,12 @@ function writeAll(rows: StoryFlowEntry[]): void {
   }
 }
 
-export function beginStoryTrace(projectId: string): string {
-  activeProject = projectId
-  activeTrace = `story-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-  logStoryFlow('entry.submit.start', { projectId }, 'info')
-  return activeTrace
-}
-
 /** 入口分析和提交共用一个追踪编号；同一项目连续重试不重新切分链路。 */
 export function ensureStoryTrace(projectId: string): string {
   if (activeTrace && activeProject === projectId) return activeTrace
   activeProject = projectId
   activeTrace = `story-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
   return activeTrace
-}
-
-export function currentStoryTrace(): { traceId: string; projectId: string } {
-  return { traceId: activeTrace, projectId: activeProject }
 }
 
 export function logStoryFlow(
