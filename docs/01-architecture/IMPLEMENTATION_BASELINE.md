@@ -6,7 +6,7 @@
 
 > 原状态：曾经作为当前唯一实施基线，覆盖产品边界、现状核验、模块职责、技术选型、依赖和交付规则。  
 > 原代码基线：开发分支 `fa9f00b9996c5a70e40a7b8c10386e93af19ac64`。  
-> 前序设计：`PRODUCT_FUNCTIONAL_DESIGN.md`；实施阶段：`../10-development/ROADMAP.md`。  
+> 前序设计：`../archive/2026-12/PRODUCT_FUNCTIONAL_DESIGN.md`（已归档）；实施阶段：`../10-development/ROADMAP.md`。  
 > 原目录政策：必须保留现有目录结构；本方案不要求整体迁移或重命名。该限制已废止。
 
 ## 1. 目标、范围与不变量
