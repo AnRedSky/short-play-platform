@@ -12,6 +12,10 @@ export type ProviderProtocolKey =
   | 'frame_sequence'
   | 'audio_gateway'
   | 'custom'
+  | 'litellm_anthropic'
+  | 'litellm_azure'
+  | 'litellm_dashscope'
+  | 'litellm_wenxin'
 
 export interface ProviderProtocolPreset {
   key: ProviderProtocolKey
@@ -23,6 +27,10 @@ export interface ProviderProtocolPreset {
   authScheme: string
   capabilities: readonly string[]
   endpointHint: string
+  /** LiteLLM 统一接入专用：厂商适配规则标识。 */
+  vendor?: string
+  /** LiteLLM 统一接入专用：接口版本。 */
+  apiVersion?: string
 }
 
 const OPENAI_CAPABILITIES = [
@@ -33,6 +41,9 @@ const OPENAI_CAPABILITIES = [
   'tts',
   'embedding',
 ] as const
+
+/** LiteLLM 统一接入当前只覆盖文本与推理两类能力。 */
+const LITELLM_CAPABILITIES = ['text_generation', 'reasoning'] as const
 
 export const PROVIDER_PROTOCOL_PRESETS: readonly ProviderProtocolPreset[] = [
   {
@@ -112,6 +123,55 @@ export const PROVIDER_PROTOCOL_PRESETS: readonly ProviderProtocolPreset[] = [
     authScheme: 'Bearer',
     capabilities: OPENAI_CAPABILITIES,
     endpointHint: '填写私有网关的兼容端点，并按网关要求填写认证方式、请求头与前缀',
+  },
+  {
+    key: 'litellm_anthropic',
+    label: 'Anthropic（LiteLLM）',
+    description: '走 LiteLLM 统一接入的 Anthropic 原生协议',
+    adapter: 'litellm',
+    authType: 'bearer',
+    authHeader: 'Authorization',
+    authScheme: 'Bearer',
+    capabilities: LITELLM_CAPABILITIES,
+    endpointHint: '示例：https://api.anthropic.com',
+    vendor: 'anthropic',
+  },
+  {
+    key: 'litellm_azure',
+    label: 'Azure OpenAI（LiteLLM）',
+    description: '走 LiteLLM 统一接入的 Azure OpenAI，按部署寻址',
+    adapter: 'litellm',
+    authType: 'header',
+    authHeader: 'api-key',
+    authScheme: '',
+    capabilities: LITELLM_CAPABILITIES,
+    endpointHint: '示例：https://<资源名>.openai.azure.com',
+    vendor: 'azure',
+    apiVersion: '2024-06-01',
+  },
+  {
+    key: 'litellm_dashscope',
+    label: '通义千问（LiteLLM）',
+    description: '走 LiteLLM 统一接入的阿里云百炼',
+    adapter: 'litellm',
+    authType: 'bearer',
+    authHeader: 'Authorization',
+    authScheme: 'Bearer',
+    capabilities: LITELLM_CAPABILITIES,
+    endpointHint: '示例：https://dashscope.aliyuncs.com/compatible-mode/v1',
+    vendor: 'dashscope',
+  },
+  {
+    key: 'litellm_wenxin',
+    label: '文心一言（LiteLLM）',
+    description: '走 LiteLLM 统一接入的百度千帆兼容端点',
+    adapter: 'litellm',
+    authType: 'bearer',
+    authHeader: 'Authorization',
+    authScheme: 'Bearer',
+    capabilities: LITELLM_CAPABILITIES,
+    endpointHint: '示例：https://qianfan.baidubce.com/v2',
+    vendor: 'wenxin',
   },
 ]
 

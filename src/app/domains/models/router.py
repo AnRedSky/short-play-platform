@@ -341,6 +341,7 @@ def discover_provider_models(
         api_key=payload.api_key,
         adapter=payload.adapter,
         auth_type=payload.auth_type,
+        extra_config={"vendor": payload.vendor} if payload.vendor else None,
     )
     return envelope({"models": models, "total": len(models)})
 

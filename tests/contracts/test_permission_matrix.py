@@ -7,7 +7,9 @@ from app.domains.roles import permission_matrix
 from app.domains.roles.constants import PERMISSION_CATALOG
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SNAPSHOT = REPO_ROOT / "docs" / "contracts" / "permission-matrix.json"
+# 文档目录在 2026-12-08 重组后按类型分层，快照随接口与契约一起放在该目录下，
+# 与 scripts/check_permission_matrix.py 保持同一处，避免两处路径漂移。
+SNAPSHOT = REPO_ROOT / "docs" / "04-接口与契约" / "contracts" / "permission-matrix.json"
 
 
 def _load_snapshot() -> dict:

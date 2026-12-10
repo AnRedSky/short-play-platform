@@ -10,7 +10,7 @@ class ProviderCreate(BaseModel):
 
     code: str | None = Field(default=None, max_length=40)
     name: str = Field(min_length=1, max_length=120)
-    adapter: Literal["openai_compatible", "frame_sequence", "mock"] = "openai_compatible"
+    adapter: Literal["openai_compatible", "litellm", "frame_sequence", "mock"] = "openai_compatible"
     base_url: str = Field(default="", max_length=300)
     auth_type: Literal["bearer", "header", "none"] = "bearer"
     auth_header: str = Field(default="Authorization", max_length=80)
@@ -107,11 +107,15 @@ class QuickConnectRequest(BaseModel):
     base_url: str = Field(min_length=1, max_length=300)
     api_key: str = Field(default="", max_length=4096)
     code: str | None = Field(default=None, max_length=40)
-    adapter: Literal["openai_compatible", "frame_sequence"] = "openai_compatible"
+    adapter: Literal["openai_compatible", "litellm", "frame_sequence"] = "openai_compatible"
     auth_type: Literal["bearer", "header", "none"] = "bearer"
     cap: str = Field(default="text_generation", max_length=40)
     timeout_seconds: int = Field(default=60, ge=1, le=300)
     models: list[QuickConnectModel] = Field(min_length=1, max_length=32)
+    # LiteLLM 适配器专用：厂商适配规则标识（openai / anthropic / azure / dashscope / wenxin）。
+    vendor: str = Field(default="", max_length=40)
+    api_version: str = Field(default="", max_length=40)
+    deployment: str = Field(default="", max_length=120)
 
 
 class ModelDiscoverRequest(BaseModel):
@@ -121,8 +125,10 @@ class ModelDiscoverRequest(BaseModel):
 
     base_url: str = Field(min_length=1, max_length=300)
     api_key: str = Field(default="", max_length=4096)
-    adapter: Literal["openai_compatible", "frame_sequence"] = "openai_compatible"
+    adapter: Literal["openai_compatible", "litellm", "frame_sequence"] = "openai_compatible"
     auth_type: Literal["bearer", "header", "none"] = "bearer"
+    # LiteLLM 适配器专用：厂商适配规则标识。
+    vendor: str = Field(default="", max_length=40)
 
 
 class ProviderModelSync(BaseModel):

@@ -34,7 +34,9 @@ from app.infrastructure.db import ensure_database_exists, metadata
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers 默认会把进程里已存在的 logger 全部标记为 disabled，
+    # 迁移跑完应用日志就彻底不出声了。这里明确保留既有 logger。
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 target_metadata = metadata
 

@@ -28,6 +28,7 @@ ACTION_LABELS: dict[str, str] = {
     "episode.updated": "分集更新",
     "generation.batch_submitted": "批量生成提交",
     "generation.defaults_updated": "生成参数默认值更新",
+    "generation.model_degraded": "生成任务模型降级",
     "generation.pilot_submitted": "试跑生成提交",
     "generation.provider_callback": "供应商回调",
     "generation.queue_dispatched": "队列派发",

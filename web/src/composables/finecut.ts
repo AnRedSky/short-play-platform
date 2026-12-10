@@ -64,9 +64,9 @@ export function emptyColor(): FinecutColorDraft {
   return { brightness: 0, contrast: 0, saturation: 0, temperature: 0 }
 }
 
-export function itemFromCard(card: Record<string, any>): FinecutItemDraft {
-  const transition = (card.transition ?? {}) as Record<string, any>
-  const color = (card.color ?? {}) as Record<string, any>
+export function itemFromCard(card: Record<string, unknown>): FinecutItemDraft {
+  const transition = (card.transition ?? {}) as Record<string, unknown>
+  const color = (card.color ?? {}) as Record<string, unknown>
   return {
     asset: String(card.asset ?? ''),
     label: String(card.label ?? ''),

@@ -6,7 +6,7 @@
  * 展示态字段（人物清单由对白说话人推回、内外景由时间行推回），但正文一字不丢。
  */
 import type { Row } from '../../../../services/types.ts'
-import { parseScriptDoc, type ScriptBlock, type ScriptBlockType, type ScriptDoc, type ScriptScene } from './episode-script'
+import { parseScriptDoc, type ScriptBlock, type ScriptBlockType, type ScriptScene } from './episode-script'
 import { toApiBlockType, fromApiBlockType, type ApiBlockType } from './script-sync'
 
 export interface EpisodeDocDeps {

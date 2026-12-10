@@ -1,5 +1,5 @@
 import type { Row } from '../types.ts'
-import { TASK_STATUS_LABELS } from '../../composables/taskRow'
+import { TASK_STATUS_LABELS, fallbackNote } from '../../composables/taskRow'
 
 export interface GenerationTaskDto {
   id: string
@@ -112,6 +112,8 @@ export function toTaskRow(task: GenerationTaskDto, projectCode: string): Row {
     failedCost: 0,
     submitAt: clock(task.created_at),
     failReason: task.error_message || '—',
+    // 降级留痕：主模型失败后换到哪个模型，一眼可见。
+    fallbackNote: fallbackNote(task as unknown as Row),
     qc: String(params.qc ?? '待检'),
   }
 }

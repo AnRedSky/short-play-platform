@@ -181,6 +181,10 @@ class Settings(BaseSettings):
         default=False, validation_alias="MODEL_UPSTREAM_AUTO_REGISTER_ENABLED"
     )
 
+    # 统一模型接入（LiteLLM）：模型配置文件路径，指向 YAML 或 JSON。
+    # 留空表示不自动装载，由调用方按需登记模型。
+    llm_models_config: str = Field(default="", validation_alias="LLM_MODELS_CONFIG")
+
     @field_validator("app_env", mode="before")
     @classmethod
     def _normalize_environment(cls, value: object) -> object:

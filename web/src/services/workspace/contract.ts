@@ -34,7 +34,9 @@ const TASK_STATUS_TEXT: Record<string, string> = {
 /** 任务行：演示行自带中文类型与集数，保留原值；真实行按能力码与集号投影。 */
 export function toHomeTaskRow(raw: Row): Row {
   const capability = String(raw.capability ?? '')
-  const episode = raw.ep ?? Number(raw.episode_number ?? 0) ?? 0
+  // 集号先归一到数值再兜底：写成 Number(...) ?? 0 时 nullish 判断永远不成立，
+  // 缺集号的行会显示成 NaN 而不是「—」。
+  const episode = Number(raw.ep ?? raw.episode_number ?? 0) || 0
   return {
     ...raw,
     id: String(raw.id ?? ''),

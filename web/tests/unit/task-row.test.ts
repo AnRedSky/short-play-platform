@@ -5,7 +5,12 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { capabilityText, normalizeTaskRow, taskStatusText } from '../../src/composables/taskRow'
+import {
+  capabilityText,
+  fallbackNote,
+  normalizeTaskRow,
+  taskStatusText,
+} from '../../src/composables/taskRow'
 import { taskRetryBlockReason } from '../../src/composables/taskGate'
 
 describe('任务行口径', () => {
@@ -65,5 +70,26 @@ describe('任务行口径', () => {
       created_at: '2026-12-03T11:42:17+00:00',
     })
     expect(taskRetryBlockReason(row)).toBe('')
+  })
+
+  it('降级留痕写清换到了哪个模型，没降级过就留空', () => {
+    const row = normalizeTaskRow({
+      id: 'T-4',
+      status: 'succeeded',
+      attempt_count: 2,
+      max_attempts: 3,
+      request_payload: {
+        fallback_history: [
+          {
+            from: { provider: 'p1', model: 'text-main' },
+            to: { provider: 'p2', model: 'text-backup' },
+            at: '2026-12-03T11:42:17+00:00',
+          },
+        ],
+      },
+    })
+    expect(row.fallback_note).toBe('已降级至 text-backup')
+    expect(fallbackNote({})).toBe('')
+    expect(fallbackNote({ request_payload: { fallback_history: [] } })).toBe('')
   })
 })

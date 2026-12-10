@@ -171,15 +171,8 @@ def create_task(
 
     # Resolve the model snapshot before the row is written: a task may only use a
     # model that was registered, verified and routable at the moment it is created.
-    from app.domains.models import service as models_service
-
-    target = models_service.resolve_generation_target(
-        db,
-        organization_id=project.organization_id,
-        capability=capability,
-        provider_code=provider_code,
-        model_code=model_code,
-    )
+    # 门禁已经把路由解析过一次，这里直接复用同一份结果，避免重复解析。
+    target = report.get("model_target")
 
     if target is not None:
         provider_code = str(target["provider"])
@@ -329,17 +322,17 @@ def _notify_failed_task(db: Session, task: GenerationTask) -> None:
     )
 
 
-def _record_failure(
+def _record_attempt_failure(
     db: Session,
     task: GenerationTask,
     attempt: TaskAttempt,
     *,
     code: str,
     message: str,
-    retryable: bool,
     finished_at: datetime,
     usage: dict | None = None,
 ) -> None:
+    """记一次失败的尝试：尝试行变红、用量照记（失败不计费）。"""
     attempt.status = "failed"
     attempt.error_code = code
     attempt.finished_at = finished_at
@@ -358,9 +351,30 @@ def _record_failure(
         source="provider",
     )
 
+
+def _settle_failure(
+    db: Session,
+    task: GenerationTask,
+    *,
+    retryable: bool,
+    finished_at: datetime,
+) -> None:
+    """按降级口径与重试预算给这次失败落终态。
+
+    降级口径是「主模型与备选都不可用时的处理方式」：链走完了就按口径落终态，
+    不再排一次队重试。因此「挂起」优先于「再试一次」。
+    """
     if task.status == "cancel_requested":
+        # 运行期间收到取消指令：这一次的失败不再重试，直接落终态。
         task.status = "cancelled"
         task.finished_at = finished_at
+        return
+
+    if _degrade_policy(task).get("suspendOnExhausted"):
+        task.status = "paused"
+        task.paused_at = finished_at
+        task.finished_at = None
+        _notify_failed_task(db, task)
         return
 
     if retryable and task.attempt_count < task.max_attempts:
@@ -383,44 +397,196 @@ def _provider_request(task: GenerationTask) -> GenerationRequest:
     )
 
 
-def _run_claimed(
-    db: Session, registry: ProviderRegistry, task: GenerationTask, attempt: TaskAttempt
-) -> GenerationTask:
+def _fallback_chain(task: GenerationTask) -> list[dict]:
+    """任务快照里冻结的降级候选链（主模型之后还能换谁）。"""
+    snapshot = task.request_payload.get("model_snapshot") or {}
+    chain = snapshot.get("fallbacks") if isinstance(snapshot, dict) else None
+    return [item for item in (chain or []) if isinstance(item, dict)]
+
+
+def _degrade_policy(task: GenerationTask) -> dict:
+    """任务快照里冻结的降级口径。"""
+    snapshot = task.request_payload.get("model_snapshot") or {}
+    policy = snapshot.get("degrade_policy") if isinstance(snapshot, dict) else None
+    return policy if isinstance(policy, dict) else {}
+
+
+def _switch_to_fallback(db: Session, task: GenerationTask, candidate: dict) -> bool:
+    """把任务切到指定的降级候选。
+
+    切换只改「这次用哪个供应商与模型」，不改提示词、不改参数、不改幂等键：
+    同一个生成意图，换个模型再试一次。切换事实记进请求体与审计，回看任务即可
+    知道主模型失败后换到了谁。
+    """
+    provider = str(candidate.get("provider") or "")
+    model = str(candidate.get("model") or "")
+    if not provider or not model:
+        return False
+    previous = {"provider": task.provider_code, "model": task.model_code}
+    task.provider_code = provider
+    task.model_code = model
+    payload = dict(task.request_payload or {})
+    history = list(payload.get("fallback_history") or [])
+    history.append(
+        {
+            "from": previous,
+            "to": {"provider": provider, "model": model},
+            "at": utcnow().isoformat(),
+        }
+    )
+    payload["fallback_history"] = history
+    task.request_payload = payload
+    _audit_degrade(db, task, previous=previous, target={"provider": provider, "model": model})
+    return True
+
+
+def _audit_degrade(
+    db: Session,
+    task: GenerationTask,
+    *,
+    previous: dict,
+    target: dict,
+) -> None:
+    """降级留痕：换模型这件事进审计并通知项目负责人。"""
+    from app.domains.audit import service as audit_service
+
+    project = db.get(Project, task.project_id)
+    audit_service.record(
+        db,
+        actor_user_id=task.requested_by,
+        organization_id=project.organization_id if project is not None else None,
+        action="generation.model_degraded",
+        resource_type="generation_task",
+        resource_id=str(task.id),
+        details={
+            "from": previous,
+            "to": target,
+            "capability": task.capability,
+        },
+    )
+    if project is None:
+        return
+    notifications_service.notify_model_degraded(
+        db,
+        project=project,
+        task_id=task.id,
+        capability=task.capability,
+        from_model=str(previous.get("model") or ""),
+        to_model=str(target.get("model") or ""),
+        actor_user_id=task.requested_by,
+    )
+
+
+def _switch_to_next_candidate(db: Session, task: GenerationTask) -> bool:
+    """切到降级链上还没用过的下一个候选。
+
+    链按快照顺序走，已经切过的候选不再复用：同一个模型失败两次没有新信息，
+    只该往链上更后面的候选走。链走完就返回假，交给原有的重试与终态处理。
+    """
+    chain = _fallback_chain(task)
+    if not chain:
+        return False
+    tried: set[tuple[str, str]] = set()
+    for item in task.request_payload.get("fallback_history") or []:
+        if not isinstance(item, dict):
+            continue
+        target = item.get("to") or {}
+        tried.add((str(target.get("provider") or ""), str(target.get("model") or "")))
+    current = (task.provider_code, task.model_code)
+    for candidate in chain:
+        provider = str(candidate.get("provider") or "")
+        model = str(candidate.get("model") or "")
+        if not provider or not model:
+            continue
+        if (provider, model) in tried or (provider, model) == current:
+            continue
+        return _switch_to_fallback(db, task, candidate)
+    return False
+
+
+def _call_provider(registry: ProviderRegistry, task: GenerationTask) -> GenerationResult:
+    """调用任务当前绑定的供应商：拿不到适配器或调用崩溃都归一成一次失败。"""
     try:
         adapter: ProviderAdapter = registry.get(task.provider_code)
     except Exception:  # noqa: BLE001 - 供应商不在注册表里是配置问题，不是调用失败
         # 与「调用失败」区分开：这类任务重试多少次都不会成功，只能先补配置。
-        result = GenerationResult(
+        return GenerationResult(
             status="failed",
             error=ProviderError.not_configured(
                 f"供应商「{task.provider_code}」未配置或未通过验证："
                 "请在企业设置里登记该供应商、完成连通性验证并配置该能力的主模型后再派发"
             ),
         )
-    else:
-        try:
-            result = adapter.generate(_provider_request(task))
-        except Exception as error:  # noqa: BLE001 - any adapter crash is a provider failure
-            result = GenerationResult(
-                status="failed",
-                error=ProviderError.unavailable(str(error) or "Provider call crashed"),
-            )
+    try:
+        return adapter.generate(_provider_request(task))
+    except Exception as error:  # noqa: BLE001 - any adapter crash is a provider failure
+        return GenerationResult(
+            status="failed",
+            error=ProviderError.unavailable(str(error) or "Provider call crashed"),
+        )
 
-    finished_at = utcnow()
-    if result.succeeded:
-        _record_success(db, task, attempt, result, finished_at)
-    else:
+
+def _start_attempt(db: Session, task: GenerationTask) -> TaskAttempt:
+    """开一条新的尝试行并把任务置为运行中。
+
+    降级换模型时也要留下独立尝试记录：一次尝试 = 一次供应商调用。
+    """
+    now = utcnow()
+    task.attempt_count = max(
+        task.attempt_count + 1, generation_repo.next_attempt_number(db, task.id)
+    )
+    attempt = generation_repo.add_attempt_row(
+        db,
+        task_id=task.id,
+        attempt_number=task.attempt_count,
+        request_digest=digest(task.request_payload),
+        started_at=now,
+    )
+    task.status = "running"
+    task.next_run_at = None
+    task.lease_expires_at = now + timedelta(seconds=DEFAULT_LEASE_SECONDS)
+    db.flush()
+    return attempt
+
+
+def _run_claimed(
+    db: Session, registry: ProviderRegistry, task: GenerationTask, attempt: TaskAttempt
+) -> GenerationTask:
+    """执行这次已领取的尝试。
+
+    降级是「同一轮派发内的换模型重试」：当前模型失败且错误可重试时，立刻切到
+    链上下一个候选再跑一次，不排进退避队列等下次派发。链上每个候选各占一条尝试
+    行与一条成本行，「一次尝试 = 一次供应商调用」这条口径始终成立。
+    """
+    current = attempt
+    while True:
+        result = _call_provider(registry, task)
+        finished_at = utcnow()
+        if result.succeeded:
+            _record_success(db, task, current, result, finished_at)
+            break
+
         provider_error = result.error
-        _record_failure(
+        retryable = bool(provider_error.retryable) if provider_error else True
+        _record_attempt_failure(
             db,
             task,
-            attempt,
+            current,
             code=(provider_error.code if provider_error else ErrorCode.PROVIDER_UNAVAILABLE),
             message=(provider_error.message if provider_error else "Provider call failed"),
-            retryable=bool(provider_error.retryable) if provider_error else True,
             finished_at=finished_at,
             usage=result.usage,
         )
+        if (
+            retryable
+            and task.status != "cancel_requested"
+            and _switch_to_next_candidate(db, task)
+        ):
+            # 换模型重试：开一条新尝试行，用新模型再跑一次。
+            current = _start_attempt(db, task)
+            continue
+        _settle_failure(db, task, retryable=retryable, finished_at=finished_at)
+        break
     db.flush()
     return task
 
@@ -767,15 +933,22 @@ def handle_provider_callback(
         _record_success(db, task, attempt, result, occurred_at)
     else:
         error = payload.error
-        _record_failure(
+        # 回调失败只结算这一次尝试：换模型重试属于派发环节的降级动作，
+        # 回调路径不重新发起供应商调用。
+        _record_attempt_failure(
             db,
             task,
             attempt,
             code=error.code if error else ErrorCode.PROVIDER_UNAVAILABLE,
             message=error.message if error else "Provider call failed",
-            retryable=bool(error.retryable) if error else False,
             finished_at=occurred_at,
             usage=payload.usage,
+        )
+        _settle_failure(
+            db,
+            task,
+            retryable=bool(error.retryable) if error else False,
+            finished_at=occurred_at,
         )
     outcome = _record_callback(db, task, payload, occurred_at=occurred_at, applied=True, reason="")
     outcome["duplicate"] = False

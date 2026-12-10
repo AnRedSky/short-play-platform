@@ -64,7 +64,7 @@ export interface ProviderPatch {
 /** 新建供应商：能力范围与分类由设置页按业务分组换算后提交。 */
 export interface ProviderCreatePayload {
   name: string
-  adapter: 'openai_compatible' | 'frame_sequence' | 'audio_gateway' | 'mock'
+  adapter: 'openai_compatible' | 'litellm' | 'frame_sequence' | 'audio_gateway' | 'mock'
   base_url: string
   auth_type: 'bearer' | 'header' | 'none'
   auth_header?: string
@@ -74,6 +74,14 @@ export interface ProviderCreatePayload {
   region?: string
   quota?: string
   timeout_seconds?: number
+  /** LiteLLM 统一接入专用：厂商适配规则标识。 */
+  vendor?: string
+  /** LiteLLM 统一接入专用：接口版本（Azure 需要）。 */
+  api_version?: string
+  /** LiteLLM 统一接入专用：部署名（按部署寻址的厂商需要）。 */
+  deployment?: string
+  /** 供应商扩展配置：LiteLLM 的厂商、部署名与接口版本都放这里。 */
+  extra_config?: Record<string, string>
 }
 
 export interface ProviderTestResult {

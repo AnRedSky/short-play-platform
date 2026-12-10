@@ -115,7 +115,7 @@ export function splitNovelChapters(text: string, targetEpisodes = 0): NovelParse
   const chapters: NovelChapter[] = []
   let title = ''
   let buffer: string[] = []
-  let preface: string[] = []
+  const preface: string[] = []
 
   const flush = () => {
     const body = buffer.join('\n').trim()

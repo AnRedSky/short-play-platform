@@ -308,7 +308,7 @@
 
 <script setup lang="ts">
 /** 右栏生成面板：功能按钮触发模型调用，调用前可选任意可用模型，结果先预览、采用后才落正文。 */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '../../../../api'
 import type { Row } from '../../../../services/types.ts'
 import {

@@ -64,5 +64,26 @@ export function normalizeTaskRow(row: Row): Row {
     attempt,
     maxAttempts: max > 0 ? max : 3,
     failReason: String(row.error_message ?? ''),
+    fallback_note: fallbackNote(row),
   }
+}
+
+/**
+ * 降级留痕：主模型失败后换了哪个模型。
+ *
+ * 后端把切换事实记在请求体的 fallback_history 里（每次切换一条 from/to），
+ * 这里只取最后一次切换，转成一句人能读懂的话；没降级过就返回空串。
+ */
+export function fallbackNote(row: Row): string {
+  const payload = row.request_payload
+  if (!payload || typeof payload !== 'object') return ''
+  const history = (payload as Record<string, unknown>).fallback_history
+  if (!Array.isArray(history) || !history.length) return ''
+  const last = history[history.length - 1]
+  if (!last || typeof last !== 'object') return ''
+  const to = (last as Record<string, unknown>).to
+  if (!to || typeof to !== 'object') return ''
+  const model = String((to as Record<string, unknown>).model ?? '').trim()
+  if (!model) return ''
+  return `已降级至 ${model}`
 }

@@ -274,6 +274,42 @@ def notify_generation_failure(
     )
 
 
+def notify_model_degraded(
+    db: Session,
+    *,
+    project: Project,
+    task_id: UUID,
+    capability: str,
+    from_model: str,
+    to_model: str,
+    actor_user_id: UUID | None = None,
+) -> Notification | None:
+    """Tell the project owner when a task fell back to the backup model."""
+    if project.owner_user_id is None:
+        return None
+    return merge_notification(
+        db,
+        organization_id=project.organization_id,
+        recipient_user_id=project.owner_user_id,
+        notification_type="模型降级",
+        title=f"《{project.title}》{capability} 任务已降级",
+        link=f"tasks/list?project={project.code}&task={task_id}",
+        object_type="generation_task",
+        object_key=f"task:{task_id}",
+        project_id=project.id,
+        reason=f"主模型 {from_model} 不可用，已切换到备选模型 {to_model}",
+        impact="结果由备选模型产出，质量与成本与主模型不完全一致",
+        action_hint="查看任务详情确认降级记录，必要时调整路由配置",
+        created_by=actor_user_id,
+        metadata={
+            "capability": capability,
+            "from_model": from_model,
+            "to_model": to_model,
+            "project_code": project.code,
+        },
+    )
+
+
 def _project_event_title(action: str, project_title: str) -> str:
     label = {
         "submitScript": "剧本待审核",

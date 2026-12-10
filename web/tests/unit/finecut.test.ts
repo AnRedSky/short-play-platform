@@ -16,7 +16,7 @@ import {
   transitionLabel,
 } from '../../src/composables/finecut'
 
-function draft(overrides: Record<string, any> = {}) {
+function draft(overrides: Record<string, unknown> = {}) {
   return {
     asset: 'AST-000001',
     label: '镜头1',

@@ -24,6 +24,8 @@ import httpx
 
 from app.config.settings import get_settings
 from app.infrastructure.http_client import get_http_client
+from app.infrastructure.llm.adapters.openai import OpenAIAdapter
+from app.infrastructure.llm.types import GenerationParams
 from app.infrastructure.providers.base import (
     Capability,
     GenerationRequest,
@@ -40,6 +42,9 @@ DEFAULT_PATHS: dict[str, str] = {
     "videos": "/videos",
     "embeddings": "/embeddings",
 }
+
+# 文本生成的请求体与参数映射：与 LiteLLM 模块共用同一套 OpenAI 规则。
+OPENAI_RULES = OpenAIAdapter()
 
 
 @dataclass(frozen=True)
@@ -243,19 +248,17 @@ class OpenAICompatibleProvider:
         )
 
     def _generate_text(self, request: GenerationRequest) -> GenerationResult:
-        body = {
-            "model": request.model_code,
-            "messages": [{"role": "user", "content": request.prompt}],
-        }
-        if "temperature" in request.parameters:
-            body["temperature"] = request.parameters["temperature"]
+        """文本生成：请求体与参数映射复用统一模块的 OpenAI 规则。
+
+        直连 HTTP 与 LiteLLM SDK 两条链路对「平台参数怎么翻译成上游参数」
+        必须给出同一个答案，否则同一份档案在两种接入方式下行为不一致。
+        """
+        params = GenerationParams.from_mapping(request.parameters)
+        body = OPENAI_RULES.build_chat_body(request.prompt, params, request.model_code)
         # 本机推理型小模型默认先输出思考再给正文：只要结构化结果时必须能关掉，
         # 否则正文会被思考挤空、解析只能降级成原文。
         if request.parameters.get("disable_thinking"):
             body["chat_template_kwargs"] = {"enable_thinking": False}
-        max_tokens = request.parameters.get("max_tokens")
-        if isinstance(max_tokens, int) and max_tokens > 0:
-            body["max_tokens"] = max_tokens
         response, error = self._request("POST", "chat", json_body=body)
         if error is not None or response is None:
             return GenerationResult(status="failed", error=error or ProviderError.unavailable())

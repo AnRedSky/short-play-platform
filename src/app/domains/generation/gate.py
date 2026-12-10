@@ -1,8 +1,8 @@
 """S4·SBD-08 与 VID-08：生成参数继承与提交前门禁的统一入口。
 
 两件事必须在一起，否则会出现「页面校验通过、建任务却用了另一组参数」：
-1. 参数继承 —— 项目级默认值 < 镜级覆盖 < 请求显式传入，合并结果连同每个键的来源
-   一起记进任务请求体，回看任务即可解释某个值从哪来。
+1. 参数继承 —— 模型档案默认 < 项目级默认值 < 镜级覆盖 < 请求显式传入，合并结果
+   连同每个键的来源一起记进任务请求体，回看任务即可解释某个值从哪来。
 2. 提交前门禁 —— 契约固化、资产就绪、预算、同镜冲突、能力可路由五项一次判完，
    任一项不过就把**全部**失败项逐条返回，不做「修一条再报一条」的挤牙膏。
 
@@ -18,17 +18,25 @@ from app.domains.generation import repository as generation_repo
 from app.public.exceptions import AppError, ConflictError, ValidationError
 
 GATE_FAILED = "GENERATION_GATE_FAILED"
-PARAM_SOURCES = ("project_default", "shot_override", "request")
+PARAM_SOURCES = ("model_default", "project_default", "shot_override", "request")
 ACTIVE_TASK_STATUSES = ("running", "retry_wait")
 
 
 def merge_parameters(
-    project_defaults: dict | None, shot_overrides: dict | None, explicit: dict | None
+    model_defaults: dict | None,
+    project_defaults: dict | None,
+    shot_overrides: dict | None,
+    explicit: dict | None,
 ) -> tuple[dict, dict[str, str]]:
-    """合并三层参数并记录来源：后一层只覆盖它自己写了的键。"""
+    """合并四层参数并记录来源：后一层只覆盖它自己写了的键。
+
+    档案默认在最底层——它是「这个模型固有的默认值」；项目、镜级、请求都是
+    针对这一次生成的更具体意图，逐层覆盖。
+    """
     merged: dict = {}
     sources: dict[str, str] = {}
     layers = (
+        ("model_default", model_defaults or {}),
         ("project_default", project_defaults or {}),
         ("shot_override", shot_overrides or {}),
         ("request", explicit or {}),
@@ -130,7 +138,10 @@ def _conflict_check(db: Session, shot_id: UUID | None) -> dict:
     )
 
 
-def _routing_check(db: Session, project, capability, provider_code: str, model_code: str) -> dict:
+def _resolve_target(
+    db: Session, project, capability, provider_code: str, model_code: str
+) -> tuple[dict | None, AppError | None]:
+    """解析这次生成实际会用的模型档案；失败时把错误带回门禁。"""
     from app.domains.models import service as models_service
 
     try:
@@ -143,6 +154,12 @@ def _routing_check(db: Session, project, capability, provider_code: str, model_c
             model_code=model_code,
         )
     except AppError as error:
+        return None, error
+    return target, None
+
+
+def _routing_check(target: dict | None, error: AppError | None) -> dict:
+    if error is not None:
         return _check(
             "CAPABILITY_ROUTABLE",
             False,
@@ -175,7 +192,10 @@ def preflight(
 ) -> dict:
     """五项门禁一次判完，返回逐项结果与合并后的参数，不抛异常。"""
     shot = creation_service.get_shot_or_404(db, shot_id) if shot_id is not None else None
+    # 档案默认参数要先知道会走哪个档案才拿得到，所以先解析路由目标再合并参数。
+    target, target_error = _resolve_target(db, project, capability, provider_code, model_code)
     merged, sources = merge_parameters(
+        (target or {}).get("params"),
         getattr(project, "generation_defaults", None),
         getattr(shot, "generation_overrides", None),
         parameters,
@@ -185,7 +205,7 @@ def preflight(
         _asset_check(db, shot_id, prompt),
         _budget_check(db, project),
         _conflict_check(db, shot_id),
-        _routing_check(db, project, capability, provider_code, model_code),
+        _routing_check(target, target_error),
     ]
     return {
         "project_id": str(project_id),
@@ -195,6 +215,9 @@ def preflight(
         "ok": all(item["ok"] for item in checks),
         "parameters": merged,
         "parameter_sources": sources,
+        # 解析出的模型档案：建任务时直接复用，避免同一请求把路由解析两遍。
+        # 预检接口对外返回前会摘掉这一项，它属于内部中间结果。
+        "model_target": target,
     }
 
 

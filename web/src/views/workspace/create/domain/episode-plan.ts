@@ -256,7 +256,6 @@ function stageTitle(band: StageBand, no: number): string {
 export function changePreview(items: EpisodePlanItem[], targetCount: number, singleSeconds: number): PlanChangePreview {
   const total = Math.max(1, Math.round(targetCount))
   const gap = total - items.length
-  const next = resizeEpisodePlan(items, total).items
   const average = total ? Math.round(singleSeconds * items.length / total) : singleSeconds
   return {
     title: `目标集数 ${items.length} → ${total}`,

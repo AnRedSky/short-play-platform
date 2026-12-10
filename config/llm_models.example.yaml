@@ -1,0 +1,94 @@
+# 统一模型接入配置示例
+#
+# 复制为 llm_models.yaml 后按需修改，通过环境变量 LLM_MODELS_CONFIG 指向该文件。
+# 新增模型只需在这里加一段，代码不用动。
+#
+# 密钥不写在本文件：只写环境变量名，运行时从环境读取。
+# 需要哪些环境变量，就由运维在部署环境里注入。
+
+# 默认模型：业务侧未指定模型名时用这个。
+default_model: gpt-4o-mini
+
+models:
+  - name: gpt-4o-mini
+    provider: openai
+    model: gpt-4o-mini
+    timeout: 60
+    max_retries: 2
+    extra:
+      api_key_env: OPENAI_API_KEY
+    params:
+      temperature: 0.7
+      max_tokens: 2048
+
+  - name: gpt-4o
+    provider: openai
+    model: gpt-4o
+    timeout: 120
+    max_retries: 2
+    extra:
+      api_key_env: OPENAI_API_KEY
+    params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  - name: claude-sonnet
+    provider: anthropic
+    model: claude-3-5-sonnet-latest
+    timeout: 120
+    max_retries: 2
+    extra:
+      api_key_env: ANTHROPIC_API_KEY
+    params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  # Azure OpenAI：模型名填部署名，接口版本必须给。
+  - name: azure-gpt4o
+    provider: azure
+    model: gpt-4o
+    deployment: my-gpt4o-deployment
+    api_version: "2024-06-01"
+    base_url: https://example-resource.openai.azure.com
+    timeout: 120
+    max_retries: 2
+    extra:
+      api_key_env: AZURE_OPENAI_API_KEY
+
+  # 通义千问：思考型模型默认输出思考内容，需要正文时在参数里加 disable_thinking。
+  - name: qwen-plus
+    provider: dashscope
+    model: qwen-plus
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    timeout: 90
+    max_retries: 2
+    extra:
+      api_key_env: DASHSCOPE_API_KEY
+    params:
+      temperature: 0.7
+      max_tokens: 2048
+
+  - name: qwen3-max
+    provider: dashscope
+    model: qwen3-max
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    timeout: 180
+    max_retries: 1
+    extra:
+      api_key_env: DASHSCOPE_API_KEY
+    params:
+      max_tokens: 8192
+      disable_thinking: true
+
+  # 文心一言：走官方 OpenAI 兼容端点，模型名填 ERNIE 系列。
+  - name: ernie-4
+    provider: wenxin
+    model: ernie-4.0-8k
+    base_url: https://qianfan.baidubce.com/v2
+    timeout: 90
+    max_retries: 2
+    extra:
+      api_key_env: QIANFAN_ACCESS_TOKEN
+    params:
+      temperature: 0.7
+      max_tokens: 2048

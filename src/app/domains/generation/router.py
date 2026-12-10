@@ -310,19 +310,20 @@ def check_generation(
         permission_needed="creation.write",
     )
     capability = generation_service.resolve_capability(payload.capability)
-    return envelope(
-        generation_gate.preflight(
-            db,
-            project=project,
-            project_id=project_id,
-            capability=capability,
-            shot_id=shot_id,
-            prompt=payload.prompt,
-            parameters=payload.parameters,
-            provider_code=payload.provider_code,
-            model_code=payload.model_code,
-        )
+    report = generation_gate.preflight(
+        db,
+        project=project,
+        project_id=project_id,
+        capability=capability,
+        shot_id=shot_id,
+        prompt=payload.prompt,
+        parameters=payload.parameters,
+        provider_code=payload.provider_code,
+        model_code=payload.model_code,
     )
+    # 解析出的模型档案是内部中间结果：建任务时复用，对外只给门禁结论。
+    report.pop("model_target", None)
+    return envelope(report)
 
 
 @router.post("/projects/{project_id}/episodes/{episode_number}/generation-batch", status_code=201)

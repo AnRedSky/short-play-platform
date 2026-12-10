@@ -82,6 +82,7 @@
           <dt>输入</dt><dd>{{ activeTask.input }}</dd>
           <dt>输出</dt><dd>{{ activeTask.output }}</dd>
           <dt>模型</dt><dd>{{ activeTask.model }} · {{ activeTask.config }}</dd>
+          <dt>降级</dt><dd>{{ activeTask.fallbackNote || '—' }}</dd>
           <dt>执行人</dt><dd>{{ activeTask.executor }}</dd>
           <dt>尝试</dt><dd>{{ activeTask.attempt }} / {{ activeTask.maxAttempts }}</dd>
           <dt>预估 / 实际</dt><dd>{{ activeTask.est }}s / {{ activeTask.actual }}s</dd>
@@ -151,6 +152,7 @@ const tableColumns: Column[] = [
   { key: 'status', label: '状态', pill: true },
   { key: 'priority', label: '优先级' },
   { key: 'model', label: '模型' },
+  { key: 'fallbackNote', label: '降级' },
   { key: 'est', label: '预估', format: (row) => `${row.est}s` },
   { key: 'attempt', label: '尝试', format: (row) => `${row.attempt}/${row.maxAttempts}` },
 ]

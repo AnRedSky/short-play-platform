@@ -43,6 +43,7 @@ from app.domains.models.constants import (
     capability_label,
     capability_spec,
     integrated_capabilities,
+    parse_fallback_strategy,
     routable_capabilities,
 )
 from app.domains.models.models import CapabilityRoute, ModelProfile, ModelProviderConfig
@@ -52,13 +53,21 @@ from app.domains.models.schemas import (
     ProviderCreate,
 )
 from app.domains.projects.models import Project
+from app.infrastructure.llm.adapters import get_adapter
 from app.infrastructure.providers.audio_gateway import ADAPTER_CODE as ADAPTER_AUDIO_GATEWAY
 from app.infrastructure.providers.audio_gateway import AudioGatewayProvider
-from app.infrastructure.providers.base import Capability
+from app.infrastructure.providers.base import Capability, ModelListingAdapter
 from app.infrastructure.providers.frame_sequence import (
     ADAPTER_CODE as ADAPTER_FRAME_SEQUENCE,
 )
 from app.infrastructure.providers.frame_sequence import FrameSequenceProvider
+from app.infrastructure.providers.litellm_provider import (
+    ADAPTER_CODE as ADAPTER_LITELLM,
+)
+from app.infrastructure.providers.litellm_provider import (
+    LiteLLMProvider,
+    LiteLLMProviderConfig,
+)
 from app.infrastructure.providers.openai_compatible import (
     OpenAICompatibleProvider,
     RemoteProviderConfig,
@@ -333,8 +342,14 @@ def validate_provider_endpoint(base_url: str, *, adapter: str) -> str:
     return url.rstrip("/")
 
 
-def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
-    runtime_adapters = {"openai_compatible", ADAPTER_FRAME_SEQUENCE, ADAPTER_AUDIO_GATEWAY}
+def _build_adapter(provider: ModelProviderConfig) -> ModelListingAdapter:
+    """按供应商记录构建运行时适配器。"""
+    runtime_adapters = {
+        "openai_compatible",
+        ADAPTER_LITELLM,
+        ADAPTER_FRAME_SEQUENCE,
+        ADAPTER_AUDIO_GATEWAY,
+    }
     if provider.adapter not in runtime_adapters:
         raise validation_error(f"适配器 '{provider.adapter}' 没有可用的运行时实现")
     try:
@@ -348,6 +363,27 @@ def _build_adapter(provider: ModelProviderConfig) -> OpenAICompatibleProvider:
         and spec.provider_capability is not None
     )
     extra = provider.extra_config or {}
+    # LiteLLM 统一接入：厂商、部署名与接口版本都放在供应商扩展配置里。
+    if provider.adapter == ADAPTER_LITELLM:
+        vendor = str(extra.get("vendor") or "").strip()
+        if not vendor:
+            raise validation_error("LiteLLM 供应商必须在扩展配置里指定厂商（vendor）")
+        if get_adapter(vendor) is None:
+            raise validation_error(f"厂商 '{vendor}' 没有适配规则")
+        return LiteLLMProvider(
+            LiteLLMProviderConfig(
+                code=provider.code,
+                vendor=vendor,
+                base_url=provider.base_url,
+                api_key=api_key,
+                api_version=str(extra.get("api_version") or "").strip(),
+                deployment=str(extra.get("deployment") or "").strip(),
+                capabilities=capabilities,
+                timeout_seconds=float(provider.request_timeout_seconds),
+                max_retries=int(extra.get("max_retries", 2)),
+                params=dict(extra.get("params") or {}),
+            )
+        )
     config = RemoteProviderConfig(
         code=provider.code,
         base_url=provider.base_url,
@@ -402,6 +438,17 @@ def create_provider(
     api_key = (payload.api_key or "").strip()
     if adapter == "openai_compatible" and payload.auth_type != "none" and not api_key:
         raise validation_error("自定义供应商必须提供 API Key（或显式选择无需认证）")
+    extra_config = dict(payload.extra_config or {})
+    if adapter == ADAPTER_LITELLM:
+        # LiteLLM 适配器靠厂商适配规则寻址：厂商缺失或拼错在这里就要拦住，
+        # 否则供应商会建好却在运行时装不上适配器。
+        vendor = str(extra_config.get("vendor") or "").strip()
+        if not vendor:
+            raise validation_error("LiteLLM 供应商必须在扩展配置里指定厂商（vendor）")
+        if get_adapter(vendor) is None:
+            raise validation_error(f"厂商 '{vendor}' 没有适配规则")
+        if payload.auth_type != "none" and not api_key:
+            raise validation_error("LiteLLM 供应商必须提供 API Key（或显式选择无需认证）")
 
     provider = models_repo.create_provider(
         db,
@@ -423,7 +470,7 @@ def create_provider(
         status=payload.status,
         default_for=default_for,
         request_timeout_seconds=int(payload.timeout_seconds),
-        extra_config=dict(payload.extra_config or {}),
+        extra_config=extra_config,
         created_by=actor_user_id,
     )
     return provider
@@ -451,8 +498,8 @@ def update_provider(
             provider.capabilities = capabilities
             provider.default_for = [
                 code
-                for code in provider.default_for or []
-                if str(code) in capabilities
+        for code in provider.default_for or []
+        if str(code) in capabilities
             ]
             changed = True
     if fields.get("api_key"):
@@ -537,6 +584,7 @@ def _ephemeral_provider(
     adapter: str,
     auth_type: str,
     capabilities: list[str] | None = None,
+    extra_config: dict | None = None,
 ) -> ModelProviderConfig:
     """未登记的临时连接对象：只用来拉取上游模型清单或试连通。"""
     return ModelProviderConfig(
@@ -555,7 +603,7 @@ def _ephemeral_provider(
         status=PROVIDER_STATUS_ENABLED,
         default_for=[],
         request_timeout_seconds=30,
-        extra_config={},
+        extra_config=dict(extra_config or {}),
     )
 
 
@@ -566,6 +614,7 @@ def _probe_connection(
     api_key: str,
     adapter: str,
     auth_type: str,
+    extra_config: dict | None = None,
 ) -> dict:
     """在落库前用临时连接对象试一次连通性，失败不产生任何配置残留。"""
     endpoint = validate_provider_endpoint(base_url, adapter=adapter)
@@ -576,6 +625,7 @@ def _probe_connection(
         api_key=key,
         adapter=adapter,
         auth_type=auth_type,
+        extra_config=extra_config,
     )
     health = _build_adapter(provider).health()
     return {"healthy": health.healthy, "detail": health.detail, "endpoint": endpoint}
@@ -589,10 +639,12 @@ def discover_models(
     api_key: str,
     adapter: str = "openai_compatible",
     auth_type: str = "bearer",
+    extra_config: dict | None = None,
 ) -> list[str]:
     """读取上游网关的模型清单，供「一键接入」直接勾选。
 
     对应 OpenAI 兼容的 ``GET /v1/models``；与成熟网关的「填入默认模型」同口径。
+    LiteLLM 适配器的清单端点由厂商适配规则决定，因此要带厂商等扩展配置。
     """
     endpoint = validate_provider_endpoint(base_url, adapter=adapter)
     key = (api_key or "").strip()
@@ -604,6 +656,7 @@ def discover_models(
         api_key=key,
         adapter=adapter,
         auth_type=auth_type,
+        extra_config=extra_config,
     )
     models, error = _build_adapter(provider).list_models()
     if error is not None:
@@ -656,6 +709,21 @@ def quick_connect(
     code = str(payload.code or "").strip() or models_repo.next_provider_code(
         db, organization_id=organization_id, prefix="gw"
     )
+    # LiteLLM 适配器：厂商适配规则与部署信息随请求带进来，落库时写进扩展配置。
+    extra_config: dict = {}
+    if payload.adapter == ADAPTER_LITELLM:
+        vendor = str(getattr(payload, "vendor", "") or "").strip()
+        if not vendor:
+            raise validation_error("LiteLLM 接入必须指定厂商（vendor）")
+        if get_adapter(vendor) is None:
+            raise validation_error(f"厂商 '{vendor}' 没有适配规则")
+        extra_config["vendor"] = vendor
+        api_version = str(getattr(payload, "api_version", "") or "").strip()
+        if api_version:
+            extra_config["api_version"] = api_version
+        deployment = str(getattr(payload, "deployment", "") or "").strip()
+        if deployment:
+            extra_config["deployment"] = deployment
     # 先探连通性再建档：连不上就不留半成品供应商，管理员改完地址直接重试。
     probe = _probe_connection(
         organization_id=organization_id,
@@ -663,6 +731,7 @@ def quick_connect(
         api_key=payload.api_key,
         adapter=payload.adapter,
         auth_type=payload.auth_type,
+        extra_config=extra_config,
     )
     if not probe["healthy"]:
         raise AppError(
@@ -686,6 +755,7 @@ def quick_connect(
             capabilities=capability_names,
             status="启用",
             timeout_seconds=payload.timeout_seconds,
+            extra_config=extra_config,
         ),
     )
     probe = probe_provider(db, provider)
@@ -768,7 +838,9 @@ def preview_provider_models(
     对齐成熟网关的「获取模型」：上游有、库内没有的算新增，库内有、上游没有的算
     已移除，只有在保存时才写库，取消失败都不动已登记的模型。
     """
-    provider = _require_provider(db, organization_id=organization_id, provider_code=provider_code)
+    provider = _require_provider(
+        db, organization_id=organization_id, provider_code=provider_code
+    )
     upstream = _upstream_models(provider, organization_id=organization_id, db=db)
     known = [
         profile.model_id
@@ -853,7 +925,8 @@ def sync_provider_models(
         raise validation_error(f"能力「{spec.name}」尚未接入，不能接入模型")
 
     existing = {
-        profile.model_id for profile in models_repo.list_profiles_for_provider(
+        profile.model_id
+        for profile in models_repo.list_profiles_for_provider(
             db, organization_id=organization_id, provider_id=provider.id
         )
     }
@@ -1464,6 +1537,9 @@ def _snapshot(profile: ModelProfile) -> dict:
         "configVersion": provider.config_version,
         "license": profile.license,
         "price": profile.price_note,
+        # 档案的默认生成参数随快照一起固化：任务派发时按它补齐请求参数，
+        # 之后改档案只影响新任务，在途任务仍按建任务那一刻的默认值跑。
+        "params": dict(profile.params or {}),
     }
 
 
@@ -1489,6 +1565,79 @@ def _ensure_profile_usable(profile: ModelProfile) -> dict:
             details={"profile": profile.code},
         )
     return _snapshot(profile)
+
+
+def resolve_fallback_candidates(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: Capability,
+    primary: ModelProfile,
+) -> list[dict]:
+    """解析该能力族在主模型之后的降级候选链。
+
+    降级链在任务创建时一次性解析并冻结进任务快照：链上每个候选都是「主模型之后
+    还能换谁」，按路由的备选档案给出。路由只配了主模型时链为空——那时失败就按
+    重试与终态处理，不静默换模型。
+    """
+    families = _families_for(capability)
+    candidates: list[dict] = []
+    for family in families:
+        route = models_repo.get_route(db, organization_id=organization_id, capability=family)
+        if route is None or route.backup_profile_id is None:
+            continue
+        backup = models_repo.get_profile(db, route.backup_profile_id)
+        if backup is None or backup.id == primary.id:
+            continue
+        try:
+            candidates.append(_ensure_profile_usable(backup))
+        except AppError:
+            # 备选自身不可用（停用、供应商未验证）就不进链：换过去也只是换一个失败对象。
+            continue
+    return candidates
+
+
+def _target_with_fallbacks(
+    db: Session,
+    *,
+    organization_id: UUID,
+    capability: Capability,
+    profile: ModelProfile,
+) -> dict:
+    """主目标快照 + 降级链与降级口径。
+
+    快照是任务创建那一刻冻结的：路由改了就只影响新任务，在途任务仍按原链执行。
+    """
+    target = _ensure_profile_usable(profile)
+    route = _route_for(db, organization_id=organization_id, capability=capability)
+    policy = parse_fallback_strategy(route.fallback_strategy if route is not None else "")
+    target["fallbacks"] = (
+        resolve_fallback_candidates(
+            db,
+            organization_id=organization_id,
+            capability=capability,
+            primary=profile,
+        )
+        if policy.use_backup
+        else []
+    )
+    target["degrade_policy"] = {
+        "useBackup": policy.use_backup,
+        "suspendOnExhausted": policy.suspend_on_exhausted,
+        "strategy": (route.fallback_strategy if route is not None else ""),
+    }
+    return target
+
+
+def _route_for(
+    db: Session, *, organization_id: UUID, capability: Capability
+) -> CapabilityRoute | None:
+    """该能力族当前配置的路由（多能力族时取第一个配了主模型的）。"""
+    for family in _families_for(capability):
+        route = models_repo.get_route(db, organization_id=organization_id, capability=family)
+        if route is not None and route.primary_profile_id is not None:
+            return route
+    return None
 
 
 def is_demo_provider(provider) -> bool:
@@ -1607,7 +1756,12 @@ def resolve_generation_target(
                     "model": model_code,
                 },
             )
-        return _ensure_profile_usable(profiles[0])
+        return _target_with_fallbacks(
+            db,
+            organization_id=organization_id,
+            capability=capability,
+            profile=profiles[0],
+        )
 
     for family in families:
         route = models_repo.get_route(db, organization_id=organization_id, capability=family)
@@ -1616,14 +1770,24 @@ def resolve_generation_target(
         profile = models_repo.get_profile(db, route.primary_profile_id)
         if profile is None:
             continue
-        return _ensure_profile_usable(profile)
+        return _target_with_fallbacks(
+            db,
+            organization_id=organization_id,
+            capability=capability,
+            profile=profile,
+        )
     # 没配路由不等于没配置：按能力挑一个已启用、供应商已验证的模型即可派发。
     # 路由表因此从「必须登记」变成「可选覆盖」，与成熟网关「同能力取首个可用」一致。
     fallback = models_repo.first_usable_profile(
         db, organization_id=organization_id, capabilities=frozenset(families)
     )
     if fallback is not None:
-        return _ensure_profile_usable(fallback)
+        return _target_with_fallbacks(
+            db,
+            organization_id=organization_id,
+            capability=capability,
+            profile=fallback,
+        )
     if get_settings().mock_providers_enabled:
         return None
     raise _provider_not_configured(capability=capability, provider="", reason="能力没有可用路由")
@@ -1655,7 +1819,7 @@ def registry_for_organization(db: Session, *, organization_id: UUID) -> Provider
             continue
         if provider.verify_status != VERIFY_STATUS_VERIFIED:
             continue
-        if provider.adapter not in {"openai_compatible", ADAPTER_FRAME_SEQUENCE}:
+        if provider.adapter not in {"openai_compatible", ADAPTER_LITELLM, ADAPTER_FRAME_SEQUENCE}:
             continue
         try:
             registry.register(_build_adapter(provider))
@@ -1671,9 +1835,7 @@ def registry_for_project(db: Session, *, project_id: UUID) -> ProviderRegistry:
     return registry_for_organization(db, organization_id=project.organization_id)
 
 
-def route_impact_for_profile(
-    db: Session, *, organization_id: UUID, profile_code: str
-) -> dict:
+def route_impact_for_profile(db: Session, *, organization_id: UUID, profile_code: str) -> dict:
     """把某个档案设为主模型之前，先算清会改什么、影响多少执行中任务。
 
     成熟网关把「换主模型」当成一次显式变更：先看当前主模型与受影响范围，确认后
@@ -1885,9 +2047,7 @@ def _task_receipt(db: Session, task: GenerationTask) -> dict:
     }
 
 
-def route_switch_receipt(
-    db: Session, *, organization_id: UUID, capability_value: str
-) -> dict:
+def route_switch_receipt(db: Session, *, organization_id: UUID, capability_value: str) -> dict:
     """换主模型之后的首轮结果回执：让影响预览里承诺的收益可验证。
 
     切换留痕在 ``capability_route_switches``；首轮取切换之后第一条跑完的任务，

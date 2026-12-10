@@ -177,6 +177,7 @@ const taskDetailPanel: SpecRowPanel = {
     { key: 'status', label: '状态' },
     { key: 'provider_code', label: '供应商' },
     { key: 'model_code', label: '模型' },
+    { key: 'fallback_note', label: '降级' },
     { key: 'attempt_text', label: '尝试（次 / 上限）' },
     { key: 'next_run_at', label: '下次执行', format: (row) => formatDateTime(row.next_run_at) },
     { key: 'created_text', label: '创建时间' },
@@ -3296,6 +3297,8 @@ export const SPECS: Record<string, PageSpec> = {
         col('project_id', '项目', { format: (row) => projectLabelOf(row.project_id) }),
         col('capability_label', '能力族'),
         col('status', '状态', { pill: true }),
+        // 降级留痕：主模型失败后换到哪个模型，这一列直接写出来。
+        col('fallback_note', '降级'),
         // 后端把「已尝试」和「最多尝试」拆成两列，摆成「3 / 5」才读得出还剩几次。
         col('attempt_text', '尝试（次 / 上限）', { nowrap: true }),
         col('created_text', '创建时间', { nowrap: true }),
@@ -3348,6 +3351,7 @@ export const SPECS: Record<string, PageSpec> = {
         col('project_id', '项目', { format: (row) => projectLabelOf(row.project_id) }),
         col('capability_label', '能力族'),
         col('status', '状态', { pill: true }),
+        col('fallback_note', '降级'),
         col('attempt_text', '尝试（次 / 上限）', { nowrap: true }),
         col('created_text', '创建时间', { nowrap: true }),
       ],

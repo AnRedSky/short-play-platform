@@ -163,7 +163,11 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     # 场景档案建档即写全：定稿页的场景需求靠这几项，建完不能还是空卡片。
     scene_rows = client.get(f"/api/v1/projects/{project_id}/summary", headers=_headers(admin))
     assert scene_rows.status_code == 200, scene_rows.text
-    located = [row for row in scene_rows.json()["data"]["locations"] if row["name"] == "Harbor Docks"][0]
+    located = [
+        row
+        for row in scene_rows.json()["data"]["locations"]
+        if row["name"] == "Harbor Docks"
+    ][0]
     assert located["type"] == "外景"
     assert located["layout"] == "卸货平台与吊机，左侧仓库门半开"
     assert located["light"] == "码头钠灯压低，水面反光"
@@ -186,7 +190,11 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     )
     assert scene_patch.status_code == 200, scene_patch.text
     scene_rows = client.get(f"/api/v1/projects/{project_id}/summary", headers=_headers(admin))
-    located = [row for row in scene_rows.json()["data"]["locations"] if row["name"] == "Harbor Docks"][0]
+    located = [
+        row
+        for row in scene_rows.json()["data"]["locations"]
+        if row["name"] == "Harbor Docks"
+    ][0]
     assert located["layout"] == "卸货平台、吊机与半开的仓库门"
     assert located["light"] == "码头钠灯压低压暗"
     assert located["color"] == "冷蓝偏青"
@@ -208,7 +216,13 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     prop = client.post(
         f"/api/v1/projects/{project_id}/props",
         headers=_headers(admin),
-        json={"name": "Case File", "description": "Water damaged", "kind": "服装", "owner": "Lin", "state": "第一集封面完好"},
+        json={
+            "name": "Case File",
+            "description": "Water damaged",
+            "kind": "服装",
+            "owner": "Lin",
+            "state": "第一集封面完好",
+        },
     )
     assert prop.status_code == 201
     prop_id = prop.json()["data"]["id"]
@@ -234,7 +248,13 @@ def test_creation_flow_from_episode_to_shot_contract(client, admin):
     prop_patch = client.patch(
         f"/api/v1/props/{prop_id}",
         headers=_headers(admin),
-        json={"name": "Case File", "description": "Water damaged", "kind": "道具", "owner": "Su", "state": "第二集起封面裂开"},
+        json={
+            "name": "Case File",
+            "description": "Water damaged",
+            "kind": "道具",
+            "owner": "Su",
+            "state": "第二集起封面裂开",
+        },
     )
     assert prop_patch.status_code == 200, prop_patch.text
     prop_rows = client.get(f"/api/v1/projects/{project_id}/props", headers=_headers(admin))

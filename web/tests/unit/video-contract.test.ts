@@ -113,4 +113,23 @@ describe('video contract mapping', () => {
   it('always yields a non-empty idempotency key', () => {
     expect(idempotencyKey().length).toBeGreaterThan(8)
   })
+
+  it('shows which model the task fell back to', () => {
+    const row = toTaskRow(
+      {
+        ...task,
+        request_payload: {
+          ...task.request_payload,
+          fallback_history: [
+            {
+              from: { provider: 'mock', model: 'text-main' },
+              to: { provider: 'backup', model: 'text-backup' },
+            },
+          ],
+        },
+      },
+      'SP-26031',
+    )
+    expect(row.fallbackNote).toBe('已降级至 text-backup')
+  })
 })

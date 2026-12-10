@@ -204,7 +204,8 @@ def repair_ledger(
                 "changes": changes,
             },
         )
-        db.commit()
+    # 事务由写接口自己提交：这里只把改动落盘并刷出，提交动作在路由层。
+    db.flush()
 
     booked_total = sum((Decimal(str(item["booked"])) for item in changes), Decimal("0"))
     expected_total = sum((Decimal(str(item["expected"])) for item in changes), Decimal("0"))

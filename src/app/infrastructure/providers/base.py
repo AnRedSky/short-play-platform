@@ -94,3 +94,15 @@ class ProviderAdapter(Protocol):
     def health(self) -> ProviderHealth: ...
 
     def generate(self, request: GenerationRequest) -> GenerationResult: ...
+
+
+class ModelListingAdapter(ProviderAdapter, Protocol):
+    """能读取上游模型清单的适配器。
+
+    清单接口是登记流程的一部分，只有真正对接上游的适配器才有；
+    内置演示适配器不实现它。
+    """
+
+    def list_models(self) -> tuple[list[str], ProviderError | None]:
+        """读取上游可用模型清单；失败时一并返回错误，由调用方决定怎么处理。"""
+        ...

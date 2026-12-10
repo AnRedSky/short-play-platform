@@ -141,6 +141,7 @@ CAPABILITY_LABELS: dict[str, str] = {spec.code: spec.name for spec in CAPABILITY
 
 PROVIDER_KINDS: dict[str, str] = {
     "openai_compatible": "OpenAI 兼容",
+    "litellm": "LiteLLM 统一接入",
     "frame_sequence": "多帧合成",
     "audio_gateway": "音频生成网关",
     "mock": "内置 Mock",
@@ -148,7 +149,12 @@ PROVIDER_KINDS: dict[str, str] = {
 BUILTIN_PROVIDER_KINDS = frozenset({"mock"})
 # Adapters that can really execute a request; mock adapters never make a
 # capability routable in production.
-REAL_ADAPTERS: tuple[str, ...] = ("openai_compatible", "frame_sequence", "audio_gateway")
+REAL_ADAPTERS: tuple[str, ...] = (
+    "openai_compatible",
+    "litellm",
+    "frame_sequence",
+    "audio_gateway",
+)
 
 # Capabilities each adapter can really execute. Anything absent is reported as
 # "not integrated" instead of being silently routed to a placeholder.
@@ -156,6 +162,8 @@ ADAPTER_CAPABILITIES: dict[str, frozenset[str]] = {
     "openai_compatible": frozenset(
         {"text_generation", "reasoning", "image_generation", "image_edit", "tts", "embedding"}
     ),
+    # LiteLLM 适配器走统一模型接入模块，当前只覆盖文本与推理。
+    "litellm": frozenset({"text_generation", "reasoning"}),
     "frame_sequence": frozenset({"video_generation", "image_generation"}),
     # 音频网关只接「配乐」与「音效」两类：对白配音走语音合成，不在这里混流。
     "audio_gateway": frozenset({"music_generation", "sound_effect"}),
@@ -200,6 +208,38 @@ OWNER_MODES: tuple[str, ...] = (MODE_ENTERPRISE, MODE_PERSONAL)
 ROUTE_MODE_AUTO = "自动降级"
 ROUTE_MODE_SINGLE = "单模型"
 ROUTE_MODE_UNSET = "未配置"
+
+# 降级策略是自由文本，但语义只落在三件事上：是否切备选、链走完后挂起还是失败保留。
+# 界面上的四种取值与测试里的历史取值都归到这三件事上，未识别的按「不切备选、
+# 失败保留任务」处理——宁可少做一次切换，也不要在管理员没要求时换模型。
+FALLBACK_KEYWORD_SINGLE = "单模型"
+FALLBACK_KEYWORD_NONE = "无"
+FALLBACK_KEYWORD_SUSPEND = "挂起"
+
+
+@dataclass(frozen=True)
+class DegradePolicy:
+    """降级策略解析结果。
+
+    ``use_backup``：主模型失败后是否切到备选模型。
+    ``suspend_on_exhausted``：备选也不可用时，任务是挂起等人工，还是失败并保留。
+    """
+
+    use_backup: bool = False
+    suspend_on_exhausted: bool = False
+
+
+def parse_fallback_strategy(strategy: str | None) -> DegradePolicy:
+    """把降级策略文本解析成可判定的降级口径。"""
+    text = (strategy or "").strip()
+    if not text or text == FALLBACK_KEYWORD_NONE:
+        return DegradePolicy(use_backup=False, suspend_on_exhausted=False)
+    if FALLBACK_KEYWORD_SINGLE in text:
+        return DegradePolicy(
+            use_backup=False,
+            suspend_on_exhausted=FALLBACK_KEYWORD_SUSPEND in text,
+        )
+    return DegradePolicy(use_backup=True, suspend_on_exhausted=FALLBACK_KEYWORD_SUSPEND in text)
 
 LICENSE_NO_PRIMARY = "不可作主生产"
 

@@ -145,6 +145,8 @@ def repair_cost_ledger(
         request_id=getattr(request.state, "request_id", None),
         dry_run=payload.dryRun,
     )
+    # 预演不写库，执行才写；两种情况都由本接口自己提交事务。
+    db.commit()
     return envelope(data)
 
 

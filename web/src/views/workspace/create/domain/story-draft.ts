@@ -29,7 +29,6 @@ function text(value: unknown): string {
 
 /** 七项故事字段的草稿，键名与编辑面板、门禁一致。 */
 export function draftStoryPanel(input: StoryDraftInput): Record<string, string> {
-  const name = text(input.projectName).replace(/[《》]/g, '') || '本项目'
   const genre = text(input.genre) || '都市情感'
   const audience = text(input.audience) || '短剧观众'
   const brief = text(input.brief)

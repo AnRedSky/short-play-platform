@@ -5,7 +5,7 @@ import {
 } from '../../src/components/settings/providerProtocols'
 
 describe('供应商接入协议模板', () => {
-  it('协议列表覆盖主流兼容接入与专用适配器', () => {
+  it('协议列表覆盖主流兼容接入、专用适配器与 LiteLLM 统一接入', () => {
     expect(PROVIDER_PROTOCOL_PRESETS.map((item) => item.key)).toEqual([
       'openai',
       'azure',
@@ -14,6 +14,10 @@ describe('供应商接入协议模板', () => {
       'frame_sequence',
       'audio_gateway',
       'custom',
+      'litellm_anthropic',
+      'litellm_azure',
+      'litellm_dashscope',
+      'litellm_wenxin',
     ])
   })
 
@@ -46,5 +50,15 @@ describe('供应商接入协议模板', () => {
 
   it('未知协议回退到通用兼容模板', () => {
     expect(providerProtocol('unknown').key).toBe('openai')
+  })
+
+  it('LiteLLM 模板带厂商标识与文本能力', () => {
+    const preset = providerProtocol('litellm_anthropic')
+    expect(preset.adapter).toBe('litellm')
+    expect(preset.vendor).toBe('anthropic')
+    expect(preset.capabilities).toEqual(['text_generation', 'reasoning'])
+    expect(providerProtocol('litellm_azure').apiVersion).toBeTruthy()
+    expect(providerProtocol('litellm_dashscope').vendor).toBe('dashscope')
+    expect(providerProtocol('litellm_wenxin').vendor).toBe('wenxin')
   })
 })

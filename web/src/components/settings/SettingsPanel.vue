@@ -609,7 +609,6 @@ import ModelTagBoard from './ModelTagBoard.vue'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useSessionStore } from '../../stores/session'
 import { useUiStore } from '../../stores/ui'
-import type { DialogField } from '../../stores/ui'
 import { modelApi, type CapabilityRow, type ModelProfileRow, type ProviderPatch, type ProviderRow } from '../../services/models'
 import { cacheModelCatalog } from '../../services/modelCatalogCache'
 import type { TagProfile, TagProvider } from '../../stores/modelTags'
@@ -972,6 +971,12 @@ function createProvider() {
           api_key: apiKey || undefined,
           capabilities: [...preset.capabilities],
           timeout_seconds: timeout,
+          extra_config: preset.vendor
+            ? {
+                vendor: preset.vendor,
+                ...(preset.apiVersion ? { api_version: preset.apiVersion } : {}),
+              }
+            : undefined,
         })
         providerNotice.value = {
           title: `供应商「${created.name}」已添加`,
